@@ -46,6 +46,7 @@ data class UserPreferences(
     val longitude: Double = CityCatalog.defaultCity.longitude,
     val timezoneId: String = CityCatalog.defaultCity.timezoneId,
     val isAutoLocation: Boolean = false,
+    val gpsAccuracyMeters: Float = 0f,
     val calculationMethod: CalculationMethod = CalculationMethod.UMM_AL_QURA,
     val asrMadhhab: AsrMadhhab = AsrMadhhab.SHAFI,
     val offsets: PrayerMinuteOffsets = PrayerMinuteOffsets(),
@@ -136,6 +137,7 @@ class UserPreferencesRepository(private val context: Context) {
         val LONGITUDE = doublePreferencesKey("longitude")
         val TIMEZONE_ID = stringPreferencesKey("timezone_id")
         val IS_AUTO_LOCATION = booleanPreferencesKey("is_auto_location")
+        val GPS_ACCURACY_METERS = floatPreferencesKey("gps_accuracy_meters")
         val CALC_METHOD = stringPreferencesKey("calc_method")
         val ASR_MADHHAB = stringPreferencesKey("asr_madhhab")
         val OFFSET_FAJR = intPreferencesKey("offset_fajr")
@@ -249,6 +251,7 @@ class UserPreferencesRepository(private val context: Context) {
             longitude = p[Keys.LONGITUDE] ?: tzFallbackCity.longitude,
             timezoneId = p[Keys.TIMEZONE_ID] ?: tzFallbackCity.timezoneId,
             isAutoLocation = p[Keys.IS_AUTO_LOCATION] ?: false,
+            gpsAccuracyMeters = p[Keys.GPS_ACCURACY_METERS] ?: 0f,
             calculationMethod = p[Keys.CALC_METHOD]?.let { CalculationMethod.fromKey(it) } ?: tzRecommendedMethod,
             asrMadhhab = p[Keys.ASR_MADHHAB]?.let { AsrMadhhab.fromKey(it) } ?: tzRecommendedMadhhab,
             offsets = PrayerMinuteOffsets(
@@ -369,7 +372,50 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.LONGITUDE] = city.longitude
             it[Keys.TIMEZONE_ID] = city.timezoneId
             it[Keys.IS_AUTO_LOCATION] = isAuto
+            it[Keys.GPS_ACCURACY_METERS] = if (isAuto) city.accuracyMeters else 0f
         }
+    }
+
+    /**
+     * Atomically commits GPS/selected city, official calculation authority, juristic Asr madhhab,
+     * and resets stale per-prayer minute offsets from any previous location in a single transaction
+     * so downstream Flows and AlAdhan sync never observe inconsistent intermediate states.
+     */
+    suspend fun setLocationWithAuthority(
+        city: CityLocation,
+        isAuto: Boolean,
+        method: CalculationMethod,
+        madhhab: AsrMadhhab,
+        resetManualOffsets: Boolean = true
+    ) {
+        context.noorDataStore.edit {
+            it[Keys.CITY_ID] = city.id
+            it[Keys.CITY_NAME_AR] = city.nameAr
+            it[Keys.CITY_NAME_EN] = city.nameEn
+            it[Keys.COUNTRY_AR] = city.countryAr
+            it[Keys.COUNTRY_EN] = city.countryEn
+            it[Keys.LATITUDE] = city.latitude
+            it[Keys.LONGITUDE] = city.longitude
+            it[Keys.TIMEZONE_ID] = city.timezoneId
+            it[Keys.IS_AUTO_LOCATION] = isAuto
+            it[Keys.GPS_ACCURACY_METERS] = if (isAuto) city.accuracyMeters else 0f
+            it[Keys.CALC_METHOD] = method.key
+            it[Keys.ASR_MADHHAB] = madhhab.key
+            if (resetManualOffsets) {
+                it[Keys.OFFSET_FAJR] = 0
+                it[Keys.OFFSET_SUNRISE] = 0
+                it[Keys.OFFSET_DHUHR] = 0
+                it[Keys.OFFSET_ASR] = 0
+                it[Keys.OFFSET_MAGHRIB] = 0
+                it[Keys.OFFSET_ISHA] = 0
+            }
+        }
+    }
+
+    suspend fun updateTimezoneId(timezoneId: String) {
+        val clean = timezoneId.trim()
+        if (clean.isBlank()) return
+        context.noorDataStore.edit { it[Keys.TIMEZONE_ID] = clean }
     }
 
     suspend fun setCalculationMethod(method: CalculationMethod) {

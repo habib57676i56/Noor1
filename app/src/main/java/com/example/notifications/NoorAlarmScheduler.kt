@@ -80,7 +80,7 @@ object NoorAlarmScheduler {
     }
 
     private fun buildOfficialScopeKey(prefs: UserPreferences): String =
-        "${prefs.cityId}|${"%.3f".format(Locale.US, prefs.latitude)}|${"%.3f".format(Locale.US, prefs.longitude)}|" +
+        "${prefs.cityId}|${"%.4f".format(Locale.US, prefs.latitude)}|${"%.4f".format(Locale.US, prefs.longitude)}|" +
             "${prefs.calculationMethod.name}|${prefs.asrMadhhab.name}|${prefs.timezoneId}"
 
     private fun writeSchedule(

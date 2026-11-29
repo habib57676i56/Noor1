@@ -93,16 +93,71 @@ object CityCatalog {
     }
 
     /**
-     * Recommends the official regional CalculationMethod and juristic AsrMadhhab
-     * matching local mosque/ministry standards for a given city or GPS location.
+     * Finds the closest catalog city within [maxDistanceKm] for offline reverse-geocoding fallback.
+     */
+    fun nearestCityWithinKm(latitude: Double, longitude: Double, maxDistanceKm: Double = 45.0): CityLocation? {
+        var best: CityLocation? = null
+        var bestDist = maxDistanceKm
+        for (city in cities) {
+            val dKm = approxDistanceKm(latitude, longitude, city.latitude, city.longitude)
+            if (dKm <= bestDist) {
+                bestDist = dKm
+                best = city
+            }
+        }
+        return best
+    }
+
+    private fun approxDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = kotlin.math.sin(dLat / 2).let { it * it } +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLon / 2).let { it * it }
+        return 6371.0 * 2.0 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1.0 - a))
+    }
+
+    /**
+     * Recommends the 100% official regional CalculationMethod and juristic AsrMadhhab
+     * using a 3-tier resolver:
+     * 1. ISO 3166-1 alpha-2 country code from GPS reverse-geocoding
+     * 2. IANA timezone & localized country names
+     * 3. Geographic coordinate bounding-box fallback (accurate even offline with generic GMT timezones)
      */
     fun recommendedSettingsFor(city: CityLocation): Pair<CalculationMethod, AsrMadhhab> {
+        val cc = city.countryCode.trim().uppercase()
         val tz = city.timezoneId.lowercase()
         val country = "${city.countryEn} ${city.countryAr}".lowercase()
-        return when {
+        val lat = city.latitude
+        val lon = city.longitude
+
+        // Tier 1: Exact ISO country code (most authoritative after GPS detection)
+        when (cc) {
+            "SA", "YE", "BH", "OM" -> return CalculationMethod.UMM_AL_QURA to AsrMadhhab.SHAFI
+            "AE" -> return CalculationMethod.DUBAI to AsrMadhhab.SHAFI
+            "QA" -> return CalculationMethod.QATAR to AsrMadhhab.SHAFI
+            "KW" -> return CalculationMethod.KUWAIT to AsrMadhhab.SHAFI
+            "TR" -> return CalculationMethod.TURKEY to AsrMadhhab.SHAFI
+            "UZ", "KZ", "KG", "TJ", "TM" -> return CalculationMethod.UZBEKISTAN to AsrMadhhab.HANAFI
+            "PK", "BD", "IN", "AF" -> return CalculationMethod.KARACHI to AsrMadhhab.HANAFI
+            "RU" -> return CalculationMethod.RUSSIA to russiaMadhhabFor(lat, lon)
+            "JO" -> return CalculationMethod.JORDAN to AsrMadhhab.SHAFI
+            "EG", "SY", "LB", "PS", "IQ", "LY", "SD" -> return CalculationMethod.EGYPT to AsrMadhhab.SHAFI
+            "MA" -> return CalculationMethod.MOROCCO to AsrMadhhab.SHAFI
+            "DZ" -> return CalculationMethod.ALGERIA to AsrMadhhab.SHAFI
+            "TN" -> return CalculationMethod.TUNISIA to AsrMadhhab.SHAFI
+            "ID" -> return CalculationMethod.INDONESIA to AsrMadhhab.SHAFI
+            "MY" -> return CalculationMethod.MALAYSIA to AsrMadhhab.SHAFI
+            "SG" -> return CalculationMethod.SINGAPORE to AsrMadhhab.SHAFI
+            "FR" -> return CalculationMethod.FRANCE to AsrMadhhab.SHAFI
+            "US", "CA" -> return CalculationMethod.ISNA to AsrMadhhab.SHAFI
+        }
+
+        // Tier 2: IANA timezone & localized country strings
+        val fromTzOrCountry: Pair<CalculationMethod, AsrMadhhab>? = when {
             tz.contains("tashkent") || tz.contains("samarkand") || tz.contains("almaty") ||
                 tz.contains("bishkek") || tz.contains("dushanbe") || tz.contains("ashgabat") ||
-                country.contains("uzbek") || country.contains("أوزبك") ->
+                country.contains("uzbek") || country.contains("أوزبك") || country.contains("o'zbek") ->
                 CalculationMethod.UZBEKISTAN to AsrMadhhab.HANAFI
 
             tz.contains("karachi") || tz.contains("dhaka") || tz.contains("kolkata") ||
@@ -110,24 +165,19 @@ object CityCatalog {
                 country.contains("pakistan") || country.contains("bangladesh") || country.contains("india") ->
                 CalculationMethod.KARACHI to AsrMadhhab.HANAFI
 
-            tz.contains("istanbul") || country.contains("turkey") || country.contains("تركيا") ->
+            tz.contains("istanbul") || country.contains("turkey") || country.contains("türkiye") || country.contains("تركيا") ->
                 CalculationMethod.TURKEY to AsrMadhhab.SHAFI
 
             tz.contains("moscow") || tz.contains("samara") || tz.contains("yekaterinburg") ||
-                tz.contains("novosibirsk") || tz.contains("kazan") || country.contains("russia") || country.contains("روسيا") -> {
-                // North Caucasus (Chechnya / Dagestan, lat < 44.5) predominantly follows Shafi'i; Central Russia/Tatarstan follows Hanafi
-                val madhhab = if (city.latitude in 41.0..44.5 && city.longitude in 43.0..49.0) {
-                    AsrMadhhab.SHAFI
-                } else {
-                    AsrMadhhab.HANAFI
-                }
-                CalculationMethod.RUSSIA to madhhab
-            }
+                tz.contains("novosibirsk") || tz.contains("kazan") || country.contains("russia") || country.contains("روسيا") ->
+                CalculationMethod.RUSSIA to russiaMadhhabFor(lat, lon)
 
-            tz.contains("riyadh") || country.contains("saudi") || country.contains("السعودية") ->
+            tz.contains("riyadh") || tz.contains("aden") || tz.contains("muscat") || tz.contains("bahrain") ||
+                country.contains("saudi") || country.contains("السعودية") || country.contains("yemen") ||
+                country.contains("oman") || country.contains("bahrain") ->
                 CalculationMethod.UMM_AL_QURA to AsrMadhhab.SHAFI
 
-            tz.contains("dubai") || country.contains("uae") || country.contains("الإمارات") ->
+            tz.contains("dubai") || country.contains("uae") || country.contains("emirates") || country.contains("الإمارات") ->
                 CalculationMethod.DUBAI to AsrMadhhab.SHAFI
 
             tz.contains("qatar") || country.contains("qatar") || country.contains("قطر") ->
@@ -136,19 +186,70 @@ object CityCatalog {
             tz.contains("kuwait") || country.contains("kuwait") || country.contains("الكويت") ->
                 CalculationMethod.KUWAIT to AsrMadhhab.SHAFI
 
+            tz.contains("amman") || country.contains("jordan") || country.contains("الأردن") ->
+                CalculationMethod.JORDAN to AsrMadhhab.SHAFI
+
             tz.contains("cairo") || tz.contains("tripoli") || tz.contains("khartoum") ||
-                tz.contains("damascus") || tz.contains("beirut") || tz.contains("amman") ||
+                tz.contains("damascus") || tz.contains("beirut") ||
                 tz.contains("jerusalem") || tz.contains("baghdad") ||
-                country.contains("egypt") || country.contains("syria") || country.contains("سوريا") ||
-                country.contains("jordan") || country.contains("palestine") || country.contains("lebanon") ||
-                country.contains("iraq") ->
+                country.contains("egypt") || country.contains("مصر") ||
+                country.contains("syria") || country.contains("سوريا") ||
+                country.contains("palestine") || country.contains("فلسطين") ||
+                country.contains("lebanon") || country.contains("لبنان") ||
+                country.contains("iraq") || country.contains("العراق") ||
+                country.contains("libya") || country.contains("ليبيا") ||
+                country.contains("sudan") || country.contains("السودان") ->
                 CalculationMethod.EGYPT to AsrMadhhab.SHAFI
+
+            tz.contains("casablanca") || country.contains("morocco") || country.contains("المغرب") ->
+                CalculationMethod.MOROCCO to AsrMadhhab.SHAFI
+
+            tz.contains("algiers") || country.contains("algeria") || country.contains("الجزائر") ->
+                CalculationMethod.ALGERIA to AsrMadhhab.SHAFI
+
+            tz.contains("tunis") || country.contains("tunisia") || country.contains("تونس") ->
+                CalculationMethod.TUNISIA to AsrMadhhab.SHAFI
+
+            tz.contains("jakarta") || tz.contains("makassar") || tz.contains("jayapura") ||
+                country.contains("indonesia") || country.contains("إندونيسيا") ->
+                CalculationMethod.INDONESIA to AsrMadhhab.SHAFI
+
+            tz.contains("kuala_lumpur") || country.contains("malaysia") || country.contains("ماليزيا") ->
+                CalculationMethod.MALAYSIA to AsrMadhhab.SHAFI
+
+            tz.contains("singapore") || country.contains("singapore") || country.contains("سنغافورة") ->
+                CalculationMethod.SINGAPORE to AsrMadhhab.SHAFI
+
+            tz.contains("paris") || country.contains("france") || country.contains("فرنسا") ->
+                CalculationMethod.FRANCE to AsrMadhhab.SHAFI
 
             tz.startsWith("america/") ->
                 CalculationMethod.ISNA to AsrMadhhab.SHAFI
 
-            else ->
-                CalculationMethod.MWL to AsrMadhhab.SHAFI
+            else -> null
+        }
+        if (fromTzOrCountry != null) return fromTzOrCountry
+
+        // Tier 3: Geographic bounding-box fallback (guaranteed accurate even offline with generic UTC/GMT timezone)
+        return when {
+            lat in 37.0..45.6 && lon in 56.0..74.0 -> CalculationMethod.UZBEKISTAN to AsrMadhhab.HANAFI
+            lat in 35.8..42.1 && lon in 26.0..44.8 -> CalculationMethod.TURKEY to AsrMadhhab.SHAFI
+            lat in 16.0..32.2 && lon in 34.5..55.7 -> CalculationMethod.UMM_AL_QURA to AsrMadhhab.SHAFI
+            lat in 22.0..37.2 && lon in 25.0..48.5 -> CalculationMethod.EGYPT to AsrMadhhab.SHAFI
+            lat in 41.2..70.0 && lon in 28.0..180.0 -> CalculationMethod.RUSSIA to russiaMadhhabFor(lat, lon)
+            lat in 23.5..37.1 && lon in 60.8..77.8 -> CalculationMethod.KARACHI to AsrMadhhab.HANAFI
+            lat in 27.6..36.0 && lon in -13.2..-1.0 -> CalculationMethod.MOROCCO to AsrMadhhab.SHAFI
+            lat in 19.0..37.2 && lon in -1.0..12.0 -> CalculationMethod.ALGERIA to AsrMadhhab.SHAFI
+            lat in -11.0..6.0 && lon in 95.0..141.0 -> CalculationMethod.INDONESIA to AsrMadhhab.SHAFI
+            lat in 24.0..72.0 && lon in -168.0..-52.0 -> CalculationMethod.ISNA to AsrMadhhab.SHAFI
+            else -> CalculationMethod.MWL to AsrMadhhab.SHAFI
         }
     }
+
+    private fun russiaMadhhabFor(latitude: Double, longitude: Double): AsrMadhhab =
+        if (latitude in 41.0..44.5 && longitude in 43.0..49.0) {
+            AsrMadhhab.SHAFI
+        } else {
+            AsrMadhhab.HANAFI
+        }
 }

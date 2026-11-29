@@ -36,35 +36,35 @@ class NoorFinalUpgradeTest {
         val defaultConfig = GlobalAppConfigDoc()
         assertEquals("https://t.me/Noor_ui", NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL)
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
-        assertEquals("4.2.7", NoorPlatformConstants.APP_VERSION_NAME)
-        assertEquals("v4.2.7", NoorPlatformConstants.APP_VERSION_TAG)
+        assertEquals("4.2.8", NoorPlatformConstants.APP_VERSION_NAME)
+        assertEquals("v4.2.8", NoorPlatformConstants.APP_VERSION_TAG)
 
-        // New build v4.2.7 passes default v4.2.7 gate, while older v4.2.6 / v3.9.0 APKs are blocked!
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", defaultConfig))
+        // New build v4.2.8 passes default v4.2.8 gate, while older v4.2.7 / v3.9.0 APKs are blocked!
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("3.9.0", defaultConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
-        // with minSupportedVersion = "4.2.7", the newly updated v4.2.7 (or v4.3.0) APK opens automatically
-        // while older v4.2.6 remains blocked!
-        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.7")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", forcedWithMin))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", forcedWithMin))
+        // with minSupportedVersion = "4.2.8", the newly updated v4.2.8 (or v4.3.0) APK opens automatically
+        // while older v4.2.7 remains blocked!
+        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.8")
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", forcedWithMin))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", forcedWithMin))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", forcedWithMin))
 
         // Arabic-Indic numerals, Arabic commas/decimal points, v-prefixes & spaces normalize cleanly (never trap updated builds!)
-        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("٤.٢.٧"))
-        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("٤٫٢٫٧"))
-        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("4,2,7"))
-        assertEquals("4.2.7", AppVersionGate.normalizeVersionString(" v4.2.7 (50) "))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٧")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,7")))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤.٢.٧")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
+        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("٤.٢.٨"))
+        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("٤٫٢٫٨"))
+        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("4,2,8"))
+        assertEquals("4.2.8", AppVersionGate.normalizeVersionString(" v4.2.8 (51) "))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٨")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,8")))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٨")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
 
-        // Raising minSupportedVersion to 4.3.0 blocks 4.2.7 until user updates to 4.3.0
+        // Raising minSupportedVersion to 4.3.0 blocks 4.2.8 until user updates to 4.3.0
         val raisedConfig = defaultConfig.copy(minSupportedVersion = "4.3.0")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", raisedConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.8", raisedConfig))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", raisedConfig))
 
         // Safe URL resolver enforces https:// and falls back to https://t.me/Noor_ui
@@ -816,5 +816,118 @@ class NoorFinalUpgradeTest {
         )
         assertEquals("adhan_custom_123", config.voiceIdForPrayer(com.example.domain.model.PrayerName.FAJR))
         assertEquals("adhan_makkah", config.voiceIdForPrayer(com.example.domain.model.PrayerName.ASR))
+    }
+
+    @Test
+    fun highPrecisionGpsAuthoritySync_supportsUzbekistanCustomAnglesMetaTimezoneAndDstTransitionDays() {
+        // 1. Uzbekistan official 15°/15° sends AlAdhan method=99 + methodSettings + 6-decimal GPS + timezonestring + latitudeAdjustmentMethod=3
+        val uzUrl = com.example.data.remote.AlAdhanPrayerApiService.buildTimingsUrl(
+            year = 2026,
+            month = 11,
+            day = 28,
+            latitude = 41.299496,
+            longitude = 69.240073,
+            method = com.example.domain.model.CalculationMethod.UZBEKISTAN,
+            madhhab = com.example.domain.model.AsrMadhhab.HANAFI,
+            timeZoneId = "Asia/Tashkent"
+        )
+        assertTrue(uzUrl.contains("latitude=41.299496"))
+        assertTrue(uzUrl.contains("longitude=69.240073"))
+        assertTrue(uzUrl.contains("method=99"))
+        assertTrue(uzUrl.contains("methodSettings=15%2Cnull%2C15"))
+        assertTrue(uzUrl.contains("school=1"))
+        assertTrue(uzUrl.contains("latitudeAdjustmentMethod=3"))
+        assertTrue(uzUrl.contains("timezonestring=Asia%2FTashkent"))
+
+        // 2. parseTimingsWithMeta extracts authoritative IANA meta.timezone from AlAdhan payload
+        val metaJson = """
+            {
+              "code": 200,
+              "data": {
+                "timings": {
+                  "Fajr": "05:51 (+05)",
+                  "Sunrise": "07:28 (+05)",
+                  "Dhuhr": "12:12 (+05)",
+                  "Asr": "15:28 (+05)",
+                  "Maghrib": "16:56 (+05)",
+                  "Isha": "18:22 (+05)"
+                },
+                "meta": {
+                  "timezone": "Asia\/Tashkent"
+                }
+              }
+            }
+        """.trimIndent()
+        val parsedMeta = com.example.data.remote.AlAdhanPrayerApiService.parseTimingsWithMeta(
+            jsonBody = metaJson,
+            year = 2026,
+            month = 11,
+            day = 28,
+            fallbackTimeZone = java.util.TimeZone.getTimeZone("UTC")
+        )!!
+        assertEquals("Asia/Tashkent", parsedMeta.resolvedTimezoneId)
+        val tashkentTz = java.util.TimeZone.getTimeZone("Asia/Tashkent")
+        val fajrCal = java.util.Calendar.getInstance(tashkentTz).apply { timeInMillis = parsedMeta.schedule.fajrMillis }
+        assertEquals(5, fajrCal.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(51, fajrCal.get(java.util.Calendar.MINUTE))
+
+        // 3. 3-tier CityCatalog.recommendedSettingsFor resolves accurately via ISO countryCode AND offline coordinate box
+        val gpsJordan = com.example.domain.model.CityLocation(
+            id = "gps_jo", nameAr = "عمان", nameEn = "Amman",
+            countryAr = "", countryEn = "",
+            latitude = 31.9454, longitude = 35.9284,
+            timezoneId = "GMT+03:00", countryCode = "JO"
+        )
+        assertEquals(
+            com.example.domain.model.CalculationMethod.JORDAN to com.example.domain.model.AsrMadhhab.SHAFI,
+            com.example.domain.prayer.CityCatalog.recommendedSettingsFor(gpsJordan)
+        )
+
+        val offlineGpsTurkey = com.example.domain.model.CityLocation(
+            id = "gps_tr_offline", nameAr = "موقعي الحالي", nameEn = "Current Location",
+            countryAr = "", countryEn = "",
+            latitude = 41.0082, longitude = 28.9784,
+            timezoneId = "UTC", countryCode = ""
+        )
+        assertEquals(
+            com.example.domain.model.CalculationMethod.TURKEY to com.example.domain.model.AsrMadhhab.SHAFI,
+            com.example.domain.prayer.CityCatalog.recommendedSettingsFor(offlineGpsTurkey)
+        )
+
+        val offlineGpsUzbekistan = com.example.domain.model.CityLocation(
+            id = "gps_uz_offline", nameAr = "موقعي الحالي", nameEn = "Current Location",
+            countryAr = "", countryEn = "",
+            latitude = 41.2995, longitude = 69.2401,
+            timezoneId = "UTC", countryCode = ""
+        )
+        assertEquals(
+            com.example.domain.model.CalculationMethod.UZBEKISTAN to com.example.domain.model.AsrMadhhab.HANAFI,
+            com.example.domain.prayer.CityCatalog.recommendedSettingsFor(offlineGpsUzbekistan)
+        )
+
+        // 4. Direct UTC Julian-Date conversion stays 100% chronologically accurate across DST spring-forward day
+        // (London switches GMT -> BST at 01:00 UTC on 2026-03-29; Dhuhr should be ~13:05 BST, not shifted)
+        val londonTz = java.util.TimeZone.getTimeZone("Europe/London")
+        val dstSchedule = com.example.domain.prayer.PrayerTimeCalculator.calculateForDate(
+            year = 2026,
+            month = 3,
+            day = 29,
+            latitude = 51.5074,
+            longitude = -0.1278,
+            timeZone = londonTz,
+            method = com.example.domain.model.CalculationMethod.MWL,
+            madhhab = com.example.domain.model.AsrMadhhab.SHAFI
+        )
+        val dhuhrLondon = java.util.Calendar.getInstance(londonTz).apply { timeInMillis = dstSchedule.dhuhrMillis }
+        assertEquals(13, dhuhrLondon.get(java.util.Calendar.HOUR_OF_DAY))
+        assertTrue(
+            "London DST Dhuhr should be ~13:05 BST, was 13:${dhuhrLondon.get(java.util.Calendar.MINUTE)}",
+            dhuhrLondon.get(java.util.Calendar.MINUTE) in 3..9
+        )
+        assertTrue(dstSchedule.fajrMillis < dstSchedule.sunriseMillis)
+        assertTrue(dstSchedule.sunriseMillis < dstSchedule.dhuhrMillis)
+        assertTrue(dstSchedule.dhuhrMillis < dstSchedule.asrMillis)
+        assertTrue(dstSchedule.asrMillis < dstSchedule.maghribMillis)
+        assertTrue(dstSchedule.maghribMillis < dstSchedule.ishaMillis)
     }
 }

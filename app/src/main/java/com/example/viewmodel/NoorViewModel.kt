@@ -103,6 +103,8 @@ import com.example.widgets.QuranPlayerWidgetProvider
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -110,6 +112,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -482,7 +485,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         MutableStateFlow<Pair<String, Pair<DailyPrayerSchedule, DailyPrayerSchedule?>>?>(null)
 
     private fun buildPrayerSyncKey(dateKey: String, prefs: UserPreferences): String =
-        "$dateKey|${String.format(Locale.US, "%.3f", prefs.latitude)}|${String.format(Locale.US, "%.3f", prefs.longitude)}|${prefs.timezoneId}|${prefs.calculationMethod.key}|${prefs.asrMadhhab.key}"
+        "$dateKey|${String.format(Locale.US, "%.4f", prefs.latitude)}|${String.format(Locale.US, "%.4f", prefs.longitude)}|${prefs.timezoneId}|${prefs.calculationMethod.key}|${prefs.asrMadhhab.key}"
 
     val prayerDashboard: StateFlow<PrayerDashboardState> = combine(
         preferences,
@@ -804,35 +807,52 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 buildPrayerSyncKey(dateKey, prefs) to prefs
             }
                 .distinctUntilChanged { a, b -> a.first == b.first }
-                .collect { (syncKey, prefs) ->
+                .collectLatest { (syncKey, prefs) ->
                     val tz = TimeZone.getTimeZone(prefs.timezoneId)
                     val todayCal = Calendar.getInstance(tz)
                     val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-                    val officialToday = AlAdhanPrayerApiService.fetchOfficialSchedule(
-                        year = todayCal.get(Calendar.YEAR),
-                        month = todayCal.get(Calendar.MONTH) + 1,
-                        day = todayCal.get(Calendar.DAY_OF_MONTH),
-                        latitude = prefs.latitude,
-                        longitude = prefs.longitude,
-                        timeZone = tz,
-                        method = prefs.calculationMethod,
-                        madhhab = prefs.asrMadhhab
-                    )
-                    if (officialToday != null) {
-                        val officialTomorrow = AlAdhanPrayerApiService.fetchOfficialSchedule(
-                            year = tomorrowCal.get(Calendar.YEAR),
-                            month = tomorrowCal.get(Calendar.MONTH) + 1,
-                            day = tomorrowCal.get(Calendar.DAY_OF_MONTH),
-                            latitude = prefs.latitude,
-                            longitude = prefs.longitude,
-                            timeZone = tz,
-                            method = prefs.calculationMethod,
-                            madhhab = prefs.asrMadhhab
-                        )
-                        _officialPrayerSchedules.value = syncKey to (officialToday to officialTomorrow)
+                    val (todayResult, tomorrowResult) = coroutineScope {
+                        val todayJob = async {
+                            AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                                year = todayCal.get(Calendar.YEAR),
+                                month = todayCal.get(Calendar.MONTH) + 1,
+                                day = todayCal.get(Calendar.DAY_OF_MONTH),
+                                latitude = prefs.latitude,
+                                longitude = prefs.longitude,
+                                timeZone = tz,
+                                method = prefs.calculationMethod,
+                                madhhab = prefs.asrMadhhab
+                            )
+                        }
+                        val tomorrowJob = async {
+                            AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                                year = tomorrowCal.get(Calendar.YEAR),
+                                month = tomorrowCal.get(Calendar.MONTH) + 1,
+                                day = tomorrowCal.get(Calendar.DAY_OF_MONTH),
+                                latitude = prefs.latitude,
+                                longitude = prefs.longitude,
+                                timeZone = tz,
+                                method = prefs.calculationMethod,
+                                madhhab = prefs.asrMadhhab
+                            )
+                        }
+                        todayJob.await() to tomorrowJob.await()
+                    }
+
+                    if (todayResult != null) {
+                        // Auto-correct generic GMT/UTC phone timezone to authoritative IANA zone for these GPS coordinates
+                        val resolvedTz = todayResult.resolvedTimezoneId
+                        if (!resolvedTz.isNullOrBlank() &&
+                            resolvedTz != prefs.timezoneId &&
+                            (!prefs.timezoneId.contains("/") || prefs.timezoneId.startsWith("GMT", ignoreCase = true))
+                        ) {
+                            repo.prefs.updateTimezoneId(resolvedTz)
+                        }
+                        val effectiveKey = buildPrayerSyncKey(todayResult.schedule.dateKey, prefs)
+                        _officialPrayerSchedules.value = effectiveKey to (todayResult.schedule to tomorrowResult?.schedule)
                         val appCtx = getApplication<Application>()
-                        NoorAlarmScheduler.saveOfficialSchedules(appCtx, prefs, officialToday, officialTomorrow)
+                        NoorAlarmScheduler.saveOfficialSchedules(appCtx, prefs, todayResult.schedule, tomorrowResult?.schedule)
                         NoorAlarmScheduler.rescheduleAll(appCtx, prefs)
                     } else if (_officialPrayerSchedules.value?.first != syncKey) {
                         _officialPrayerSchedules.value = null
@@ -944,28 +964,160 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     // --- Location, Prayer Config & Iqamah ---
     fun selectCity(city: CityLocation) = viewModelScope.launch {
         val (recommendedMethod, recommendedMadhhab) = CityCatalog.recommendedSettingsFor(city)
-        repo.prefs.setCity(city, isAuto = false)
-        repo.prefs.setCalculationMethod(recommendedMethod)
-        repo.prefs.setAsrMadhhab(recommendedMadhhab)
+        repo.prefs.setLocationWithAuthority(
+            city = city,
+            isAuto = false,
+            method = recommendedMethod,
+            madhhab = recommendedMadhhab,
+            resetManualOffsets = true
+        )
     }
 
     fun detectLocationAutomatically() = viewModelScope.launch {
+        if (_isDetectingLocation.value) return@launch
         _isDetectingLocation.value = true
-        val detected = LocationHelper.detectCurrentCity(getApplication())
-        _isDetectingLocation.value = false
-        val isAr = preferences.value.language == AppLanguage.ARABIC
-        if (detected != null) {
-            val (recommendedMethod, recommendedMadhhab) = CityCatalog.recommendedSettingsFor(detected)
-            repo.prefs.setCity(detected, isAuto = true)
-            repo.prefs.setCalculationMethod(recommendedMethod)
-            repo.prefs.setAsrMadhhab(recommendedMadhhab)
-            _statusBanner.value = if (isAr) "تم تحديث الموقع والمواقيت: ${detected.nameAr}" else "Location & timings updated: ${detected.nameEn}"
-        } else {
-            _statusBanner.value = if (isAr) {
-                "تعذّر تحديد الموقع تلقائياً. يمكنك اختيار مدينتك يدوياً."
-            } else {
-                "Could not detect GPS location. You can choose your city manually."
+        val lang = preferences.value.language
+        try {
+            val detected = LocationHelper.detectCurrentCity(getApplication())
+            if (detected == null) {
+                _statusBanner.value = when (lang) {
+                    AppLanguage.ARABIC -> "تعذّر تحديد الموقع بدقة GPS. تأكد من تفعيل الموقع أو اختر مدينتك يدوياً."
+                    AppLanguage.UZBEK -> "GPS joylashuvini aniqlab bo'lmadi. Joylashuvni yoqing yoki shaharni qo'lda tanlang."
+                    AppLanguage.RUSSIAN -> "Не удалось определить GPS. Включите геолокацию или выберите город вручную."
+                    AppLanguage.ENGLISH -> "Could not acquire GPS fix. Enable Location or select your city manually."
+                }
+                return@launch
             }
+
+            val (recommendedMethod, recommendedMadhhab) = CityCatalog.recommendedSettingsFor(detected)
+
+            // Immediately verify official timings from AlAdhan for today + tomorrow in parallel
+            val initialTz = TimeZone.getTimeZone(detected.timezoneId)
+            val todayCal = Calendar.getInstance(initialTz)
+            val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+
+            val (todayOfficial, tomorrowOfficial) = coroutineScope {
+                val t1 = async {
+                    AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                        year = todayCal.get(Calendar.YEAR),
+                        month = todayCal.get(Calendar.MONTH) + 1,
+                        day = todayCal.get(Calendar.DAY_OF_MONTH),
+                        latitude = detected.latitude,
+                        longitude = detected.longitude,
+                        timeZone = initialTz,
+                        method = recommendedMethod,
+                        madhhab = recommendedMadhhab
+                    )
+                }
+                val t2 = async {
+                    AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                        year = tomorrowCal.get(Calendar.YEAR),
+                        month = tomorrowCal.get(Calendar.MONTH) + 1,
+                        day = tomorrowCal.get(Calendar.DAY_OF_MONTH),
+                        latitude = detected.latitude,
+                        longitude = detected.longitude,
+                        timeZone = initialTz,
+                        method = recommendedMethod,
+                        madhhab = recommendedMadhhab
+                    )
+                }
+                t1.await() to t2.await()
+            }
+
+            // Adopt authoritative IANA timezone returned by AlAdhan for these exact GPS coordinates
+            val authoritativeTz = todayOfficial?.resolvedTimezoneId?.takeIf { it.contains("/") } ?: detected.timezoneId
+            val finalizedCity = detected.copy(timezoneId = authoritativeTz)
+            val (finalMethod, finalMadhhab) = CityCatalog.recommendedSettingsFor(finalizedCity)
+
+            // If authoritative timezone revealed a more specific regional authority, re-fetch with the exact final authority
+            val (verifiedToday, verifiedTomorrow) = if (finalMethod != recommendedMethod || finalMadhhab != recommendedMadhhab) {
+                val finalTzObj = TimeZone.getTimeZone(authoritativeTz)
+                val finalTodayCal = Calendar.getInstance(finalTzObj)
+                val finalTomorrowCal = (finalTodayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+                coroutineScope {
+                    val r1 = async {
+                        AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                            year = finalTodayCal.get(Calendar.YEAR),
+                            month = finalTodayCal.get(Calendar.MONTH) + 1,
+                            day = finalTodayCal.get(Calendar.DAY_OF_MONTH),
+                            latitude = finalizedCity.latitude,
+                            longitude = finalizedCity.longitude,
+                            timeZone = finalTzObj,
+                            method = finalMethod,
+                            madhhab = finalMadhhab
+                        )
+                    }
+                    val r2 = async {
+                        AlAdhanPrayerApiService.fetchOfficialScheduleWithMeta(
+                            year = finalTomorrowCal.get(Calendar.YEAR),
+                            month = finalTomorrowCal.get(Calendar.MONTH) + 1,
+                            day = finalTomorrowCal.get(Calendar.DAY_OF_MONTH),
+                            latitude = finalizedCity.latitude,
+                            longitude = finalizedCity.longitude,
+                            timeZone = finalTzObj,
+                            method = finalMethod,
+                            madhhab = finalMadhhab
+                        )
+                    }
+                    r1.await() to r2.await()
+                }
+            } else {
+                todayOfficial to tomorrowOfficial
+            }
+
+            // Single atomic DataStore write: GPS location + authoritative timezone + official method + madhhab + clean offsets
+            repo.prefs.setLocationWithAuthority(
+                city = finalizedCity,
+                isAuto = true,
+                method = finalMethod,
+                madhhab = finalMadhhab,
+                resetManualOffsets = true
+            )
+
+            val updatedPrefs = preferences.value.copy(
+                cityId = finalizedCity.id,
+                cityNameAr = finalizedCity.nameAr,
+                cityNameEn = finalizedCity.nameEn,
+                countryAr = finalizedCity.countryAr,
+                countryEn = finalizedCity.countryEn,
+                latitude = finalizedCity.latitude,
+                longitude = finalizedCity.longitude,
+                timezoneId = finalizedCity.timezoneId,
+                isAutoLocation = true,
+                gpsAccuracyMeters = finalizedCity.accuracyMeters,
+                calculationMethod = finalMethod,
+                asrMadhhab = finalMadhhab,
+                offsets = com.example.domain.model.PrayerMinuteOffsets()
+            )
+            if (verifiedToday != null) {
+                val syncKey = buildPrayerSyncKey(verifiedToday.schedule.dateKey, updatedPrefs)
+                _officialPrayerSchedules.value = syncKey to (verifiedToday.schedule to verifiedTomorrow?.schedule)
+                val appCtx = getApplication<Application>()
+                NoorAlarmScheduler.saveOfficialSchedules(appCtx, updatedPrefs, verifiedToday.schedule, verifiedTomorrow?.schedule)
+                NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs)
+            }
+
+            val accSuffix = if (finalizedCity.accuracyMeters in 1f..500f) {
+                val m = kotlin.math.round(finalizedCity.accuracyMeters).toInt()
+                when (lang) {
+                    AppLanguage.ARABIC -> " (±$m م)"
+                    else -> " (±${m}m)"
+                }
+            } else {
+                ""
+            }
+            val syncSuffixAr = if (verifiedToday != null) " · متزامن رسمياً 100%" else " · حساب فلكي فائق الدقة"
+            val syncSuffixEn = if (verifiedToday != null) " · 100% Official Sync" else " · Ultra-Precision VSOP87"
+            _statusBanner.value = when (lang) {
+                AppLanguage.ARABIC -> "تم تحديد الموقع بدقة: ${finalizedCity.nameAr}$accSuffix$syncSuffixAr"
+                AppLanguage.UZBEK -> "Joylashuv aniqlandi: ${finalizedCity.nameEn}$accSuffix" +
+                    if (verifiedToday != null) " · 100% Rasmiy" else " · Aniq hisob"
+                AppLanguage.RUSSIAN -> "Локация определена: ${finalizedCity.nameEn}$accSuffix" +
+                    if (verifiedToday != null) " · 100% Офиц." else " · Точный расчёт"
+                AppLanguage.ENGLISH -> "Location locked: ${finalizedCity.nameEn}$accSuffix$syncSuffixEn"
+            }
+        } finally {
+            _isDetectingLocation.value = false
         }
     }
 

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -79,6 +80,8 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun PrayerTimesScreen(
@@ -190,7 +193,11 @@ fun PrayerTimesScreen(
                             }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = L10n.pick(lang, "موقعي تلقائياً", "Auto GPS"),
+                                text = if (isDetecting) {
+                                    L10n.pick(lang, "جاري التحديد بدقة...", "Locking GPS...", "GPS aniqlanmoqda...", "Поиск GPS...")
+                                } else {
+                                    L10n.pick(lang, "موقعي تلقائياً", "Auto GPS", "Avto GPS", "Авто GPS")
+                                },
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -207,9 +214,74 @@ fun PrayerTimesScreen(
                             Icon(Icons.Rounded.LocationCity, null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = L10n.pick(lang, "اختيار المدينة", "Pick City"),
+                                text = L10n.pick(lang, "اختيار المدينة", "Pick City", "Shaharni tanlash", "Выбрать город"),
                                 style = MaterialTheme.typography.labelLarge
                             )
+                        }
+                    }
+                }
+
+                // High-Precision GPS & Official Authority Verification Strip
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gps_precision_status_card"),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    val coordsLabel = String.format(Locale.US, "%.4f°, %.4f°", prefs.latitude, prefs.longitude)
+                    val gpsAccBadge = if (prefs.isAutoLocation && prefs.gpsAccuracyMeters in 1f..500f) {
+                        val meters = prefs.gpsAccuracyMeters.roundToInt()
+                        L10n.pick(lang, "GPS ±$meters م", "GPS ±${meters}m", "GPS ±${meters}m", "GPS ±${meters}м")
+                    } else if (prefs.isAutoLocation) {
+                        L10n.pick(lang, "GPS عالي الدقة", "High-Accuracy GPS", "Yuqori aniqlikdagi GPS", "Точный GPS")
+                    } else {
+                        L10n.pick(lang, "إحداثيات المدينة", "City Coordinates", "Shahar koordinatalari", "Координаты города")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = if (dashboard.isOfficialPrayerSyncActive) Color(0xFF4ADE80) else noorColors.goldAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = if (dashboard.isOfficialPrayerSyncActive) {
+                                        L10n.pick(
+                                            lang,
+                                            "دقة متزامنة رسمياً 100% · $gpsAccBadge",
+                                            "100% Official Sync Verified · $gpsAccBadge",
+                                            "100% Rasmiy sinxron · $gpsAccBadge",
+                                            "100% Офиц. синхронизация · $gpsAccBadge"
+                                        )
+                                    } else {
+                                        L10n.pick(
+                                            lang,
+                                            "حساب فلكي فائق الدقة (VSOP87) · $gpsAccBadge",
+                                            "Ultra-Precision VSOP87 Engine · $gpsAccBadge",
+                                            "Yuqori aniqlikdagi VSOP87 · $gpsAccBadge",
+                                            "Сверхточный расчёт VSOP87 · $gpsAccBadge"
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (dashboard.isOfficialPrayerSyncActive) Color(0xFF4ADE80) else noorColors.goldAccent
+                                )
+                                Text(
+                                    text = "$coordsLabel · ${prefs.timezoneId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

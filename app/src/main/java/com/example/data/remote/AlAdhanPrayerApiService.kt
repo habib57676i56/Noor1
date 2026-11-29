@@ -5,20 +5,28 @@ import com.example.domain.model.CalculationMethod
 import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.PrayerMinuteOffsets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URLEncoder
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
+data class OfficialScheduleResult(
+    val schedule: DailyPrayerSchedule,
+    val resolvedTimezoneId: String? = null
+)
+
 /**
  * Fetches verified official local prayer timings from the public AlAdhan API
- * (`https://api.aladhan.com/v1/timings/{dd-MM-yyyy}`) for the user's exact coordinates,
- * calculation authority, and juristic Asr school (`0 = Shafi'i/Standard`, `1 = Hanafi`),
- * with strict chronological validation and in-memory caching.
+ * (`https://api.aladhan.com/v1/timings/{dd-MM-yyyy}`) for the user's exact 6-decimal GPS
+ * coordinates, official regional calculation authority (including custom methodSettings for
+ * Uzbekistan 15°/15°), IANA timezone string, high-latitude angle rule, and juristic Asr school
+ * (`0 = Shafi'i/Standard`, `1 = Hanafi`), with strict chronological validation and retry.
  *
  * Offline fallback is always provided instantaneously by [com.example.domain.prayer.PrayerTimeCalculator].
  */
@@ -31,7 +39,7 @@ object AlAdhanPrayerApiService {
             .build()
     }
 
-    private val cache = ConcurrentHashMap<String, DailyPrayerSchedule>()
+    private val cache = ConcurrentHashMap<String, OfficialScheduleResult>()
 
     suspend fun fetchOfficialSchedule(
         year: Int,
@@ -42,7 +50,27 @@ object AlAdhanPrayerApiService {
         timeZone: TimeZone,
         method: CalculationMethod,
         madhhab: AsrMadhhab
-    ): DailyPrayerSchedule? = withContext(Dispatchers.IO) {
+    ): DailyPrayerSchedule? = fetchOfficialScheduleWithMeta(
+        year = year,
+        month = month,
+        day = day,
+        latitude = latitude,
+        longitude = longitude,
+        timeZone = timeZone,
+        method = method,
+        madhhab = madhhab
+    )?.schedule
+
+    suspend fun fetchOfficialScheduleWithMeta(
+        year: Int,
+        month: Int,
+        day: Int,
+        latitude: Double,
+        longitude: Double,
+        timeZone: TimeZone,
+        method: CalculationMethod,
+        madhhab: AsrMadhhab
+    ): OfficialScheduleResult? = withContext(Dispatchers.IO) {
         val cacheKey = buildCacheKey(year, month, day, latitude, longitude, timeZone.id, method, madhhab)
         cache[cacheKey]?.let { return@withContext it }
 
@@ -53,31 +81,39 @@ object AlAdhanPrayerApiService {
             latitude = latitude,
             longitude = longitude,
             method = method,
-            madhhab = madhhab
+            madhhab = madhhab,
+            timeZoneId = timeZone.id
         )
 
-        runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .header("User-Agent", "NOOR-Islamic-Companion/4.2")
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
-                val body = response.body?.string() ?: return@use null
-                val parsed = parseTimingsResponse(
-                    jsonBody = body,
-                    year = year,
-                    month = month,
-                    day = day,
-                    timeZone = timeZone
-                )
-                if (parsed != null) {
-                    cache[cacheKey] = parsed
+        for (attempt in 0..1) {
+            val result = runCatching {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Accept", "application/json")
+                    .header("User-Agent", "NOOR-Islamic-Companion/4.2.8")
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val body = response.body?.string() ?: return@use null
+                    parseTimingsWithMeta(
+                        jsonBody = body,
+                        year = year,
+                        month = month,
+                        day = day,
+                        fallbackTimeZone = timeZone
+                    )
                 }
-                parsed
+            }.getOrNull()
+
+            if (result != null) {
+                cache[cacheKey] = result
+                return@withContext result
             }
-        }.getOrNull()
+            if (attempt == 0) {
+                delay(350L)
+            }
+        }
+        null
     }
 
     fun applyOffsets(
@@ -129,15 +165,27 @@ object AlAdhanPrayerApiService {
         latitude: Double,
         longitude: Double,
         method: CalculationMethod,
-        madhhab: AsrMadhhab
+        madhhab: AsrMadhhab,
+        timeZoneId: String? = null
     ): String {
         val dateStr = String.format(Locale.US, "%02d-%02d-%04d", day, month, year)
-        val latStr = String.format(Locale.US, "%.4f", latitude)
-        val lonStr = String.format(Locale.US, "%.4f", longitude)
-        return "https://api.aladhan.com/v1/timings/$dateStr" +
-            "?latitude=$latStr&longitude=$lonStr" +
-            "&method=${method.aladhanMethodId}" +
-            "&school=${madhhab.aladhanSchool}"
+        val latStr = String.format(Locale.US, "%.6f", latitude)
+        val lonStr = String.format(Locale.US, "%.6f", longitude)
+        val sb = StringBuilder()
+        sb.append("https://api.aladhan.com/v1/timings/").append(dateStr)
+        sb.append("?latitude=").append(latStr)
+        sb.append("&longitude=").append(lonStr)
+        sb.append("&method=").append(method.aladhanMethodId)
+        sb.append("&school=").append(madhhab.aladhanSchool)
+        sb.append("&latitudeAdjustmentMethod=3")
+        method.aladhanMethodSettings?.takeIf { it.isNotBlank() }?.let { settings ->
+            sb.append("&methodSettings=").append(URLEncoder.encode(settings, "UTF-8"))
+        }
+        val cleanTz = timeZoneId?.trim()
+        if (!cleanTz.isNullOrBlank() && cleanTz.contains("/") && !cleanTz.startsWith("GMT", ignoreCase = true)) {
+            sb.append("&timezonestring=").append(URLEncoder.encode(cleanTz, "UTF-8"))
+        }
+        return sb.toString()
     }
 
     internal fun parseTimingsResponse(
@@ -146,25 +194,46 @@ object AlAdhanPrayerApiService {
         month: Int,
         day: Int,
         timeZone: TimeZone
-    ): DailyPrayerSchedule? {
+    ): DailyPrayerSchedule? = parseTimingsWithMeta(
+        jsonBody = jsonBody,
+        year = year,
+        month = month,
+        day = day,
+        fallbackTimeZone = timeZone
+    )?.schedule
+
+    internal fun parseTimingsWithMeta(
+        jsonBody: String,
+        year: Int,
+        month: Int,
+        day: Int,
+        fallbackTimeZone: TimeZone
+    ): OfficialScheduleResult? {
         val afterTimingsKey = jsonBody.substringAfter("\"timings\"", "")
         if (afterTimingsKey.isBlank()) return null
         val timingsObject = afterTimingsKey.substringAfter("{", "").substringBefore("}", "")
         if (timingsObject.isBlank()) return null
 
-        val fajr = parseHmToMillis(extractJsonString(timingsObject, "Fajr") ?: return null, year, month, day, timeZone) ?: return null
-        val sunrise = parseHmToMillis(extractJsonString(timingsObject, "Sunrise") ?: return null, year, month, day, timeZone) ?: return null
-        val dhuhr = parseHmToMillis(extractJsonString(timingsObject, "Dhuhr") ?: return null, year, month, day, timeZone) ?: return null
-        val asr = parseHmToMillis(extractJsonString(timingsObject, "Asr") ?: return null, year, month, day, timeZone) ?: return null
-        val maghrib = parseHmToMillis(extractJsonString(timingsObject, "Maghrib") ?: return null, year, month, day, timeZone) ?: return null
-        val isha = parseHmToMillis(extractJsonString(timingsObject, "Isha") ?: return null, year, month, day, timeZone) ?: return null
+        val resolvedTzId = extractMetaTimezone(jsonBody)
+        val effectiveTz = if (!resolvedTzId.isNullOrBlank() && resolvedTzId.contains("/")) {
+            TimeZone.getTimeZone(resolvedTzId)
+        } else {
+            fallbackTimeZone
+        }
+
+        val fajr = parseHmToMillis(extractJsonString(timingsObject, "Fajr") ?: return null, year, month, day, effectiveTz) ?: return null
+        val sunrise = parseHmToMillis(extractJsonString(timingsObject, "Sunrise") ?: return null, year, month, day, effectiveTz) ?: return null
+        val dhuhr = parseHmToMillis(extractJsonString(timingsObject, "Dhuhr") ?: return null, year, month, day, effectiveTz) ?: return null
+        val asr = parseHmToMillis(extractJsonString(timingsObject, "Asr") ?: return null, year, month, day, effectiveTz) ?: return null
+        val maghrib = parseHmToMillis(extractJsonString(timingsObject, "Maghrib") ?: return null, year, month, day, effectiveTz) ?: return null
+        val isha = parseHmToMillis(extractJsonString(timingsObject, "Isha") ?: return null, year, month, day, effectiveTz) ?: return null
 
         // Strict chronological sanity check before trusting remote response
         if (!(fajr < sunrise && sunrise < dhuhr && dhuhr < asr && asr < maghrib && maghrib < isha)) {
             return null
         }
 
-        val midnightCal = Calendar.getInstance(timeZone).apply {
+        val midnightCal = Calendar.getInstance(effectiveTz).apply {
             set(Calendar.YEAR, year)
             set(Calendar.MONTH, month - 1)
             set(Calendar.DAY_OF_MONTH, day)
@@ -174,7 +243,7 @@ object AlAdhanPrayerApiService {
             set(Calendar.MILLISECOND, 0)
         }
         val dateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
-        return DailyPrayerSchedule(
+        val schedule = DailyPrayerSchedule(
             dateKey = dateKey,
             epochDay = midnightCal.timeInMillis / 86_400_000L,
             fajrMillis = fajr,
@@ -184,6 +253,17 @@ object AlAdhanPrayerApiService {
             maghribMillis = maghrib,
             ishaMillis = isha
         )
+        return OfficialScheduleResult(
+            schedule = schedule,
+            resolvedTimezoneId = resolvedTzId
+        )
+    }
+
+    private fun extractMetaTimezone(jsonBody: String): String? {
+        val afterMeta = jsonBody.substringAfter("\"meta\"", "")
+        if (afterMeta.isBlank()) return null
+        val tzRaw = extractJsonString(afterMeta, "timezone")?.trim() ?: return null
+        return tzRaw.replace("\\/", "/").takeIf { it.contains("/") }
     }
 
     private fun extractJsonString(jsonObjectBody: String, key: String): String? {
@@ -226,8 +306,8 @@ object AlAdhanPrayerApiService {
         method: CalculationMethod,
         madhhab: AsrMadhhab
     ): String {
-        val latRound = String.format(Locale.US, "%.2f", latitude)
-        val lonRound = String.format(Locale.US, "%.2f", longitude)
+        val latRound = String.format(Locale.US, "%.4f", latitude)
+        val lonRound = String.format(Locale.US, "%.4f", longitude)
         return "$year-$month-$day|$latRound|$lonRound|$tzId|${method.key}|${madhhab.key}"
     }
 }

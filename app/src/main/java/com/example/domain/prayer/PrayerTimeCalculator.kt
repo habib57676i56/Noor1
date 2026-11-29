@@ -52,9 +52,8 @@ object PrayerTimeCalculator {
             set(Calendar.MILLISECOND, 0)
         }
         val midnightMillis = cal.timeInMillis
-        val tzOffsetHours = timeZone.getOffset(midnightMillis + 12 * 3_600_000L) / 3_600_000.0
-
-        val jd = julianDate(year, month, day) - longitude / (15.0 * 24.0)
+        val baseJdUt = julianDate(year, month, day)
+        val jd = baseJdUt - longitude / (15.0 * 24.0)
         val horizonAltitude = SUNRISE_ALTITUDE_DEG - if (elevationMeters > 0.0) {
             0.0347 * kotlin.math.sqrt(elevationMeters)
         } else {
@@ -106,21 +105,22 @@ object PrayerTimeCalculator {
             isha /= 24.0
         }
 
-        // Convert astronomical day fractions to exact local civil milliseconds (zero whole-minute truncation),
-        // then apply official method temkin and user manual minute offsets in exact integer milliseconds.
-        val tzAdjust = tzOffsetHours - longitude / 15.0
+        // Convert astronomical Julian Date directly to exact Unix UTC epoch milliseconds.
+        // Because (jd + dayFraction) is already in Universal Time (UT), converting directly via
+        // UNIX_EPOCH_JD (2440587.5) is 100% immune to DST spring-forward/fall-back transition jumps
+        // and fractional-hour timezones (e.g. UTC+5:30, UTC+3:30), with sub-millisecond fidelity.
         val baseOff = method.defaultOffsets
         val dhuhrExtraMin = if (baseOff.dhuhr != 0) baseOff.dhuhr else 1 // +1 min zenith clearance when no custom temkin
 
-        val fajrBaseMs = civilHoursToMillis(year, month, day, timeZone, fajr * 24.0 + tzAdjust)
-        val sunriseBaseMs = civilHoursToMillis(year, month, day, timeZone, sunrise * 24.0 + tzAdjust)
-        val dhuhrBaseMs = civilHoursToMillis(year, month, day, timeZone, dhuhr * 24.0 + tzAdjust)
-        val asrBaseMs = civilHoursToMillis(year, month, day, timeZone, asr * 24.0 + tzAdjust)
-        val maghribBaseMs = civilHoursToMillis(year, month, day, timeZone, maghrib * 24.0 + tzAdjust)
+        val fajrBaseMs = julianDateToEpochMillis(jd + fajr)
+        val sunriseBaseMs = julianDateToEpochMillis(jd + sunrise)
+        val dhuhrBaseMs = julianDateToEpochMillis(jd + dhuhr)
+        val asrBaseMs = julianDateToEpochMillis(jd + asr)
+        val maghribBaseMs = julianDateToEpochMillis(jd + maghrib)
         val ishaBaseMs = if (method.ishaIntervalMinutes > 0) {
             maghribBaseMs + method.ishaIntervalMinutes * 60_000L
         } else {
-            civilHoursToMillis(year, month, day, timeZone, isha * 24.0 + tzAdjust)
+            julianDateToEpochMillis(jd + isha)
         }
 
         val dateKey = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
@@ -138,13 +138,17 @@ object PrayerTimeCalculator {
         )
     }
 
+    private fun julianDateToEpochMillis(jdUt: Double): Long =
+        kotlin.math.round((jdUt - 2440587.5) * 86_400_000.0).toLong()
+
     fun calculateForCalendar(
         calendar: Calendar,
         latitude: Double,
         longitude: Double,
         method: CalculationMethod,
         madhhab: AsrMadhhab,
-        offsets: PrayerMinuteOffsets = PrayerMinuteOffsets()
+        offsets: PrayerMinuteOffsets = PrayerMinuteOffsets(),
+        elevationMeters: Double = 0.0
     ): DailyPrayerSchedule {
         return calculateForDate(
             year = calendar.get(Calendar.YEAR),
@@ -155,7 +159,8 @@ object PrayerTimeCalculator {
             timeZone = calendar.timeZone,
             method = method,
             madhhab = madhhab,
-            offsets = offsets
+            offsets = offsets,
+            elevationMeters = elevationMeters
         )
     }
 
@@ -166,12 +171,13 @@ object PrayerTimeCalculator {
         longitude: Double,
         method: CalculationMethod,
         madhhab: AsrMadhhab,
-        offsets: PrayerMinuteOffsets = PrayerMinuteOffsets()
+        offsets: PrayerMinuteOffsets = PrayerMinuteOffsets(),
+        elevationMeters: Double = 0.0
     ): List<DailyPrayerSchedule> {
         val result = ArrayList<DailyPrayerSchedule>(days)
         val cursor = startCalendar.clone() as Calendar
         for (i in 0 until days) {
-            result.add(calculateForCalendar(cursor, latitude, longitude, method, madhhab, offsets))
+            result.add(calculateForCalendar(cursor, latitude, longitude, method, madhhab, offsets, elevationMeters))
             cursor.add(Calendar.DAY_OF_MONTH, 1)
         }
         return result
