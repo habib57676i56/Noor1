@@ -212,6 +212,7 @@ object AdhanCatalog {
             muezzinAr = "المدرسة المصرية الأصيلة",
             muezzinEn = "Classic Cairo Style",
             audioUrl = "https://www.islamcan.com/audio/adhan/azan15.mp3",
+            fallbackUrl = "https://cdn.aladhan.com/audio/adhans/a5.mp3",
             attribution = "IslamCan Authorized Islamic Audio Archive"
         ),
         AdhanVoiceOption(
@@ -284,6 +285,51 @@ object AdhanCatalog {
     fun getVerifiedOfflineFile(context: Context, voiceId: String): File? {
         val file = offlineFileFor(context, voiceId)
         return if (verifyAudioFile(file) != null) file else null
+    }
+
+    /**
+     * Finds any verified locally downloaded Adhan MP3 on disk so background prayer playback
+     * can still play an authentic offline Adhan if the phone has no network during Doze.
+     */
+    fun findAnyVerifiedOfflineFile(context: Context): File? {
+        for (voice in builtInVoices) {
+            if (voice.isSystemDefault) continue
+            val file = getVerifiedOfflineFile(context, voice.id)
+            if (file != null) return file
+        }
+        return null
+    }
+
+    /**
+     * Automatically downloads and verifies all currently configured built-in Adhan voices
+     * (default voice + any per-prayer overrides) into internal offline storage so exact-time
+     * background Adhan alarms never depend on Doze-restricted network streaming.
+     * Returns true if one or more voices were newly cached on this run.
+     */
+    fun ensureSelectedVoicesCachedOffline(
+        context: Context,
+        config: PerPrayerAdhanConfig,
+        customRecords: List<CustomAdhanRecord>
+    ): Boolean {
+        val selectedIds = linkedSetOf(config.defaultVoiceId.ifBlank { DEFAULT_VOICE_ID }).apply {
+            if (config.fajrVoiceId.isNotBlank()) add(config.fajrVoiceId)
+            if (config.dhuhrVoiceId.isNotBlank()) add(config.dhuhrVoiceId)
+            if (config.asrVoiceId.isNotBlank()) add(config.asrVoiceId)
+            if (config.maghribVoiceId.isNotBlank()) add(config.maghribVoiceId)
+            if (config.ishaVoiceId.isNotBlank()) add(config.ishaVoiceId)
+        }
+        var newlyCached = false
+        for (id in selectedIds) {
+            val resolved = resolveVoice(id, customRecords, context)
+            if (resolved.isSystemDefault || resolved.isCustomImported || resolved.isDownloadedOffline) {
+                continue
+            }
+            val result = downloadAndVerifyVoice(context, resolved) {}
+            if (result is AdhanDownloadState.VerifiedOffline) {
+                newlyCached = true
+            }
+        }
+        return newlyCached
     }
 
     fun scanOfflineDownloadStates(context: Context): Map<String, AdhanDownloadState> {

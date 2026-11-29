@@ -2231,6 +2231,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAdhanNotificationOnly(notificationOnly: Boolean) = viewModelScope.launch {
         repo.prefs.setAdhanNotificationOnly(notificationOnly)
+        NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
         val isAr = preferences.value.language == AppLanguage.ARABIC
         _statusBanner.value = if (notificationOnly) {
             if (isAr) "تم تفعيل وضع الإشعار فقط (بدون تشغيل الأذان الكامل)" else "Notification-only mode enabled"
@@ -2245,6 +2246,25 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAdhanRespectSilentMode(respect: Boolean) = viewModelScope.launch {
         repo.prefs.setAdhanRespectSilentMode(respect)
+    }
+
+    fun rescheduleAlarmsAndRefreshOfflineStatus() = viewModelScope.launch {
+        val appCtx = getApplication<Application>()
+        val latestPrefs = repo.prefs.getPreferencesOnce()
+        withContext(Dispatchers.IO) {
+            NoorAlarmScheduler.rescheduleAll(appCtx, latestPrefs)
+            val scanned = AdhanCatalog.scanOfflineDownloadStates(appCtx)
+            _adhanDownloadStates.value = scanned
+            val newlyCached = AdhanCatalog.ensureSelectedVoicesCachedOffline(
+                context = appCtx,
+                config = latestPrefs.adhanConfig,
+                customRecords = latestPrefs.customAdhanRecords
+            )
+            if (newlyCached) {
+                _adhanDownloadStates.value = AdhanCatalog.scanOfflineDownloadStates(appCtx)
+                NoorAlarmScheduler.rescheduleAll(appCtx, repo.prefs.getPreferencesOnce())
+            }
+        }
     }
 
     fun setDefaultAdhanVoice(voiceId: String) = viewModelScope.launch {
@@ -2287,11 +2307,17 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to result)
+        if (result is AdhanDownloadState.VerifiedOffline) {
+            // Immediately re-arm all prayer alarms so PendingIntents carry the verified local offline file path
+            withContext(Dispatchers.IO) {
+                NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
+            }
+        }
         _statusBanner.value = when (result) {
             is AdhanDownloadState.VerifiedOffline -> if (isAr) {
-                "تم تنزيل والتحقق من ${voice.nameAr} للعمل بدون إنترنت ✓"
+                "تم تنزيل والتحقق من ${voice.nameAr} للعمل بدون إنترنت وفي الخلفية ✓"
             } else {
-                "Downloaded & verified ${voice.nameEn} for offline playback ✓"
+                "Downloaded & verified ${voice.nameEn} for offline & background playback ✓"
             }
             is AdhanDownloadState.Failed -> if (isAr) result.messageAr else result.messageEn
             else -> null

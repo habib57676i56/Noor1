@@ -66,12 +66,8 @@ object PrayerNotificationController {
         val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
         val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-        val todaySchedule = PrayerTimeCalculator.calculateForCalendar(
-            todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-        )
-        val tomorrowSchedule = PrayerTimeCalculator.calculateForCalendar(
-            tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-        )
+        val todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+        val tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
         val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
 
         val fajrStr = L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, prefs.language, compact = true)

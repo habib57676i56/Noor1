@@ -124,6 +124,16 @@ class NoorApplication : Application() {
                 val p = prefs.getPreferencesOnce()
                 com.example.notifications.NoorAlarmScheduler.rescheduleAll(applicationContext, p)
                 NoorShortcutManager.publishShortcuts(applicationContext, p)
+                // Auto-cache currently selected Adhan voice(s) locally so background/Doze Adhan never depends on network
+                val newlyCached = com.example.audio.AdhanCatalog.ensureSelectedVoicesCachedOffline(
+                    context = applicationContext,
+                    config = p.adhanConfig,
+                    customRecords = p.customAdhanRecords
+                )
+                if (newlyCached) {
+                    val latestPrefs = prefs.getPreferencesOnce()
+                    com.example.notifications.NoorAlarmScheduler.rescheduleAll(applicationContext, latestPrefs)
+                }
             }
         }
     }

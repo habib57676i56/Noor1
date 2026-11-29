@@ -1,0 +1,126 @@
+package com.example
+
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.example.audio.AdhanCatalog
+import com.example.audio.AdhanDuplicateGuard
+import com.example.audio.AdhanPlaybackService
+import com.example.audio.PerPrayerAdhanConfig
+import com.example.data.local.prefs.UserPreferences
+import com.example.domain.model.PrayerName
+import com.example.notifications.NoorAlarmReceiver
+import com.example.notifications.NoorAlarmScheduler
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NoorBackgroundAdhanReliabilityTest {
+
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        AdhanDuplicateGuard.clearAll(context)
+    }
+
+    private fun createValidDummyMp3(file: File) {
+        file.parentFile?.mkdirs()
+        val bytes = ByteArray(24_000)
+        bytes[0] = 'I'.code.toByte()
+        bytes[1] = 'D'.code.toByte()
+        bytes[2] = '3'.code.toByte()
+        bytes[3] = 3
+        file.writeBytes(bytes)
+    }
+
+    @Test
+    fun rescheduleAll_schedulesExactAlarmClockWithSelectedVoiceAndLocalOfflinePath() {
+        val chosenVoiceId = "adhan_alafasy"
+        val offlineFile = AdhanCatalog.offlineFileFor(context, chosenVoiceId)
+        createValidDummyMp3(offlineFile)
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarm = Shadows.shadowOf(alarmManager)
+
+        val prefs = UserPreferences(
+            adhanSoundEnabled = true,
+            adhanNotificationOnly = false,
+            prePrayerAlertMinutes = 10,
+            adhanConfig = PerPrayerAdhanConfig(
+                defaultVoiceId = AdhanCatalog.DEFAULT_VOICE_ID,
+                asrVoiceId = chosenVoiceId
+            )
+        )
+
+        NoorAlarmScheduler.rescheduleAll(context, prefs)
+
+        val scheduledAlarms = shadowAlarm.scheduledAlarms
+        val asrExactIntent = scheduledAlarms
+            .mapNotNull { Shadows.shadowOf(it.operation).savedIntent }
+            .firstOrNull {
+                it.getBooleanExtra(NoorAlarmScheduler.EXTRA_IS_EXACT_PRAYER, false) &&
+                    it.getStringExtra(NoorAlarmScheduler.EXTRA_PRAYER_KEY) == PrayerName.ASR.name
+            }
+
+        assertNotNull("Exact Asr Adhan alarm must be scheduled", asrExactIntent)
+        assertEquals(chosenVoiceId, asrExactIntent?.getStringExtra(NoorAlarmScheduler.EXTRA_CUSTOM_VOICE_ID))
+        assertEquals(offlineFile.absolutePath, asrExactIntent?.getStringExtra(NoorAlarmScheduler.EXTRA_CUSTOM_LOCAL_PATH))
+
+        // Verify findAnyVerifiedOfflineFile locates the cached MP3 for Doze fallback
+        val fallbackOffline = AdhanCatalog.findAnyVerifiedOfflineFile(context)
+        assertNotNull(fallbackOffline)
+        assertTrue(fallbackOffline!!.exists())
+    }
+
+    @Test
+    fun prePrayerNotificationDoesNotBlockExactAsrAdhanServiceLaunch() {
+        val chosenVoiceId = "adhan_makkah"
+        val offlineFile = AdhanCatalog.offlineFileFor(context, chosenVoiceId)
+        createValidDummyMp3(offlineFile)
+
+        val receiver = NoorAlarmReceiver()
+        val shadowApp = Shadows.shadowOf(context as android.app.Application)
+
+        // 1. Fire 10-minute pre-prayer Asr reminder first
+        val preIntent = Intent(context, NoorAlarmReceiver::class.java).apply {
+            putExtra(NoorAlarmScheduler.EXTRA_TITLE, "تذكير قبل صلاة العصر")
+            putExtra(NoorAlarmScheduler.EXTRA_BODY, "متبقي 10 دقيقة على دخول وقت صلاة العصر")
+            putExtra(NoorAlarmScheduler.EXTRA_NOTIFICATION_ID, 2102)
+            putExtra(NoorAlarmScheduler.EXTRA_IS_EXACT_PRAYER, false)
+        }
+        receiver.onReceive(context, preIntent)
+
+        // 2. Now fire exact Asr Adhan alarm
+        val exactIntent = Intent(context, NoorAlarmReceiver::class.java).apply {
+            putExtra(NoorAlarmScheduler.EXTRA_TITLE, "حان الآن موعد صلاة العصر")
+            putExtra(NoorAlarmScheduler.EXTRA_BODY, "حيّ على الصلاة")
+            putExtra(NoorAlarmScheduler.EXTRA_NOTIFICATION_ID, 2002)
+            putExtra(NoorAlarmScheduler.EXTRA_IS_EXACT_PRAYER, true)
+            putExtra(NoorAlarmScheduler.EXTRA_PRAYER_KEY, PrayerName.ASR.name)
+            putExtra(NoorAlarmScheduler.EXTRA_CUSTOM_VOICE_ID, chosenVoiceId)
+            putExtra(NoorAlarmScheduler.EXTRA_CUSTOM_LOCAL_PATH, offlineFile.absolutePath)
+        }
+        receiver.onReceive(context, exactIntent)
+
+        // Verify AdhanPlaybackService was started with the exact user-selected voice & local file path
+        val startedService = shadowApp.nextStartedService
+        assertNotNull("AdhanPlaybackService must start at exact Asr time", startedService)
+        assertEquals(AdhanPlaybackService::class.java.name, startedService.component?.className)
+        assertEquals(AdhanPlaybackService.ACTION_PLAY_ADHAN, startedService.action)
+        assertEquals(PrayerName.ASR.name, startedService.getStringExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY))
+        assertEquals(chosenVoiceId, startedService.getStringExtra(AdhanPlaybackService.EXTRA_VOICE_ID))
+        assertEquals(offlineFile.absolutePath, startedService.getStringExtra(AdhanPlaybackService.EXTRA_CUSTOM_LOCAL_PATH))
+    }
+}

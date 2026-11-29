@@ -227,7 +227,7 @@ object NoorAlarmScheduler {
             val preReq = REQ_PRE_PRAYER_BASE + idx
 
             if (prefs.isPrayerNotificationEnabled(prayer)) {
-                val targetTime = if (todaySchedule.timeFor(prayer) > now + 5_000L) {
+                val targetTime = if (todaySchedule.timeFor(prayer) > now + 30_000L) {
                     todaySchedule.timeFor(prayer)
                 } else {
                     tomorrowSchedule.timeFor(prayer)
@@ -470,8 +470,8 @@ object NoorAlarmScheduler {
         val canUseExact = hasExactAlarmPermission(context)
 
         try {
-            if (isExactPrayer && canUseExact) {
-                // setAlarmClock is Android's highest-priority wakeup API:
+            if (isExactPrayer) {
+                // Always attempt setAlarmClock first for exact prayer Adhan alarms:
                 // 1) Wakes device out of Deep Doze at the exact second even with screen locked
                 // 2) Automatically grants background Foreground Service launch exemption on Android 12–16
                 val showIntent = Intent(context, MainActivity::class.java).apply {
@@ -493,8 +493,15 @@ object NoorAlarmScheduler {
             }
         } catch (_: SecurityException) {
             try {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                if (canUseExact) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
             } catch (_: Exception) {
+                runCatching {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
+                }
             }
         }
     }

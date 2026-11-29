@@ -18,24 +18,30 @@ import com.example.R
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.PrayerName
+import com.example.notifications.NoorNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
  * Foreground Media Playback Service for reliable prayer-time Adhan playback
  * even when the app is closed, the phone screen is off/locked, or Do Not Disturb is active.
  * Holds a timed PARTIAL_WAKE_LOCK across preference load and MediaPlayer playback,
- * routes audio on AudioAttributes.USAGE_ALARM (DND bypass), and exposes a 1-tap Stop action.
+ * routes audio on AudioAttributes.USAGE_ALARM (DND bypass), guarantees offline fallback,
+ * and exposes a 1-tap Stop action.
  */
 class AdhanPlaybackService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var adhanPlayer: AdhanAudioPlayer
     private var wakeLock: PowerManager.WakeLock? = null
+    private var safetyStopJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -69,11 +75,38 @@ class AdhanPlaybackService : Service() {
         }
     }
 
+    private fun armSafetyAutoStop() {
+        safetyStopJob?.cancel()
+        safetyStopJob = scope.launch {
+            delay(MAX_PLAYBACK_SAFETY_MS)
+            finishAndStop()
+        }
+    }
+
     private fun finishAndStop() {
+        safetyStopJob?.cancel()
+        safetyStopJob = null
         adhanPlayer.stop()
         releasePlaybackWakeLock()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
+    }
+
+    private fun promoteToForegroundSafely(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,44 +126,65 @@ class AdhanPlaybackService : Service() {
 
                 ensureChannel()
                 val notification = buildNotification(title, body)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                val inForeground = promoteToForegroundSafely(notification)
+                if (!inForeground) {
+                    // If an OEM ROM rejected startForeground(), still post a loud alarm banner while playing directly
+                    NoorNotificationHelper.showNotification(
+                        context = applicationContext,
+                        notificationId = NOTIFICATION_ID,
+                        channelId = NoorNotificationHelper.CHANNEL_PRAYER,
+                        title = title,
+                        body = body,
+                        silentBecauseAdhanPlays = false
                     )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
                 }
 
                 scope.launch {
+                    val prayer = runCatching { PrayerName.valueOf(prayerKey) }.getOrDefault(PrayerName.FAJR)
                     try {
-                        val prefs = UserPreferencesRepository(applicationContext).getPreferencesOnce()
-                        val prayer = runCatching { PrayerName.valueOf(prayerKey) }.getOrDefault(PrayerName.FAJR)
+                        val prefs = withContext(Dispatchers.IO) {
+                            UserPreferencesRepository(applicationContext).getPreferencesOnce()
+                        }
                         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         val isSilentOrVibrate = audioManager != null &&
                             audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
 
-                        // By default adhanRespectSilentMode is FALSE so Adhan plays even in Silent / Vibrate / DND.
-                        // Respect mute ONLY when the user explicitly opted into adhanRespectSilentMode or notification-only mode.
-                        val canPlayAudio = (isTestAlarm || (prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly)) &&
-                            (isTestAlarm || !(prefs.adhanRespectSilentMode && isSilentOrVibrate)) &&
-                            AdhanDuplicateGuard.shouldAllowPlayback(applicationContext, prayer, isTestAlarm = isTestAlarm)
-
-                        if (!canPlayAudio) {
+                        val allowedByDedup = AdhanDuplicateGuard.shouldAllowPlayback(
+                            applicationContext,
+                            prayer,
+                            isTestAlarm = isTestAlarm
+                        )
+                        if (!allowedByDedup) {
                             finishAndStop()
                             return@launch
                         }
 
-                        if (!isTestAlarm) {
-                            AdhanDuplicateGuard.markPlayed(applicationContext, prayer)
+                        // By default adhanRespectSilentMode is FALSE so Adhan plays even in Silent / Vibrate / DND.
+                        // Respect mute ONLY when the user explicitly opted into adhanRespectSilentMode or notification-only mode.
+                        val audioEnabled = isTestAlarm || (prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly)
+                        val mutedByPreference = !isTestAlarm && prefs.adhanRespectSilentMode && isSilentOrVibrate
+
+                        if (!audioEnabled || mutedByPreference) {
+                            // User chose notification-only or silent mode: post a standard prayer alert before stopping service
+                            NoorNotificationHelper.showNotification(
+                                context = applicationContext,
+                                notificationId = 2000 + prayer.ordinal,
+                                channelId = NoorNotificationHelper.CHANNEL_PRAYER,
+                                title = title,
+                                body = body,
+                                silentBecauseAdhanPlays = mutedByPreference
+                            )
+                            finishAndStop()
+                            return@launch
                         }
 
                         // Resolve the user's chosen voice (live preference first, falling back to Intent extra)
                         val resolvedVoiceId = prefs.adhanConfig.voiceIdForPrayer(prayer)
                             .ifBlank { intentVoiceId }
                             .ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
-                        var voice = AdhanCatalog.resolveVoice(resolvedVoiceId, prefs.customAdhanRecords, applicationContext)
+                        var voice = withContext(Dispatchers.IO) {
+                            AdhanCatalog.resolveVoice(resolvedVoiceId, prefs.customAdhanRecords, applicationContext)
+                        }
 
                         // Guarantee custom imported/cached local file path attached at schedule time is preserved
                         if (voice.localFilePath.isNullOrBlank() &&
@@ -143,6 +197,10 @@ class AdhanPlaybackService : Service() {
                             )
                         }
 
+                        val anyOfflineAdhanPath = withContext(Dispatchers.IO) {
+                            AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
+                        }
+
                         val offlineTag = if (voice.isDownloadedOffline) {
                             if (prefs.language == AppLanguage.ARABIC) " (محلي)" else " (Offline)"
                         } else ""
@@ -151,18 +209,48 @@ class AdhanPlaybackService : Service() {
                         } else {
                             "${voice.nameEn}$offlineTag${if (body.isNotBlank()) " · $body" else ""}"
                         }
-                        val updatedNotif = buildNotification(title, subText)
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(NOTIFICATION_ID, updatedNotif)
+                        runCatching {
+                            val updatedNotif = buildNotification(title, subText)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(NOTIFICATION_ID, updatedNotif)
+                        }
+
+                        if (!isTestAlarm) {
+                            AdhanDuplicateGuard.markPlayed(applicationContext, prayer)
+                        }
+                        armSafetyAutoStop()
 
                         adhanPlayer.playVoice(
                             voice = voice,
                             isAlarmPlayback = true,
                             volume = prefs.adhanVolume,
+                            fallbackOfflinePath = anyOfflineAdhanPath,
                             onCompleted = { finishAndStop() }
                         )
                     } catch (_: Exception) {
-                        finishAndStop()
+                        // Never silently die when DataStore or notification update fails — still play the scheduled voice!
+                        val fallbackVoiceId = intentVoiceId.ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
+                        var fallbackVoice = AdhanCatalog.resolveVoice(fallbackVoiceId, emptyList(), applicationContext)
+                        if (fallbackVoice.localFilePath.isNullOrBlank() &&
+                            intentLocalPath.isNotBlank() &&
+                            File(intentLocalPath).let { it.exists() && it.length() > 0L }
+                        ) {
+                            fallbackVoice = fallbackVoice.copy(
+                                localFilePath = intentLocalPath,
+                                isDownloadedOffline = true
+                            )
+                        }
+                        val anyOfflinePath = runCatching {
+                            AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
+                        }.getOrNull()
+                        armSafetyAutoStop()
+                        adhanPlayer.playVoice(
+                            voice = fallbackVoice,
+                            isAlarmPlayback = true,
+                            volume = 1.0f,
+                            fallbackOfflinePath = anyOfflinePath,
+                            onCompleted = { finishAndStop() }
+                        )
                     }
                 }
             }
@@ -175,40 +263,51 @@ class AdhanPlaybackService : Service() {
 
                 ensureChannel()
                 val notification = buildNotification(title, body)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
+                promoteToForegroundSafely(notification)
 
                 scope.launch {
                     try {
-                        val prefs = UserPreferencesRepository(applicationContext).getPreferencesOnce()
+                        val prefs = withContext(Dispatchers.IO) {
+                            UserPreferencesRepository(applicationContext).getPreferencesOnce()
+                        }
                         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         val isSilentOrVibrate = audioManager != null &&
                             audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
 
                         val canPlayAudio = isTestAlarm || !(prefs.adhanRespectSilentMode && isSilentOrVibrate)
                         if (!canPlayAudio || voiceId == AdhanCatalog.SYSTEM_DEFAULT_ID) {
+                            NoorNotificationHelper.showNotification(
+                                context = applicationContext,
+                                notificationId = 2290,
+                                channelId = NoorNotificationHelper.CHANNEL_REMINDER,
+                                title = title,
+                                body = body,
+                                silentBecauseAdhanPlays = false
+                            )
                             finishAndStop()
                             return@launch
                         }
 
-                        val voice = AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, applicationContext)
+                        val voice = withContext(Dispatchers.IO) {
+                            AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, applicationContext)
+                        }
+                        val anyOfflineAdhanPath = withContext(Dispatchers.IO) {
+                            AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
+                        }
                         val soundLabel = if (prefs.language == AppLanguage.ARABIC) voice.nameAr else voice.nameEn
                         val subText = if (body.isNotBlank()) "$soundLabel · $body" else soundLabel
-                        val updatedNotif = buildNotification(title, subText)
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(NOTIFICATION_ID, updatedNotif)
+                        runCatching {
+                            val updatedNotif = buildNotification(title, subText)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(NOTIFICATION_ID, updatedNotif)
+                        }
 
+                        armSafetyAutoStop()
                         adhanPlayer.playVoice(
                             voice = voice,
                             isAlarmPlayback = true,
                             volume = prefs.adhanVolume,
+                            fallbackOfflinePath = anyOfflineAdhanPath,
                             onCompleted = { finishAndStop() }
                         )
                     } catch (_: Exception) {
@@ -221,6 +320,7 @@ class AdhanPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        safetyStopJob?.cancel()
         adhanPlayer.stop()
         releasePlaybackWakeLock()
         scope.cancel()
@@ -287,6 +387,7 @@ class AdhanPlaybackService : Service() {
         const val CHANNEL_ID = "noor_adhan_playback"
         const val NOTIFICATION_ID = 4205
         private const val MAX_WAKE_LOCK_MS = 5L * 60L * 1000L
+        private const val MAX_PLAYBACK_SAFETY_MS = 4L * 60L * 1000L
         const val ACTION_PLAY_ADHAN = "com.example.audio.ACTION_PLAY_ADHAN"
         const val ACTION_PLAY_REMINDER_SOUND = "com.example.audio.ACTION_PLAY_REMINDER_SOUND"
         const val ACTION_STOP_ADHAN = "com.example.audio.ACTION_STOP_ADHAN"

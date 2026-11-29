@@ -71,6 +71,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AdhanCatalog
 import com.example.audio.AdhanDownloadState
@@ -109,9 +112,23 @@ fun AdhanSettingsScreen(
     val downloadStates by viewModel.adhanDownloadStates.collectAsStateWithLifecycle()
 
     var assigningPrayer by remember { mutableStateOf<PrayerName?>(null) }
+    var exactAlarmOk by remember { mutableStateOf(NoorAlarmScheduler.hasExactAlarmPermission(context)) }
+    var batteryExemptOk by remember { mutableStateOf(NoorAlarmScheduler.isIgnoringBatteryOptimizations(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(Unit) {
-        onDispose { viewModel.stopAdhanPreview() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                exactAlarmOk = NoorAlarmScheduler.hasExactAlarmPermission(context)
+                batteryExemptOk = NoorAlarmScheduler.isIgnoringBatteryOptimizations(context)
+                viewModel.rescheduleAlarmsAndRefreshOfflineStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.stopAdhanPreview()
+        }
     }
 
     val importAudioLauncher = rememberLauncherForActivityResult(
@@ -129,6 +146,13 @@ fun AdhanSettingsScreen(
     val allVoices = remember(prefs.customAdhanRecords, downloadStates) {
         AdhanCatalog.allVoices(prefs.customAdhanRecords, context)
     }
+    val activeDefaultVoice = remember(prefs.adhanConfig.defaultVoiceId, prefs.customAdhanRecords, downloadStates) {
+        AdhanCatalog.resolveVoice(prefs.adhanConfig.defaultVoiceId, prefs.customAdhanRecords, context)
+    }
+    val activeVoiceOfflineReady = activeDefaultVoice.isSystemDefault ||
+        activeDefaultVoice.isCustomImported ||
+        activeDefaultVoice.isDownloadedOffline ||
+        downloadStates[activeDefaultVoice.id] is AdhanDownloadState.VerifiedOffline
 
     LazyColumn(
         modifier = Modifier
@@ -147,6 +171,93 @@ fun AdhanSettingsScreen(
                 ),
                 onBack = onBack
             )
+        }
+
+        // Live Background Adhan Readiness Status Banner (Exact Alarms + Offline Voice + Battery Exemption)
+        item {
+            val allReady = exactAlarmOk && batteryExemptOk && activeVoiceOfflineReady && prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("adhan_background_readiness_card"),
+                strong = !allReady,
+                goldBorder = !allReady
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (allReady) Icons.Rounded.CheckCircle else Icons.Rounded.BatteryAlert,
+                        contentDescription = null,
+                        tint = if (allReady) SemanticSuccess else noorColors.goldAccent
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (allReady) {
+                            L10n.pick(lang, "الأذان في الخلفية جاهز 100% ✓", "Background Adhan Ready 100% ✓")
+                        } else {
+                            L10n.pick(lang, "فحص جاهزية الأذان في الخلفية", "Background Adhan Readiness Check")
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (allReady) SemanticSuccess else noorColors.goldAccent
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "• الصوت المعيّن: ${activeDefaultVoice.nameAr} — ${if (activeVoiceOfflineReady) "محفوظ محلياً بدون إنترنت ✓" else "جارٍ الحفظ المحلي التلقائي..."}\n" +
+                            "• المنبهات الدقيقة للأذان: ${if (exactAlarmOk) "مفعّل ✓" else "يرجى التفعيل ⚠️"}\n" +
+                            "• استثناء البطارية للخلفية: ${if (batteryExemptOk) "مفعّل ✓" else "مُوصى به لأجهزة سامسونج وأندرويد ⚠️"}",
+                        "• Selected Voice: ${activeDefaultVoice.nameEn} — ${if (activeVoiceOfflineReady) "Cached Offline ✓" else "Auto-caching locally..."}\n" +
+                            "• Exact Prayer Alarms: ${if (exactAlarmOk) "Active ✓" else "Action Needed ⚠️"}\n" +
+                            "• Background Battery Exemption: ${if (batteryExemptOk) "Active ✓" else "Recommended for Samsung/Android ⚠️"}"
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!exactAlarmOk || !batteryExemptOk) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!exactAlarmOk) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        } else {
+                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                        }
+                                        context.startActivity(intent)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(L10n.pick(lang, "تفعيل المنبه الدقيق", "Enable Exact Alarm"), maxLines = 1)
+                            }
+                        }
+                        if (!batteryExemptOk) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                        context.startActivity(intent)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text(L10n.pick(lang, "استثناء البطارية", "Unrestrict Battery"), maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Master Controls, Volume, Mode & Live / Background Test
@@ -583,8 +694,6 @@ fun AdhanSettingsScreen(
 
         // Background Reliability & Battery Optimization Notice
         item {
-            val exactAlarmOk = NoorAlarmScheduler.hasExactAlarmPermission(context)
-            val batteryExemptOk = NoorAlarmScheduler.isIgnoringBatteryOptimizations(context)
             LiquidGlassCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 goldBorder = !exactAlarmOk || !batteryExemptOk

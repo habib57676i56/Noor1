@@ -12,9 +12,11 @@ import com.example.audio.AdhanPlaybackService
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.domain.model.PrayerName
 import com.example.widgets.PrayerTimesWidgetProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class NoorAlarmReceiver : BroadcastReceiver() {
@@ -33,12 +35,12 @@ class NoorAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // Acquire a short CPU WakeLock immediately so locked/Doze phones never suspend before AdhanPlaybackService starts
+        // Acquire a CPU WakeLock immediately so locked/Doze phones never suspend before AdhanPlaybackService starts
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val receiverWakeLock = runCatching {
             pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NOOR:AdhanAlarmReceiver")?.apply {
                 setReferenceCounted(false)
-                acquire(30_000L)
+                acquire(45_000L)
             }
         }.getOrNull()
 
@@ -88,16 +90,21 @@ class NoorAlarmReceiver : BroadcastReceiver() {
             )
         }
 
-        // Show prayer/reminder banner; mark silent when AdhanPlaybackService is playing custom audio
-        // so the system notification ding never collides with or steals audio focus from the Adhan!
-        if (allowPlayback) {
+        // Show prayer/reminder banner immediately when:
+        // 1) It's a pre-prayer alert or standard reminder without FGS audio, OR
+        // 2) An OEM ROM blocked background startForegroundService (!fgsStarted) — post audible alarm alert!
+        // When AdhanPlaybackService IS running (fgsStarted == true), the service itself owns the live
+        // high-priority ongoing Prayer Adhan notification with Stop button (and posts a standard banner
+        // automatically if the user chose Notification-Only mode).
+        val serviceOwnsNotification = (willPlayAdhanAudio || willPlayReminderAudio) && fgsStarted
+        if (allowPlayback && !serviceOwnsNotification) {
             NoorNotificationHelper.showNotification(
                 context = context,
                 notificationId = id,
                 channelId = channel,
                 title = title,
                 body = body,
-                silentBecauseAdhanPlays = (willPlayAdhanAudio || willPlayReminderAudio) && fgsStarted
+                silentBecauseAdhanPlays = false
             )
         }
 
@@ -106,7 +113,9 @@ class NoorAlarmReceiver : BroadcastReceiver() {
             try {
                 val prefs = UserPreferencesRepository(context).getPreferencesOnce()
 
-                // Fallback audio playback if an OEM ROM blocked background startForegroundService
+                // Fallback audio playback if an OEM ROM blocked background startForegroundService.
+                // Crucial: wait until MediaPlayer actually prepares & starts on the Main Looper
+                // BEFORE releasing receiverWakeLock and calling pendingResult.finish()!
                 if (willPlayAdhanAudio && prayer != null && !fgsStarted) {
                     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                     val isSilentOrVibrate = audioManager != null &&
@@ -129,12 +138,23 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                         ) {
                             voice = voice.copy(localFilePath = customLocalPath, isDownloadedOffline = true)
                         }
+                        val fallbackOfflinePath = AdhanCatalog.findAnyVerifiedOfflineFile(context)?.absolutePath
                         val appPlayer = (context.applicationContext as? NoorApplication)?.adhanAudioPlayer
-                        appPlayer?.playVoice(
-                            voice = voice,
-                            isAlarmPlayback = true,
-                            volume = prefs.adhanVolume
-                        )
+                        if (appPlayer != null) {
+                            val startedSignal = CompletableDeferred<Boolean>()
+                            appPlayer.playVoice(
+                                voice = voice,
+                                isAlarmPlayback = true,
+                                volume = prefs.adhanVolume,
+                                fallbackOfflinePath = fallbackOfflinePath,
+                                onStarted = { startedSignal.complete(true) },
+                                onCompleted = { startedSignal.complete(false) }
+                            )
+                            // Keep receiver alive while MediaPlayer prepares and kicks off playback
+                            withTimeoutOrNull(7_000L) {
+                                startedSignal.await()
+                            }
+                        }
                     }
                 }
 
