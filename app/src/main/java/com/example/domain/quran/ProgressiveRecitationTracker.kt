@@ -80,6 +80,9 @@ class ProgressiveRecitationTracker {
 
     private var lastTokens: List<String> = emptyList()
     private var consumedTokenCount: Int = 0
+    private var tokenMatchedExpectedIdx: MutableList<Int> = mutableListOf()
+    private var lockedCommittedTokens: List<String> = emptyList()
+    private var lastFinalizedSegmentTokens: List<String> = emptyList()
 
     fun getState(): ProgressiveRecitationState {
         val currentTarget = expectedWords.getOrNull(revealedCount) ?: expectedWords.lastOrNull()
@@ -156,6 +159,9 @@ class ProgressiveRecitationTracker {
         lastMatchedWord = ""
         lastTokens = emptyList()
         consumedTokenCount = 0
+        tokenMatchedExpectedIdx.clear()
+        lockedCommittedTokens = emptyList()
+        lastFinalizedSegmentTokens = emptyList()
         return getState()
     }
 
@@ -167,6 +173,9 @@ class ProgressiveRecitationTracker {
             lastMistakeSpoken = ""
             lastMistakeAyah = ayahNumber
             consumedTokenCount = lastTokens.size
+            while (tokenMatchedExpectedIdx.size < consumedTokenCount) {
+                tokenMatchedExpectedIdx.add(-1)
+            }
         }
         return getState()
     }
@@ -180,6 +189,9 @@ class ProgressiveRecitationTracker {
         lastMatchedWord = ""
         lastTokens = emptyList()
         consumedTokenCount = 0
+        tokenMatchedExpectedIdx.clear()
+        lockedCommittedTokens = emptyList()
+        lastFinalizedSegmentTokens = emptyList()
         return getState()
     }
 
@@ -198,11 +210,150 @@ class ProgressiveRecitationTracker {
     }
 
     /**
+     * Evaluates ranked live STT hypotheses (up to 5 candidates from SpeechRecognizer) against
+     * the unrevealed frontier so matching words write IMMEDIATELY with zero lag and minimal STT typos.
+     *
+     * Picks whichever hypothesis best aligns with the expected Quranic words at `expectedWords[revealedCount]`,
+     * while preserving strict mistake detection when the user genuinely recites a wrong word.
+     */
+    fun processLiveRecognition(
+        committedTranscript: String,
+        activeHypotheses: List<String>,
+        isFinalResult: Boolean
+    ): ProgressiveRecitationState {
+        if (expectedWords.isEmpty()) return getState()
+        if (committedTranscript.isBlank() && lockedCommittedTokens.isNotEmpty()) {
+            lockedCommittedTokens = emptyList()
+            lastFinalizedSegmentTokens = emptyList()
+        }
+
+        val cleanedCandidates = activeHypotheses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanedCandidates.isEmpty()) {
+            return if (committedTranscript.isNotBlank()) {
+                processTranscript(committedTranscript, isPartialStreaming = !isFinalResult)
+            } else {
+                getState()
+            }
+        }
+
+        val prefixStr = if (lockedCommittedTokens.isNotEmpty()) {
+            lockedCommittedTokens.joinToString(" ")
+        } else {
+            committedTranscript.trim()
+        }
+
+        val candidatePairs = cleanedCandidates.map { hyp ->
+            val full = if (prefixStr.isBlank()) hyp else "$prefixStr $hyp"
+            hyp to full
+        }
+
+        val chosenPair = if (candidatePairs.size == 1) {
+            candidatePairs.first()
+        } else {
+            val bestFull = selectBestHypothesis(candidatePairs.map { it.second }, isPartialStreaming = !isFinalResult)
+            candidatePairs.firstOrNull { it.second == bestFull } ?: candidatePairs.first()
+        }
+
+        val resultState = processTranscript(chosenPair.second, isPartialStreaming = !isFinalResult)
+
+        if (isFinalResult) {
+            val hypTokens = QuranArabicPhoneticNormalizer.tokenize(chosenPair.first)
+            if (hypTokens.isNotEmpty()) {
+                val isSupersetOfPrevious = lastFinalizedSegmentTokens.isNotEmpty() &&
+                    hypTokens.size >= lastFinalizedSegmentTokens.size &&
+                    hypTokens.subList(0, lastFinalizedSegmentTokens.size) == lastFinalizedSegmentTokens
+                if (isSupersetOfPrevious && lockedCommittedTokens.size >= lastFinalizedSegmentTokens.size) {
+                    lockedCommittedTokens = lockedCommittedTokens.dropLast(lastFinalizedSegmentTokens.size) + hypTokens
+                } else if (hypTokens != lastFinalizedSegmentTokens) {
+                    lockedCommittedTokens = lockedCommittedTokens + hypTokens
+                }
+                lastFinalizedSegmentTokens = hypTokens
+            }
+        }
+
+        return resultState
+    }
+
+    private fun computeCommonPrefix(newTokens: List<String>): Int {
+        var commonPrefix = 0
+        val limit = minOf(lastTokens.size, newTokens.size, consumedTokenCount)
+        while (commonPrefix < limit) {
+            val prevTok = lastTokens[commonPrefix]
+            val currTok = newTokens[commonPrefix]
+            val matchedExpIdx = tokenMatchedExpectedIdx.getOrNull(commonPrefix) ?: -1
+            val stillMatchesSameExpected = matchedExpIdx in expectedWords.indices &&
+                wordsMatch(currTok, expectedWords[matchedExpIdx].normalizedToken)
+            if (prevTok == currTok || stillMatchesSameExpected || wordsMatch(currTok, prevTok)) {
+                commonPrefix += 1
+            } else {
+                break
+            }
+        }
+        return commonPrefix
+    }
+
+    private fun selectBestHypothesis(
+        candidates: List<String>,
+        isPartialStreaming: Boolean
+    ): String {
+        var bestCandidate = candidates.first()
+        var bestAdvance = Int.MIN_VALUE
+        var bestMistakes = Int.MAX_VALUE
+
+        for (candidate in candidates) {
+            val tokens = QuranArabicPhoneticNormalizer.tokenize(candidate)
+            val commonPrefix = computeCommonPrefix(tokens)
+
+            var simRevealed = revealedCount
+            var simMistakes = 0
+            var idx = commonPrefix
+            while (idx < tokens.size && simRevealed < expectedWords.size) {
+                val spoken = tokens[idx]
+                val target = expectedWords[simRevealed]
+                when {
+                    wordsMatch(spoken, target.normalizedToken) -> {
+                        simRevealed += 1
+                        idx += 1
+                    }
+                    idx + 1 < tokens.size && wordsMatch(spoken + tokens[idx + 1], target.normalizedToken) -> {
+                        simRevealed += 1
+                        idx += 2
+                    }
+                    simRevealed + 1 < expectedWords.size &&
+                        wordsMatch(spoken, target.normalizedToken + expectedWords[simRevealed + 1].normalizedToken) -> {
+                        simRevealed += 2
+                        idx += 1
+                    }
+                    isPartialStreaming && idx == tokens.lastIndex -> {
+                        break
+                    }
+                    simRevealed > 0 && wordsMatch(spoken, expectedWords[simRevealed - 1].normalizedToken) -> {
+                        idx += 1
+                    }
+                    else -> {
+                        simMistakes += 1
+                        idx += 1
+                    }
+                }
+            }
+
+            val advance = simRevealed - revealedCount
+            if (advance > bestAdvance || (advance == bestAdvance && simMistakes < bestMistakes)) {
+                bestAdvance = advance
+                bestMistakes = simMistakes
+                bestCandidate = candidate
+            }
+        }
+        return bestCandidate
+    }
+
+    /**
      * Evaluates an incoming Arabic speech transcript against the unrevealed cursor frontier.
      *
      * @param fullTranscript accumulated transcript from STT or manual dictation.
      * @param isPartialStreaming true while Android SpeechRecognizer is still emitting partial hypotheses
-     *        mid-utterance; prevents premature mistake beeps on an incomplete final syllable prefix.
+     *        mid-utterance; reveals matching words immediately while preventing premature mistake beeps
+     *        on an unstable/incomplete trailing spoken word.
      */
     fun processTranscript(
         fullTranscript: String,
@@ -213,19 +364,26 @@ class ProgressiveRecitationTracker {
         if (newTokens.isEmpty()) {
             lastTokens = emptyList()
             consumedTokenCount = 0
+            tokenMatchedExpectedIdx.clear()
             return getState()
         }
 
         // Compute how far the already-consumed prefix still agrees with newTokens
-        var commonPrefix = 0
-        val limit = minOf(lastTokens.size, newTokens.size, consumedTokenCount)
-        while (commonPrefix < limit && lastTokens[commonPrefix] == newTokens[commonPrefix]) {
-            commonPrefix += 1
+        // (tolerating harmless STT revisions of already-matched words like "الحمد الله" -> "الحمد لله")
+        val commonPrefix = computeCommonPrefix(newTokens)
+        if (tokenMatchedExpectedIdx.size > commonPrefix) {
+            tokenMatchedExpectedIdx = tokenMatchedExpectedIdx.subList(0, commonPrefix).toMutableList()
+        }
+        while (tokenMatchedExpectedIdx.size < commonPrefix) {
+            tokenMatchedExpectedIdx.add(-1)
         }
         var idx = commonPrefix
 
         while (idx < newTokens.size) {
             if (revealedCount >= expectedWords.size) {
+                while (tokenMatchedExpectedIdx.size < newTokens.size) {
+                    tokenMatchedExpectedIdx.add(-1)
+                }
                 idx = newTokens.size
                 break
             }
@@ -233,9 +391,10 @@ class ProgressiveRecitationTracker {
             val spoken = newTokens[idx]
             val target = expectedWords[revealedCount]
 
-            // 1) Direct 1-to-1 phonetic/Uthmani word match
+            // 1) Direct 1-to-1 phonetic/Uthmani word match -> REVEAL IMMEDIATELY
             if (wordsMatch(spoken, target.normalizedToken)) {
                 lastMatchedWord = target.displayUthmani
+                tokenMatchedExpectedIdx.add(revealedCount)
                 revealedCount += 1
                 isMistakeActive = false
                 lastMistakeSpoken = ""
@@ -243,11 +402,13 @@ class ProgressiveRecitationTracker {
                 continue
             }
 
-            // 2) Two spoken STT tokens merged into one Uthmani compound word (e.g. "يا أيها" -> "يأيها")
+            // 2) Two spoken STT tokens merged into one Uthmani compound word (e.g. "يا أيها" -> "يأيها", "و الله" -> "والله")
             if (idx + 1 < newTokens.size) {
                 val combinedSpoken = spoken + newTokens[idx + 1]
                 if (wordsMatch(combinedSpoken, target.normalizedToken)) {
                     lastMatchedWord = target.displayUthmani
+                    tokenMatchedExpectedIdx.add(revealedCount)
+                    tokenMatchedExpectedIdx.add(revealedCount)
                     revealedCount += 1
                     isMistakeActive = false
                     lastMistakeSpoken = ""
@@ -256,12 +417,13 @@ class ProgressiveRecitationTracker {
                 }
             }
 
-            // 3) One spoken STT token covering two consecutive short Uthmani tokens (e.g. "ما لكم" vs "مالكم")
+            // 3) One spoken STT token covering two consecutive short Uthmani tokens (e.g. "الحمدلله" -> "الحمد لله", "مالكم" -> "ما لكم")
             if (revealedCount + 1 < expectedWords.size) {
                 val nextTarget = expectedWords[revealedCount + 1]
                 val combinedExpected = target.normalizedToken + nextTarget.normalizedToken
                 if (wordsMatch(spoken, combinedExpected)) {
                     lastMatchedWord = "${target.displayUthmani} ${nextTarget.displayUthmani}"
+                    tokenMatchedExpectedIdx.add(revealedCount)
                     revealedCount += 2
                     isMistakeActive = false
                     lastMistakeSpoken = ""
@@ -270,15 +432,16 @@ class ProgressiveRecitationTracker {
                 }
             }
 
-            // 4) If still actively speaking partial tail and spoken is a valid prefix of target word, wait cleanly
+            // 4) During live partial streaming, the trailing word is still being spoken or revised by Android STT.
+            //    Wait cleanly without consuming or firing a false mistake beep until the next word arrives or segment finalizes.
             val isTrailingToken = idx == newTokens.lastIndex
-            if (isPartialStreaming && isTrailingToken && isLikelyPartialPrefix(spoken, target.normalizedToken)) {
-                // Leave unconsumed until the recognizer finishes the word
+            if (isPartialStreaming && isTrailingToken) {
                 break
             }
 
             // 5) Gracefully absorb an accidental immediate repetition of the just-revealed word without advancing or beeping
             if (revealedCount > 0 && wordsMatch(spoken, expectedWords[revealedCount - 1].normalizedToken)) {
+                tokenMatchedExpectedIdx.add(revealedCount - 1)
                 idx += 1
                 continue
             }
@@ -289,6 +452,7 @@ class ProgressiveRecitationTracker {
             mistakeEventId += 1
             lastMistakeSpoken = spoken
             lastMistakeAyah = target.ayahNumber
+            tokenMatchedExpectedIdx.add(-1)
             idx += 1
         }
 
@@ -301,6 +465,14 @@ class ProgressiveRecitationTracker {
         if (spokenNorm == expectedNorm) return true
         if (spokenNorm.isBlank() || expectedNorm.isBlank()) return false
 
+        // High-frequency Quranic STT equivalences (e.g., "الحمد الله" for "الحمد لله", "ملك" for "مالك")
+        if ((spokenNorm == "الله" && expectedNorm == "لله") ||
+            (spokenNorm == "ملك" && expectedNorm == "مالك") ||
+            (spokenNorm == "مالك" && expectedNorm == "ملك")
+        ) {
+            return true
+        }
+
         val sim = QuranRecitationAssessmentEngine.wordSimilarity(spokenNorm, expectedNorm)
         val threshold = when {
             expectedNorm.length <= 2 -> 0.99f
@@ -308,6 +480,18 @@ class ProgressiveRecitationTracker {
             else -> 0.76f
         }
         if (sim >= threshold) return true
+
+        // Quranic phonetic consonant closeness (e.g. ص/س in الصراط, ض/ظ in الضالين, ذ/ز, ث/س, ت/ط)
+        // Guarded by raw similarity >= 0.65 so genuinely wrong words like الكافرين vs العالمين are NEVER accepted!
+        if (expectedNorm.length >= 4 && spokenNorm.length >= 4 && sim >= 0.65f) {
+            val spokenSkel = phoneticSkeleton(spokenNorm)
+            val expectedSkel = phoneticSkeleton(expectedNorm)
+            if (spokenSkel == expectedSkel ||
+                QuranRecitationAssessmentEngine.wordSimilarity(spokenSkel, expectedSkel) >= 0.90f
+            ) {
+                return true
+            }
+        }
 
         // Optional leading vocative/conjunction Uthmani Alif flexibility (e.g., يا vs يأ, ال vs ل)
         val trimmedExpected = expectedNorm.removePrefix("و").removePrefix("ف")
@@ -322,8 +506,19 @@ class ProgressiveRecitationTracker {
         return false
     }
 
-    private fun isLikelyPartialPrefix(spokenPartial: String, expectedNorm: String): Boolean {
-        if (spokenPartial.length < 2 || spokenPartial.length >= expectedNorm.length) return false
-        return expectedNorm.startsWith(spokenPartial)
+    private fun phoneticSkeleton(word: String): String {
+        val sb = StringBuilder(word.length)
+        for (ch in word) {
+            sb.append(
+                when (ch) {
+                    'ص', 'ث' -> 'س'
+                    'ظ' -> 'ض'
+                    'ذ', 'ز' -> 'د'
+                    'ط' -> 'ت'
+                    else -> ch
+                }
+            )
+        }
+        return sb.toString()
     }
 }

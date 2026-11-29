@@ -26,24 +26,46 @@ object QuranArabicPhoneticNormalizer {
     private val nonArabicLettersRegex = Regex("[^\\u0621-\\u064A\\s]")
     private val whitespaceRegex = Regex("\\s+")
 
-    // Normalize high-frequency words where standard spoken/ASR Arabic omits the written alif
+    // Normalize high-frequency words where standard spoken/ASR Arabic differs from Uthmani orthography
     private val uthmaniReplacements = listOf(
         "الرحمان" to "الرحمن",
         "رحمان" to "رحمن",
+        "باسم" to "بسم",
+        "السراط" to "الصراط",
+        "سراط" to "صراط",
         "ذالك" to "ذلك",
+        "ذالكم" to "ذلكم",
         "هاذا" to "هذا",
         "هاذه" to "هذه",
         "هاولاء" to "هولاء",
+        "هاولا" to "هولاء",
+        "هولا" to "هولاء",
         "الاه" to "اله",
         "الاهكم" to "الهكم",
+        "الاهنا" to "الهنا",
+        "الاهك" to "الهك",
+        "الاهه" to "الهه",
+        "الاهين" to "الهين",
         "لاكن" to "لكن",
-        "اوليك" to "اولئك",
-        "اولائك" to "اولئك",
+        "اولايك" to "اوليك",
+        "اولائك" to "اوليك",
+        "اولئك" to "اوليك",
         "السموات" to "السماوات",
         "سموات" to "سماوات",
+        "سموت" to "سماوات",
         "الصلوه" to "الصلاه",
+        "صلوه" to "صلاه",
         "الزكوه" to "الزكاه",
+        "زكوه" to "زكاه",
         "الحيوه" to "الحياه",
+        "حيوه" to "حياه",
+        "مشكوه" to "مشكاه",
+        "الغدوه" to "الغداه",
+        "الربوا" to "الربا",
+        "ابرهيم" to "ابراهيم",
+        "اسمعيل" to "اسماعيل",
+        "اسحق" to "اسحاق",
+        "سليمن" to "سليمان",
         "اللهم" to "الله"
     )
 

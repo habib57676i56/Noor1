@@ -71,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -195,6 +196,17 @@ fun HifzAiScreen(
                     viewModel.evaluateRecitedVerses(listOf(target), spoken, testMode = selectedTestMode.key)
                 }
             }
+        }
+    }
+
+    val view = LocalView.current
+    val keepScreenAwake = liveState.isActive || liveState.isContinuousSessionActive || recState.isRecordingOrPaused
+    DisposableEffect(view, keepScreenAwake) {
+        if (keepScreenAwake) {
+            view.keepScreenOn = true
+        }
+        onDispose {
+            view.keepScreenOn = false
         }
     }
 
@@ -675,8 +687,11 @@ fun HifzAiScreen(
                                         }
                                     }
 
-                                    // 3) Live Recite & Evaluate (Arabic STT)
-                                    if (!liveState.isActive && liveState.status != LiveRecitationStatus.PAUSED) {
+                                    // 3) Live Recite & Evaluate (Continuous Arabic STT — stays ON until user taps Stop)
+                                    val isMicSessionOpen = liveState.isActive ||
+                                        liveState.isContinuousSessionActive ||
+                                        liveState.status == LiveRecitationStatus.PAUSED
+                                    if (!isMicSessionOpen) {
                                         Button(
                                             onClick = {
                                                 pendingMicAction = "STT"
@@ -760,15 +775,15 @@ fun HifzAiScreen(
                                 }
 
                                 // Live Speech-to-Text Status, Provider Diagnostics & Retry/Fallback
-                                if (liveState.isActive) {
+                                if (liveState.isActive || liveState.isContinuousSessionActive) {
                                     Spacer(Modifier.height(8.dp))
                                     LinearProgressIndicator(
-                                        progress = { liveState.rmsLevel.coerceIn(0.08f, 1f) },
+                                        progress = { liveState.rmsLevel.coerceIn(0.12f, 1f) },
                                         modifier = Modifier.fillMaxWidth().height(4.dp),
                                         color = GoldBright
                                     )
                                 }
-                                if (liveState.activeProviderName.isNotBlank() && (liveState.isActive || liveState.status == LiveRecitationStatus.ERROR)) {
+                                if (liveState.activeProviderName.isNotBlank() && (liveState.isActive || liveState.isContinuousSessionActive || liveState.status == LiveRecitationStatus.ERROR)) {
                                     Spacer(Modifier.height(4.dp))
                                     val modeLabel = if (liveState.usingOnlineMode) {
                                         L10n.pick(lang, "عبر الإنترنت", "Online", "Onlayn")
@@ -795,7 +810,10 @@ fun HifzAiScreen(
                                         modifier = Modifier.testTag("hifz_stt_error_text")
                                     )
                                 }
-                                if (liveState.status == LiveRecitationStatus.ERROR || liveState.status == LiveRecitationStatus.PAUSED || liveState.hasReceivedEmptyResult) {
+                                if (liveState.status == LiveRecitationStatus.ERROR ||
+                                    liveState.status == LiveRecitationStatus.PAUSED ||
+                                    (liveState.hasReceivedEmptyResult && !liveState.isContinuousSessionActive)
+                                ) {
                                     Spacer(Modifier.height(4.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),

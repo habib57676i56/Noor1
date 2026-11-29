@@ -97,6 +97,53 @@ class NoorSttAndMushafRepairTest {
         val offlineIntent = listener.buildRecognizerIntent(locale = "ar", preferOffline = true)
         assertTrue(offlineIntent.getBooleanExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false))
         assertFalse(offlineIntent.hasExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE))
+
+        // Continuous dictation extras on API 33+: segmented session + extended silence windows
+        assertEquals(60_000L, onlineIntent.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 0L))
+        assertEquals(30_000L, onlineIntent.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0L))
+        assertEquals(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+            onlineIntent.getStringExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION)
+        )
+    }
+
+    @Test
+    fun sttContinuousKeepAlive_neverAutoPausesOnSilenceAndStreamsSegmentedResultsUntilStopped() {
+        val listener = QuranLiveRecitationListener(context)
+        val fatiha = listOf(
+            QuranVerse(1, 1, 1, "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", "", "", pageNumber = 1),
+            QuranVerse(1, 2, 2, "الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ", "", "", pageNumber = 1)
+        )
+        listener.setContinuousKeepAlive(true)
+        listener.setTestOverrides(
+            networkAvailable = { true },
+            serviceAvailable = { true },
+            micPermissionGranted = { true },
+            offlineArabicInstalled = false
+        )
+        listener.loadSurahContext(1, fatiha, initialAyah = 1)
+        listener.startListening(resetTranscript = true)
+        assertTrue(listener.state.value.isContinuousSessionActive)
+
+        // Simulate 8 consecutive silence timeouts — mic MUST NEVER auto-pause until user explicitly stops!
+        repeat(8) {
+            listener.simulateRecognizerErrorForTest(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+            assertNotEquals("Continuous mic must never auto-pause on silence", LiveRecitationStatus.PAUSED, listener.state.value.status)
+            assertTrue(listener.state.value.isActive)
+            assertTrue(listener.state.value.isContinuousSessionActive)
+        }
+
+        // Simulate Android 13+ onSegmentResults arriving in one unbroken session
+        listener.simulateSegmentedResultForTest(listOf("بسم الله الرحمن الرحيم", "باسم الله الرحمن الرحيم"))
+        assertTrue(listener.state.value.isContinuousSessionActive)
+        assertTrue(listener.state.value.isLatestResultFinal)
+        assertEquals(2, listener.state.value.latestHypotheses.size)
+        assertTrue(listener.state.value.transcriptRevision >= 1L)
+
+        // Only explicit stopListening turns off the continuous session
+        listener.stopListening()
+        assertEquals(LiveRecitationStatus.IDLE, listener.state.value.status)
+        assertFalse(listener.state.value.isContinuousSessionActive)
     }
 
     @Test

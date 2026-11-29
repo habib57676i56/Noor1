@@ -75,7 +75,12 @@ data class LiveRecitationState(
     val errorReason: SpeechErrorReason = SpeechErrorReason.NONE,
     val rmsLevel: Float = 0f,
     val heardText: String = "",
+    val committedTranscript: String = "",
     val accumulatedTranscript: String = "",
+    val latestHypotheses: List<String> = emptyList(),
+    val isLatestResultFinal: Boolean = false,
+    val transcriptRevision: Long = 0L,
+    val isContinuousSessionActive: Boolean = false,
     val trackedSurah: Int? = null,
     val trackedAyah: Int? = null,
     val trackedPage: Int? = null,
@@ -147,6 +152,7 @@ object SpeechErrorRecoveryPolicy {
     const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
     const val ERROR_LANGUAGE_UNAVAILABLE = 13
     const val MIN_SESSION_SPACING_MS = 1200L
+    const val CONTINUOUS_FAST_RESTART_MS = 120L
     const val MAX_CONSECUTIVE_SILENCE_TIMEOUTS = 3
     const val MAX_RATE_LIMIT_RETRIES = 2
 
@@ -169,14 +175,27 @@ object SpeechErrorRecoveryPolicy {
         hasMoreLocaleOrProviderFallbacks: Boolean = false,
         isOfflineArabicModelInstalled: Boolean? = null,
         activeProviderName: String = "",
-        activeLocale: String = "ar-SA"
+        activeLocale: String = "ar-SA",
+        continuousKeepAlive: Boolean = false
     ): SpeechErrorDecision {
         val providerTag = activeProviderName.takeIf { it.isNotBlank() } ?: "Android RecognitionService"
         return when (errorCode) {
-            // Normal silence/pause or recognition timeout during recitation — DO NOT tight-loop forever!
+            // Normal silence/pause or recognition timeout during recitation
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                if (consecutiveSilence >= MAX_CONSECUTIVE_SILENCE_TIMEOUTS) {
+                if (continuousKeepAlive) {
+                    // User wants continuous mic that NEVER turns off until they explicitly stop it.
+                    // Keep delay minimal when speech was recent and slightly gentler during long pauses.
+                    val restartDelay = if (consecutiveSilence < 2) CONTINUOUS_FAST_RESTART_MS else 300L
+                    SpeechErrorDecision(
+                        action = SpeechErrorAction.RESTART_AFTER_DELAY,
+                        reason = SpeechErrorReason.NONE,
+                        delayMs = restartDelay,
+                        destroyRecognizerFirst = false,
+                        statusNoteAr = "الميكروفون يعمل باستمرار — واصل التلاوة متى شئت...",
+                        statusNoteEn = "Microphone continuously active — keep reciting whenever ready..."
+                    )
+                } else if (consecutiveSilence >= MAX_CONSECUTIVE_SILENCE_TIMEOUTS) {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.PAUSE_CLEANLY,
                         reason = SpeechErrorReason.RECOGNITION_TIMEOUT,
@@ -198,7 +217,7 @@ object SpeechErrorRecoveryPolicy {
 
             // CRITICAL FIX FOR ERROR 10 (SpeechRecognizer.ERROR_TOO_MANY_REQUESTS)
             ERROR_TOO_MANY_REQUESTS -> {
-                if (consecutiveRateLimits >= MAX_RATE_LIMIT_RETRIES) {
+                if (!continuousKeepAlive && consecutiveRateLimits >= MAX_RATE_LIMIT_RETRIES) {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.PAUSE_CLEANLY,
                         reason = SpeechErrorReason.RATE_LIMITED,
@@ -209,9 +228,9 @@ object SpeechErrorRecoveryPolicy {
                     )
                 } else {
                     val backoffMs = when (consecutiveRateLimits) {
-                        0 -> 3500L
-                        1 -> 7000L
-                        else -> 12000L
+                        0 -> 2500L
+                        1 -> 5000L
+                        else -> 8000L
                     }
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
@@ -219,14 +238,14 @@ object SpeechErrorRecoveryPolicy {
                         delayMs = backoffMs,
                         destroyRecognizerFirst = true,
                         isRateLimited = true,
-                        statusNoteAr = "تهدئة مؤقتة لمحرك الصوت (${backoffMs / 1000} ثوانٍ) لتجاوز حد الطلبات (خطأ 10)...",
-                        statusNoteEn = "Cooling down speech recognizer (${backoffMs / 1000}s) after Android rate limit (Error 10)..."
+                        statusNoteAr = "تهدئة سريعة لمحرك الصوت (${backoffMs / 1000} ث) ثم متابعة تلقائية...",
+                        statusNoteEn = "Brief speech engine cooldown (${backoffMs / 1000}s) before resuming automatically..."
                     )
                 }
             }
 
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> {
-                if (consecutiveOtherErrors >= 3) {
+                if (!continuousKeepAlive && consecutiveOtherErrors >= 3) {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.PAUSE_CLEANLY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
@@ -238,10 +257,10 @@ object SpeechErrorRecoveryPolicy {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
-                        delayMs = 1800L + (consecutiveOtherErrors * 800L),
+                        delayMs = if (continuousKeepAlive) 600L else (1800L + (consecutiveOtherErrors * 800L)),
                         destroyRecognizerFirst = true,
-                        statusNoteAr = "إعادة تهيئة محرك الصوت بهدوء...",
-                        statusNoteEn = "Resetting speech recognizer..."
+                        statusNoteAr = "الميكروفون جاهز — جارٍ مواصلة الاستماع...",
+                        statusNoteEn = "Reconnecting microphone seamlessly..."
                     )
                 }
             }
@@ -364,7 +383,7 @@ object SpeechErrorRecoveryPolicy {
                         errorMessageAr = "لا يوجد اتصال بالإنترنت (رمز $errorCode).",
                         errorMessageEn = "Internet connection unavailable (code $errorCode)."
                     )
-                } else if (consecutiveOtherErrors >= 1) {
+                } else if (!continuousKeepAlive && consecutiveOtherErrors >= 1) {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.STOP_WITH_ERROR,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
@@ -374,20 +393,30 @@ object SpeechErrorRecoveryPolicy {
                         errorMessageAr = "خطأ شبكة أو خادم في مزوّد الصوت (رمز $errorCode).",
                         errorMessageEn = "Network or provider failure (SpeechRecognizer code $errorCode)."
                     )
+                } else if (continuousKeepAlive && consecutiveOtherErrors >= 5) {
+                    SpeechErrorDecision(
+                        action = SpeechErrorAction.STOP_WITH_ERROR,
+                        reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
+                        destroyRecognizerFirst = true,
+                        statusNoteAr = "تعذّر الاتصال بمزوّد التعرف الصوتي بعد عدة محاولات ($providerTag). تحقق من الشبكة ثم أعد التشغيل.",
+                        statusNoteEn = "Unable to reach speech provider ($providerTag) after multiple retries. Check network and restart.",
+                        errorMessageAr = "خطأ شبكة أو خادم في مزوّد الصوت (رمز $errorCode).",
+                        errorMessageEn = "Network or provider failure (SpeechRecognizer code $errorCode)."
+                    )
                 } else {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
-                        delayMs = 2000L,
+                        delayMs = if (continuousKeepAlive) 900L else 2000L,
                         destroyRecognizerFirst = true,
-                        statusNoteAr = "إعادة الاتصال بمزوّد التعرّف الصوتي العربي عبر الإنترنت...",
+                        statusNoteAr = "إعادة الاتصال السريع بمزوّد التعرّف الصوتي العربي...",
                         statusNoteEn = "Reconnecting to online Arabic speech provider..."
                     )
                 }
             }
 
             else -> {
-                if (consecutiveOtherErrors >= 2) {
+                if (!continuousKeepAlive && consecutiveOtherErrors >= 2) {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.PAUSE_CLEANLY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
@@ -401,10 +430,10 @@ object SpeechErrorRecoveryPolicy {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
-                        delayMs = 2000L,
+                        delayMs = if (continuousKeepAlive) 600L else 2000L,
                         destroyRecognizerFirst = true,
-                        statusNoteAr = "إعادة تهيئة التعرف الصوتي...",
-                        statusNoteEn = "Reinitializing speech recognition..."
+                        statusNoteAr = "إعادة تهيئة سريعة للميكروفون...",
+                        statusNoteEn = "Reinitializing microphone..."
                     )
                 }
             }
@@ -432,6 +461,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
     private val trackerEngine = QuranVerseTrackerEngine()
     private var speechRecognizer: SpeechRecognizer? = null
     private var shouldKeepListening = false
+    private var continuousKeepAliveMode = true
+    private var segmentedSessionUnsupported = false
     private var isPaused = false
     private var isSessionRunning = false
     private var preferOfflineMode = false
@@ -441,6 +472,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
     private var consecutiveRateLimits = 0
     private var lastSessionStartMs = 0L
     private var lastSpeechEndMs = 0L
+    private var transcriptRevisionCounter = 0L
 
     private var candidateProviders: List<RecognitionProviderInfo> = emptyList()
     private var activeProviderIndex: Int = 0
@@ -460,6 +492,10 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
     private val _state = MutableStateFlow(LiveRecitationState())
     val state: StateFlow<LiveRecitationState> = _state.asStateFlow()
+
+    fun setContinuousKeepAlive(enabled: Boolean) {
+        continuousKeepAliveMode = enabled
+    }
 
     fun hasMicrophonePermission(): Boolean {
         testPermissionOverride?.let { return it() }
@@ -570,8 +606,20 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L)
+            // Generous silence & minimum window lengths prevent the mic from cycling off between verses/breaths
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 60_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 30_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 20_000L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putExtra(RecognizerIntent.EXTRA_MASK_OFFENSIVE_WORDS, false)
+                if (continuousKeepAliveMode && !segmentedSessionUnsupported) {
+                    // Android 13+ continuous segmented session keeps ONE open mic session without closing/beeping
+                    putExtra(
+                        RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS
+                    )
+                }
+            }
             if (preferOffline) {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             }
@@ -621,7 +669,10 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         lastSpeechEndMs = 0L
         _state.value = _state.value.copy(
             heardText = "",
+            committedTranscript = "",
             accumulatedTranscript = "",
+            latestHypotheses = emptyList(),
+            isLatestResultFinal = false,
             pauseCount = 0,
             longestPauseMs = 0L,
             lastErrorCode = null,
@@ -715,6 +766,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         candidateLocales = buildOrderedLocaleCandidates()
         activeLocaleIndex = 0
         shouldKeepListening = true
+        segmentedSessionUnsupported = false
         isPaused = false
         consecutiveErrors = 0
         consecutiveSilenceTimeouts = 0
@@ -732,6 +784,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         _state.value = _state.value.copy(
             status = LiveRecitationStatus.LISTENING,
             errorReason = SpeechErrorReason.NONE,
+            isContinuousSessionActive = true,
             isOfflinePreferred = preferOfflineMode,
             isOfflineFallbackUsed = false,
             usingOnlineMode = !sessionOfflineFlag,
@@ -744,30 +797,37 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             lastErrorCode = null,
             isRateLimited = false,
             heardText = if (resetTranscript) "" else _state.value.heardText,
+            committedTranscript = if (resetTranscript) "" else _state.value.committedTranscript,
             accumulatedTranscript = if (resetTranscript) "" else _state.value.accumulatedTranscript,
+            latestHypotheses = if (resetTranscript) emptyList() else _state.value.latestHypotheses,
+            isLatestResultFinal = false,
             pauseCount = if (resetTranscript) 0 else _state.value.pauseCount,
             longestPauseMs = if (resetTranscript) 0L else _state.value.longestPauseMs,
             errorMessageAr = "",
             errorMessageEn = "",
             statusNoteAr = if (sessionOfflineFlag) {
-                "يستمع الآن للتلاوة العربية (وضع دون إنترنت · $currentLocale)..."
+                "الميكروفون يعمل باستمرار (وضع دون إنترنت · $currentLocale) — اتلُ الآن..."
             } else {
-                "يستمع الآن للتلاوة العربية عبر الإنترنت ($providerName · $currentLocale)..."
+                "الميكروفون يعمل باستمرار ($providerName · $currentLocale) — اتلُ الآن..."
             },
             statusNoteEn = if (sessionOfflineFlag) {
-                "Listening to Arabic recitation (offline model · $currentLocale)..."
+                "Continuous microphone active (offline · $currentLocale) — start reciting..."
             } else {
-                "Listening to Arabic recitation online ($providerName · $currentLocale)..."
+                "Continuous microphone active ($providerName · $currentLocale) — start reciting..."
             }
         )
 
         val elapsedSinceLastStart = System.currentTimeMillis() - lastSessionStartMs
-        val cooldownNeeded = (SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS - elapsedSinceLastStart)
-            .coerceAtLeast(initialDelayMs)
-        if (cooldownNeeded > 0L) {
-            mainHandler.postDelayed({ startRecognizerSession() }, cooldownNeeded)
+        val minSpacing = if (continuousKeepAliveMode && consecutiveRateLimits == 0) {
+            SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS
         } else {
-            mainHandler.post { startRecognizerSession() }
+            SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS
+        }
+        val cooldownNeeded = (minSpacing - elapsedSinceLastStart).coerceAtLeast(initialDelayMs)
+        if (cooldownNeeded > 0L) {
+            mainHandler.postDelayed({ startRecognizerSession(bypassMinSpacing = continuousKeepAliveMode) }, cooldownNeeded)
+        } else {
+            mainHandler.post { startRecognizerSession(bypassMinSpacing = continuousKeepAliveMode) }
         }
     }
 
@@ -783,6 +843,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
         _state.value = _state.value.copy(
             status = LiveRecitationStatus.PAUSED,
+            isContinuousSessionActive = false,
             rmsLevel = 0f,
             statusNoteAr = "تم إيقاف الاستماع مؤقتاً مع حفظ النص وموضع الآية.",
             statusNoteEn = "Listening paused — transcript and Ayah preserved."
@@ -800,17 +861,22 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         consecutiveErrors = 0
         _state.value = _state.value.copy(
             status = LiveRecitationStatus.LISTENING,
+            isContinuousSessionActive = true,
             errorReason = SpeechErrorReason.NONE,
             isRateLimited = false,
             errorMessageAr = "",
             errorMessageEn = "",
-            statusNoteAr = "تم استئناف الاستماع للتلاوة...",
-            statusNoteEn = "Resumed listening..."
+            statusNoteAr = "الميكروفون يعمل باستمرار — واصل التلاوة...",
+            statusNoteEn = "Continuous microphone active — keep reciting..."
         )
         val elapsed = System.currentTimeMillis() - lastSessionStartMs
-        val waitMs = (SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS - elapsed).coerceAtLeast(250L)
+        val waitMs = (SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS - elapsed).coerceAtLeast(0L)
         mainHandler.removeCallbacksAndMessages(null)
-        mainHandler.postDelayed({ startRecognizerSession() }, waitMs)
+        if (waitMs > 0L) {
+            mainHandler.postDelayed({ startRecognizerSession(bypassMinSpacing = true) }, waitMs)
+        } else {
+            mainHandler.post { startRecognizerSession(bypassMinSpacing = true) }
+        }
     }
 
     /**
@@ -829,10 +895,13 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
         _state.value = _state.value.copy(
             status = LiveRecitationStatus.IDLE,
+            isContinuousSessionActive = false,
             errorReason = SpeechErrorReason.NONE,
             rmsLevel = 0f,
             heardText = if (clearTranscript) "" else _state.value.heardText,
+            committedTranscript = if (clearTranscript) "" else _state.value.committedTranscript,
             accumulatedTranscript = if (clearTranscript) "" else _state.value.accumulatedTranscript,
+            latestHypotheses = if (clearTranscript) emptyList() else _state.value.latestHypotheses,
             crossSurahJumpTarget = null,
             isRateLimited = false,
             statusNoteAr = if (clearTranscript) "" else _state.value.statusNoteAr,
@@ -872,13 +941,18 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             .distinctBy { it.lowercase() }
     }
 
-    private fun startRecognizerSession() {
+    private fun startRecognizerSession(bypassMinSpacing: Boolean = false) {
         if (!shouldKeepListening || isPaused || isSessionRunning) return
         try {
             val now = System.currentTimeMillis()
             val sinceLast = now - lastSessionStartMs
-            if (lastSessionStartMs > 0L && sinceLast < SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS) {
-                scheduleRestart(SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS - sinceLast)
+            val effectiveMinSpacing = if (bypassMinSpacing && consecutiveRateLimits == 0) {
+                SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS
+            } else {
+                SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS
+            }
+            if (lastSessionStartMs > 0L && sinceLast < effectiveMinSpacing) {
+                scheduleRestart(effectiveMinSpacing - sinceLast, bypassMinSpacing = bypassMinSpacing)
                 return
             }
 
@@ -903,7 +977,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             _state.value = _state.value.copy(
                 activeLocale = locale,
                 activeProviderName = providerName,
-                usingOnlineMode = !sessionOfflineFlag
+                usingOnlineMode = !sessionOfflineFlag,
+                isContinuousSessionActive = true
             )
             isSessionRunning = true
             lastSessionStartMs = System.currentTimeMillis()
@@ -913,6 +988,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             shouldKeepListening = false
             _state.value = _state.value.copy(
                 status = LiveRecitationStatus.ERROR,
+                isContinuousSessionActive = false,
                 errorReason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
                 statusNoteAr = "تعذّر تشغيل خدمة التعرف الصوتي على الجهاز.",
                 statusNoteEn = "Unable to start speech recognition service.",
@@ -968,13 +1044,21 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
     }
 
-    private fun scheduleRestart(delayMs: Long = SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS) {
+    private fun scheduleRestart(
+        delayMs: Long = SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS,
+        bypassMinSpacing: Boolean = false
+    ) {
         if (!shouldKeepListening || isPaused) return
-        val safeDelay = delayMs.coerceAtLeast(SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS)
+        val floor = if (bypassMinSpacing && consecutiveRateLimits == 0) {
+            SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS
+        } else {
+            SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS
+        }
+        val safeDelay = delayMs.coerceAtLeast(floor)
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
             if (shouldKeepListening && !isPaused && !isSessionRunning) {
-                startRecognizerSession()
+                startRecognizerSession(bypassMinSpacing = bypassMinSpacing)
             }
         }, safeDelay)
     }
@@ -983,13 +1067,34 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         _state.value = _state.value.copy(
             status = if (shouldKeepListening) LiveRecitationStatus.UNCERTAIN else _state.value.status,
             hasReceivedEmptyResult = true,
-            statusNoteAr = "لم يتم التقاط نص عربي واضح — يرجى التلاوة بصوت واضح أو إعادة المحاولة.",
-            statusNoteEn = "No clear Arabic words were recognized — please recite clearly and retry."
+            statusNoteAr = if (continuousKeepAliveMode && shouldKeepListening) {
+                "الميكروفون يعمل باستمرار — واصل التلاوة بوضوح..."
+            } else {
+                "لم يتم التقاط نص عربي واضح — يرجى التلاوة بصوت واضح أو إعادة المحاولة."
+            },
+            statusNoteEn = if (continuousKeepAliveMode && shouldKeepListening) {
+                "Continuous microphone active — keep reciting clearly..."
+            } else {
+                "No clear Arabic words were recognized — please recite clearly and retry."
+            }
         )
     }
 
+    private fun appendCommittedSegment(trimmed: String) {
+        if (trimmed.isEmpty()) return
+        val last = accumulatedSegments.lastOrNull()
+        if (last == trimmed) return
+        // Avoid duplicating when Android emits a superset final segment covering the previous partial/segment
+        if (last != null && trimmed.startsWith(last) && trimmed.length > last.length) {
+            accumulatedSegments[accumulatedSegments.lastIndex] = trimmed
+            return
+        }
+        accumulatedSegments.add(trimmed)
+    }
+
     private fun handleHypotheses(hypotheses: List<String>, isFinal: Boolean) {
-        val bestRaw = hypotheses.firstOrNull { it.isNotBlank() }
+        val cleanedList = hypotheses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val bestRaw = cleanedList.firstOrNull()
         if (bestRaw == null) {
             if (isFinal) handleEmptyRecognitionResult()
             return
@@ -997,23 +1102,23 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         consecutiveErrors = 0
         consecutiveSilenceTimeouts = 0
         consecutiveRateLimits = 0
+        transcriptRevisionCounter += 1L
 
+        val committedBefore = accumulatedSegments.joinToString(" ")
         if (isFinal) {
-            val trimmed = bestRaw.trim()
-            if (trimmed.isNotEmpty() && accumulatedSegments.lastOrNull() != trimmed) {
-                accumulatedSegments.add(trimmed)
-            }
+            appendCommittedSegment(bestRaw)
         }
 
+        val committedNow = accumulatedSegments.joinToString(" ")
         val combinedTranscript = if (isFinal) {
-            accumulatedSegments.joinToString(" ")
+            committedNow
         } else {
-            (accumulatedSegments + bestRaw.trim()).filter { it.isNotBlank() }.joinToString(" ")
+            (accumulatedSegments + bestRaw).filter { it.isNotBlank() }.joinToString(" ")
         }
 
         var bestDecision = trackerEngine.processTranscript(bestRaw, isFinal)
-        if (!bestDecision.isCertain && hypotheses.size > 1) {
-            for (alt in hypotheses.drop(1)) {
+        if (!bestDecision.isCertain && cleanedList.size > 1) {
+            for (alt in cleanedList.drop(1)) {
                 val altDec = trackerEngine.processTranscript(alt, isFinal)
                 if (altDec.isCertain && altDec.confidence > bestDecision.confidence) {
                     bestDecision = altDec
@@ -1022,13 +1127,21 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             }
         }
 
+        val stateHypotheses = cleanedList.take(5)
+        val baseCommittedForTracker = if (isFinal) committedBefore else committedNow
+
         if (bestDecision.isCrossSurahJump && bestDecision.matchedSurah != null && bestDecision.matchedAyah != null) {
             _state.value = _state.value.copy(
                 status = LiveRecitationStatus.MATCHED,
+                isContinuousSessionActive = shouldKeepListening && !isPaused,
                 errorReason = SpeechErrorReason.NONE,
                 hasReceivedEmptyResult = false,
                 heardText = bestRaw.take(180),
+                committedTranscript = baseCommittedForTracker,
                 accumulatedTranscript = combinedTranscript,
+                latestHypotheses = stateHypotheses,
+                isLatestResultFinal = isFinal,
+                transcriptRevision = transcriptRevisionCounter,
                 confidence = bestDecision.confidence,
                 crossSurahJumpTarget = bestDecision.matchedSurah to bestDecision.matchedAyah,
                 isRateLimited = false,
@@ -1043,10 +1156,15 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         if (bestDecision.isCertain) {
             _state.value = _state.value.copy(
                 status = LiveRecitationStatus.MATCHED,
+                isContinuousSessionActive = shouldKeepListening && !isPaused,
                 errorReason = SpeechErrorReason.NONE,
                 hasReceivedEmptyResult = false,
                 heardText = bestRaw.take(180),
+                committedTranscript = baseCommittedForTracker,
                 accumulatedTranscript = combinedTranscript,
+                latestHypotheses = stateHypotheses,
+                isLatestResultFinal = isFinal,
+                transcriptRevision = transcriptRevisionCounter,
                 trackedSurah = bestDecision.matchedSurah,
                 trackedAyah = bestDecision.matchedAyah,
                 trackedPage = bestDecision.matchedPage,
@@ -1068,28 +1186,47 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             )
         } else {
             _state.value = _state.value.copy(
-                status = if (shouldKeepListening) LiveRecitationStatus.UNCERTAIN else _state.value.status,
+                status = if (shouldKeepListening) LiveRecitationStatus.LISTENING else _state.value.status,
+                isContinuousSessionActive = shouldKeepListening && !isPaused,
                 errorReason = SpeechErrorReason.NONE,
                 hasReceivedEmptyResult = false,
                 heardText = bestRaw.take(180),
+                committedTranscript = baseCommittedForTracker,
                 accumulatedTranscript = combinedTranscript,
+                latestHypotheses = stateHypotheses,
+                isLatestResultFinal = isFinal,
+                transcriptRevision = transcriptRevisionCounter,
                 confidence = bestDecision.confidence,
                 isRateLimited = false,
                 errorMessageAr = "",
                 errorMessageEn = "",
-                statusNoteAr = "جارٍ الاستماع والتحقق من التلاوة...",
-                statusNoteEn = "Listening and verifying recitation..."
+                statusNoteAr = "الميكروفون يعمل باستمرار — جارٍ المتابعة الفورية...",
+                statusNoteEn = "Continuous microphone active — tracking live..."
             )
         }
     }
 
     private fun handleRecognitionError(error: Int) {
         isSessionRunning = false
+        val sessionDurationMs = if (lastSessionStartMs > 0L) System.currentTimeMillis() - lastSessionStartMs else Long.MAX_VALUE
+        // If a provider immediately rejects EXTRA_SEGMENTED_SESSION on API 33+, disable it cleanly and keep going
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !segmentedSessionUnsupported &&
+            (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER) &&
+            sessionDurationMs < 600L
+        ) {
+            segmentedSessionUnsupported = true
+        }
+
         val internetAvailable = isInternetConnected()
         val providerName = activeProvider()?.label ?: _state.value.activeProviderName.ifBlank { "Android RecognitionService" }
         val offlineInstalled = testOfflineArabicInstalledOverride ?: cachedCapabilities.isArabicOfflineInstalled
         _state.value = _state.value.copy(
-            rmsLevel = 0f,
+            rmsLevel = if (continuousKeepAliveMode && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
+                _state.value.rmsLevel * 0.35f
+            } else {
+                0f
+            },
             lastErrorCode = error,
             isInternetAvailable = internetAvailable,
             activeProviderName = providerName
@@ -1105,7 +1242,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             hasMoreLocaleOrProviderFallbacks = hasMoreLocaleOrProviderFallbacks(),
             isOfflineArabicModelInstalled = offlineInstalled,
             activeProviderName = providerName,
-            activeLocale = activeLocale()
+            activeLocale = activeLocale(),
+            continuousKeepAlive = continuousKeepAliveMode
         )
 
         // Update counters strictly after computing decision
@@ -1139,6 +1277,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                     mainHandler.removeCallbacksAndMessages(null)
                     _state.value = _state.value.copy(
                         status = LiveRecitationStatus.ERROR,
+                        isContinuousSessionActive = false,
                         errorReason = SpeechErrorReason.ARABIC_UNSUPPORTED,
                         statusNoteAr = "مزوّد التعرف الصوتي المثبّت ($providerName) لا يدعم اللغة العربية. يمكنك استخدام التسجيل الصوتي كبديل.",
                         statusNoteEn = "Installed recognition provider ($providerName) does not support Arabic. Use the Audio Recorder fallback.",
@@ -1149,13 +1288,22 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             }
 
             SpeechErrorAction.RESTART_AFTER_DELAY -> {
+                val isSeamlessKeepAlive = continuousKeepAliveMode &&
+                    (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
                 _state.value = _state.value.copy(
+                    status = if (shouldKeepListening && !isPaused) {
+                        if (_state.value.status == LiveRecitationStatus.MATCHED) LiveRecitationStatus.MATCHED
+                        else LiveRecitationStatus.LISTENING
+                    } else {
+                        _state.value.status
+                    },
+                    isContinuousSessionActive = shouldKeepListening && !isPaused,
                     errorReason = decision.reason,
                     isRateLimited = decision.isRateLimited,
                     statusNoteAr = decision.statusNoteAr.ifBlank { _state.value.statusNoteAr },
                     statusNoteEn = decision.statusNoteEn.ifBlank { _state.value.statusNoteEn }
                 )
-                scheduleRestart(decision.delayMs)
+                scheduleRestart(decision.delayMs, bypassMinSpacing = isSeamlessKeepAlive)
             }
 
             SpeechErrorAction.SWITCH_TO_HYBRID_AND_RESTART -> {
@@ -1179,6 +1327,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 mainHandler.removeCallbacksAndMessages(null)
                 _state.value = _state.value.copy(
                     status = LiveRecitationStatus.PAUSED,
+                    isContinuousSessionActive = false,
                     errorReason = decision.reason,
                     isRateLimited = decision.isRateLimited,
                     statusNoteAr = decision.statusNoteAr,
@@ -1194,6 +1343,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 mainHandler.removeCallbacksAndMessages(null)
                 _state.value = _state.value.copy(
                     status = LiveRecitationStatus.ERROR,
+                    isContinuousSessionActive = false,
                     errorReason = decision.reason,
                     isRateLimited = decision.isRateLimited,
                     statusNoteAr = decision.statusNoteAr,
@@ -1213,7 +1363,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                         LiveRecitationStatus.MATCHED
                     } else {
                         LiveRecitationStatus.LISTENING
-                    }
+                    },
+                    isContinuousSessionActive = true
                 )
             }
         }
@@ -1241,11 +1392,32 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
         override fun onEndOfSpeech() {
             lastSpeechEndMs = System.currentTimeMillis()
-            _state.value = _state.value.copy(rmsLevel = 0f)
+            if (!continuousKeepAliveMode) {
+                _state.value = _state.value.copy(rmsLevel = 0f)
+            }
         }
 
         override fun onError(error: Int) {
             handleRecognitionError(error)
+        }
+
+        override fun onSegmentResults(segmentResults: Bundle) {
+            // Android 13+ continuous segmented session: mic STAYS OPEN continuously!
+            val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+            val nonBlank = matches.filter { it.isNotBlank() }
+            if (nonBlank.isNotEmpty()) {
+                handleHypotheses(nonBlank, isFinal = true)
+            }
+        }
+
+        override fun onEndOfSegmentedSession() {
+            isSessionRunning = false
+            if (shouldKeepListening && !isPaused) {
+                scheduleRestart(
+                    delayMs = SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS,
+                    bypassMinSpacing = true
+                )
+            }
         }
 
         override fun onResults(results: Bundle?) {
@@ -1257,8 +1429,15 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             } else {
                 handleEmptyRecognitionResult()
             }
-            // Enforce polite spacing between recognition sessions to prevent Error 10 throttling
-            scheduleRestart(SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS)
+            // Fast seamless continuation keeps the mic alive without a 1.2s dead gap
+            scheduleRestart(
+                delayMs = if (continuousKeepAliveMode) {
+                    SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS
+                } else {
+                    SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS
+                },
+                bypassMinSpacing = continuousKeepAliveMode
+            )
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -1308,6 +1487,13 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, ArrayList(matches))
         }
         if (isFinal) listener.onResults(bundle) else listener.onPartialResults(bundle)
+    }
+
+    internal fun simulateSegmentedResultForTest(matches: List<String>) {
+        val bundle = Bundle().apply {
+            putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, ArrayList(matches))
+        }
+        listener.onSegmentResults(bundle)
     }
 
     companion object {

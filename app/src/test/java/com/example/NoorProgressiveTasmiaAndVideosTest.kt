@@ -87,6 +87,45 @@ class NoorProgressiveTasmiaAndVideosTest {
     }
 
     @Test
+    fun progressiveTracker_zeroLagMultiHypothesisAndQuranicPhoneticVariants_stayAccurateWithoutFalseAlerts() {
+        val fatihah = SurahCatalog.getBundledSurahVerses(1, QuranReciter.YASSER_AL_DOSARI)!!
+        val tracker = ProgressiveRecitationTracker()
+        tracker.loadVerses(fatihah, "سورة الفاتحة", "Al-Fatihah")
+
+        // 1) Partial frame has an unstable trailing mishearing ("بالك") while STT is mid-word -> MUST NOT beep falsely!
+        val unstablePartial = tracker.processLiveRecognition(
+            committedTranscript = "",
+            activeHypotheses = listOf("باسم الله الرحمن الرحيم الحمد الله رب العالمين الرحمن الرحيم بالك"),
+            isFinalResult = false
+        )
+        // All 10 preceding words ("بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم") write IMMEDIATELY (0ms lag)!
+        assertEquals(10, unstablePartial.revealedCount)
+        assertEquals(0, unstablePartial.mistakeCount)
+        assertFalse(unstablePartial.isMistakeActive)
+
+        // 2) Next segment finalizes with hypothesis #1 slightly off, hypothesis #2 accurate -> picks best candidate!
+        val multiHypFinal = tracker.processLiveRecognition(
+            committedTranscript = "",
+            activeHypotheses = listOf(
+                "بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم بالك يوم الدين",
+                "بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم ملك يوم الدين"
+            ),
+            isFinalResult = true
+        )
+        assertEquals(13, multiHypFinal.revealedCount)
+        assertEquals(0, multiHypFinal.mistakeCount)
+
+        // 3) Next continuous segment continues seamlessly with common STT variants ("السراط", "الظالين")
+        val nextSegment = tracker.processLiveRecognition(
+            committedTranscript = "بسم الله الرحمن الرحيم الحمد لله رب العالمين الرحمن الرحيم بالك يوم الدين",
+            activeHypotheses = listOf("اياك نعبد واياك نستعين اهدنا السراط المستقيم صراط الذين انعمت عليهم غير المغضوب عليهم ولا الظالين"),
+            isFinalResult = true
+        )
+        assertTrue("Full Al-Fatihah should complete accurately", nextSegment.isCompleted)
+        assertEquals(0, nextSegment.mistakeCount)
+    }
+
+    @Test
     fun progressiveTracker_supportsMultiSurahMushafPage604ToCompletion() {
         val ikhlas = SurahCatalog.getBundledSurahVerses(112, QuranReciter.YASSER_AL_DOSARI)!!
         val falaq = SurahCatalog.getBundledSurahVerses(113, QuranReciter.YASSER_AL_DOSARI)!!

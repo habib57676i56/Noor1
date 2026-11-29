@@ -279,28 +279,33 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
             _storageUsage.value = runCatching { repo.calculateStorageUsage() }.getOrDefault(StorageUsageSummary())
             val cfg = runCatching { AdminSettingsState.fromMap(repo.getAllAdminConfigOnce()) }.getOrDefault(AdminSettingsState())
             hifzMicListener.setPreferOffline(cfg.sttPreferOffline)
+            hifzMicListener.setContinuousKeepAlive(true)
             loadHifzSurah(1)
         }
         viewModelScope.launch {
-            var lastTranscriptSeen = ""
-            var lastMistakeEventSeen = 0
+            var lastRevisionSeen = -1L
             hifzMicListener.state.collect { live ->
-                val transcript = live.effectiveTranscript
-                if (transcript != lastTranscriptSeen && transcript.isNotBlank()) {
-                    lastTranscriptSeen = transcript
-                    val nextState = progressiveTracker.processTranscript(
-                        fullTranscript = transcript,
-                        isPartialStreaming = live.isActive
-                    )
-                    _progressiveState.value = nextState
-                    if (nextState.mistakeEventId > lastMistakeEventSeen) {
-                        lastMistakeEventSeen = nextState.mistakeEventId
-                        if (_mistakeSoundEnabled.value) {
-                            mistakeSoundPlayer.playMistakeAlert()
-                        }
+                if (live.transcriptRevision > lastRevisionSeen &&
+                    (live.latestHypotheses.isNotEmpty() || live.effectiveTranscript.isNotBlank())
+                ) {
+                    lastRevisionSeen = live.transcriptRevision
+                    val prevMistakeId = _progressiveState.value.mistakeEventId
+                    val nextState = if (live.latestHypotheses.isNotEmpty()) {
+                        progressiveTracker.processLiveRecognition(
+                            committedTranscript = live.committedTranscript,
+                            activeHypotheses = live.latestHypotheses,
+                            isFinalResult = live.isLatestResultFinal
+                        )
+                    } else {
+                        progressiveTracker.processTranscript(
+                            fullTranscript = live.effectiveTranscript,
+                            isPartialStreaming = !live.isLatestResultFinal
+                        )
                     }
-                } else if (transcript.isBlank()) {
-                    lastTranscriptSeen = ""
+                    _progressiveState.value = nextState
+                    if (nextState.mistakeEventId > prevMistakeId && _mistakeSoundEnabled.value) {
+                        mistakeSoundPlayer.playMistakeAlert()
+                    }
                 }
             }
         }
