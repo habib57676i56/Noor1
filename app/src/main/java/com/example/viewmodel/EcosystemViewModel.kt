@@ -52,6 +52,7 @@ import com.example.domain.model.QuranVerse
 import com.example.domain.quran.AssessmentStrictness
 import com.example.domain.quran.ProgressiveRecitationState
 import com.example.domain.quran.ProgressiveRecitationTracker
+import com.example.domain.quran.ProgressiveSessionReport
 import com.example.domain.quran.QuranRecitationAssessmentEngine
 import com.example.domain.quran.RecitationAssessmentReport
 import com.example.domain.quran.RecitationOverallLevel
@@ -191,6 +192,9 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     private val _recitationReport = MutableStateFlow<RecitationAssessmentReport?>(null)
     val recitationReport: StateFlow<RecitationAssessmentReport?> = _recitationReport.asStateFlow()
 
+    private val _progressiveSessionReport = MutableStateFlow<ProgressiveSessionReport?>(null)
+    val progressiveSessionReport: StateFlow<ProgressiveSessionReport?> = _progressiveSessionReport.asStateFlow()
+
     // Islamic Videos flows
     private val _selectedVideoCollection = MutableStateFlow<IslamicVideoCollection?>(
         IslamicVideoCatalog.curatedCollections.firstOrNull()
@@ -305,6 +309,9 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
                     _progressiveState.value = nextState
                     if (nextState.mistakeEventId > prevMistakeId && _mistakeSoundEnabled.value) {
                         mistakeSoundPlayer.playMistakeAlert()
+                    }
+                    if (nextState.isCompleted && _progressiveSessionReport.value == null) {
+                        buildAndSaveProgressiveReport(live.effectiveTranscript)
                     }
                 }
             }
@@ -505,6 +512,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         }
         _hifzComparison.value = null
         _recitationReport.value = null
+        _progressiveSessionReport.value = null
     }
 
     /**
@@ -560,6 +568,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         )
         _hifzComparison.value = null
         _recitationReport.value = null
+        _progressiveSessionReport.value = null
     }
 
     fun toggleHifzScopeMode(pageMode: Boolean, currentSurah: Int) {
@@ -574,14 +583,79 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     fun resetProgressiveRecitation() {
         hifzMicListener.clearTranscript()
         _progressiveState.value = progressiveTracker.reset()
+        _progressiveSessionReport.value = null
     }
 
     fun jumpProgressiveToAyah(surahNumber: Int, ayahNumber: Int) {
         _progressiveState.value = progressiveTracker.jumpToAyah(surahNumber, ayahNumber)
+        _progressiveSessionReport.value = null
     }
 
     fun nudgeProgressiveSingleWord() {
         _progressiveState.value = progressiveTracker.nudgeRevealSingleWord()
+    }
+
+    fun dismissProgressiveSessionReport() {
+        _progressiveSessionReport.value = null
+    }
+
+    fun retryMistakeAyahFromReport(surahNumber: Int, ayahNumber: Int) {
+        _progressiveSessionReport.value = null
+        hifzMicListener.clearTranscript()
+        _progressiveState.value = progressiveTracker.jumpToAyah(surahNumber, ayahNumber)
+    }
+
+    fun generateProgressiveSessionReportNow() {
+        val transcript = hifzLiveState.value.effectiveTranscript
+        buildAndSaveProgressiveReport(transcript)
+    }
+
+    private fun buildAndSaveProgressiveReport(fullTranscript: String) {
+        val stateBefore = _progressiveState.value
+        if (stateBefore.totalWords <= 0) return
+        val report = progressiveTracker.finalizeStopSessionReport(fullTranscript)
+        _progressiveState.value = progressiveTracker.getState()
+        _progressiveSessionReport.value = report
+
+        val evaluated = report.correctCount + report.mistakeCount + report.skippedCount + report.hintCount
+        if (evaluated > 0) {
+            viewModelScope.launch {
+                val mistakeSummary = report.mistakes.take(5).joinToString(" ، ") { m ->
+                    if (m.spokenWord.isNullOrBlank()) "ساقطة: ${m.expectedUthmani}"
+                    else "${m.expectedUthmani} ← ${m.spokenWord}"
+                }
+                repo.recordHifzRevision(
+                    HifzRevisionLogEntity(
+                        surahNumber = report.surahNumber,
+                        fromAyah = report.fromAyah,
+                        toAyah = report.toAyah,
+                        sessionType = "SMART_TASMIA",
+                        accuracyPercent = report.accuracyPercent,
+                        uncertainCount = report.hintCount,
+                        possibleMistakeNotes = mistakeSummary,
+                        dateKey = repo.todayKey()
+                    )
+                )
+                val weakAyahs = report.mistakes
+                    .map { it.surahNumber to it.ayahNumber }
+                    .distinct()
+                    .take(5)
+                for ((sNum, aNum) in weakAyahs) {
+                    val noteForAyah = report.mistakes
+                        .filter { it.surahNumber == sNum && it.ayahNumber == aNum }
+                        .take(3)
+                        .joinToString(" ، ") { m ->
+                            if (m.spokenWord.isNullOrBlank()) "ساقطة: ${m.expectedUthmani}"
+                            else "${m.expectedUthmani} ← ${m.spokenWord}"
+                        }
+                    repo.recordWeakVerse(
+                        surahNumber = sNum,
+                        ayahNumber = aNum,
+                        note = noteForAyah
+                    )
+                }
+            }
+        }
     }
 
     fun toggleMistakeSoundEnabled() {
@@ -617,6 +691,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun startHifzLiveMic(resetTranscript: Boolean = false) {
+        _progressiveSessionReport.value = null
         if (audioPlayer.state.value.isPlaying) {
             audioPlayer.pause()
         }
@@ -634,6 +709,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun pauseHifzLiveMic() = hifzMicListener.pauseListening()
     fun resumeHifzLiveMic() {
+        _progressiveSessionReport.value = null
         if (audioPlayer.state.value.isPlaying) {
             audioPlayer.pause()
         }
@@ -642,11 +718,21 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     fun retryHifzLiveMic() {
         startHifzLiveMic(resetTranscript = false)
     }
-    fun stopHifzLiveMic(clearTranscript: Boolean = false) = hifzMicListener.stopListening(clearTranscript)
+    fun stopHifzLiveMic(clearTranscript: Boolean = false) {
+        val capturedTranscript = hifzLiveState.value.effectiveTranscript
+        hifzMicListener.stopListening(clearTranscript)
+        val cur = _progressiveState.value
+        if (!clearTranscript && cur.totalWords > 0 &&
+            (cur.revealedCount > 0 || cur.mistakeCount > 0 || capturedTranscript.isNotBlank())
+        ) {
+            buildAndSaveProgressiveReport(capturedTranscript)
+        }
+    }
     fun clearHifzTranscript() = hifzMicListener.clearTranscript()
     fun clearRecitationReport() {
         _recitationReport.value = null
         _hifzComparison.value = null
+        _progressiveSessionReport.value = null
     }
     fun setSttPreferOfflineLocal(preferOffline: Boolean) {
         hifzMicListener.setPreferOffline(preferOffline)

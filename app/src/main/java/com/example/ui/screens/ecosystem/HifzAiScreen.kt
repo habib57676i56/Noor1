@@ -144,6 +144,7 @@ fun HifzAiScreen(
     val audioState by viewModel.quranAudioState.collectAsStateWithLifecycle()
     val selectedReciter by viewModel.selectedReciter.collectAsStateWithLifecycle()
     val report by viewModel.recitationReport.collectAsStateWithLifecycle()
+    val progressiveReport by viewModel.progressiveSessionReport.collectAsStateWithLifecycle()
     val plans by viewModel.hifzPlans.collectAsStateWithLifecycle()
     val logs by viewModel.hifzRevisionLogs.collectAsStateWithLifecycle()
     val weakVerses by viewModel.hifzWeakVerses.collectAsStateWithLifecycle()
@@ -862,6 +863,7 @@ fun HifzAiScreen(
                                             onClick = {
                                                 if (useProgressiveWriteMode) {
                                                     viewModel.submitProgressiveDictation(liveState.effectiveTranscript)
+                                                    viewModel.generateProgressiveSessionReportNow()
                                                 } else if (activeVerse != null) {
                                                     viewModel.evaluateRecitedVerses(
                                                         listOf(activeVerse),
@@ -872,7 +874,7 @@ fun HifzAiScreen(
                                             },
                                             modifier = Modifier.testTag("hifz_evaluate_btn")
                                         ) {
-                                            Text(L10n.pick(lang, "تقييم", "Check"))
+                                            Text(L10n.pick(lang, "تقرير التسميع", "Report"))
                                         }
                                     }
                                 }
@@ -961,6 +963,33 @@ fun HifzAiScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if (useProgressiveWriteMode) {
+                        progressiveReport?.let { pReport ->
+                            item(key = "shatibiyyah_report") {
+                                ShatibiyyahSessionReportCard(
+                                    report = pReport,
+                                    onContinueReciting = {
+                                        viewModel.dismissProgressiveSessionReport()
+                                        pendingMicAction = "STT"
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    },
+                                    onRestartFromBeginning = {
+                                        viewModel.resetProgressiveRecitation()
+                                    },
+                                    onListenAyah = { sNum, aNum ->
+                                        viewModel.playReferenceAyah(sNum, aNum, explicitReciter = selectedReciter)
+                                    },
+                                    onRetryFromAyah = { sNum, aNum ->
+                                        viewModel.retryMistakeAyahFromReport(sNum, aNum)
+                                    },
+                                    onDismiss = {
+                                        viewModel.dismissProgressiveSessionReport()
+                                    }
+                                )
                             }
                         }
                     }

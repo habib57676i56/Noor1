@@ -66,8 +66,89 @@ object QuranArabicPhoneticNormalizer {
         "اسمعيل" to "اسماعيل",
         "اسحق" to "اسحاق",
         "سليمن" to "سليمان",
+        "هدن" to "هدي",
+        "هدى" to "هدي",
+        "ياايها" to "يايها",
+        "يادم" to "ياادم",
+        "يبني" to "يابني",
+        "يموسي" to "ياموسي",
+        "ينوح" to "يانوح",
+        "ييعقوب" to "يايعقوب",
         "اللهم" to "الله"
     )
+
+    // Spoken STT expansions of Quranic Huruf Muqatta'at (الم، المص، الر، يس، طه، حم، كهيعص، ق، ن...)
+    private val hurufMuqattaatExpansions: Map<String, List<List<String>>> = mapOf(
+        "الم" to listOf(
+            listOf("الف", "لام", "ميم"),
+            listOf("الف", "لاميم"),
+            listOf("الفلام", "ميم"),
+            listOf("الفلامميم")
+        ),
+        "المص" to listOf(
+            listOf("الف", "لام", "ميم", "صاد"),
+            listOf("الف", "لام", "ميم", "ص")
+        ),
+        "الر" to listOf(
+            listOf("الف", "لام", "را"),
+            listOf("الف", "لام", "راء")
+        ),
+        "المر" to listOf(
+            listOf("الف", "لام", "ميم", "را"),
+            listOf("الف", "لام", "ميم", "راء")
+        ),
+        "كهيعص" to listOf(
+            listOf("كاف", "ها", "يا", "عين", "صاد"),
+            listOf("كاف", "هاء", "ياء", "عين", "صاد")
+        ),
+        "طه" to listOf(
+            listOf("طا", "ها"),
+            listOf("طا", "هاء"),
+            listOf("طاها")
+        ),
+        "طسم" to listOf(
+            listOf("طا", "سين", "ميم"),
+            listOf("طاسين", "ميم"),
+            listOf("طا", "سيم")
+        ),
+        "طس" to listOf(
+            listOf("طا", "سين"),
+            listOf("طاسين")
+        ),
+        "يس" to listOf(
+            listOf("يا", "سين"),
+            listOf("ياسين")
+        ),
+        "ص" to listOf(
+            listOf("صاد")
+        ),
+        "حم" to listOf(
+            listOf("حا", "ميم"),
+            listOf("حاميم")
+        ),
+        "عسق" to listOf(
+            listOf("عين", "سين", "قاف"),
+            listOf("عين", "سين", "ق")
+        ),
+        "ق" to listOf(
+            listOf("قاف")
+        ),
+        "ن" to listOf(
+            listOf("نون")
+        )
+    )
+
+    /**
+     * Returns true when a whitespace-delimited Uthmani token contains ONLY Quranic Waqf/pause/sajdah/hizb
+     * annotation marks (e.g. `ۛ`, `ۖ`, `ۗ`, `ۘ`, `ۙ`, `ۚ`, `ۜ`, `۞`, `۩`) and NO speakable Arabic letters.
+     */
+    fun isPureAnnotationToken(raw: String): Boolean = normalize(raw).isBlank()
+
+    /**
+     * Returns known multi-word spoken STT forms for Quranic Huruf Muqatta'at (e.g. "الم" -> ["الف", "لام", "ميم"]).
+     */
+    fun hurufMuqattaatVariants(normalizedExpected: String): List<List<String>> =
+        hurufMuqattaatExpansions[normalizedExpected].orEmpty()
 
     fun normalize(raw: String): String {
         if (raw.isBlank()) return ""

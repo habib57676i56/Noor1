@@ -253,4 +253,135 @@ class NoorProgressiveTasmiaAndVideosTest {
         assertEquals("NOOR islomiy videolari", L10n.pick(AppLanguage.UZBEK, "فيديوهات نور", "NOOR Islamic Videos"))
         assertEquals("Islomiy multfilmlar", L10n.pick(AppLanguage.UZBEK, "كرتون إسلامي", "Islamic Cartoons"))
     }
+
+    @Test
+    fun smartShatibiyyah_handlesAlBaqarahMuanaqahWaqfSignsHurufMuqattaatAndPauseContinuationsWithZeroErrors() {
+        val baqarahOpening = listOf(
+            QuranVerse(
+                globalNumber = 8,
+                surahNumber = 2,
+                numberInSurah = 1,
+                textUthmani = "الم",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            ),
+            QuranVerse(
+                globalNumber = 9,
+                surahNumber = 2,
+                numberInSurah = 2,
+                textUthmani = "ذَٰلِكَ الْكِتَابُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            ),
+            QuranVerse(
+                globalNumber = 10,
+                surahNumber = 2,
+                numberInSurah = 3,
+                textUthmani = "الَّذِينَ يُؤْمِنُونَ بِالْغَيْبِ وَيُقِيمُونَ الصَّلَاةَ وَمِمَّا رَزَقْنَاهُمْ يُنفِقُونَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            )
+        )
+
+        val tracker = ProgressiveRecitationTracker()
+        val loaded = tracker.loadVerses(baqarahOpening, "سورة البقرة", "Al-Baqarah")
+
+        // Critical Bug #1 check: standalone `ۛ` Mu'anaqah marks MUST NOT become expected words!
+        // Ayah 1 (1 word) + Ayah 2 (7 real words, NOT 9!) + Ayah 3 (8 words) = 16 speakable words total
+        assertEquals(16, loaded.totalWords)
+        assertTrue(loaded.words[4].displayUthmani.contains("ۛ")) // visually preserved on رَيْبَ ۛ
+        assertTrue(loaded.words[5].displayUthmani.contains("ۛ")) // visually preserved on فِيهِ ۛ
+
+        // 1) Huruf Muqatta'at ("ألف لام ميم") + pause mid-ayah after "لا ريب"
+        val seg1 = tracker.processLiveRecognition(
+            committedTranscript = "",
+            activeHypotheses = listOf("ألف لام ميم ذلك الكتاب لا ريب"),
+            isFinalResult = true
+        )
+        assertEquals(5, seg1.revealedCount)
+        assertEquals(0, seg1.mistakeCount)
+        assertFalse(seg1.isMistakeActive)
+
+        // 2) Reciter pauses (Waqf) then restarts by repeating "لا ريب" (Ibtida' overlap!) and finishing Ayah 2
+        val seg2 = tracker.processLiveRecognition(
+            committedTranscript = "ألف لام ميم ذلك الكتاب لا ريب",
+            activeHypotheses = listOf("لا ريب فيه هدى للمتقين"),
+            isFinalResult = true
+        )
+        assertEquals(8, seg2.revealedCount)
+        assertEquals(0, seg2.mistakeCount)
+        assertFalse(seg2.isMistakeActive)
+
+        // 3) Reciter pauses again, then finishes Ayah 3 seamlessly even if Android repeats previous segment
+        val seg3 = tracker.processLiveRecognition(
+            committedTranscript = "ألف لام ميم ذلك الكتاب لا ريب لا ريب فيه هدى للمتقين",
+            activeHypotheses = listOf("الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم ينفقون"),
+            isFinalResult = true
+        )
+        assertTrue("All 3 opening verses of Al-Baqarah should complete cleanly", seg3.isCompleted)
+        assertEquals(0, seg3.mistakeCount)
+
+        val report = tracker.finalizeStopSessionReport("ألف لام ميم ذلك الكتاب لا ريب فيه هدى للمتقين الذين يؤمنون بالغيب ويقيمون الصلاة ومما رزقناهم ينفقون")
+        assertEquals(100, report.accuracyPercent)
+        assertTrue(report.mistakes.isEmpty())
+        assertEquals(16, report.correctCount)
+    }
+
+    @Test
+    fun smartShatibiyyah_autoRecoversFromSkippedOrSubstitutedWordAndGeneratesDetailedPostStopReport() {
+        val baqarahAyah2And3 = listOf(
+            QuranVerse(
+                globalNumber = 9,
+                surahNumber = 2,
+                numberInSurah = 2,
+                textUthmani = "ذَٰلِكَ الْكِتَابُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            ),
+            QuranVerse(
+                globalNumber = 10,
+                surahNumber = 2,
+                numberInSurah = 3,
+                textUthmani = "الَّذِينَ يُؤْمِنُونَ بِالْغَيْبِ وَيُقِيمُونَ الصَّلَاةَ وَمِمَّا رَزَقْنَاهُمْ يُنفِقُونَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            )
+        )
+
+        val tracker = ProgressiveRecitationTracker()
+        tracker.loadVerses(baqarahAyah2And3, "سورة البقرة", "Al-Baqarah")
+
+        // User skips "فيه" ("ذلك الكتاب لا ريب هدى للمتقين") and substitutes "بالغيب" with "باليوم" then keeps reciting!
+        val state = tracker.processTranscript(
+            "ذلك الكتاب لا ريب هدى للمتقين الذين يؤمنون باليوم ويقيمون الصلاة",
+            isPartialStreaming = false
+        )
+
+        // Must NOT deadlock at "فيه" or "بالغيب" — must recover and reveal all the way through "الصلاة" (12 words)!
+        assertEquals(12, state.revealedCount)
+        assertFalse("Should not remain stuck in active mistake after recovering", state.isMistakeActive)
+
+        // Post-Stop Report must clearly show EVERY word + the exact 2 errors (1 skipped "فيه", 1 substituted "بالغيب")
+        val report = tracker.finalizeStopSessionReport(
+            "ذلك الكتاب لا ريب هدى للمتقين الذين يؤمنون باليوم ويقيمون الصلاة"
+        )
+        assertEquals(10, report.correctCount)
+        assertEquals(1, report.skippedCount)
+        assertEquals(1, report.mistakeCount)
+        assertEquals(2, report.mistakes.size)
+        assertEquals(com.example.domain.quran.WordTasmiaStatus.SKIPPED_OMITTED, report.mistakes[0].status)
+        assertTrue(report.mistakes[0].expectedUthmani.contains("فِيهِ"))
+        assertEquals(com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED, report.mistakes[1].status)
+        assertTrue(report.mistakes[1].expectedUthmani.contains("بِالْغَيْبِ"))
+        assertEquals("باليوم", report.mistakes[1].spokenWord)
+        assertTrue("Report accuracy should reflect 10/12 (~83%)", report.accuracyPercent in 80..85)
+        // Remaining 3 words of Ayah 3 ("وَمِمَّا رَزَقْنَاهُمْ يُنفِقُونَ") included as HIDDEN context for where user stopped
+        assertEquals(15, report.wordReviews.size)
+        assertEquals(com.example.domain.quran.WordTasmiaStatus.HIDDEN, report.wordReviews.last().status)
+    }
 }

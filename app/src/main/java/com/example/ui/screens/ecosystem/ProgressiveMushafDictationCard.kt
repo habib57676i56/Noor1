@@ -306,23 +306,44 @@ fun ProgressiveMushafDictationSection(
                                 val isRevealed = word.globalIndex < state.revealedCount
                                 val isCursor = word.globalIndex == state.revealedCount
                                 val isLatestWritten = word.globalIndex == state.revealedCount - 1
+                                val wordStatus = state.wordStatuses[word.globalIndex]
 
                                 if (isRevealed) {
+                                    val wordBg = when {
+                                        wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED ->
+                                            SemanticError.copy(alpha = 0.16f)
+                                        wordStatus == com.example.domain.quran.WordTasmiaStatus.SKIPPED_OMITTED ->
+                                            com.example.ui.theme.SemanticWarning.copy(alpha = 0.18f)
+                                        wordStatus == com.example.domain.quran.WordTasmiaStatus.NUDGED_HINT ->
+                                            GoldPrimary.copy(alpha = 0.18f)
+                                        isLatestWritten -> EmeraldPrimary.copy(alpha = 0.16f)
+                                        else -> Color.Transparent
+                                    }
+                                    val wordColor = when {
+                                        wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED ->
+                                            SemanticError
+                                        wordStatus == com.example.domain.quran.WordTasmiaStatus.SKIPPED_OMITTED ->
+                                            com.example.ui.theme.SemanticWarning
+                                        isLatestWritten -> EmeraldDeep
+                                        else -> IvoryInk
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(
-                                                if (isLatestWritten) EmeraldPrimary.copy(alpha = 0.15f) else Color.Transparent
-                                            )
-                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                            .background(wordBg)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
                                     ) {
                                         Text(
                                             text = word.displayUthmani,
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 21.sp,
                                             lineHeight = 32.sp,
-                                            color = if (isLatestWritten) EmeraldDeep else IvoryInk,
-                                            fontWeight = if (isLatestWritten) FontWeight.Bold else FontWeight.Normal
+                                            color = wordColor,
+                                            fontWeight = if (isLatestWritten || wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED) {
+                                                FontWeight.Bold
+                                            } else {
+                                                FontWeight.Normal
+                                            }
                                         )
                                     }
                                 } else if (isCursor) {
