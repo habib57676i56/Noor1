@@ -105,6 +105,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -225,11 +226,26 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     val currentUser: StateFlow<FirebaseUser?> = FirebaseAuthHelper.observeAuthState()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    val globalAppConfig: StateFlow<GlobalAppConfigDoc> = currentUser
-        .flatMapLatest { user ->
+    private val _serverRefreshedConfig = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
+
+    val globalAppConfig: StateFlow<GlobalAppConfigDoc> = kotlinx.coroutines.flow.merge(
+        currentUser.flatMapLatest { user ->
             if (user != null) cloudRepo.observeGlobalAppConfig() else flowOf(GlobalAppConfigDoc())
+        },
+        _serverRefreshedConfig
+    ).stateIn(viewModelScope, SharingStarted.Eagerly, GlobalAppConfigDoc())
+
+    fun refreshGlobalAppConfigFromServer(onDone: ((GlobalAppConfigDoc?) -> Unit)? = null) {
+        viewModelScope.launch {
+            val latest = withContext(Dispatchers.IO) {
+                cloudRepo.fetchGlobalAppConfigFromServer()
+            }
+            if (latest != null) {
+                _serverRefreshedConfig.tryEmit(latest)
+            }
+            onDone?.invoke(latest)
         }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, GlobalAppConfigDoc())
+    }
 
     val activeAnnouncements: StateFlow<List<AppAnnouncementDoc>> = currentUser
         .flatMapLatest { user ->

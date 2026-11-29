@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.example.data.cloud.AdminRole
+import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.data.cloud.SupportTicketDoc
 import com.example.ui.i18n.L10n
@@ -248,18 +249,31 @@ fun AdminSettingsAndSupportTab(
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "الإصدار المثبّت حالياً: ${NoorPlatformConstants.APP_VERSION_TAG} — أي هاتف يحمل نسخة أقدم من «أقل إصدار مسموح» سيتوقف تلقائياً وتظهر له شاشة التحديث من تيليجرام.",
-                                "Current build: ${NoorPlatformConstants.APP_VERSION_TAG} — any older APK below Min Version is automatically blocked until updated via Telegram."
+                                "الإصدار المثبّت حالياً: ${NoorPlatformConstants.APP_VERSION_TAG} — أي هاتف يحمل نسخة أقدم من «أقل إصدار مسموح» تظهر له شاشة التحديث، وبمجرد تثبيت النسخة الجديدة تختفي شاشة التحديث تلقائياً بالكامل بدون أي تدخّل منك ✓",
+                                "Current build: ${NoorPlatformConstants.APP_VERSION_TAG} — older APKs below Min Version are blocked, and once a user installs the updated version the gate disappears automatically with zero admin action ✓"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = AdminPalette.TextSecondary
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         if (isSuperAdmin) {
+                            val currentSegs = remember { AppVersionGate.parseVersionSegments(NoorPlatformConstants.APP_VERSION_NAME) }
+                            val major = currentSegs.getOrElse(0) { 4 }
+                            val minor = currentSegs.getOrElse(1) { 2 }
+                            val patch = currentSegs.getOrElse(2) { 7 }
+                            val dynamicVersionChips = remember(major, minor, patch) {
+                                listOfNotNull(
+                                    if (patch > 0) "$major.$minor.${patch - 1}" else null,
+                                    "$major.$minor.$patch",
+                                    "$major.$minor.${patch + 1}",
+                                    "$major.${minor + 1}.0"
+                                )
+                            }
                             Button(
                                 onClick = {
                                     val locked = draftConfig.copy(
                                         minSupportedVersion = NoorPlatformConstants.APP_VERSION_NAME,
+                                        forceUpdateEnabled = true,
                                         updateChannelUrl = draftConfig.updateChannelUrl.ifBlank { NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL }
                                     )
                                     draftConfig = locked
@@ -274,8 +288,8 @@ fun AdminSettingsAndSupportTab(
                                 Text(
                                     text = L10n.pick(
                                         lang,
-                                        "قفل جميع النسخ الأقدم من ${NoorPlatformConstants.APP_VERSION_TAG} فوراً",
-                                        "Lock All Older Versions Below ${NoorPlatformConstants.APP_VERSION_TAG} Now"
+                                        "قفل النسخ الأقدم من ${NoorPlatformConstants.APP_VERSION_TAG} (يُفتح تلقائياً بعد التحديث)",
+                                        "Require ${NoorPlatformConstants.APP_VERSION_TAG}+ (Auto-Unlocks After Update)"
                                     ),
                                     color = Color(0xFF031426),
                                     fontWeight = FontWeight.ExtraBold
@@ -283,10 +297,10 @@ fun AdminSettingsAndSupportTab(
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(listOf("3.1.0", "3.2.0", "3.5.0", "4.0.0")) { ver ->
+                                items(dynamicVersionChips) { ver ->
                                     AdminFilterPill(
                                         label = "v$ver",
-                                        selected = draftConfig.minSupportedVersion.trim() == ver,
+                                        selected = AppVersionGate.normalizeVersionString(draftConfig.minSupportedVersion) == ver,
                                         onClick = { draftConfig = draftConfig.copy(minSupportedVersion = ver) }
                                     )
                                 }
@@ -294,10 +308,25 @@ fun AdminSettingsAndSupportTab(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         AdminSwitchRow(
-                            label = L10n.pick(lang, "إجبار جميع النسخ على التحديث فوراً", "Force Update All Versions Immediately"),
+                            label = L10n.pick(
+                                lang,
+                                "تفعيل التحديث الإجباري للنسخ الأقدم فقط (يختفي تلقائياً بعد التحديث)",
+                                "Force Update Older Versions Only (Auto-Dismisses Once Updated)"
+                            ),
                             checked = draftConfig.forceUpdateEnabled,
                             enabled = isSuperAdmin,
-                            onCheckedChange = { draftConfig = draftConfig.copy(forceUpdateEnabled = it) }
+                            onCheckedChange = { enabled ->
+                                val nextMin = if (enabled) {
+                                    AppVersionGate.normalizeVersionString(draftConfig.minSupportedVersion)
+                                        .ifBlank { NoorPlatformConstants.APP_VERSION_NAME }
+                                } else {
+                                    "1.0.0"
+                                }
+                                draftConfig = draftConfig.copy(
+                                    forceUpdateEnabled = enabled,
+                                    minSupportedVersion = nextMin
+                                )
+                            }
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,6 +368,57 @@ fun AdminSettingsAndSupportTab(
                             enabled = isSuperAdmin,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (isSuperAdmin) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val normalizedMin = AppVersionGate.normalizeVersionString(draftConfig.minSupportedVersion)
+                                            .ifBlank { NoorPlatformConstants.APP_VERSION_NAME }
+                                        val saved = draftConfig.copy(
+                                            minSupportedVersion = normalizedMin,
+                                            updateChannelUrl = AppVersionGate.resolveSafeUpdateUrl(draftConfig.updateChannelUrl)
+                                        )
+                                        draftConfig = saved
+                                        adminViewModel.saveGlobalConfig(saved)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(46.dp)
+                                        .testTag("admin_save_force_update_btn"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = L10n.pick(lang, "حفظ ونشر التحديث", "Save & Publish"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val unlockedAll = draftConfig.copy(
+                                            forceUpdateEnabled = false,
+                                            minSupportedVersion = "1.0.0"
+                                        )
+                                        draftConfig = unlockedAll
+                                        adminViewModel.saveGlobalConfig(unlockedAll)
+                                    },
+                                    modifier = Modifier
+                                        .height(46.dp)
+                                        .testTag("admin_disable_force_update_btn"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = L10n.pick(lang, "إيقاف القفل", "Unlock All"),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

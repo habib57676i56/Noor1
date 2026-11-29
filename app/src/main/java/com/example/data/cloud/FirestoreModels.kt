@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.6"
-    const val APP_VERSION_TAG = "v4.2.6"
+    const val APP_VERSION_NAME = "4.2.7"
+    const val APP_VERSION_TAG = "v4.2.7"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -475,20 +475,88 @@ data class CustomReciterDoc(
 
 /**
  * Semantic version gate enforcing mandatory updates from the official Telegram channel (https://t.me/Noor_ui).
+ * Automatically checks the real installed APK version and immediately dismisses the gate
+ * as soon as the user updates to a version >= minSupportedVersion (never gets stuck!).
  */
 object AppVersionGate {
+
+    /**
+     * Converts Arabic-Indic (٠-٩) / Eastern Arabic (۰-۹) digits to ASCII 0-9,
+     * converts commas / Arabic decimal separators to '.', removes 'v'/'V' prefixes
+     * and trailing metadata, and returns a clean canonical dotted version like "4.2.7".
+     */
+    fun normalizeVersionString(raw: String?): String {
+        val input = raw?.trim().orEmpty()
+        if (input.isBlank()) return ""
+        val asciiDigits = buildString(input.length) {
+            for (ch in input) {
+                when (ch) {
+                    in '٠'..'٩' -> append(('0'.code + (ch.code - '٠'.code)).toChar())
+                    in '۰'..'۹' -> append(('0'.code + (ch.code - '۰'.code)).toChar())
+                    ',', '،', '٫', '_' -> append('.')
+                    else -> append(ch)
+                }
+            }
+        }
+        val stripped = asciiDigits
+            .trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore("-")
+            .substringBefore("+")
+            .substringBefore("(")
+            .trim()
+
+        val segments = stripped
+            .split(".")
+            .mapNotNull { seg ->
+                val digits = seg.filter { it in '0'..'9' }
+                digits.toIntOrNull()
+            }
+        if (segments.isEmpty()) return ""
+        return segments.joinToString(".")
+    }
+
     fun parseVersionSegments(version: String): List<Int> {
-        val cleaned = version.trim().substringBefore("-").substringBefore("+")
-        if (cleaned.isBlank()) return listOf(0, 0, 0)
-        return cleaned.split(".").map { seg ->
-            seg.filter { it.isDigit() }.toIntOrNull() ?: 0
-        }.let { parts ->
+        val normalized = normalizeVersionString(version)
+        if (normalized.isBlank()) return listOf(0, 0, 0)
+        return normalized.split(".").map { it.toIntOrNull() ?: 0 }.let { parts ->
             if (parts.isEmpty()) listOf(0, 0, 0) else parts
         }
     }
 
     /**
-     * Compares two semantic version strings (e.g. "2.9.0" vs "3.0.0").
+     * Resolves the true installed app version by checking Android's PackageManager versionName,
+     * BuildConfig.VERSION_NAME, and NoorPlatformConstants.APP_VERSION_NAME, picking the highest valid version.
+     */
+    fun resolveInstalledVersion(context: android.content.Context): String {
+        val candidates = buildList {
+            val pkgVer = runCatching {
+                val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(
+                        context.packageName,
+                        android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
+                normalizeVersionString(info.versionName)
+            }.getOrNull().orEmpty()
+            if (pkgVer.isNotBlank()) add(pkgVer)
+
+            val buildVer = normalizeVersionString(com.example.BuildConfig.VERSION_NAME)
+            if (buildVer.isNotBlank()) add(buildVer)
+
+            val constVer = normalizeVersionString(NoorPlatformConstants.APP_VERSION_NAME)
+            if (constVer.isNotBlank()) add(constVer)
+        }
+        if (candidates.isEmpty()) return NoorPlatformConstants.APP_VERSION_NAME
+        return candidates.maxWith { a, b -> compareVersions(a, b) }
+    }
+
+    /**
+     * Compares two semantic version strings (e.g. "4.2.6" vs "4.2.7" or "٤٫٢٫٧").
      * Returns negative if [current] < [minimum], 0 if equal, positive if [current] > [minimum].
      */
     fun compareVersions(current: String, minimum: String): Int {
@@ -503,17 +571,20 @@ object AppVersionGate {
         return 0
     }
 
+    /**
+     * Returns true ONLY when the installed [currentVersion] is strictly older than [config.minSupportedVersion].
+     * Once the user updates to a version >= minSupportedVersion, this ALWAYS returns false automatically
+     * even if forceUpdateEnabled was left ON in Firestore!
+     */
     fun isForceUpdateRequired(
         currentVersion: String,
         config: GlobalAppConfigDoc
     ): Boolean {
-        val minVer = config.minSupportedVersion.trim()
+        val minVer = normalizeVersionString(config.minSupportedVersion)
         if (minVer.isNotBlank()) {
-            // Once the user updates to a version >= minSupportedVersion, the update gate
-            // automatically disappears immediately — never stays stuck after updating!
             return compareVersions(currentVersion, minVer) < 0
         }
-        return config.forceUpdateEnabled
+        return false
     }
 
     fun resolveSafeUpdateUrl(rawUrl: String?): String {

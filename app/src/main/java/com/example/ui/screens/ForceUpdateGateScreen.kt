@@ -34,10 +34,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,6 +47,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +86,8 @@ fun ForceUpdateGateScreen(
     config: GlobalAppConfigDoc,
     currentVersion: String = NoorPlatformConstants.APP_VERSION_NAME,
     canBypassAsAdmin: Boolean = false,
-    onOpenAdminCenter: () -> Unit = {}
+    onOpenAdminCenter: () -> Unit = {},
+    onCheckVersionNow: ((onFinished: (unlocked: Boolean) -> Unit) -> Unit)? = null
 ) {
     // Non-dismissible gate: back press cannot bypass a mandatory version block.
     BackHandler(enabled = true) {}
@@ -90,7 +96,9 @@ fun ForceUpdateGateScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val safeTelegramUrl = AppVersionGate.resolveSafeUpdateUrl(config.updateChannelUrl)
-    val requiredVersion = config.minSupportedVersion.ifBlank { currentVersion }
+    val requiredVersion = AppVersionGate.normalizeVersionString(config.minSupportedVersion)
+        .ifBlank { currentVersion }
+    var isCheckingVersion by remember { mutableStateOf(false) }
 
     val pulseTransition = rememberInfiniteTransition(label = "force_update_pulse")
     val haloScale by pulseTransition.animateFloat(
@@ -323,6 +331,54 @@ fun ForceUpdateGateScreen(
                                 color = GoldBright,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+
+                        if (onCheckVersionNow != null) {
+                            TextButton(
+                                onClick = {
+                                    if (!isCheckingVersion) {
+                                        isCheckingVersion = true
+                                        onCheckVersionNow { unlocked ->
+                                            isCheckingVersion = false
+                                            if (!unlocked) {
+                                                Toast.makeText(
+                                                    context,
+                                                    L10n.pick(
+                                                        lang,
+                                                        "نسختك الحالية v$currentVersion أقدم من المطلوب v$requiredVersion — يرجى تثبيت التحديث من تيليجرام",
+                                                        "Installed v$currentVersion is still below v$requiredVersion — please install the update from Telegram"
+                                                    ),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isCheckingVersion,
+                                modifier = Modifier.testTag("force_update_recheck_button")
+                            ) {
+                                if (isCheckingVersion) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = GoldBright
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = Color(0xFF7DD3FC),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = L10n.pick(lang, "التحقق من الإصدار الآن", "Re-check Version Now"),
+                                    color = Color(0xFF7DD3FC),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         if (canBypassAsAdmin) {

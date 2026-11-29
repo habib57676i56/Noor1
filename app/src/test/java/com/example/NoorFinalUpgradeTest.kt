@@ -36,25 +36,35 @@ class NoorFinalUpgradeTest {
         val defaultConfig = GlobalAppConfigDoc()
         assertEquals("https://t.me/Noor_ui", NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL)
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
-        assertEquals("4.2.6", NoorPlatformConstants.APP_VERSION_NAME)
-        assertEquals("v4.2.6", NoorPlatformConstants.APP_VERSION_TAG)
+        assertEquals("4.2.7", NoorPlatformConstants.APP_VERSION_NAME)
+        assertEquals("v4.2.7", NoorPlatformConstants.APP_VERSION_TAG)
 
-        // New build v4.2.6 passes default v4.2.6 gate, while older v4.2.5 / v3.9.0 APKs are blocked!
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.6", defaultConfig))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.5", defaultConfig))
+        // New build v4.2.7 passes default v4.2.7 gate, while older v4.2.6 / v3.9.0 APKs are blocked!
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("3.9.0", defaultConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
-        // with minSupportedVersion = "4.2.6", the newly updated v4.2.6 (or v4.3.0) APK opens automatically
-        // while older v4.2.5 remains blocked!
-        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.6")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.5", forcedWithMin))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.6", forcedWithMin))
+        // with minSupportedVersion = "4.2.7", the newly updated v4.2.7 (or v4.3.0) APK opens automatically
+        // while older v4.2.6 remains blocked!
+        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.7")
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", forcedWithMin))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", forcedWithMin))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", forcedWithMin))
 
-        // Raising minSupportedVersion to 4.3.0 blocks 4.2.6 until user updates to 4.3.0
+        // Arabic-Indic numerals, Arabic commas/decimal points, v-prefixes & spaces normalize cleanly (never trap updated builds!)
+        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("٤.٢.٧"))
+        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("٤٫٢٫٧"))
+        assertEquals("4.2.7", AppVersionGate.normalizeVersionString("4,2,7"))
+        assertEquals("4.2.7", AppVersionGate.normalizeVersionString(" v4.2.7 (50) "))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٧")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,7")))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤.٢.٧")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
+
+        // Raising minSupportedVersion to 4.3.0 blocks 4.2.7 until user updates to 4.3.0
         val raisedConfig = defaultConfig.copy(minSupportedVersion = "4.3.0")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.6", raisedConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", raisedConfig))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", raisedConfig))
 
         // Safe URL resolver enforces https:// and falls back to https://t.me/Noor_ui
@@ -778,10 +788,10 @@ class NoorFinalUpgradeTest {
 
         // All 4 supported languages include the official Telegram channel URL and APK instructions
         for (lang in AppLanguage.entries) {
-            val caption = com.example.util.AppApkShareHelper.buildShareCaption(lang, "v4.2.6", "")
+            val caption = com.example.util.AppApkShareHelper.buildShareCaption(lang, "v4.2.7", "")
             assertTrue("Caption for $lang must include official Telegram URL", caption.contains("https://t.me/Noor_ui"))
             assertTrue("Caption for $lang must mention APK", caption.contains("APK"))
-            assertTrue("Caption for $lang must include version tag", caption.contains("v4.2.6"))
+            assertTrue("Caption for $lang must include version tag", caption.contains("v4.2.7"))
         }
     }
 

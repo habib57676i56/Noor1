@@ -43,11 +43,13 @@ class MainActivity : ComponentActivity() {
 
     private var incomingShortcutRoute by mutableStateOf<String?>(null)
     private var isSystem24HourFormat by mutableStateOf(false)
+    private var installedAppVersion by mutableStateOf(NoorPlatformConstants.APP_VERSION_NAME)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
+        installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         incomingShortcutRoute = intent?.getStringExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE)
         setContent {
             val viewModel: NoorViewModel = viewModel()
@@ -91,36 +93,22 @@ class MainActivity : ComponentActivity() {
             }
 
             val isForceUpdateBlocked = remember(
+                installedAppVersion,
                 globalConfig.forceUpdateEnabled,
                 globalConfig.minSupportedVersion
             ) {
                 AppVersionGate.isForceUpdateRequired(
-                    currentVersion = NoorPlatformConstants.APP_VERSION_NAME,
+                    currentVersion = installedAppVersion,
                     config = globalConfig
                 )
             }
 
-            // When the owner (Super Admin) launches a newly built release (e.g. v3.1.0),
-            // automatically raise Firestore's minSupportedVersion so older APKs immediately
-            // display the mandatory Telegram update screen (https://t.me/Noor_ui).
-            var didAutoSyncMinVersion by remember { mutableStateOf(false) }
-            LaunchedEffect(resolvedRole, globalConfig.minSupportedVersion, currentUser?.uid) {
-                if (!didAutoSyncMinVersion &&
-                    currentUser != null &&
-                    resolvedRole.canControlGlobalFeatures &&
-                    AppVersionGate.compareVersions(
-                        NoorPlatformConstants.APP_VERSION_NAME,
-                        globalConfig.minSupportedVersion
-                    ) > 0
-                ) {
-                    didAutoSyncMinVersion = true
-                    adminViewModel.saveGlobalConfig(
-                        globalConfig.copy(
-                            minSupportedVersion = NoorPlatformConstants.APP_VERSION_NAME,
-                            forceUpdateEnabled = false,
-                            updateChannelUrl = AppVersionGate.resolveSafeUpdateUrl(globalConfig.updateChannelUrl)
-                        )
-                    )
+            // Whenever the gate appears (or a signed-in user launches), verify against the live Firestore server
+            // (bypassing any stale offline disk cache) so newly updated APKs unlock instantaneously.
+            LaunchedEffect(isForceUpdateBlocked, currentUser?.uid) {
+                if (currentUser != null) {
+                    installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
+                    viewModel.refreshGlobalAppConfigFromServer()
                 }
             }
 
@@ -138,9 +126,20 @@ class MainActivity : ComponentActivity() {
                         if (isForceUpdateBlocked && !(adminBypassMaintenance && resolvedRole.isPrivileged)) {
                             ForceUpdateGateScreen(
                                 config = globalConfig,
-                                currentVersion = NoorPlatformConstants.APP_VERSION_NAME,
+                                currentVersion = installedAppVersion,
                                 canBypassAsAdmin = resolvedRole.isPrivileged,
-                                onOpenAdminCenter = { adminBypassMaintenance = true }
+                                onOpenAdminCenter = { adminBypassMaintenance = true },
+                                onCheckVersionNow = { onFinished ->
+                                    installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
+                                    viewModel.refreshGlobalAppConfigFromServer { latest ->
+                                        val effectiveConfig = latest ?: globalConfig
+                                        val stillBlocked = AppVersionGate.isForceUpdateRequired(
+                                            currentVersion = installedAppVersion,
+                                            config = effectiveConfig
+                                        )
+                                        onFinished(!stillBlocked)
+                                    }
+                                }
                             )
                         } else if (isForceUpdateBlocked && adminBypassMaintenance && resolvedRole.isPrivileged) {
                             AdminControlCenterScreen(
@@ -195,6 +194,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
+        installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
     }
 
     override fun onNewIntent(intent: Intent) {

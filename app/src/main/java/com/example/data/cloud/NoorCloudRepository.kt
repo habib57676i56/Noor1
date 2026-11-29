@@ -192,9 +192,25 @@ class NoorCloudRepository(private val appContext: Context) {
         awaitClose { reg.remove() }
     }
 
+    /**
+     * Fetches the freshest global app config directly from Firestore server (bypassing stale local cache)
+     * so updated apps verify minSupportedVersion instantaneously.
+     */
+    suspend fun fetchGlobalAppConfigFromServer(): GlobalAppConfigDoc? = try {
+        val snap = db.collection("app_config").document("global")
+            .get(com.google.firebase.firestore.Source.SERVER)
+            .await()
+        snap.toObject(GlobalAppConfigDoc::class.java)
+    } catch (_: Exception) {
+        null
+    }
+
     suspend fun saveGlobalAppConfig(config: GlobalAppConfigDoc): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
         return try {
+            val normalizedMinVer = AppVersionGate.normalizeVersionString(config.minSupportedVersion)
+                .ifBlank { NoorPlatformConstants.APP_VERSION_NAME }
+                .take(20)
             val payload = mapOf(
                 "appNameAr" to config.appNameAr.trim().ifBlank { "نور" }.take(60),
                 "appNameEn" to config.appNameEn.trim().ifBlank { "NOOR" }.take(60),
@@ -204,7 +220,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "maintenanceMode" to config.maintenanceMode,
                 "maintenanceMessageAr" to config.maintenanceMessageAr.take(400),
                 "maintenanceMessageEn" to config.maintenanceMessageEn.take(400),
-                "minSupportedVersion" to config.minSupportedVersion.trim().ifBlank { NoorPlatformConstants.APP_VERSION_NAME }.take(20),
+                "minSupportedVersion" to normalizedMinVer,
                 "forceUpdateEnabled" to config.forceUpdateEnabled,
                 "updateChannelUrl" to AppVersionGate.resolveSafeUpdateUrl(config.updateChannelUrl).take(300),
                 "updateMessageAr" to config.updateMessageAr.trim().take(600),
