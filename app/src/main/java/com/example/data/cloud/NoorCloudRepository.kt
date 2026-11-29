@@ -405,6 +405,13 @@ class NoorCloudRepository(private val appContext: Context) {
                 "featureHaramainLiveEnabled" to config.featureHaramainLiveEnabled,
                 "featureZakatMirathEnabled" to config.featureZakatMirathEnabled,
                 "featureMutashabihatSeerahEnabled" to config.featureMutashabihatSeerahEnabled,
+                "launcherIconPreset" to config.launcherIconPreset.trim().ifBlank { "classic_emerald" }.take(40),
+                "seasonalEventMode" to config.seasonalEventMode.trim().ifBlank { "none" }.take(40),
+                "urgentTickerEnabled" to config.urgentTickerEnabled,
+                "urgentTickerAr" to config.urgentTickerAr.trim().take(280),
+                "urgentTickerEn" to config.urgentTickerEn.trim().take(280),
+                "featureTajweedCoachEnabled" to config.featureTajweedCoachEnabled,
+                "featureVoiceClarityMeterEnabled" to config.featureVoiceClarityMeterEnabled,
                 "defaultCalcMethod" to config.defaultCalcMethod,
                 "defaultReciterId" to config.defaultReciterId,
                 "updatedBy" to uid,
@@ -412,7 +419,7 @@ class NoorCloudRepository(private val appContext: Context) {
             )
             db.collection("app_config").document("global").set(payload).await()
             localConfigUpdates.tryEmit(config.copy(minSupportedVersion = normalizedMinVer))
-            recordAuditLog("UPDATE_GLOBAL_CONFIG", "SETTINGS", "WARNING", "Updated live global settings (theme=${config.themePreset}, opacity=${config.glassOpacity}, maintenance=${config.maintenanceMode})")
+            recordAuditLog("UPDATE_GLOBAL_CONFIG", "SETTINGS", "WARNING", "Updated live global settings (icon=${config.launcherIconPreset}, season=${config.seasonalEventMode}, theme=${config.themePreset}, maintenance=${config.maintenanceMode})")
             Result.success(Unit)
         } catch (e: Exception) {
             FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "app_config/global")

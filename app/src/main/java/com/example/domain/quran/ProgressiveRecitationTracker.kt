@@ -70,7 +70,8 @@ data class ProgressiveSessionReport(
     val wordReviews: List<ProgressiveWordReview>,
     val mistakes: List<TasmiaMistakeEntry>,
     val fullSpokenTranscript: String,
-    val isCompleted: Boolean
+    val isCompleted: Boolean,
+    val tajweedAudit: TajweedSessionAudit = TajweedSessionAudit()
 )
 
 /**
@@ -144,12 +145,30 @@ class ProgressiveRecitationTracker {
 
     private val wordStatuses: MutableMap<Int, WordTasmiaStatus> = LinkedHashMap()
     private val wordMistakeSpoken: MutableMap<Int, String> = LinkedHashMap()
+    private val matchedSpokenByWordIndex: MutableMap<Int, String> = LinkedHashMap()
+    private var claritySamplesSum: Long = 0L
+    private var claritySamplesCount: Int = 0
 
     private var lastTokens: List<String> = emptyList()
     private var consumedTokenCount: Int = 0
     private var tokenMatchedExpectedIdx: MutableList<Int> = mutableListOf()
     private var lockedCommittedTokens: List<String> = emptyList()
     private var lastFinalizedSegmentTokens: List<String> = emptyList()
+
+    /**
+     * Records a live Voice Clarity sample (0–100%) from the real Android SpeechRecognizer RMS & confidence
+     * so the Post-Stop Tajweed & Voice Clarity Report reflects the true acoustic quality of the session.
+     */
+    fun recordVoiceClaritySample(scorePercent: Int) {
+        if (scorePercent <= 0) return
+        claritySamplesSum += scorePercent.coerceIn(1, 100).toLong()
+        claritySamplesCount += 1
+    }
+
+    fun averageVoiceClarityPercent(): Int {
+        return if (claritySamplesCount <= 0) 0
+        else (claritySamplesSum.toFloat() / claritySamplesCount.toFloat()).roundToInt().coerceIn(0, 100)
+    }
 
     fun getState(): ProgressiveRecitationState {
         val currentTarget = expectedWords.getOrNull(revealedCount) ?: expectedWords.lastOrNull()
@@ -262,6 +281,9 @@ class ProgressiveRecitationTracker {
         lastMatchedWord = ""
         wordStatuses.clear()
         wordMistakeSpoken.clear()
+        matchedSpokenByWordIndex.clear()
+        claritySamplesSum = 0L
+        claritySamplesCount = 0
         lastTokens = emptyList()
         consumedTokenCount = 0
         tokenMatchedExpectedIdx.clear()
@@ -281,6 +303,7 @@ class ProgressiveRecitationTracker {
             // Clear statuses from the jump target onward so re-reciting starts clean
             wordStatuses.keys.filter { it >= idx }.forEach { wordStatuses.remove(it) }
             wordMistakeSpoken.keys.filter { it >= idx }.forEach { wordMistakeSpoken.remove(it) }
+            matchedSpokenByWordIndex.keys.filter { it >= idx }.forEach { matchedSpokenByWordIndex.remove(it) }
             consumedTokenCount = lastTokens.size
             while (tokenMatchedExpectedIdx.size < consumedTokenCount) {
                 tokenMatchedExpectedIdx.add(-1)
@@ -299,6 +322,9 @@ class ProgressiveRecitationTracker {
         lastMatchedWord = ""
         wordStatuses.clear()
         wordMistakeSpoken.clear()
+        matchedSpokenByWordIndex.clear()
+        claritySamplesSum = 0L
+        claritySamplesCount = 0
         lastTokens = emptyList()
         consumedTokenCount = 0
         tokenMatchedExpectedIdx.clear()
@@ -554,6 +580,7 @@ class ProgressiveRecitationTracker {
             val muqattaatLen = matchHurufMuqattaatLength(newTokens, idx, target.normalizedToken)
             if (muqattaatLen > 0) {
                 wordStatuses[revealedCount] = WordTasmiaStatus.CORRECT
+                matchedSpokenByWordIndex[revealedCount] = rawDisplayTokens.subList(idx, (idx + muqattaatLen).coerceAtMost(rawDisplayTokens.size)).joinToString(" ")
                 lastMatchedWord = target.displayUthmani
                 repeat(muqattaatLen) { tokenMatchedExpectedIdx.add(revealedCount) }
                 revealedCount += 1
@@ -569,6 +596,7 @@ class ProgressiveRecitationTracker {
             // 1) Direct 1-to-1 phonetic/Uthmani word match -> REVEAL IMMEDIATELY
             if (wordsMatch(spoken, target.normalizedToken)) {
                 wordStatuses[revealedCount] = WordTasmiaStatus.CORRECT
+                matchedSpokenByWordIndex[revealedCount] = rawSpoken
                 lastMatchedWord = target.displayUthmani
                 tokenMatchedExpectedIdx.add(revealedCount)
                 revealedCount += 1
@@ -583,6 +611,7 @@ class ProgressiveRecitationTracker {
                 val combinedSpoken = spoken + newTokens[idx + 1]
                 if (wordsMatch(combinedSpoken, target.normalizedToken)) {
                     wordStatuses[revealedCount] = WordTasmiaStatus.CORRECT
+                    matchedSpokenByWordIndex[revealedCount] = "${rawDisplayTokens[idx]} ${rawDisplayTokens[idx + 1]}"
                     lastMatchedWord = target.displayUthmani
                     tokenMatchedExpectedIdx.add(revealedCount)
                     tokenMatchedExpectedIdx.add(revealedCount)
@@ -601,6 +630,8 @@ class ProgressiveRecitationTracker {
                 if (wordsMatch(spoken, combinedExpected)) {
                     wordStatuses[revealedCount] = WordTasmiaStatus.CORRECT
                     wordStatuses[revealedCount + 1] = WordTasmiaStatus.CORRECT
+                    matchedSpokenByWordIndex[revealedCount] = rawSpoken
+                    matchedSpokenByWordIndex[revealedCount + 1] = rawSpoken
                     lastMatchedWord = "${target.displayUthmani} ${nextTarget.displayUthmani}"
                     tokenMatchedExpectedIdx.add(revealedCount)
                     revealedCount += 2
@@ -654,6 +685,7 @@ class ProgressiveRecitationTracker {
                 }
                 val landedIdx = revealedCount + confirmedSkip
                 wordStatuses[landedIdx] = WordTasmiaStatus.CORRECT
+                matchedSpokenByWordIndex[landedIdx] = rawSpoken
                 lastMatchedWord = expectedWords[landedIdx].displayUthmani
                 tokenMatchedExpectedIdx.add(landedIdx)
                 revealedCount = landedIdx + 1
@@ -870,6 +902,12 @@ class ProgressiveRecitationTracker {
             }
         }
 
+        val tajweedAudit = QuranTajweedAnalyzer.auditSession(
+            wordReviews = reviews,
+            matchedSpokenByWordIndex = matchedSpokenByWordIndex,
+            avgVoiceClarityPercent = averageVoiceClarityPercent()
+        )
+
         return ProgressiveSessionReport(
             scopeTitleAr = currentTitleAr,
             scopeTitleEn = currentTitleEn,
@@ -890,7 +928,8 @@ class ProgressiveRecitationTracker {
             wordReviews = reviews,
             mistakes = mistakes,
             fullSpokenTranscript = fullTranscript.trim(),
-            isCompleted = getState().isCompleted
+            isCompleted = getState().isCompleted,
+            tajweedAudit = tajweedAudit
         )
     }
 

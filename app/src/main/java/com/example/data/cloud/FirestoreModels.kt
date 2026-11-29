@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.12"
-    const val APP_VERSION_TAG = "v4.2.12"
+    const val APP_VERSION_NAME = "4.2.13"
+    const val APP_VERSION_TAG = "v4.2.13"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -236,6 +236,14 @@ data class GlobalAppConfigDoc(
     val featureHaramainLiveEnabled: Boolean = true,
     val featureZakatMirathEnabled: Boolean = true,
     val featureMutashabihatSeerahEnabled: Boolean = true,
+    // Super Admin Pro Controls: Live External App Icon, Seasonal Mode, Urgent Ticker & Tajweed Studio
+    val launcherIconPreset: String = "classic_emerald",
+    val seasonalEventMode: String = "none",
+    val urgentTickerEnabled: Boolean = false,
+    val urgentTickerAr: String = "",
+    val urgentTickerEn: String = "",
+    val featureTajweedCoachEnabled: Boolean = true,
+    val featureVoiceClarityMeterEnabled: Boolean = true,
     val defaultCalcMethod: String = "umm_al_qura",
     val defaultReciterId: String = "yasser_dosari",
     val updatedBy: String = "",

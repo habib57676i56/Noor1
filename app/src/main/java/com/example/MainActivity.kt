@@ -6,8 +6,28 @@ import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,9 +36,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.cloud.AppVersionGate
@@ -27,14 +54,19 @@ import com.example.data.cloud.NoorPlatformConstants
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.admin.AdminControlCenterScreen
 import com.example.ui.components.Noor3DLaunchSplashOverlay
+import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.navigation.NoorAppShell
 import com.example.ui.screens.ForceUpdateGateScreen
 import com.example.ui.screens.MaintenanceModeScreen
 import com.example.ui.screens.NoorAuthGateScreen
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.NoorTheme
 import com.example.ui.theme.NoorVisualSettings
+import com.example.util.AppLauncherIconManager
 import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.EcosystemViewModel
 import com.example.viewmodel.NoorViewModel
@@ -112,6 +144,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Live Super Admin External Android Launcher Icon Sync:
+            // When the Super Admin switches the home-screen app icon in Firestore, apply the matching
+            // <activity-alias> cleanly on the user's device without killing the running session.
+            LaunchedEffect(globalConfig.launcherIconPreset) {
+                if (globalConfig.launcherIconPreset.isNotBlank()) {
+                    AppLauncherIconManager.applyPresetIfChanged(
+                        context = this@MainActivity,
+                        presetKey = globalConfig.launcherIconPreset
+                    )
+                }
+            }
+
             CompositionLocalProvider(
                 LocalAppLanguage provides prefs.language,
                 LocalIs24HourFormat provides isSystem24HourFormat,
@@ -169,11 +213,97 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     else -> {
-                                        NoorAppShell(
-                                            viewModel = viewModel,
-                                            adminViewModel = adminViewModel,
-                                            ecosystemViewModel = ecosystemViewModel
-                                        )
+                                        var bannerDismissedKey by rememberSaveable { mutableStateOf("") }
+                                        val tickerText = if (globalConfig.urgentTickerEnabled) {
+                                            L10n.pick(
+                                                prefs.language,
+                                                globalConfig.urgentTickerAr.ifBlank { globalConfig.urgentTickerEn },
+                                                globalConfig.urgentTickerEn.ifBlank { globalConfig.urgentTickerAr }
+                                            ).trim()
+                                        } else {
+                                            ""
+                                        }
+                                        val seasonalText = when (globalConfig.seasonalEventMode) {
+                                            "ramadan" -> L10n.pick(prefs.language, "رمضان مبارك — تقبّل الله صيامكم وقيامكم وتلاوتكم", "Ramadan Mubarak — May Allah accept your fasting & Quran")
+                                            "laylatul_qadr" -> L10n.pick(prefs.language, "العشر الأواخر وليلة القدر — اللهم إنك عفو تحب العفو فاعفُ عنا", "Last 10 Nights & Laylatul Qadr — Seek the blessed night")
+                                            "eid_fitr" -> L10n.pick(prefs.language, "عيد فطر مبارك — تقبّل الله منا ومنكم صالح الأعمال", "Eid al-Fitr Mubarak — TaqabbalAllahu Minna Wa Minkum")
+                                            "dhul_hijjah" -> L10n.pick(prefs.language, "عشر ذي الحجة المباركة — أكثروا من التكبير والتهليل والذكر", "Blessed 10 Days of Dhul Hijjah — Increase Takbeer & Dhikr")
+                                            "eid_adha" -> L10n.pick(prefs.language, "عيد أضحى مبارك — كل عام وأنتم إلى الله أقرب", "Eid al-Adha Mubarak — Wishing you peace & blessings")
+                                            else -> ""
+                                        }
+                                        val activeBannerMessage = tickerText.ifBlank { seasonalText }
+                                        val isUrgentTicker = tickerText.isNotBlank()
+                                        val activeBannerKey = "${globalConfig.seasonalEventMode}|$tickerText"
+
+                                        Column(modifier = Modifier.fillMaxSize()) {
+                                            if (activeBannerMessage.isNotBlank() && bannerDismissedKey != activeBannerKey) {
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .statusBarsPadding()
+                                                        .testTag("noor_live_top_banner"),
+                                                    color = Color.Transparent
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .background(
+                                                                Brush.horizontalGradient(
+                                                                    colors = if (isUrgentTicker) {
+                                                                        listOf(Color(0xFF7F1D1D), Color(0xFFB45309))
+                                                                    } else {
+                                                                        listOf(EmeraldDeep, Color(0xFF1B4332), Color(0xFF8C6B1F))
+                                                                    }
+                                                                )
+                                                            )
+                                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (isUrgentTicker) Icons.Rounded.Campaign else Icons.Rounded.AutoAwesome,
+                                                                contentDescription = null,
+                                                                tint = GoldBright,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Text(
+                                                                text = activeBannerMessage,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = Color.White,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(28.dp)
+                                                                .clickable { bannerDismissedKey = activeBannerKey },
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Close,
+                                                                contentDescription = L10n.pick(prefs.language, "إغلاق", "Dismiss"),
+                                                                tint = Color.White.copy(alpha = 0.85f),
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                NoorAppShell(
+                                                    viewModel = viewModel,
+                                                    adminViewModel = adminViewModel,
+                                                    ecosystemViewModel = ecosystemViewModel
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

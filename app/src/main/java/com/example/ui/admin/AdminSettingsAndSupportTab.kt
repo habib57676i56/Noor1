@@ -562,6 +562,16 @@ fun AdminSettingsAndSupportTab(
                     }
                 }
 
+                // Super Admin Pro Studio: External Launcher Icon Switcher, Seasonal Events, Urgent Ticker & Tajweed Controls
+                item {
+                    AdminProStudioCard(
+                        draftConfig = draftConfig,
+                        isSuperAdmin = currentRole == AdminRole.SUPER_ADMIN,
+                        onUpdateDraft = { updated -> draftConfig = updated },
+                        onPublishNow = { updated -> adminViewModel.saveGlobalConfig(updated) }
+                    )
+                }
+
                 // Live Feature Flags (Super Admin Exclusive — Complete App Control)
                 item {
                     AdminPanelCard {
@@ -870,7 +880,7 @@ fun AdminSettingsAndSupportTab(
 }
 
 @Composable
-private fun AdminSwitchRow(
+internal fun AdminSwitchRow(
     label: String,
     checked: Boolean,
     enabled: Boolean = true,

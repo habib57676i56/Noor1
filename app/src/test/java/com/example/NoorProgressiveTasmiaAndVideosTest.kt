@@ -384,4 +384,154 @@ class NoorProgressiveTasmiaAndVideosTest {
         assertEquals(15, report.wordReviews.size)
         assertEquals(com.example.domain.quran.WordTasmiaStatus.HIDDEN, report.wordReviews.last().status)
     }
+
+    @Test
+    fun tajweedAndVoiceClarityEngine_detectsAuthenticRulesMakhrajMistakesAndSessionClarity() {
+        val sampleVerses = listOf(
+            QuranVerse(
+                globalNumber = 6,
+                surahNumber = 1,
+                numberInSurah = 6,
+                textUthmani = "اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 1
+            ),
+            QuranVerse(
+                globalNumber = 7,
+                surahNumber = 1,
+                numberInSurah = 7,
+                textUthmani = "صِرَاطَ الَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوبِ عَلَيْهِمْ وَلَا الضَّالِّينَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 1
+            ),
+            QuranVerse(
+                globalNumber = 9,
+                surahNumber = 2,
+                numberInSurah = 2,
+                textUthmani = "ذَٰلِكَ الْكِتَابُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            ),
+            QuranVerse(
+                globalNumber = 10,
+                surahNumber = 2,
+                numberInSurah = 3,
+                textUthmani = "وَمِمَّا رَزَقْنَاهُمْ يُنفِقُونَ",
+                tafsirAr = "",
+                audioUrl = "",
+                pageNumber = 2
+            )
+        )
+
+        val tracker = ProgressiveRecitationTracker()
+        val loaded = tracker.loadVerses(sampleVerses, "الفاتحة والبقرة", "Fatihah & Baqarah")
+
+        // Verify authentic rule detection directly on canonical Uthmani words
+        val hudaWord = loaded.words.first { it.displayUthmani.contains("هُدًى") }
+        val muttaqinWord = loaded.words[hudaWord.globalIndex + 1]
+        val idghamRules = com.example.domain.quran.QuranTajweedAnalyzer.detectWordRules(hudaWord, muttaqinWord)
+        assertTrue(
+            "Should detect Idgham between هُدًى and لِّلْمُتَّقِينَ",
+            idghamRules.any { it.ruleType == com.example.domain.quran.TajweedRuleType.IDGHAM }
+        )
+
+        val mimmaWord = loaded.words.first { it.displayUthmani.contains("وَمِمَّا") }
+        assertTrue(
+            "Should detect Ghunnah Mushaddadah on مّ in وَمِمَّا",
+            com.example.domain.quran.QuranTajweedAnalyzer.detectWordRules(mimmaWord)
+                .any { it.ruleType == com.example.domain.quran.TajweedRuleType.GHUNNAH }
+        )
+
+        val yunfiqunWord = loaded.words.first { it.displayUthmani.contains("يُنفِقُونَ") }
+        assertTrue(
+            "Should detect Ikhfa Haqiqi on ن+ف in يُنفِقُونَ",
+            com.example.domain.quran.QuranTajweedAnalyzer.detectWordRules(yunfiqunWord)
+                .any { it.ruleType == com.example.domain.quran.TajweedRuleType.IKHFA }
+        )
+
+        val qalqalahWord = loaded.words.first { it.displayUthmani.contains("رَزَقْنَاهُمْ") }
+        assertTrue(
+            "Should detect Qalqalah on قْ in رَزَقْنَاهُمْ",
+            com.example.domain.quran.QuranTajweedAnalyzer.detectWordRules(qalqalahWord)
+                .any { it.ruleType == com.example.domain.quran.TajweedRuleType.QALQALAH }
+        )
+
+        // Verify Makhraj/Tafkheem mismatch detection: "السراط" instead of "الصِّرَاطَ" & "الظالين" instead of "الضَّالِّينَ"
+        val siratWord = loaded.words.first { it.displayUthmani.contains("الصِّرَاطَ") }
+        val sadMismatch = com.example.domain.quran.QuranTajweedAnalyzer.detectMakhrajTafkheemMismatch(siratWord, "السراط")
+        assertTrue(sadMismatch != null && sadMismatch.ruleType == com.example.domain.quran.TajweedRuleType.MAKHRAJ_TAFKHEEM)
+
+        val dallinWord = loaded.words.first { it.displayUthmani.contains("الضَّالِّينَ") }
+        val dadMismatch = com.example.domain.quran.QuranTajweedAnalyzer.detectMakhrajTafkheemMismatch(dallinWord, "الظالين")
+        assertTrue(dadMismatch != null && dadMismatch.ruleType == com.example.domain.quran.TajweedRuleType.MAKHRAJ_TAFKHEEM)
+
+        // Verify live voice clarity scoring & Post-Stop Tajweed Audit attachment
+        val crystalClear = com.example.domain.quran.QuranTajweedAnalyzer.evaluateLiveVoiceClarity(
+            rmsNormalized = 0.65f,
+            recognitionConfidence = 0.94f,
+            isSpeakingActive = true
+        )
+        assertTrue("Good mic RMS + high confidence must produce >= 85% clarity", crystalClear.scorePercent >= 85)
+        assertTrue(crystalClear.isGood)
+
+        tracker.recordVoiceClaritySample(crystalClear.scorePercent)
+        tracker.recordVoiceClaritySample(90)
+        tracker.processTranscript(
+            "اهدنا السراط المستقيم صراط الذين أنعمت عليهم غير المغضوب عليهم ولا الظالين",
+            isPartialStreaming = false
+        )
+        val report = tracker.finalizeStopSessionReport(
+            "اهدنا السراط المستقيم صراط الذين أنعمت عليهم غير المغضوب عليهم ولا الظالين"
+        )
+        assertTrue("Session report should preserve averaged Voice Clarity %", report.tajweedAudit.voiceClarityPercent >= 85)
+        assertTrue(
+            "Post-stop Tajweed audit should surface Makhraj/Tafkheem cautions for السراط / الظالين",
+            report.tajweedAudit.tajweedMistakesAndCautions.any {
+                it.ruleType == com.example.domain.quran.TajweedRuleType.MAKHRAJ_TAFKHEEM
+            }
+        )
+    }
+
+    @Test
+    fun appLauncherIconManager_mapsAllFiveLuxuryPresetsAndPersistsSwitchCleanly() {
+        assertEquals(5, com.example.util.NoorLauncherIconPreset.entries.size)
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
+            com.example.util.NoorLauncherIconPreset.fromKey("unknown_key")
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.ROYAL_KAABA,
+            com.example.util.NoorLauncherIconPreset.fromKey("royal_kaaba")
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.MADINAH_DOME,
+            com.example.util.NoorLauncherIconPreset.fromKey("madinah_dome")
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.RAMADAN_CRESCENT,
+            com.example.util.NoorLauncherIconPreset.fromKey("ramadan_crescent")
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.IMPERIAL_GOLD,
+            com.example.util.NoorLauncherIconPreset.fromKey("imperial_gold")
+        )
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertTrue(com.example.util.AppLauncherIconManager.applyPresetIfChanged(context, "royal_kaaba"))
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.ROYAL_KAABA,
+            com.example.util.AppLauncherIconManager.getStoredPreset(context)
+        )
+        // Calling again with same key is a safe no-op
+        assertFalse(com.example.util.AppLauncherIconManager.applyPresetIfChanged(context, "royal_kaaba"))
+        // Switching to Ramadan Crescent succeeds cleanly
+        assertTrue(com.example.util.AppLauncherIconManager.applyPresetIfChanged(context, "ramadan_crescent"))
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.RAMADAN_CRESCENT,
+            com.example.util.AppLauncherIconManager.getStoredPreset(context)
+        )
+    }
 }

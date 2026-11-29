@@ -54,8 +54,10 @@ import com.example.domain.quran.ProgressiveRecitationState
 import com.example.domain.quran.ProgressiveRecitationTracker
 import com.example.domain.quran.ProgressiveSessionReport
 import com.example.domain.quran.QuranRecitationAssessmentEngine
+import com.example.domain.quran.QuranTajweedAnalyzer
 import com.example.domain.quran.RecitationAssessmentReport
 import com.example.domain.quran.RecitationOverallLevel
+import com.example.domain.quran.VoiceClaritySnapshot
 import com.example.security.LocalAdminRole
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -195,6 +197,9 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     private val _progressiveSessionReport = MutableStateFlow<ProgressiveSessionReport?>(null)
     val progressiveSessionReport: StateFlow<ProgressiveSessionReport?> = _progressiveSessionReport.asStateFlow()
 
+    private val _liveVoiceClarity = MutableStateFlow(VoiceClaritySnapshot())
+    val liveVoiceClarity: StateFlow<VoiceClaritySnapshot> = _liveVoiceClarity.asStateFlow()
+
     // Islamic Videos flows
     private val _selectedVideoCollection = MutableStateFlow<IslamicVideoCollection?>(
         IslamicVideoCatalog.curatedCollections.firstOrNull()
@@ -289,6 +294,16 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             var lastRevisionSeen = -1L
             hifzMicListener.state.collect { live ->
+                val clarity = QuranTajweedAnalyzer.evaluateLiveVoiceClarity(
+                    rmsNormalized = live.rmsLevel,
+                    recognitionConfidence = live.confidence,
+                    isSpeakingActive = live.isActive || live.isContinuousSessionActive
+                )
+                _liveVoiceClarity.value = clarity
+                if ((live.isActive || live.isContinuousSessionActive) && clarity.scorePercent > 0 && live.rmsLevel > 0.03f) {
+                    progressiveTracker.recordVoiceClaritySample(clarity.scorePercent)
+                }
+
                 if (live.transcriptRevision > lastRevisionSeen &&
                     (live.latestHypotheses.isNotEmpty() || live.effectiveTranscript.isNotBlank())
                 ) {
@@ -569,6 +584,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         _hifzComparison.value = null
         _recitationReport.value = null
         _progressiveSessionReport.value = null
+        _liveVoiceClarity.value = VoiceClaritySnapshot()
     }
 
     fun toggleHifzScopeMode(pageMode: Boolean, currentSurah: Int) {
@@ -584,6 +600,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         hifzMicListener.clearTranscript()
         _progressiveState.value = progressiveTracker.reset()
         _progressiveSessionReport.value = null
+        _liveVoiceClarity.value = VoiceClaritySnapshot()
     }
 
     fun jumpProgressiveToAyah(surahNumber: Int, ayahNumber: Int) {

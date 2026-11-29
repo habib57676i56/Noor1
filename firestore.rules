@@ -195,6 +195,8 @@ service cloud.firestore {
         'featureSanctuaryAudioEnabled', 'featureAstrolabeEnabled', 'featureSoulRemedyEnabled',
         'featureMiraclesProphetsEnabled', 'featureQuranUniverseEnabled', 'featureIrabSarfEnabled',
         'featureHaramainLiveEnabled', 'featureZakatMirathEnabled', 'featureMutashabihatSeerahEnabled',
+        'launcherIconPreset', 'seasonalEventMode', 'urgentTickerEnabled', 'urgentTickerAr', 'urgentTickerEn',
+        'featureTajweedCoachEnabled', 'featureVoiceClarityMeterEnabled',
         'defaultCalcMethod', 'defaultReciterId',
         'updatedBy', 'updatedAt'
       ])
@@ -230,6 +232,13 @@ service cloud.firestore {
       && (!('featureHaramainLiveEnabled' in data) || data.featureHaramainLiveEnabled is bool)
       && (!('featureZakatMirathEnabled' in data) || data.featureZakatMirathEnabled is bool)
       && (!('featureMutashabihatSeerahEnabled' in data) || data.featureMutashabihatSeerahEnabled is bool)
+      && (!('launcherIconPreset' in data) || (data.launcherIconPreset is string && data.launcherIconPreset.size() <= 40))
+      && (!('seasonalEventMode' in data) || (data.seasonalEventMode is string && data.seasonalEventMode.size() <= 40))
+      && (!('urgentTickerEnabled' in data) || data.urgentTickerEnabled is bool)
+      && (!('urgentTickerAr' in data) || (data.urgentTickerAr is string && data.urgentTickerAr.size() <= 280))
+      && (!('urgentTickerEn' in data) || (data.urgentTickerEn is string && data.urgentTickerEn.size() <= 280))
+      && (!('featureTajweedCoachEnabled' in data) || data.featureTajweedCoachEnabled is bool)
+      && (!('featureVoiceClarityMeterEnabled' in data) || data.featureVoiceClarityMeterEnabled is bool)
       && data.updatedBy == request.auth.uid
       && data.updatedAt is timestamp && data.updatedAt <= request.time;
     }

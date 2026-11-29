@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.quran.ProgressiveRecitationState
+import com.example.domain.quran.QuranTajweedAnalyzer
+import com.example.domain.quran.TajweedRuleType
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.WarmIvoryParchmentCard
 import com.example.ui.i18n.L10n
@@ -99,7 +102,10 @@ fun ProgressiveMushafDictationSection(
     onJumpToAyah: (surah: Int, ayah: Int) -> Unit,
     onPrevPage: () -> Unit,
     onNextPage: () -> Unit,
-    onRetryLoad: () -> Unit
+    onRetryLoad: () -> Unit,
+    tajweedColorModeEnabled: Boolean = false,
+    showTajweedToggle: Boolean = true,
+    onToggleTajweedColorMode: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -131,6 +137,18 @@ fun ProgressiveMushafDictationSection(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showTajweedToggle) {
+                    IconButton(
+                        onClick = onToggleTajweedColorMode,
+                        modifier = Modifier.testTag("hifz_tajweed_color_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = L10n.pick(lang, "تلوين أحكام التجويد", "Tajweed Color Mode"),
+                            tint = if (tajweedColorModeEnabled) Color(0xFFE91E63L) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 IconButton(
                     onClick = onToggleMistakeSound,
                     modifier = Modifier.testTag("hifz_mistake_sound_toggle_btn")
@@ -161,6 +179,44 @@ fun ProgressiveMushafDictationSection(
                         contentDescription = L10n.pick(lang, "إعادة التسميع", "Reset Page", "Qaytadan boshlash"),
                         tint = noorColors.goldAccent
                     )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showTajweedToggle && tajweedColorModeEnabled) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hifz_tajweed_legend_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    TajweedRuleType.MADD,
+                    TajweedRuleType.GHUNNAH,
+                    TajweedRuleType.IDGHAM,
+                    TajweedRuleType.IKHFA,
+                    TajweedRuleType.IQLAB,
+                    TajweedRuleType.QALQALAH
+                ).forEach { rule ->
+                    val ruleColor = Color(rule.colorHex)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(ruleColor)
+                        )
+                        Text(
+                            text = L10n.pick(lang, rule.titleAr.substringBefore(" ("), rule.titleEn.substringBefore(" (")),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ruleColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -309,6 +365,16 @@ fun ProgressiveMushafDictationSection(
                                 val wordStatus = state.wordStatuses[word.globalIndex]
 
                                 if (isRevealed) {
+                                    val nextWord = state.words.getOrNull(word.globalIndex + 1)
+                                    val primaryTajweedRule = if (tajweedColorModeEnabled && showTajweedToggle) {
+                                        remember(word.globalIndex, nextWord?.globalIndex) {
+                                            QuranTajweedAnalyzer.detectPrimaryRule(word, nextWord)
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    val tajweedTint = primaryTajweedRule?.let { Color(it.colorHex) }
+
                                     val wordBg = when {
                                         wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED ->
                                             SemanticError.copy(alpha = 0.16f)
@@ -317,6 +383,7 @@ fun ProgressiveMushafDictationSection(
                                         wordStatus == com.example.domain.quran.WordTasmiaStatus.NUDGED_HINT ->
                                             GoldPrimary.copy(alpha = 0.18f)
                                         isLatestWritten -> EmeraldPrimary.copy(alpha = 0.16f)
+                                        tajweedTint != null -> tajweedTint.copy(alpha = 0.10f)
                                         else -> Color.Transparent
                                     }
                                     val wordColor = when {
@@ -324,6 +391,7 @@ fun ProgressiveMushafDictationSection(
                                             SemanticError
                                         wordStatus == com.example.domain.quran.WordTasmiaStatus.SKIPPED_OMITTED ->
                                             com.example.ui.theme.SemanticWarning
+                                        tajweedTint != null -> tajweedTint
                                         isLatestWritten -> EmeraldDeep
                                         else -> IvoryInk
                                     }
@@ -339,7 +407,10 @@ fun ProgressiveMushafDictationSection(
                                             fontSize = 21.sp,
                                             lineHeight = 32.sp,
                                             color = wordColor,
-                                            fontWeight = if (isLatestWritten || wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED) {
+                                            fontWeight = if (isLatestWritten ||
+                                                tajweedTint != null ||
+                                                wordStatus == com.example.domain.quran.WordTasmiaStatus.MISTAKE_SUBSTITUTED
+                                            ) {
                                                 FontWeight.Bold
                                             } else {
                                                 FontWeight.Normal

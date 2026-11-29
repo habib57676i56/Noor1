@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
@@ -85,7 +87,9 @@ fun ShatibiyyahSessionReportCard(
     onRestartFromBeginning: () -> Unit,
     onListenAyah: (surahNumber: Int, ayahNumber: Int) -> Unit,
     onRetryFromAyah: (surahNumber: Int, ayahNumber: Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    showTajweedAudit: Boolean = true,
+    showVoiceClarity: Boolean = true
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -184,6 +188,47 @@ fun ShatibiyyahSessionReportCard(
                 accent = SemanticWarning,
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        // Tajweed Mastery % + Voice Clarity % Pro Metrics Row
+        if (showTajweedAudit || showVoiceClarity) {
+            val audit = report.tajweedAudit
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shatibiyyah_tajweed_clarity_metrics_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (showTajweedAudit) {
+                    val tjColor = when {
+                        audit.tajweedScorePercent >= 90 -> SemanticSuccess
+                        audit.tajweedScorePercent >= 75 -> GoldPrimary
+                        else -> SemanticWarning
+                    }
+                    ReportMetricPill(
+                        label = L10n.pick(lang, "دقة التجويد", "Tajweed Mastery"),
+                        value = "${audit.tajweedScorePercent}%",
+                        accent = tjColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (showVoiceClarity) {
+                    val vcPct = audit.voiceClarityPercent
+                    val vcColor = when {
+                        vcPct >= 85 -> SemanticSuccess
+                        vcPct >= 65 -> GoldPrimary
+                        vcPct > 0 -> SemanticWarning
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    ReportMetricPill(
+                        label = L10n.pick(lang, "وضوح الصوت", "Voice Clarity"),
+                        value = if (vcPct > 0) "$vcPct%" else "—",
+                        accent = vcColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -422,6 +467,197 @@ fun ShatibiyyahSessionReportCard(
                                         contentDescription = L10n.pick(lang, "أعد من هذه الآية", "Retry from this Ayah"),
                                         tint = GoldPrimary
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tajweed & Makhraj Detailed Post-Stop Audit Section
+        if (showTajweedAudit) {
+            val audit = report.tajweedAudit
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = noorColors.goldAccent.copy(alpha = 0.16f))
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = noorColors.goldAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "التحليل التجويدي ومخارج الحروف (${audit.totalRulesInPassage} حكماً)",
+                        "Tajweed & Makhraj Audit (${audit.totalRulesInPassage} rules)"
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = noorColors.goldAccent,
+                    modifier = Modifier.testTag("shatibiyyah_tajweed_section_title")
+                )
+            }
+
+            if (audit.summaryAr.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = L10n.pick(lang, audit.summaryAr, audit.summaryEn),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (audit.ruleCounts.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    audit.ruleCounts.entries.forEach { (ruleType, count) ->
+                        val chipColor = Color(ruleType.colorHex)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = chipColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, chipColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "${L10n.pick(lang, ruleType.titleAr.substringBefore(" ("), ruleType.titleEn.substringBefore(" ("))}: $count",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = chipColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            if (audit.tajweedMistakesAndCautions.isEmpty() && report.correctCount > 0) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shatibiyyah_tajweed_clean_banner"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SemanticSuccess.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, SemanticSuccess.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "ما شاء الله! لا توجد أخطاء مخارج أو تجويد في هذا المقطع — استمر بهذا الأداء المتقن.",
+                                "MashAllah! Zero Tajweed or Makhraj cautions detected in this passage."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SemanticSuccess
+                        )
+                    }
+                }
+            } else if (audit.tajweedMistakesAndCautions.isNotEmpty()) {
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "أخطاء وتنبيهات التجويد والمخارج (${audit.tajweedMistakesAndCautions.size}):",
+                        "Tajweed & Makhraj Cautions (${audit.tajweedMistakesAndCautions.size}):"
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE91E63L)
+                )
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    audit.tajweedMistakesAndCautions.take(15).forEachIndexed { idx, finding ->
+                        val ruleColor = Color(finding.ruleType.colorHex)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("shatibiyyah_tajweed_finding_$idx"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = ruleColor.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, ruleColor.copy(alpha = 0.45f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = ruleColor.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = L10n.pick(lang, finding.ruleType.titleAr.substringBefore(" ("), finding.ruleType.titleEn.substringBefore(" (")),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ruleColor,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = L10n.pick(lang, "آية ${finding.ayahNumber}", "Ayah ${finding.ayahNumber}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = finding.wordUthmani,
+                                        fontFamily = AmiriFontFamily,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = L10n.pick(lang, finding.ruleDetailAr, finding.ruleDetailEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ruleColor,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (!finding.spokenWord.isNullOrBlank()) {
+                                        Text(
+                                            text = "${L10n.pick(lang, "النطق المسموع", "Heard")}: ${finding.spokenWord}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { onListenAyah(finding.surahNumber, finding.ayahNumber) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.VolumeUp,
+                                            contentDescription = L10n.pick(lang, "استمع للنطق الصحيح", "Listen"),
+                                            tint = EmeraldPrimary
+                                        )
+                                    }
+                                    IconButton(onClick = { onRetryFromAyah(finding.surahNumber, finding.ayahNumber) }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Replay,
+                                            contentDescription = L10n.pick(lang, "أعد التلاوة", "Retry"),
+                                            tint = GoldPrimary
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -145,6 +145,7 @@ fun HifzAiScreen(
     val selectedReciter by viewModel.selectedReciter.collectAsStateWithLifecycle()
     val report by viewModel.recitationReport.collectAsStateWithLifecycle()
     val progressiveReport by viewModel.progressiveSessionReport.collectAsStateWithLifecycle()
+    val liveVoiceClarity by viewModel.liveVoiceClarity.collectAsStateWithLifecycle()
     val plans by viewModel.hifzPlans.collectAsStateWithLifecycle()
     val logs by viewModel.hifzRevisionLogs.collectAsStateWithLifecycle()
     val weakVerses by viewModel.hifzWeakVerses.collectAsStateWithLifecycle()
@@ -154,6 +155,7 @@ fun HifzAiScreen(
     var selectedSurah by remember(clampedInitialSurah) { mutableIntStateOf(clampedInitialSurah) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var useProgressiveWriteMode by remember { mutableStateOf(true) }
+    var tajweedColorModeEnabled by remember { mutableStateOf(true) }
     var activeAyahIdx by remember(clampedInitialSurah, initialAyah) { mutableIntStateOf((initialAyah - 1).coerceAtLeast(0)) }
     var pendingInitialAyah by remember(clampedInitialSurah, initialAyah) { mutableStateOf<Int?>(initialAyah.coerceAtLeast(1)) }
     var hideVerseText by remember { mutableStateOf(true) }
@@ -504,7 +506,10 @@ fun HifzAiScreen(
                                     onRetryLoad = {
                                         if (isPageMode) viewModel.loadHifzMushafPage(selectedPage)
                                         else viewModel.loadHifzSurah(selectedSurah)
-                                    }
+                                    },
+                                    tajweedColorModeEnabled = tajweedColorModeEnabled,
+                                    showTajweedToggle = globalConfig.featureTajweedCoachEnabled,
+                                    onToggleTajweedColorMode = { tajweedColorModeEnabled = !tajweedColorModeEnabled }
                                 )
                             } else if (activeVerse != null) {
                                 // Header row: Ayah position + Show/Hide text toggle
@@ -775,7 +780,7 @@ fun HifzAiScreen(
                                     )
                                 }
 
-                                // Live Speech-to-Text Status, Provider Diagnostics & Retry/Fallback
+                                // Live Speech-to-Text Status, Live Voice Clarity Meter & Provider Diagnostics
                                 if (liveState.isActive || liveState.isContinuousSessionActive) {
                                     Spacer(Modifier.height(8.dp))
                                     LinearProgressIndicator(
@@ -783,6 +788,75 @@ fun HifzAiScreen(
                                         modifier = Modifier.fillMaxWidth().height(4.dp),
                                         color = GoldBright
                                     )
+                                    if (globalConfig.featureVoiceClarityMeterEnabled) {
+                                        Spacer(Modifier.height(8.dp))
+                                        val vcScore = liveVoiceClarity.scorePercent
+                                        val vcColor = when {
+                                            vcScore >= 85 -> SemanticSuccess
+                                            vcScore >= 68 -> GoldPrimary
+                                            vcScore > 0 -> com.example.ui.theme.SemanticWarning
+                                            else -> noorColors.goldAccent
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("hifz_live_voice_clarity_card"),
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = vcColor.copy(alpha = 0.10f),
+                                            border = BorderStroke(1.dp, vcColor.copy(alpha = 0.45f))
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.GraphicEq,
+                                                            contentDescription = null,
+                                                            tint = vcColor,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Text(
+                                                            text = L10n.pick(lang, "وضوح الصوت المباشر", "Live Voice Clarity"),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = vcColor
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = L10n.pick(lang, liveVoiceClarity.labelAr, liveVoiceClarity.labelEn),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = vcColor,
+                                                        modifier = Modifier.testTag("hifz_live_voice_clarity_label")
+                                                    )
+                                                }
+                                                LinearProgressIndicator(
+                                                    progress = { (vcScore / 100f).coerceIn(0.08f, 1f) },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(5.dp)
+                                                        .clip(RoundedCornerShape(4.dp)),
+                                                    color = vcColor
+                                                )
+                                                Text(
+                                                    text = L10n.pick(lang, liveVoiceClarity.tipAr, liveVoiceClarity.tipEn),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 if (liveState.activeProviderName.isNotBlank() && (liveState.isActive || liveState.isContinuousSessionActive || liveState.status == LiveRecitationStatus.ERROR)) {
                                     Spacer(Modifier.height(4.dp))
@@ -988,7 +1062,9 @@ fun HifzAiScreen(
                                     },
                                     onDismiss = {
                                         viewModel.dismissProgressiveSessionReport()
-                                    }
+                                    },
+                                    showTajweedAudit = globalConfig.featureTajweedCoachEnabled,
+                                    showVoiceClarity = globalConfig.featureVoiceClarityMeterEnabled
                                 )
                             }
                         }
