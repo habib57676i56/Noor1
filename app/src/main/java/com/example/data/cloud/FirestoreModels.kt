@@ -236,8 +236,9 @@ data class GlobalAppConfigDoc(
     val featureHaramainLiveEnabled: Boolean = true,
     val featureZakatMirathEnabled: Boolean = true,
     val featureMutashabihatSeerahEnabled: Boolean = true,
-    // Super Admin Pro Controls: Live External App Icon, Seasonal Mode, Urgent Ticker & Tajweed Studio
+    // Super Admin Pro Controls: Live External App Icon, Launch Animation, Seasonal Mode, Urgent Ticker & Tajweed Studio
     val launcherIconPreset: String = "classic_emerald",
+    val launchSplashAnimationStyle: String = "auto_icon",
     val seasonalEventMode: String = "none",
     val urgentTickerEnabled: Boolean = false,
     val urgentTickerAr: String = "",

@@ -26,10 +26,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,10 +52,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.cloud.GlobalAppConfigDoc
+import com.example.ui.components.Noor3DLaunchSplashOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.util.AppLauncherIconManager
+import com.example.util.NoorLaunchAnimationStyle
 import com.example.util.NoorLauncherIconPreset
 
 /**
@@ -74,9 +80,16 @@ fun AdminProStudioCard(
     val lang = LocalAppLanguage.current
     val context = LocalContext.current
     var appliedFeedback by remember { mutableStateOf<String?>(null) }
+    var showSplashPreview by remember { mutableStateOf(false) }
 
     val selectedIconPreset = remember(draftConfig.launcherIconPreset) {
         NoorLauncherIconPreset.fromKey(draftConfig.launcherIconPreset)
+    }
+    val selectedAnimStyle = remember(draftConfig.launchSplashAnimationStyle) {
+        NoorLaunchAnimationStyle.fromKey(draftConfig.launchSplashAnimationStyle)
+    }
+    val effectivePreviewAnimStyle = remember(selectedAnimStyle, selectedIconPreset) {
+        NoorLaunchAnimationStyle.resolveEffective(selectedAnimStyle.key, selectedIconPreset)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -208,41 +221,137 @@ fun AdminProStudioCard(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Button(
-                onClick = {
-                    val updated = draftConfig.copy(launcherIconPreset = selectedIconPreset.key)
-                    onUpdateDraft(updated)
-                    onPublishNow(updated)
-                    AppLauncherIconManager.applyPresetForce(context, selectedIconPreset)
-                    appliedFeedback = L10n.pick(
-                        lang,
-                        "تم تفعيل وتعميم أيقونة «${selectedIconPreset.labelAr}» بنجاح! ستظهر خلال ثوانٍ على شاشة الهاتف.",
-                        "Applied & synced '${selectedIconPreset.labelEn}' icon! It will refresh on the home screen shortly."
-                    )
-                },
-                enabled = isSuperAdmin,
+            // Multi-Style Launch Splash Animation Picker (synced with Icon or Manual Override)
+            Text(
+                text = L10n.pick(
+                    lang,
+                    "نوع أنيميشن فتح التطبيق (يتغيّر مع الأيقونة أو حسب اختيارك):",
+                    "App Launch Splash Animation Style (Icon-Synced or Custom):"
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = AdminPalette.GoldLuxe
+            )
+            Spacer(Modifier.height(6.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("admin_apply_launcher_icon_btn"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AdminPalette.GoldLuxe,
-                    contentColor = Color.Black
-                )
+                    .testTag("admin_launch_animation_picker_row")
             ) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = L10n.pick(
-                        lang,
-                        "تطبيق وتعميم الأيقونة المختارة الآن",
-                        "Apply & Broadcast Selected App Icon"
-                    ),
-                    fontWeight = FontWeight.Bold
-                )
+                items(NoorLaunchAnimationStyle.entries, key = { it.key }) { style ->
+                    val isSel = selectedAnimStyle == style
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = isSuperAdmin) {
+                                onUpdateDraft(draftConfig.copy(launchSplashAnimationStyle = style.key))
+                                appliedFeedback = null
+                            }
+                            .testTag("admin_anim_style_${style.key}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSel) AdminPalette.GoldLuxe.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
+                        border = BorderStroke(
+                            width = if (isSel) 1.6.dp else 1.dp,
+                            color = if (isSel) AdminPalette.GoldLuxe else AdminPalette.BorderSubtle
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, style.labelAr, style.labelEn),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSel) AdminPalette.GoldLuxe else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = L10n.pick(lang, style.descAr, style.descEn),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AdminPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = L10n.pick(
+                    lang,
+                    "الأنيميشن الفعّال لهذه الأيقونة: «${effectivePreviewAnimStyle.labelAr}»",
+                    "Active launch animation for this icon: ${effectivePreviewAnimStyle.labelEn}"
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = AdminPalette.AccentCyan
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { showSplashPreview = true },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("admin_preview_splash_anim_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, AdminPalette.GoldLuxe)
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = AdminPalette.GoldLuxe, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = L10n.pick(lang, "معاينة الفتح", "Preview"),
+                        fontWeight = FontWeight.Bold,
+                        color = AdminPalette.GoldLuxe,
+                        maxLines = 1
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        val updated = draftConfig.copy(
+                            launcherIconPreset = selectedIconPreset.key,
+                            launchSplashAnimationStyle = selectedAnimStyle.key
+                        )
+                        onUpdateDraft(updated)
+                        onPublishNow(updated)
+                        AppLauncherIconManager.applyPresetForce(context, selectedIconPreset)
+                        AppLauncherIconManager.saveAnimationStyle(context, selectedAnimStyle.key)
+                        appliedFeedback = L10n.pick(
+                            lang,
+                            "تم تفعيل أيقونة «${selectedIconPreset.labelAr}» مع أنيميشن «${effectivePreviewAnimStyle.labelAr}» وتعميمها!",
+                            "Applied '${selectedIconPreset.labelEn}' icon with '${effectivePreviewAnimStyle.labelEn}' animation!"
+                        )
+                    },
+                    enabled = isSuperAdmin,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .testTag("admin_apply_launcher_icon_btn"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AdminPalette.GoldLuxe,
+                        contentColor = Color.Black
+                    )
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = L10n.pick(lang, "تطبيق وتعميم", "Apply & Sync"),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
 
             appliedFeedback?.let { msg ->
@@ -252,6 +361,26 @@ fun AdminProStudioCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = AdminPalette.AccentEmerald,
                     fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Full-Screen Live Launch Animation Preview Dialog
+        if (showSplashPreview) {
+            Dialog(
+                onDismissRequest = { showSplashPreview = false },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                Noor3DLaunchSplashOverlay(
+                    visible = true,
+                    appNameAr = draftConfig.appNameAr.ifBlank { "نور" },
+                    appNameEn = draftConfig.appNameEn.ifBlank { "NOOR" },
+                    iconPresetKey = selectedIconPreset.key,
+                    animationStyleKey = selectedAnimStyle.key,
+                    onFinished = { showSplashPreview = false }
                 )
             }
         }

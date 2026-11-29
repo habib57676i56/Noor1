@@ -533,5 +533,39 @@ class NoorProgressiveTasmiaAndVideosTest {
             com.example.util.NoorLauncherIconPreset.RAMADAN_CRESCENT,
             com.example.util.AppLauncherIconManager.getStoredPreset(context)
         )
+
+        // Verify Auto-Match Icon automatically switches the launch animation per icon!
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.RUB_EL_HIZB_3D,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.ROYAL_KAABA)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.MADINAH_DOME)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.CELESTIAL_ORBIT,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.RAMADAN_CRESCENT)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.IMPERIAL_GOLD)
+        )
+
+        // Verify explicit animation override & cold-start persistence
+        assertEquals(7, com.example.util.NoorLaunchAnimationStyle.entries.size)
+        com.example.util.AppLauncherIconManager.saveAnimationStyle(context, "sacred_mandala")
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.SACRED_MANDALA,
+            com.example.util.AppLauncherIconManager.getStoredAnimationStyle(context)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.SACRED_MANDALA,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("sacred_mandala", com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD)
+        )
     }
 }

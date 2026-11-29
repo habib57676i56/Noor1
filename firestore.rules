@@ -195,7 +195,7 @@ service cloud.firestore {
         'featureSanctuaryAudioEnabled', 'featureAstrolabeEnabled', 'featureSoulRemedyEnabled',
         'featureMiraclesProphetsEnabled', 'featureQuranUniverseEnabled', 'featureIrabSarfEnabled',
         'featureHaramainLiveEnabled', 'featureZakatMirathEnabled', 'featureMutashabihatSeerahEnabled',
-        'launcherIconPreset', 'seasonalEventMode', 'urgentTickerEnabled', 'urgentTickerAr', 'urgentTickerEn',
+        'launcherIconPreset', 'launchSplashAnimationStyle', 'seasonalEventMode', 'urgentTickerEnabled', 'urgentTickerAr', 'urgentTickerEn',
         'featureTajweedCoachEnabled', 'featureVoiceClarityMeterEnabled',
         'defaultCalcMethod', 'defaultReciterId',
         'updatedBy', 'updatedAt'
@@ -233,6 +233,7 @@ service cloud.firestore {
       && (!('featureZakatMirathEnabled' in data) || data.featureZakatMirathEnabled is bool)
       && (!('featureMutashabihatSeerahEnabled' in data) || data.featureMutashabihatSeerahEnabled is bool)
       && (!('launcherIconPreset' in data) || (data.launcherIconPreset is string && data.launcherIconPreset.size() <= 40))
+      && (!('launchSplashAnimationStyle' in data) || (data.launchSplashAnimationStyle is string && data.launchSplashAnimationStyle.size() <= 40))
       && (!('seasonalEventMode' in data) || (data.seasonalEventMode is string && data.seasonalEventMode.size() <= 40))
       && (!('urgentTickerEnabled' in data) || data.urgentTickerEnabled is bool)
       && (!('urgentTickerAr' in data) || (data.urgentTickerAr is string && data.urgentTickerAr.size() <= 280))

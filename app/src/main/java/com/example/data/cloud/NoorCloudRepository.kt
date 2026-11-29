@@ -406,6 +406,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "featureZakatMirathEnabled" to config.featureZakatMirathEnabled,
                 "featureMutashabihatSeerahEnabled" to config.featureMutashabihatSeerahEnabled,
                 "launcherIconPreset" to config.launcherIconPreset.trim().ifBlank { "classic_emerald" }.take(40),
+                "launchSplashAnimationStyle" to config.launchSplashAnimationStyle.trim().ifBlank { "auto_icon" }.take(40),
                 "seasonalEventMode" to config.seasonalEventMode.trim().ifBlank { "none" }.take(40),
                 "urgentTickerEnabled" to config.urgentTickerEnabled,
                 "urgentTickerAr" to config.urgentTickerAr.trim().take(280),

@@ -144,15 +144,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Live Super Admin External Android Launcher Icon Sync:
-            // When the Super Admin switches the home-screen app icon in Firestore, apply the matching
-            // <activity-alias> cleanly on the user's device without killing the running session.
+            // Live Super Admin External Android Launcher Icon & Launch Animation Sync:
+            // When the Super Admin switches the home-screen app icon or splash animation in Firestore,
+            // apply the matching <activity-alias> and persist the animation locally for instant cold-start matching.
             LaunchedEffect(globalConfig.launcherIconPreset) {
                 if (globalConfig.launcherIconPreset.isNotBlank()) {
                     AppLauncherIconManager.applyPresetIfChanged(
                         context = this@MainActivity,
                         presetKey = globalConfig.launcherIconPreset
                     )
+                }
+            }
+            LaunchedEffect(globalConfig.launchSplashAnimationStyle) {
+                if (globalConfig.launchSplashAnimationStyle.isNotBlank()) {
+                    AppLauncherIconManager.saveAnimationStyle(
+                        context = this@MainActivity,
+                        styleKey = globalConfig.launchSplashAnimationStyle
+                    )
+                }
+            }
+
+            val effectiveSplashIconKey = remember(globalConfig.launcherIconPreset, globalConfig.updatedBy) {
+                if (globalConfig.updatedBy.isNotBlank() && globalConfig.launcherIconPreset.isNotBlank()) {
+                    globalConfig.launcherIconPreset
+                } else {
+                    AppLauncherIconManager.getStoredPreset(this@MainActivity).key
+                }
+            }
+            val effectiveSplashAnimKey = remember(globalConfig.launchSplashAnimationStyle, globalConfig.updatedBy) {
+                if (globalConfig.updatedBy.isNotBlank() && globalConfig.launchSplashAnimationStyle.isNotBlank()) {
+                    globalConfig.launchSplashAnimationStyle
+                } else {
+                    AppLauncherIconManager.getStoredAnimationStyle(this@MainActivity).key
                 }
             }
 
@@ -313,6 +336,8 @@ class MainActivity : ComponentActivity() {
                             visible = show3DLaunchSplash && globalConfig.effects3DSplashEnabled,
                             appNameAr = globalConfig.appNameAr.ifBlank { "نور" },
                             appNameEn = globalConfig.appNameEn.ifBlank { "NOOR" },
+                            iconPresetKey = effectiveSplashIconKey,
+                            animationStyleKey = effectiveSplashAnimKey,
                             onFinished = { show3DLaunchSplash = false }
                         )
                     }
