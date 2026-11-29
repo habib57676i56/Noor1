@@ -596,8 +596,8 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr} · ${prefs.asrMadhhab.nameAr}"
-                    else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn} · ${prefs.asrMadhhab.nameEn}",
+                    text = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr}"
+                    else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

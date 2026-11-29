@@ -181,6 +181,9 @@ object AlAdhanPrayerApiService {
         method.aladhanMethodSettings?.takeIf { it.isNotBlank() }?.let { settings ->
             sb.append("&methodSettings=").append(URLEncoder.encode(settings, "UTF-8"))
         }
+        method.aladhanTune?.takeIf { it.isNotBlank() }?.let { tune ->
+            sb.append("&tune=").append(URLEncoder.encode(tune, "UTF-8"))
+        }
         val cleanTz = timeZoneId?.trim()
         if (!cleanTz.isNullOrBlank() && cleanTz.contains("/") && !cleanTz.startsWith("GMT", ignoreCase = true)) {
             sb.append("&timezonestring=").append(URLEncoder.encode(cleanTz, "UTF-8"))

@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.AppLanguage
-import com.example.domain.model.AsrMadhhab
 import com.example.domain.model.CalculationMethod
 import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.IqamahDelays
@@ -123,11 +122,6 @@ fun PrayerTimesScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            val madhhabBadge = if (prefs.asrMadhhab == AsrMadhhab.HANAFI) {
-                L10n.pick(lang, "العصر: حنفي", "Asr: Hanafi", "Asr: Hanafiy", "Аср: Ханафи")
-            } else {
-                L10n.pick(lang, "العصر: شافعي", "Asr: Shafi'i", "Asr: Shofe'iy", "Аср: Шафии")
-            }
             val syncSuffix = if (dashboard.isOfficialPrayerSyncActive) {
                 L10n.pick(lang, " · متزامن رسمياً", " · Official Sync", " · Rasmiy", " · Офиц.")
             } else {
@@ -135,8 +129,8 @@ fun PrayerTimesScreen(
             }
             NoorScreenHeader(
                 title = L10n.pick(lang, "مواقيت الصلاة", "Prayer Times"),
-                subtitle = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr} · $madhhabBadge$syncSuffix"
-                else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn} · $madhhabBadge$syncSuffix",
+                subtitle = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr}$syncSuffix"
+                else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn}$syncSuffix",
                 trailing = {
                     IconButton(
                         onClick = onOpenQibla,
@@ -291,7 +285,7 @@ fun PrayerTimesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LiquidGlassChip(
-                        label = L10n.pick(lang, "الحساب والمذهب", "Method"),
+                        label = L10n.pick(lang, "طريقة الحساب", "Method", "Hisob usuli", "Метод"),
                         selected = false,
                         icon = Icons.Rounded.Tune,
                         onClick = { showCalcDialog = true },
@@ -307,41 +301,6 @@ fun PrayerTimesScreen(
                         selected = prefs.iqamahDelays.enabled,
                         icon = Icons.Rounded.Schedule,
                         onClick = { showIqamahDialog = true }
-                    )
-                }
-
-                // 1-tap Asr Juristic Madhhab Switcher (Shafi'i/Standard vs Hanafi)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LiquidGlassChip(
-                        label = L10n.pick(
-                            lang,
-                            "العصر: الجمهور (الشافعي)",
-                            "Asr: Shafi'i (Standard)",
-                            "Asr: Shofe'iy (Standart)",
-                            "Аср: Шафиитский"
-                        ),
-                        selected = prefs.asrMadhhab == AsrMadhhab.SHAFI,
-                        onClick = { viewModel.setAsrMadhhab(AsrMadhhab.SHAFI) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("asr_madhhab_shafi")
-                    )
-                    LiquidGlassChip(
-                        label = L10n.pick(
-                            lang,
-                            "العصر: الحنفي",
-                            "Asr: Hanafi",
-                            "Asr: Hanafiy",
-                            "Аср: Ханафитский"
-                        ),
-                        selected = prefs.asrMadhhab == AsrMadhhab.HANAFI,
-                        onClick = { viewModel.setAsrMadhhab(AsrMadhhab.HANAFI) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("asr_madhhab_hanafi")
                     )
                 }
 
@@ -613,9 +572,7 @@ fun PrayerTimesScreen(
         CalculationMethodDialog(
             isAr = isAr,
             currentMethod = prefs.calculationMethod,
-            currentMadhhab = prefs.asrMadhhab,
             onSelectMethod = { viewModel.setCalculationMethod(it) },
-            onSelectMadhhab = { viewModel.setAsrMadhhab(it) },
             onDismiss = { showCalcDialog = false }
         )
     }
@@ -767,47 +724,17 @@ private fun CityPickerDialog(
 private fun CalculationMethodDialog(
     isAr: Boolean,
     currentMethod: CalculationMethod,
-    currentMadhhab: AsrMadhhab,
     onSelectMethod: (CalculationMethod) -> Unit,
-    onSelectMadhhab: (AsrMadhhab) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isAr) "طريقة الحساب والمذهب" else "Calculation Method & Madhhab") },
+        title = { Text(if (isAr) "طريقة حساب المواقيت" else "Calculation Method") },
         text = {
             LazyColumn(
                 modifier = Modifier.height(400.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
-                    Text(
-                        text = if (isAr) "المذهب الفقهي لصلاة العصر" else "Asr Juristic Madhhab",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LocalNoorColors.current.goldAccent
-                    )
-                }
-                items(AsrMadhhab.entries) { m ->
-                    val selected = m == currentMadhhab
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                            .clickable { onSelectMadhhab(m) }
-                            .padding(12.dp)
-                    ) {
-                        Text(text = if (isAr) m.nameAr else m.nameEn, style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                    }
-                }
-                item {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (isAr) "طريقة حساب المواقيت" else "Calculation Convention",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LocalNoorColors.current.goldAccent
-                    )
-                }
                 items(CalculationMethod.entries) { method ->
                     val selected = method == currentMethod
                     Row(

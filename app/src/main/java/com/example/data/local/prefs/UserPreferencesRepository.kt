@@ -232,7 +232,24 @@ class UserPreferencesRepository(private val context: Context) {
     val preferencesFlow: Flow<UserPreferences> = context.noorDataStore.data.map { p ->
         val storedLang = p[Keys.LANGUAGE]
         val tzFallbackCity = CityCatalog.defaultCityForTimeZone()
-        val (tzRecommendedMethod, tzRecommendedMadhhab) = CityCatalog.recommendedSettingsFor(tzFallbackCity)
+        val activeCity = CityLocation(
+            id = p[Keys.CITY_ID] ?: tzFallbackCity.id,
+            nameAr = p[Keys.CITY_NAME_AR] ?: tzFallbackCity.nameAr,
+            nameEn = p[Keys.CITY_NAME_EN] ?: tzFallbackCity.nameEn,
+            countryAr = p[Keys.COUNTRY_AR] ?: tzFallbackCity.countryAr,
+            countryEn = p[Keys.COUNTRY_EN] ?: tzFallbackCity.countryEn,
+            latitude = p[Keys.LATITUDE] ?: tzFallbackCity.latitude,
+            longitude = p[Keys.LONGITUDE] ?: tzFallbackCity.longitude,
+            timezoneId = p[Keys.TIMEZONE_ID] ?: tzFallbackCity.timezoneId
+        )
+        val (regionMethod, regionMadhhab) = CityCatalog.recommendedSettingsFor(activeCity)
+        val storedMethod = p[Keys.CALC_METHOD]?.let { CalculationMethod.fromKey(it) }
+        val resolvedMethod = when {
+            storedMethod == null -> regionMethod
+            // Automatically upgrade legacy Syria saves (previously defaulted to EGYPT 19.5°/17.5°) to official SYRIA Awqaf
+            regionMethod == CalculationMethod.SYRIA && storedMethod == CalculationMethod.EGYPT -> CalculationMethod.SYRIA
+            else -> storedMethod
+        }
         UserPreferences(
             userName = p[Keys.USER_NAME] ?: "",
             customAvatarUri = p[Keys.CUSTOM_AVATAR_URI] ?: "",
@@ -242,18 +259,19 @@ class UserPreferencesRepository(private val context: Context) {
                 AppLanguage.fromCode(storedLang)
             },
             themeMode = ThemeMode.fromKey(p[Keys.THEME_MODE]),
-            cityId = p[Keys.CITY_ID] ?: tzFallbackCity.id,
-            cityNameAr = p[Keys.CITY_NAME_AR] ?: tzFallbackCity.nameAr,
-            cityNameEn = p[Keys.CITY_NAME_EN] ?: tzFallbackCity.nameEn,
-            countryAr = p[Keys.COUNTRY_AR] ?: tzFallbackCity.countryAr,
-            countryEn = p[Keys.COUNTRY_EN] ?: tzFallbackCity.countryEn,
-            latitude = p[Keys.LATITUDE] ?: tzFallbackCity.latitude,
-            longitude = p[Keys.LONGITUDE] ?: tzFallbackCity.longitude,
-            timezoneId = p[Keys.TIMEZONE_ID] ?: tzFallbackCity.timezoneId,
+            cityId = activeCity.id,
+            cityNameAr = activeCity.nameAr,
+            cityNameEn = activeCity.nameEn,
+            countryAr = activeCity.countryAr,
+            countryEn = activeCity.countryEn,
+            latitude = activeCity.latitude,
+            longitude = activeCity.longitude,
+            timezoneId = activeCity.timezoneId,
             isAutoLocation = p[Keys.IS_AUTO_LOCATION] ?: false,
             gpsAccuracyMeters = p[Keys.GPS_ACCURACY_METERS] ?: 0f,
-            calculationMethod = p[Keys.CALC_METHOD]?.let { CalculationMethod.fromKey(it) } ?: tzRecommendedMethod,
-            asrMadhhab = p[Keys.ASR_MADHHAB]?.let { AsrMadhhab.fromKey(it) } ?: tzRecommendedMadhhab,
+            calculationMethod = resolvedMethod,
+            // Asr juristic madhhab is automatically determined by the user's region/location
+            asrMadhhab = regionMadhhab,
             offsets = PrayerMinuteOffsets(
                 fajr = p[Keys.OFFSET_FAJR] ?: 0,
                 sunrise = p[Keys.OFFSET_SUNRISE] ?: 0,

@@ -142,7 +142,8 @@ object CityCatalog {
             "PK", "BD", "IN", "AF" -> return CalculationMethod.KARACHI to AsrMadhhab.HANAFI
             "RU" -> return CalculationMethod.RUSSIA to russiaMadhhabFor(lat, lon)
             "JO" -> return CalculationMethod.JORDAN to AsrMadhhab.SHAFI
-            "EG", "SY", "LB", "PS", "IQ", "LY", "SD" -> return CalculationMethod.EGYPT to AsrMadhhab.SHAFI
+            "SY" -> return CalculationMethod.SYRIA to AsrMadhhab.SHAFI
+            "EG", "LB", "PS", "IQ", "LY", "SD" -> return CalculationMethod.EGYPT to AsrMadhhab.SHAFI
             "MA" -> return CalculationMethod.MOROCCO to AsrMadhhab.SHAFI
             "DZ" -> return CalculationMethod.ALGERIA to AsrMadhhab.SHAFI
             "TN" -> return CalculationMethod.TUNISIA to AsrMadhhab.SHAFI
@@ -189,11 +190,13 @@ object CityCatalog {
             tz.contains("amman") || country.contains("jordan") || country.contains("الأردن") ->
                 CalculationMethod.JORDAN to AsrMadhhab.SHAFI
 
+            tz.contains("damascus") || country.contains("syria") || country.contains("سوريا") || country.contains("سورية") ->
+                CalculationMethod.SYRIA to AsrMadhhab.SHAFI
+
             tz.contains("cairo") || tz.contains("tripoli") || tz.contains("khartoum") ||
-                tz.contains("damascus") || tz.contains("beirut") ||
+                tz.contains("beirut") ||
                 tz.contains("jerusalem") || tz.contains("baghdad") ||
                 country.contains("egypt") || country.contains("مصر") ||
-                country.contains("syria") || country.contains("سوريا") ||
                 country.contains("palestine") || country.contains("فلسطين") ||
                 country.contains("lebanon") || country.contains("لبنان") ||
                 country.contains("iraq") || country.contains("العراق") ||
@@ -232,8 +235,9 @@ object CityCatalog {
 
         // Tier 3: Geographic bounding-box fallback (guaranteed accurate even offline with generic UTC/GMT timezone)
         return when {
+            lat in 32.3..36.82 && lon in 35.6..42.4 -> CalculationMethod.SYRIA to AsrMadhhab.SHAFI
             lat in 37.0..45.6 && lon in 56.0..74.0 -> CalculationMethod.UZBEKISTAN to AsrMadhhab.HANAFI
-            lat in 35.8..42.1 && lon in 26.0..44.8 -> CalculationMethod.TURKEY to AsrMadhhab.SHAFI
+            lat in 36.0..42.1 && lon in 26.0..44.8 -> CalculationMethod.TURKEY to AsrMadhhab.SHAFI
             lat in 16.0..32.2 && lon in 34.5..55.7 -> CalculationMethod.UMM_AL_QURA to AsrMadhhab.SHAFI
             lat in 22.0..37.2 && lon in 25.0..48.5 -> CalculationMethod.EGYPT to AsrMadhhab.SHAFI
             lat in 41.2..70.0 && lon in 28.0..180.0 -> CalculationMethod.RUSSIA to russiaMadhhabFor(lat, lon)

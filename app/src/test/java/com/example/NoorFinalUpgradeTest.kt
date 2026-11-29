@@ -36,35 +36,35 @@ class NoorFinalUpgradeTest {
         val defaultConfig = GlobalAppConfigDoc()
         assertEquals("https://t.me/Noor_ui", NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL)
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
-        assertEquals("4.2.8", NoorPlatformConstants.APP_VERSION_NAME)
-        assertEquals("v4.2.8", NoorPlatformConstants.APP_VERSION_TAG)
+        assertEquals("4.2.9", NoorPlatformConstants.APP_VERSION_NAME)
+        assertEquals("v4.2.9", NoorPlatformConstants.APP_VERSION_TAG)
 
-        // New build v4.2.8 passes default v4.2.8 gate, while older v4.2.7 / v3.9.0 APKs are blocked!
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig))
+        // New build v4.2.9 passes default v4.2.9 gate, while older v4.2.8 / v3.9.0 APKs are blocked!
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("3.9.0", defaultConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
-        // with minSupportedVersion = "4.2.8", the newly updated v4.2.8 (or v4.3.0) APK opens automatically
-        // while older v4.2.7 remains blocked!
-        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.8")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", forcedWithMin))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", forcedWithMin))
+        // with minSupportedVersion = "4.2.9", the newly updated v4.2.9 (or v4.3.0) APK opens automatically
+        // while older v4.2.8 remains blocked!
+        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.9")
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.8", forcedWithMin))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.9", forcedWithMin))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", forcedWithMin))
 
         // Arabic-Indic numerals, Arabic commas/decimal points, v-prefixes & spaces normalize cleanly (never trap updated builds!)
-        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("٤.٢.٨"))
-        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("٤٫٢٫٨"))
-        assertEquals("4.2.8", AppVersionGate.normalizeVersionString("4,2,8"))
-        assertEquals("4.2.8", AppVersionGate.normalizeVersionString(" v4.2.8 (51) "))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٨")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,8")))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.7", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٨")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
+        assertEquals("4.2.9", AppVersionGate.normalizeVersionString("٤.٢.٩"))
+        assertEquals("4.2.9", AppVersionGate.normalizeVersionString("٤٫٢٫٩"))
+        assertEquals("4.2.9", AppVersionGate.normalizeVersionString("4,2,9"))
+        assertEquals("4.2.9", AppVersionGate.normalizeVersionString(" v4.2.9 (52) "))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٩")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,9")))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.8", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٩")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
 
-        // Raising minSupportedVersion to 4.3.0 blocks 4.2.8 until user updates to 4.3.0
+        // Raising minSupportedVersion to 4.3.0 blocks 4.2.9 until user updates to 4.3.0
         val raisedConfig = defaultConfig.copy(minSupportedVersion = "4.3.0")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.8", raisedConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.9", raisedConfig))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", raisedConfig))
 
         // Safe URL resolver enforces https:// and falls back to https://t.me/Noor_ui
@@ -664,7 +664,7 @@ class NoorFinalUpgradeTest {
         val damascus = com.example.domain.prayer.CityCatalog.defaultCityForTimeZone("Asia/Damascus")
         assertEquals("damascus", damascus.id)
         assertEquals(
-            com.example.domain.model.CalculationMethod.EGYPT to com.example.domain.model.AsrMadhhab.SHAFI,
+            com.example.domain.model.CalculationMethod.SYRIA to com.example.domain.model.AsrMadhhab.SHAFI,
             com.example.domain.prayer.CityCatalog.recommendedSettingsFor(damascus)
         )
 
@@ -929,5 +929,64 @@ class NoorFinalUpgradeTest {
         assertTrue(dstSchedule.dhuhrMillis < dstSchedule.asrMillis)
         assertTrue(dstSchedule.asrMillis < dstSchedule.maghribMillis)
         assertTrue(dstSchedule.maghribMillis < dstSchedule.ishaMillis)
+    }
+
+    @Test
+    fun syrianMinistryOfEndowments_matchesAllSixOfficialTimingsToTheExactMinute() {
+        val idlib = com.example.domain.prayer.CityCatalog.findById("idlib")
+        val (method, madhhab) = com.example.domain.prayer.CityCatalog.recommendedSettingsFor(idlib)
+        assertEquals(com.example.domain.model.CalculationMethod.SYRIA, method)
+        assertEquals(com.example.domain.model.AsrMadhhab.SHAFI, madhhab)
+
+        // Northern Syria offline GPS (Idlib & Aleppo) must resolve to SYRIA, never misclassified as Turkey
+        val offlineIdlib = com.example.domain.model.CityLocation(
+            id = "gps_idlib", nameAr = "إدلب", nameEn = "Idlib",
+            countryAr = "", countryEn = "",
+            latitude = 35.9306, longitude = 36.6339,
+            timezoneId = "UTC", countryCode = ""
+        )
+        assertEquals(
+            com.example.domain.model.CalculationMethod.SYRIA to com.example.domain.model.AsrMadhhab.SHAFI,
+            com.example.domain.prayer.CityCatalog.recommendedSettingsFor(offlineIdlib)
+        )
+
+        // AlAdhan URL for SYRIA sends method=3 + official Awqaf tune offsets
+        val syriaUrl = com.example.data.remote.AlAdhanPrayerApiService.buildTimingsUrl(
+            year = 2026,
+            month = 11,
+            day = 29,
+            latitude = idlib.latitude,
+            longitude = idlib.longitude,
+            method = method,
+            madhhab = madhhab,
+            timeZoneId = "Asia/Damascus"
+        )
+        assertTrue(syriaUrl.contains("method=3"))
+        assertTrue(syriaUrl.contains("school=0"))
+        assertTrue(syriaUrl.contains("tune=0%2C0%2C0%2C1%2C1%2C3%2C0%2C0%2C0"))
+
+        // Exact 6/6 minute match vs official Syrian Ministry of Endowments (Masjidak) for Sunday 29 Nov 2026:
+        // Fajr 05:52, Sunrise 07:23, Dhuhr 12:22, Asr 15:02 (03:02), Maghrib 17:22 (05:22), Isha 18:45 (06:45)
+        val tz = java.util.TimeZone.getTimeZone("Asia/Damascus")
+        val schedule = com.example.domain.prayer.PrayerTimeCalculator.calculateForDate(
+            year = 2026,
+            month = 11,
+            day = 29,
+            latitude = idlib.latitude,
+            longitude = idlib.longitude,
+            timeZone = tz,
+            method = method,
+            madhhab = madhhab
+        )
+        fun hm(ms: Long): String {
+            val c = java.util.Calendar.getInstance(tz).apply { timeInMillis = ms }
+            return String.format(java.util.Locale.US, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+        }
+        assertEquals("05:52", hm(schedule.fajrMillis))
+        assertEquals("07:23", hm(schedule.sunriseMillis))
+        assertEquals("12:22", hm(schedule.dhuhrMillis))
+        assertEquals("15:02", hm(schedule.asrMillis))
+        assertEquals("17:22", hm(schedule.maghribMillis))
+        assertEquals("18:45", hm(schedule.ishaMillis))
     }
 }

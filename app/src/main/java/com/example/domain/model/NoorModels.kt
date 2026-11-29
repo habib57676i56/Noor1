@@ -64,8 +64,20 @@ enum class CalculationMethod(
     val ishaIntervalMinutes: Int = 0,
     val aladhanMethodId: Int = 3,
     val defaultOffsets: PrayerMinuteOffsets = PrayerMinuteOffsets(),
-    val aladhanMethodSettings: String? = null
+    val aladhanMethodSettings: String? = null,
+    val aladhanTune: String? = null
 ) {
+    SYRIA(
+        "syria",
+        "وزارة الأوقاف السورية",
+        "Syrian Ministry of Endowments",
+        18.0,
+        17.0,
+        0,
+        3,
+        PrayerMinuteOffsets(fajr = 0, sunrise = 0, dhuhr = 1, asr = 1, maghrib = 3, isha = 0),
+        aladhanTune = "0,0,0,1,1,3,0,0,0"
+    ),
     UMM_AL_QURA("umm_al_qura", "أم القرى (مكة المكرمة)", "Umm al-Qura (Makkah)", 18.5, 0.0, 90, 4),
     MWL("mwl", "رابطة العالم الإسلامي", "Muslim World League", 18.0, 17.0, 0, 3),
     EGYPT("egypt", "الهيئة المصرية العامة للمساحة", "Egyptian General Authority", 19.5, 17.5, 0, 5),
