@@ -5,28 +5,63 @@ import com.example.R
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.AggregateSource
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Cloud repository connected strictly to the provisioned named Firestore database
- * (`R.string.firestore_database_id`) and Firebase Auth.
+ * High-scale cloud repository (1,000,000+ user architecture) connected strictly to the
+ * provisioned named Firestore database (`R.string.firestore_database_id`) and Firebase Auth.
  */
 class NoorCloudRepository(private val appContext: Context) {
 
     private val databaseId: String = appContext.getString(R.string.firestore_database_id)
-    private val db: FirebaseFirestore by lazy { FirebaseFirestore.getInstance(databaseId) }
+    private val db: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(databaseId).apply {
+            runCatching {
+                firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(CloudScaleManager.FIRESTORE_DISK_CACHE_BYTES)
+                            .build()
+                    )
+                    .build()
+            }
+        }
+    }
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
+
+    // 1M-User Scalability Controllers
+    private val analyticsBatcher = CloudScaleManager.AnalyticsWriteBatcher()
+    private val adTelemetrySampler = CloudScaleManager.AdTelemetrySampler()
+    private val lastServerFetchMs = ConcurrentHashMap<String, Long>()
+    private val messageTargetTypeCache = ConcurrentHashMap<String, String>()
+    private val localConfigUpdates = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
+
+    @Volatile
+    private var lastProfileSyncAtMs: Long = 0L
+
+    @Volatile
+    private var lastProfileSyncSignature: String = ""
 
     private fun currentUserOrNull(): FirebaseUser? = try {
         FirebaseAuth.getInstance().currentUser
@@ -35,6 +70,55 @@ class NoorCloudRepository(private val appContext: Context) {
     }
 
     private fun todayDateKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun invalidateCacheKey(cacheKey: String) {
+        lastServerFetchMs.remove(cacheKey)
+    }
+
+    /**
+     * Cache-first + jittered TTL server refresh flow.
+     * Replaces always-open real-time WebSocket listeners for read-mostly global collections so
+     * 1,000,000 concurrent users hold 0 idle Firestore listeners and serve instantaneously from the
+     * 100 MB persistent local disk cache.
+     */
+    private fun <T> cacheFirstTtlQueryFlow(
+        cacheKey: String,
+        ttlMs: Long,
+        queryProvider: () -> Query,
+        mapper: (List<DocumentSnapshot>) -> List<T>
+    ): Flow<List<T>> = flow {
+        val query = queryProvider()
+        var hasCachedData = false
+        val cachedDocs = runCatching { query.get(Source.CACHE).await().documents }.getOrNull()
+        if (!cachedDocs.isNullOrEmpty()) {
+            hasCachedData = true
+            emit(mapper(cachedDocs))
+        }
+
+        while (true) {
+            val now = System.currentTimeMillis()
+            val lastFetch = lastServerFetchMs[cacheKey] ?: 0L
+            val jitteredTtl = CloudScaleManager.jitteredIntervalMs(ttlMs)
+            val elapsed = now - lastFetch
+
+            if (!hasCachedData || lastFetch == 0L || elapsed >= jitteredTtl) {
+                runCatching {
+                    val serverDocs = query.get(Source.SERVER).await().documents
+                    lastServerFetchMs[cacheKey] = System.currentTimeMillis()
+                    hasCachedData = true
+                    emit(mapper(serverDocs))
+                }.onFailure { err ->
+                    if (!hasCachedData) {
+                        FirestoreErrorHandler.handleFirestoreError(err, OperationType.LIST, cacheKey)
+                    }
+                }
+                delay(CloudScaleManager.jitteredIntervalMs(ttlMs))
+            } else {
+                val remaining = (jitteredTtl - elapsed).coerceAtLeast(5_000L)
+                delay(remaining)
+            }
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Current User Profile & Role Resolution
@@ -50,24 +134,41 @@ class NoorCloudRepository(private val appContext: Context) {
         val user = currentUserOrNull() ?: return Result.failure(IllegalStateException("Not authenticated"))
         return try {
             val docRef = db.collection("users").document(user.uid)
-            val snap = docRef.get().await()
             val isOwner = FirebaseAuthHelper.isBootstrappedOwner(user)
+            val safeCity = cityName.take(100)
+            val safeCityAr = cityNameAr.take(100)
+            val safeLat = latitude.coerceIn(-90.0, 90.0)
+            val safeLon = longitude.coerceIn(-180.0, 180.0)
+            val signature = "${user.uid}|$preferredLanguage|$safeCity|$safeCityAr"
+            val nowMs = System.currentTimeMillis()
 
+            // Try local cache first when throttled & unchanged to save 2–3 Firestore round-trips per app open
+            val signatureChanged = signature != lastProfileSyncSignature
+            if (!isOwner && !CloudScaleManager.shouldSyncUserProfile(lastProfileSyncAtMs, nowMs, signatureChanged)) {
+                val cached = runCatching { docRef.get(Source.CACHE).await().toObject(UserAccountDoc::class.java) }.getOrNull()
+                if (cached != null) {
+                    return Result.success(cached)
+                }
+            }
+
+            val snap = docRef.get().await()
+            val resolved: UserAccountDoc
             if (!snap.exists()) {
                 val initialRole = if (isOwner) AdminRole.SUPER_ADMIN.key else AdminRole.USER.key
+                val displayName = user.displayName?.take(80) ?: user.email?.substringBefore("@") ?: "NOOR Member"
                 val payload = mapOf(
                     "uid" to user.uid,
                     "email" to (user.email ?: ""),
-                    "displayName" to (user.displayName?.take(80) ?: user.email?.substringBefore("@") ?: "NOOR Member"),
+                    "displayName" to displayName,
                     "role" to initialRole,
                     "status" to "ACTIVE",
                     "verified" to isOwner,
                     "verifiedBadgeLabel" to if (isOwner) "المالك الموثّق" else "",
                     "preferredLanguage" to preferredLanguage,
-                    "cityName" to cityName.take(100),
-                    "cityNameAr" to cityNameAr.take(100),
-                    "latitude" to latitude.coerceIn(-90.0, 90.0),
-                    "longitude" to longitude.coerceIn(-180.0, 180.0),
+                    "cityName" to safeCity,
+                    "cityNameAr" to safeCityAr,
+                    "latitude" to safeLat,
+                    "longitude" to safeLon,
                     "adhkarCompleted" to 0L,
                     "quranVersesRead" to 0L,
                     "audioPlays" to 0L,
@@ -79,30 +180,60 @@ class NoorCloudRepository(private val appContext: Context) {
                 docRef.set(payload).await()
                 if (isOwner) {
                     ensureOwnerAdminRecord(user)
+                    recordAuditLog("USER_REGISTERED", "AUTH", "INFO", "Owner account initialized (${initialRole})")
                 }
-                recordAuditLog("USER_REGISTERED", "AUTH", "INFO", "Account initialized (${initialRole})")
                 incrementDailyAnalytics(newRegDelta = 1L, activeUsersDelta = 1L)
+                resolved = UserAccountDoc(
+                    id = user.uid,
+                    uid = user.uid,
+                    email = user.email ?: "",
+                    displayName = displayName,
+                    role = initialRole,
+                    status = "ACTIVE",
+                    verified = isOwner,
+                    verifiedBadgeLabel = if (isOwner) "المالك الموثّق" else "",
+                    preferredLanguage = preferredLanguage,
+                    cityName = safeCity,
+                    cityNameAr = safeCityAr,
+                    latitude = safeLat,
+                    longitude = safeLon
+                )
             } else {
-                docRef.update(
-                    mapOf(
-                        "preferredLanguage" to preferredLanguage,
-                        "cityName" to cityName.take(100),
-                        "cityNameAr" to cityNameAr.take(100),
-                        "latitude" to latitude.coerceIn(-90.0, 90.0),
-                        "longitude" to longitude.coerceIn(-180.0, 180.0),
-                        "lastActiveAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val existing = snap.toObject(UserAccountDoc::class.java)
+                    ?: UserAccountDoc(uid = user.uid, email = user.email ?: "", role = if (isOwner) "SUPER_ADMIN" else "USER")
+                val fieldsChanged = existing.preferredLanguage != preferredLanguage ||
+                    existing.cityName != safeCity ||
+                    existing.cityNameAr != safeCityAr
+                if (fieldsChanged || CloudScaleManager.shouldSyncUserProfile(lastProfileSyncAtMs, nowMs, signatureChanged)) {
+                    docRef.update(
+                        mapOf(
+                            "preferredLanguage" to preferredLanguage,
+                            "cityName" to safeCity,
+                            "cityNameAr" to safeCityAr,
+                            "latitude" to safeLat,
+                            "longitude" to safeLon,
+                            "lastActiveAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
                 if (isOwner) {
                     ensureOwnerAdminRecord(user)
+                    recordAuditLog("ADMIN_SIGN_IN", "AUTH", "INFO", "Owner session verified via Google Sign-In")
                 }
-                recordAuditLog("USER_SIGN_IN", "AUTH", "INFO", "Session verified via Google Sign-In")
+                // Regular user sign-ins no longer flood audit_logs (saves 1M+ writes/day!)
                 incrementDailyAnalytics(activeUsersDelta = 1L)
+                resolved = existing.copy(
+                    preferredLanguage = preferredLanguage,
+                    cityName = safeCity,
+                    cityNameAr = safeCityAr,
+                    latitude = safeLat,
+                    longitude = safeLon
+                )
             }
-            val fresh = docRef.get().await().toObject(UserAccountDoc::class.java)
-                ?: UserAccountDoc(uid = user.uid, email = user.email ?: "", role = if (isOwner) "SUPER_ADMIN" else "USER")
-            Result.success(fresh)
+            lastProfileSyncAtMs = nowMs
+            lastProfileSyncSignature = signature
+            Result.success(resolved)
         } catch (e: Exception) {
             FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "users/${user.uid}")
             Result.failure(e)
@@ -153,44 +284,53 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
-    fun observeCurrentUserProfile(uid: String): Flow<UserAccountDoc?> = callbackFlow {
-        val reg = db.collection("users").document(uid).addSnapshotListener { snap, error ->
-            if (error != null) {
-                FirestoreErrorHandler.handleFirestoreError(error, OperationType.GET, "users/$uid")
-                return@addSnapshotListener
+    fun observeCurrentUserProfile(uid: String): Flow<UserAccountDoc?> = flow {
+        val docRef = db.collection("users").document(uid)
+        val cached = runCatching { docRef.get(Source.CACHE).await().toObject(UserAccountDoc::class.java) }.getOrNull()
+        if (cached != null) emit(cached)
+        while (true) {
+            runCatching {
+                emit(docRef.get(Source.SERVER).await().toObject(UserAccountDoc::class.java))
             }
-            trySend(snap?.toObject(UserAccountDoc::class.java))
+            delay(CloudScaleManager.jitteredIntervalMs(CloudScaleManager.TTL_DIRECT_MESSAGES_MS))
         }
-        awaitClose { reg.remove() }
     }
 
-    fun observeMyAdminRecord(uid: String): Flow<AdminRoleDoc?> = callbackFlow {
-        val reg = db.collection("admins").document(uid).addSnapshotListener { snap, error ->
-            if (error != null) {
-                // Non-admins get null quietly without breaking UI
-                trySend(null)
-                return@addSnapshotListener
-            }
-            trySend(snap?.toObject(AdminRoleDoc::class.java))
-        }
-        awaitClose { reg.remove() }
+    /**
+     * One-shot cache-first + server role check on sign-in (instead of holding 1,000,000 idle
+     * WebSocket listeners on `admins/{uid}` for non-admin users).
+     */
+    fun observeMyAdminRecord(uid: String): Flow<AdminRoleDoc?> = flow {
+        val docRef = db.collection("admins").document(uid)
+        val cached = runCatching { docRef.get(Source.CACHE).await().toObject(AdminRoleDoc::class.java) }.getOrNull()
+        if (cached != null) emit(cached)
+        val server = runCatching { docRef.get(Source.SERVER).await().toObject(AdminRoleDoc::class.java) }.getOrNull()
+        emit(server)
     }
 
     // -------------------------------------------------------------------------
     // Live Global App Config (App Name, Theme, Founder Profile, Contact, Flags)
     // -------------------------------------------------------------------------
 
-    fun observeGlobalAppConfig(): Flow<GlobalAppConfigDoc> = callbackFlow {
-        val reg = db.collection("app_config").document("global").addSnapshotListener { snap, error ->
-            if (error != null) {
-                FirestoreErrorHandler.handleFirestoreError(error, OperationType.GET, "app_config/global")
-                trySend(GlobalAppConfigDoc())
-                return@addSnapshotListener
+    fun observeGlobalAppConfig(): Flow<GlobalAppConfigDoc> = merge(
+        localConfigUpdates,
+        flow {
+            val docRef = db.collection("app_config").document("global")
+            val cached = runCatching { docRef.get(Source.CACHE).await().toObject(GlobalAppConfigDoc::class.java) }.getOrNull()
+            if (cached != null) emit(cached)
+            while (true) {
+                val server = runCatching {
+                    docRef.get(Source.SERVER).await().toObject(GlobalAppConfigDoc::class.java)
+                }.getOrNull()
+                if (server != null) {
+                    emit(server)
+                } else if (cached == null) {
+                    emit(GlobalAppConfigDoc())
+                }
+                delay(CloudScaleManager.jitteredIntervalMs(CloudScaleManager.TTL_APP_CONFIG_MS))
             }
-            trySend(snap?.toObject(GlobalAppConfigDoc::class.java) ?: GlobalAppConfigDoc())
         }
-        awaitClose { reg.remove() }
-    }
+    )
 
     /**
      * Fetches the freshest global app config directly from Firestore server (bypassing stale local cache)
@@ -271,6 +411,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("app_config").document("global").set(payload).await()
+            localConfigUpdates.tryEmit(config.copy(minSupportedVersion = normalizedMinVer))
             recordAuditLog("UPDATE_GLOBAL_CONFIG", "SETTINGS", "WARNING", "Updated live global settings (theme=${config.themePreset}, opacity=${config.glassOpacity}, maintenance=${config.maintenanceMode})")
             Result.success(Unit)
         } catch (e: Exception) {
@@ -283,23 +424,19 @@ class NoorCloudRepository(private val appContext: Context) {
     // Announcements & Notification Center
     // -------------------------------------------------------------------------
 
-    fun observeActiveAnnouncements(): Flow<List<AppAnnouncementDoc>> = callbackFlow {
-        val reg = db.collection("announcements")
-            .whereEqualTo("active", true)
-            .limit(30)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "announcements")
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(AppAnnouncementDoc::class.java) }
-                    ?.sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observeActiveAnnouncements(): Flow<List<AppAnnouncementDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "announcements_active",
+        ttlMs = CloudScaleManager.TTL_ANNOUNCEMENTS_MS,
+        queryProvider = {
+            db.collection("announcements")
+                .whereEqualTo("active", true)
+                .limit(30)
+        },
+        mapper = { docs ->
+            docs.mapNotNull { it.toObject(AppAnnouncementDoc::class.java) }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    )
 
     fun observeAllAnnouncementsAdmin(): Flow<List<AppAnnouncementDoc>> = callbackFlow {
         val reg = db.collection("announcements")
@@ -340,6 +477,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.collection("announcements").document(docId).set(payload).await()
+            invalidateCacheKey("announcements_active")
             recordAuditLog("PUBLISH_ANNOUNCEMENT", "SETTINGS", "INFO", "Published announcement $docId ($kind)")
             Result.success(docId)
         } catch (e: Exception) {
@@ -350,6 +488,7 @@ class NoorCloudRepository(private val appContext: Context) {
 
     suspend fun deleteAnnouncement(id: String): Result<Unit> = try {
         db.collection("announcements").document(id).delete().await()
+        invalidateCacheKey("announcements_active")
         recordAuditLog("DELETE_ANNOUNCEMENT", "SETTINGS", "WARNING", "Deleted announcement $id")
         Result.success(Unit)
     } catch (e: Exception) {
@@ -361,19 +500,16 @@ class NoorCloudRepository(private val appContext: Context) {
     // Islamic Content CMS (All 16 Categories + Workflow + Revisions)
     // -------------------------------------------------------------------------
 
-    fun observePublishedCmsContent(): Flow<List<CmsContentDoc>> = callbackFlow {
-        val reg = db.collection("cms_content")
-            .whereEqualTo("status", CmsWorkflowStatus.PUBLISHED.key)
-            .limit(200)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "cms_content")
-                    return@addSnapshotListener
-                }
-                trySend(snap?.documents?.mapNotNull { it.toObject(CmsContentDoc::class.java) }.orEmpty())
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observePublishedCmsContent(): Flow<List<CmsContentDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "cms_published",
+        ttlMs = CloudScaleManager.TTL_CMS_CONTENT_MS,
+        queryProvider = {
+            db.collection("cms_content")
+                .whereEqualTo("status", CmsWorkflowStatus.PUBLISHED.key)
+                .limit(200)
+        },
+        mapper = { docs -> docs.mapNotNull { it.toObject(CmsContentDoc::class.java) } }
+    )
 
     fun observeAllCmsContentAdmin(): Flow<List<CmsContentDoc>> = callbackFlow {
         val reg = db.collection("cms_content")
@@ -455,6 +591,7 @@ class NoorCloudRepository(private val appContext: Context) {
             ).await()
 
             recordAuditLog("CMS_UPSERT", "CMS", "INFO", "Saved $docId v$nextVersion [${item.category}] -> ${item.status}")
+            invalidateCacheKey("cms_published")
             Result.success(docId)
         } catch (e: Exception) {
             FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "cms_content/$docId")
@@ -464,6 +601,7 @@ class NoorCloudRepository(private val appContext: Context) {
 
     suspend fun deleteCmsContent(contentId: String): Result<Unit> = try {
         db.collection("cms_content").document(contentId).delete().await()
+        invalidateCacheKey("cms_published")
         recordAuditLog("CMS_DELETE", "CMS", "WARNING", "Deleted CMS item $contentId")
         Result.success(Unit)
     } catch (e: Exception) {
@@ -472,7 +610,7 @@ class NoorCloudRepository(private val appContext: Context) {
     }
 
     // -------------------------------------------------------------------------
-    // User Management & RBAC (Admin Dashboard)
+    // User Management & RBAC (1M-User Scalable Admin Directory)
     // -------------------------------------------------------------------------
 
     fun observeAllUsersAdmin(): Flow<List<UserAccountDoc>> = callbackFlow {
@@ -490,6 +628,66 @@ class NoorCloudRepository(private val appContext: Context) {
                 trySend(list)
             }
         awaitClose { reg.remove() }
+    }
+
+    /**
+     * Exact server-side total user count using Firestore `count()` aggregation (1 read per 1,000 index entries),
+     * enabling accurate 1,000,000+ user KPI reporting without downloading user documents.
+     */
+    suspend fun fetchTotalUsersCountAdmin(): Long = try {
+        db.collection("users").count().get(AggregateSource.SERVER).await().count
+    } catch (_: Exception) {
+        -1L
+    }
+
+    /**
+     * Indexed 1M-user server lookup by exact email or exact UID so Admins can locate any user
+     * beyond the initial 200-user window in O(log N) time.
+     */
+    suspend fun searchUsersAdmin(query: String): List<UserAccountDoc> {
+        val clean = query.trim()
+        if (clean.isBlank()) return emptyList()
+        return try {
+            val results = LinkedHashMap<String, UserAccountDoc>()
+            // 1. Exact email lookup (uses default single-field index on `email`)
+            if (clean.contains("@")) {
+                val byEmail = db.collection("users")
+                    .whereEqualTo("email", clean.lowercase(Locale.US))
+                    .limit(10)
+                    .get()
+                    .await()
+                byEmail.documents.mapNotNull { it.toObject(UserAccountDoc::class.java) }
+                    .forEach { results[it.uid.ifBlank { it.id }] = it }
+            }
+            // 2. Direct UID document lookup
+            if (!clean.contains(" ") && clean.length in 6..128) {
+                val byUid = db.collection("users").document(clean).get().await()
+                byUid.toObject(UserAccountDoc::class.java)?.let {
+                    results[it.uid.ifBlank { it.id }] = it
+                }
+            }
+            results.values.toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Cursor-paginated user directory fetch for browsing across 1,000,000+ accounts.
+     */
+    suspend fun fetchUsersPageAdmin(
+        pageSize: Int = 50,
+        startAfterUid: String? = null
+    ): List<UserAccountDoc> = try {
+        var q: Query = db.collection("users")
+            .orderBy("uid", Query.Direction.ASCENDING)
+            .limit(pageSize.coerceIn(10, 200).toLong())
+        if (!startAfterUid.isNullOrBlank()) {
+            q = q.startAfter(startAfterUid)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(UserAccountDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     suspend fun updateUserByAdmin(
@@ -771,6 +969,11 @@ class NoorCloudRepository(private val appContext: Context) {
         awaitClose { reg.remove() }
     }
 
+    /**
+     * High-scale sharded & batched daily analytics recorder.
+     * Buffers rapid events in-memory and flushes once every 60s (or 15 events) to one of 20
+     * distributed daily shards (`yyyy-MM-dd_s00`..`_s19`), avoiding Firestore's 1 write/sec single-doc limit.
+     */
     suspend fun incrementDailyAnalytics(
         activeUsersDelta: Long = 0L,
         newRegDelta: Long = 0L,
@@ -778,38 +981,62 @@ class NoorCloudRepository(private val appContext: Context) {
         adhkarDelta: Long = 0L,
         audioPlaysDelta: Long = 0L,
         tasbihDelta: Long = 0L,
-        section: String? = null
+        section: String? = null,
+        forceFlush: Boolean = false
     ) {
         if (currentUserOrNull() == null) return
-        val key = todayDateKey()
+        val batch = analyticsBatcher.recordAndDrainIfReady(
+            baseDateKey = todayDateKey(),
+            activeUsers = activeUsersDelta,
+            newRegistrations = newRegDelta,
+            quranVersesRead = quranVersesDelta,
+            adhkarCompleted = adhkarDelta,
+            audioPlays = audioPlaysDelta,
+            tasbihTaps = tasbihDelta,
+            sectionKey = section,
+            forceFlush = forceFlush
+        ) ?: return
+        flushAnalyticsBatchToCloud(batch)
+    }
+
+    /**
+     * Immediately flushes any buffered telemetry events (e.g., on sign-out or lifecycle pause).
+     */
+    suspend fun flushPendingAnalytics() {
+        if (currentUserOrNull() == null) return
+        val batch = analyticsBatcher.forceDrain() ?: return
+        flushAnalyticsBatchToCloud(batch)
+    }
+
+    private suspend fun flushAnalyticsBatchToCloud(batch: CloudScaleManager.AnalyticsDeltaBatch) {
+        val shardedKey = CloudScaleManager.buildShardedDateKey(batch.baseDateKey)
         val updates = mutableMapOf<String, Any>(
-            "dateKey" to key,
+            "dateKey" to shardedKey,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        if (activeUsersDelta > 0) updates["activeUsers"] = FieldValue.increment(activeUsersDelta)
-        if (newRegDelta > 0) updates["newRegistrations"] = FieldValue.increment(newRegDelta)
-        if (quranVersesDelta > 0) updates["quranVersesRead"] = FieldValue.increment(quranVersesDelta)
-        if (adhkarDelta > 0) updates["adhkarCompleted"] = FieldValue.increment(adhkarDelta)
-        if (audioPlaysDelta > 0) updates["audioPlays"] = FieldValue.increment(audioPlaysDelta)
-        if (tasbihDelta > 0) updates["tasbihTaps"] = FieldValue.increment(tasbihDelta)
-        when (section) {
-            "home" -> updates["sectionHomeHits"] = FieldValue.increment(1L)
-            "quran" -> updates["sectionQuranHits"] = FieldValue.increment(1L)
-            "adhkar" -> updates["sectionAdhkarHits"] = FieldValue.increment(1L)
-            "audio" -> updates["sectionAudioHits"] = FieldValue.increment(1L)
-        }
+        if (batch.activeUsers > 0) updates["activeUsers"] = FieldValue.increment(batch.activeUsers)
+        if (batch.newRegistrations > 0) updates["newRegistrations"] = FieldValue.increment(batch.newRegistrations)
+        if (batch.quranVersesRead > 0) updates["quranVersesRead"] = FieldValue.increment(batch.quranVersesRead)
+        if (batch.adhkarCompleted > 0) updates["adhkarCompleted"] = FieldValue.increment(batch.adhkarCompleted)
+        if (batch.audioPlays > 0) updates["audioPlays"] = FieldValue.increment(batch.audioPlays)
+        if (batch.tasbihTaps > 0) updates["tasbihTaps"] = FieldValue.increment(batch.tasbihTaps)
+        if (batch.sectionHomeHits > 0) updates["sectionHomeHits"] = FieldValue.increment(batch.sectionHomeHits)
+        if (batch.sectionQuranHits > 0) updates["sectionQuranHits"] = FieldValue.increment(batch.sectionQuranHits)
+        if (batch.sectionAdhkarHits > 0) updates["sectionAdhkarHits"] = FieldValue.increment(batch.sectionAdhkarHits)
+        if (batch.sectionAudioHits > 0) updates["sectionAudioHits"] = FieldValue.increment(batch.sectionAudioHits)
+
         try {
-            db.collection("analytics_daily").document(key).set(updates, SetOptions.merge()).await()
-            val uid = auth.currentUser?.uid
-            if (uid != null && (quranVersesDelta > 0 || adhkarDelta > 0 || audioPlaysDelta > 0 || tasbihDelta > 0)) {
+            db.collection("analytics_daily").document(shardedKey).set(updates, SetOptions.merge()).await()
+            val uid = currentUserOrNull()?.uid
+            if (uid != null && (batch.quranVersesRead > 0 || batch.adhkarCompleted > 0 || batch.audioPlays > 0 || batch.tasbihTaps > 0)) {
                 val userUpdates = mutableMapOf<String, Any>(
                     "lastActiveAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (quranVersesDelta > 0) userUpdates["quranVersesRead"] = FieldValue.increment(quranVersesDelta)
-                if (adhkarDelta > 0) userUpdates["adhkarCompleted"] = FieldValue.increment(adhkarDelta)
-                if (audioPlaysDelta > 0) userUpdates["audioPlays"] = FieldValue.increment(audioPlaysDelta)
-                if (tasbihDelta > 0) userUpdates["tasbihCount"] = FieldValue.increment(tasbihDelta)
+                if (batch.quranVersesRead > 0) userUpdates["quranVersesRead"] = FieldValue.increment(batch.quranVersesRead)
+                if (batch.adhkarCompleted > 0) userUpdates["adhkarCompleted"] = FieldValue.increment(batch.adhkarCompleted)
+                if (batch.audioPlays > 0) userUpdates["audioPlays"] = FieldValue.increment(batch.audioPlays)
+                if (batch.tasbihTaps > 0) userUpdates["tasbihCount"] = FieldValue.increment(batch.tasbihTaps)
                 db.collection("users").document(uid).update(userUpdates).await()
             }
         } catch (_: Exception) {
@@ -817,20 +1044,23 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
+    /**
+     * Reads up to 30 days of distributed daily shards (`yyyy-MM-dd_s00`..`_s19` + legacy `yyyy-MM-dd`)
+     * and aggregates them cleanly into unified per-day totals for Admin KPI charts.
+     */
     fun observeAnalyticsDailyAdmin(): Flow<List<DailyAnalyticsDoc>> = callbackFlow {
         val reg = db.collection("analytics_daily")
             .orderBy("dateKey", Query.Direction.DESCENDING)
-            .limit(30)
+            .limit(CloudScaleManager.ANALYTICS_SHARD_COUNT * 30L)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "analytics_daily")
                     return@addSnapshotListener
                 }
-                val list = snap?.documents
+                val rawDocs = snap?.documents
                     ?.mapNotNull { it.toObject(DailyAnalyticsDoc::class.java) }
-                    ?.sortedBy { it.dateKey }
                     .orEmpty()
-                trySend(list)
+                trySend(CloudScaleManager.aggregateShardedAnalytics(rawDocs))
             }
         awaitClose { reg.remove() }
     }
@@ -839,23 +1069,19 @@ class NoorCloudRepository(private val appContext: Context) {
     // Administrative Advertisement Cards (Super Admin Exclusive — Zero 3P SDKs)
     // -------------------------------------------------------------------------
 
-    fun observeEnabledAdCards(): Flow<List<AdCardDoc>> = callbackFlow {
-        val reg = db.collection("ad_cards")
-            .whereEqualTo("enabled", true)
-            .limit(30)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "ad_cards")
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(AdCardDoc::class.java) }
-                    ?.sortedWith(compareBy<AdCardDoc> { it.displayOrder }.thenByDescending { it.updatedAt?.seconds ?: 0L })
-                    .orEmpty()
-                trySend(list)
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observeEnabledAdCards(): Flow<List<AdCardDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "ad_cards_enabled",
+        ttlMs = CloudScaleManager.TTL_AD_CARDS_MS,
+        queryProvider = {
+            db.collection("ad_cards")
+                .whereEqualTo("enabled", true)
+                .limit(30)
+        },
+        mapper = { docs ->
+            docs.mapNotNull { it.toObject(AdCardDoc::class.java) }
+                .sortedWith(compareBy<AdCardDoc> { it.displayOrder }.thenByDescending { it.updatedAt?.seconds ?: 0L })
+        }
+    )
 
     fun observeAllAdCardsAdmin(): Flow<List<AdCardDoc>> = callbackFlow {
         val reg = db.collection("ad_cards")
@@ -906,6 +1132,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("ad_cards").document(docId).set(payload).await()
+            invalidateCacheKey("ad_cards_enabled")
             recordAuditLog("AD_CARD_UPSERT", "ADS", "INFO", "Saved ad card $docId (${card.placement}, enabled=${card.enabled})")
             Result.success(docId)
         } catch (e: Exception) {
@@ -916,6 +1143,7 @@ class NoorCloudRepository(private val appContext: Context) {
 
     suspend fun deleteAdCard(adId: String): Result<Unit> = try {
         db.collection("ad_cards").document(adId).delete().await()
+        invalidateCacheKey("ad_cards_enabled")
         recordAuditLog("AD_CARD_DELETE", "ADS", "WARNING", "Deleted ad card $adId")
         Result.success(Unit)
     } catch (e: Exception) {
@@ -923,22 +1151,29 @@ class NoorCloudRepository(private val appContext: Context) {
         Result.failure(e)
     }
 
+    /**
+     * Session-deduplicated & 1-in-20 sampled impression counter.
+     * Eliminates single-document write contention at 1,000,000+ users while preserving accurate estimated totals.
+     */
     suspend fun recordAdImpression(adId: String) {
         if (currentUserOrNull() == null || adId.isBlank()) return
+        val delta = adTelemetrySampler.impressionIncrementToWrite(adId)
+        if (delta <= 0L) return
         try {
             db.collection("ad_cards").document(adId).update(
                 mapOf(
-                    "impressionsCount" to FieldValue.increment(1L),
+                    "impressionsCount" to FieldValue.increment(delta),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
         } catch (_: Exception) {
-            // Non-blocking basic counter
+            // Non-blocking sampled counter
         }
     }
 
     suspend fun recordAdClick(adId: String) {
         if (currentUserOrNull() == null || adId.isBlank()) return
+        if (!adTelemetrySampler.shouldWriteClick(adId)) return
         try {
             db.collection("ad_cards").document(adId).update(
                 mapOf(
@@ -955,43 +1190,37 @@ class NoorCloudRepository(private val appContext: Context) {
     // Admin-to-User Messaging & Notifications (Broadcast, Group & Direct)
     // -------------------------------------------------------------------------
 
-    fun observeBroadcastAndGroupMessages(): Flow<List<AdminMessageDoc>> = callbackFlow {
-        val reg = db.collection("admin_messages")
-            .whereIn("targetType", listOf("ALL", "GROUP"))
-            .limit(60)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "admin_messages")
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
-                    ?.filter { it.active }
-                    ?.sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observeBroadcastAndGroupMessages(): Flow<List<AdminMessageDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "admin_messages_broadcast",
+        ttlMs = CloudScaleManager.TTL_BROADCAST_MESSAGES_MS,
+        queryProvider = {
+            db.collection("admin_messages")
+                .whereIn("targetType", listOf("ALL", "GROUP"))
+                .limit(60)
+        },
+        mapper = { docs ->
+            docs.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
+                .onEach { msg -> messageTargetTypeCache[msg.id] = msg.targetType }
+                .filter { it.active }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    )
 
-    fun observeDirectMessagesForUser(uid: String): Flow<List<AdminMessageDoc>> = callbackFlow {
-        val reg = db.collection("admin_messages")
-            .whereEqualTo("targetUserUid", uid)
-            .limit(60)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "admin_messages")
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
-                    ?.filter { it.active }
-                    ?.sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observeDirectMessagesForUser(uid: String): Flow<List<AdminMessageDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "admin_messages_direct_$uid",
+        ttlMs = CloudScaleManager.TTL_DIRECT_MESSAGES_MS,
+        queryProvider = {
+            db.collection("admin_messages")
+                .whereEqualTo("targetUserUid", uid)
+                .limit(60)
+        },
+        mapper = { docs ->
+            docs.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
+                .onEach { msg -> messageTargetTypeCache[msg.id] = msg.targetType }
+                .filter { it.active }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    )
 
     fun observeAllAdminMessagesAdmin(): Flow<List<AdminMessageDoc>> = callbackFlow {
         val reg = db.collection("admin_messages")
@@ -1037,6 +1266,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.collection("admin_messages").document(docId).set(payload).await()
+            invalidateCacheKey("admin_messages_broadcast")
             recordAuditLog(
                 "SEND_ADMIN_MESSAGE",
                 "MESSAGING",
@@ -1050,9 +1280,33 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
-    suspend fun markAdminMessageReadCloud(messageId: String): Result<Unit> {
+    /**
+     * Broadcast (`ALL` / `GROUP`) read receipts are stored locally in Room only so 1,000,000 users
+     * never hit the 200-UID `readByUids` array limit or write-storm a single broadcast document.
+     * Direct (`USER`) messages still sync `readByUids` to Firestore cleanly.
+     */
+    suspend fun markAdminMessageReadCloud(
+        messageId: String,
+        targetTypeHint: String? = null
+    ): Result<Unit> {
         val uid = currentUserOrNull()?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val resolvedType = targetTypeHint ?: messageTargetTypeCache[messageId]
+        if (resolvedType != null && !CloudScaleManager.shouldWriteReadReceiptToCloud(resolvedType)) {
+            return Result.success(Unit)
+        }
         return try {
+            if (resolvedType == null) {
+                val cachedDoc = runCatching {
+                    db.collection("admin_messages").document(messageId).get(Source.CACHE).await()
+                }.getOrNull()
+                val cachedType = cachedDoc?.getString("targetType")
+                if (cachedType != null) {
+                    messageTargetTypeCache[messageId] = cachedType
+                    if (!CloudScaleManager.shouldWriteReadReceiptToCloud(cachedType)) {
+                        return Result.success(Unit)
+                    }
+                }
+            }
             db.collection("admin_messages").document(messageId).update(
                 mapOf("readByUids" to FieldValue.arrayUnion(uid))
             ).await()
@@ -1065,6 +1319,7 @@ class NoorCloudRepository(private val appContext: Context) {
 
     suspend fun deleteAdminMessage(messageId: String): Result<Unit> = try {
         db.collection("admin_messages").document(messageId).delete().await()
+        invalidateCacheKey("admin_messages_broadcast")
         recordAuditLog("DELETE_ADMIN_MESSAGE", "MESSAGING", "WARNING", "Deleted admin message $messageId")
         Result.success(Unit)
     } catch (e: Exception) {
@@ -1076,23 +1331,19 @@ class NoorCloudRepository(private val appContext: Context) {
     // Custom Reciters (Super Admin Reciter Studio -> Live Reciters List)
     // -------------------------------------------------------------------------
 
-    fun observeCustomReciters(): Flow<List<CustomReciterDoc>> = callbackFlow {
-        val reg = db.collection("custom_reciters")
-            .whereEqualTo("active", true)
-            .limit(100)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    trySend(emptyList())
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(CustomReciterDoc::class.java) }
-                    ?.sortedByDescending { it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
-            }
-        awaitClose { reg.remove() }
-    }
+    fun observeCustomReciters(): Flow<List<CustomReciterDoc>> = cacheFirstTtlQueryFlow(
+        cacheKey = "custom_reciters_active",
+        ttlMs = CloudScaleManager.TTL_CUSTOM_RECITERS_MS,
+        queryProvider = {
+            db.collection("custom_reciters")
+                .whereEqualTo("active", true)
+                .limit(100)
+        },
+        mapper = { docs ->
+            docs.mapNotNull { it.toObject(CustomReciterDoc::class.java) }
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+    )
 
     suspend fun upsertCustomReciterCloud(doc: CustomReciterDoc): Result<String> {
         val user = currentUserOrNull() ?: return Result.failure(IllegalStateException("Not authenticated"))
@@ -1118,6 +1369,7 @@ class NoorCloudRepository(private val appContext: Context) {
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            invalidateCacheKey("custom_reciters_active")
             recordAuditLog("UPSERT_CUSTOM_RECITER", "CMS", "INFO", "Published custom reciter ${doc.nameAr} ($docId)")
             Result.success(docId)
         } catch (e: Exception) {
@@ -1128,6 +1380,7 @@ class NoorCloudRepository(private val appContext: Context) {
 
     suspend fun deleteCustomReciterCloud(reciterId: String): Result<Unit> = try {
         db.collection("custom_reciters").document(reciterId).delete().await()
+        invalidateCacheKey("custom_reciters_active")
         recordAuditLog("DELETE_CUSTOM_RECITER", "CMS", "WARNING", "Deleted custom reciter $reciterId")
         Result.success(Unit)
     } catch (e: Exception) {

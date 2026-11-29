@@ -194,7 +194,7 @@
     },
     "DailyAnalytics": {
       "title": "DailyAnalytics",
-      "description": "Real aggregated daily platform metrics.",
+      "description": "Real aggregated daily platform metrics partitioned across distributed daily shards (yyyy-MM-dd_s00..s19) for 1M+ user write scale.",
       "type": "object",
       "properties": {
         "dateKey": { "type": "string" },

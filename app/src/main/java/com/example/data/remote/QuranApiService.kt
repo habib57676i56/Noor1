@@ -49,19 +49,36 @@ interface QuranApiService {
     companion object {
         private const val BASE_URL = "https://api.alquran.cloud/"
 
-        fun create(): QuranApiService {
+        fun create(cacheRootDir: java.io.File? = null): QuranApiService {
             val moshi = Moshi.Builder()
                 .add(KotlinJsonAdapterFactory())
                 .build()
 
-            val client = OkHttpClient.Builder()
+            val clientBuilder = OkHttpClient.Builder()
+                .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(20, TimeUnit.SECONDS)
-                .build()
+                .addNetworkInterceptor { chain ->
+                    val response = chain.proceed(chain.request())
+                    if (response.isSuccessful) {
+                        response.newBuilder()
+                            .header("Cache-Control", "public, max-age=86400")
+                            .build()
+                    } else {
+                        response
+                    }
+                }
+
+            if (cacheRootDir != null) {
+                runCatching {
+                    val dir = java.io.File(cacheRootDir, "noor_quran_http_cache")
+                    clientBuilder.cache(okhttp3.Cache(dir, 15L * 1024L * 1024L))
+                }
+            }
 
             return Retrofit.Builder()
                 .baseUrl(BASE_URL)
-                .client(client)
+                .client(clientBuilder.build())
                 .addConverterFactory(MoshiConverterFactory.create(moshi))
                 .build()
                 .create(QuranApiService::class.java)

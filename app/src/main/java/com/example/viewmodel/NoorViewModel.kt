@@ -2480,7 +2480,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         if (messageId.isBlank()) return@launch
         try {
             ecosystemRepo.markAdminMessageReadLocal(messageId)
-            cloudRepo.markAdminMessageReadCloud(messageId)
+            val targetTypeHint = userAdminMessages.value.firstOrNull { it.id == messageId }?.targetType
+            cloudRepo.markAdminMessageReadCloud(messageId, targetTypeHint = targetTypeHint)
         } catch (_: Exception) {
         }
     }

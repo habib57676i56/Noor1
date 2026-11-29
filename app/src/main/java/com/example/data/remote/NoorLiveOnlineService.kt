@@ -1,11 +1,17 @@
 package com.example.data.remote
 
+import com.example.data.cloud.CloudScaleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -130,24 +136,95 @@ object NoorLiveOnlineService {
 
     const val GRAMS_PER_TROY_OUNCE = 31.1034768
 
-    private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+    private const val TTL_WEATHER_MS = 15L * 60L * 1000L       // 15 min
+    private const val TTL_METALS_FX_MS = 30L * 60L * 1000L     // 30 min
+    private const val TTL_IMMUTABLE_MS = 24L * 60L * 60L * 1000L // 24 hours (Quran / Hadith / Tafsir)
+
+    private val responseCache = CloudScaleManager.TtlResponseCache<String>(maxEntries = 256)
+
+    @Volatile
+    private var httpCacheDir: File? = null
+
+    @Volatile
+    private var clientInstance: OkHttpClient? = null
+
+    /**
+     * Installs a persistent 25 MB OkHttp disk cache (called once from NoorApplication.onCreate).
+     */
+    fun configureHttpCache(cacheRootDir: File) {
+        val dir = File(cacheRootDir, "noor_live_http_cache")
+        httpCacheDir = dir
+        clientInstance = buildClient(dir)
+    }
+
+    private fun buildClient(cacheDir: File?): OkHttpClient {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        }
+        return OkHttpClient.Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
+            .apply {
+                if (cacheDir != null) {
+                    runCatching {
+                        cache(Cache(cacheDir, CloudScaleManager.HTTP_DISK_CACHE_BYTES))
+                    }
+                }
+            }
             .build()
     }
 
+    private fun getClient(): OkHttpClient {
+        return clientInstance ?: synchronized(this) {
+            clientInstance ?: buildClient(httpCacheDir).also { clientInstance = it }
+        }
+    }
+
+    internal fun ttlMsForUrl(url: String): Long = when {
+        url.contains("open-meteo.com", ignoreCase = true) -> TTL_WEATHER_MS
+        url.contains("gold-api.com", ignoreCase = true) || url.contains("er-api.com", ignoreCase = true) -> TTL_METALS_FX_MS
+        else -> TTL_IMMUTABLE_MS
+    }
+
     private fun getStringSync(url: String): String {
+        val ttlMs = ttlMsForUrl(url)
+        responseCache.get(url)?.let { return it }
+
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "NOOR-Islamic-Android/1.0")
+            .header("User-Agent", "NOOR-Islamic-Android/4.2")
             .build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            return resp.body?.string() ?: error("Empty response body")
+
+        var lastError: Exception? = null
+        for (attempt in 0..2) {
+            try {
+                getClient().newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val body = resp.body?.string() ?: error("Empty response body")
+                        responseCache.put(url, body, ttlMs)
+                        return body
+                    }
+                    val retryable = resp.code == 429 || resp.code in 502..504
+                    lastError = IllegalStateException("HTTP ${resp.code}")
+                    if (!retryable || attempt == 2) throw lastError!!
+                }
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt == 2) throw e
+            }
+            try {
+                Thread.sleep(CloudScaleManager.computeRetryBackoffMs(attempt))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw lastError ?: IOException("Interrupted")
+            }
         }
+        throw lastError ?: IllegalStateException("Request failed")
     }
 
     // ---------- 1. LIVE HARAMAIN WEATHER ----------

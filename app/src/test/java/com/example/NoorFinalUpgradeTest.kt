@@ -36,35 +36,35 @@ class NoorFinalUpgradeTest {
         val defaultConfig = GlobalAppConfigDoc()
         assertEquals("https://t.me/Noor_ui", NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL)
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
-        assertEquals("4.2.10", NoorPlatformConstants.APP_VERSION_NAME)
-        assertEquals("v4.2.10", NoorPlatformConstants.APP_VERSION_TAG)
+        assertEquals("4.2.11", NoorPlatformConstants.APP_VERSION_NAME)
+        assertEquals("v4.2.11", NoorPlatformConstants.APP_VERSION_TAG)
 
-        // New build v4.2.10 passes default v4.2.10 gate, while older v4.2.9 / v3.9.0 APKs are blocked!
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig))
+        // New build v4.2.11 passes default v4.2.11 gate, while older v4.2.10 / v3.9.0 APKs are blocked!
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.11", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("3.9.0", defaultConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
-        // with minSupportedVersion = "4.2.10", the newly updated v4.2.10 (or v4.3.0) APK opens automatically
-        // while older v4.2.9 remains blocked!
-        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.10")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.9", forcedWithMin))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.10", forcedWithMin))
+        // with minSupportedVersion = "4.2.11", the newly updated v4.2.11 (or v4.3.0) APK opens automatically
+        // while older v4.2.10 remains blocked!
+        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.11")
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.10", forcedWithMin))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.11", forcedWithMin))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", forcedWithMin))
 
         // Arabic-Indic numerals, Arabic commas/decimal points, v-prefixes & spaces normalize cleanly (never trap updated builds!)
-        assertEquals("4.2.10", AppVersionGate.normalizeVersionString("٤.٢.١٠"))
-        assertEquals("4.2.10", AppVersionGate.normalizeVersionString("٤٫٢٫١٠"))
-        assertEquals("4.2.10", AppVersionGate.normalizeVersionString("4,2,10"))
-        assertEquals("4.2.10", AppVersionGate.normalizeVersionString(" v4.2.10 (53) "))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫١٠")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,10")))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.9", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫١٠")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
+        assertEquals("4.2.11", AppVersionGate.normalizeVersionString("٤.٢.١١"))
+        assertEquals("4.2.11", AppVersionGate.normalizeVersionString("٤٫٢٫١١"))
+        assertEquals("4.2.11", AppVersionGate.normalizeVersionString("4,2,11"))
+        assertEquals("4.2.11", AppVersionGate.normalizeVersionString(" v4.2.11 (54) "))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.11", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫١١")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.11", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,11")))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.10", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫١١")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.11", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
 
-        // Raising minSupportedVersion to 4.3.0 blocks 4.2.10 until user updates to 4.3.0
+        // Raising minSupportedVersion to 4.3.0 blocks 4.2.11 until user updates to 4.3.0
         val raisedConfig = defaultConfig.copy(minSupportedVersion = "4.3.0")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.10", raisedConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.11", raisedConfig))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", raisedConfig))
 
         // Safe URL resolver enforces https:// and falls back to https://t.me/Noor_ui
@@ -988,5 +988,96 @@ class NoorFinalUpgradeTest {
         assertEquals("15:02", hm(schedule.asrMillis))
         assertEquals("17:22", hm(schedule.maghribMillis))
         assertEquals("18:45", hm(schedule.ishaMillis))
+    }
+
+    @Test
+    fun cloudScaleManager_handlesOneMillionUsersWithShardingBatchingSamplingAndCaching() {
+        val mgr = com.example.data.cloud.CloudScaleManager
+
+        // 1. 20-shard daily key generation & aggregation back into exact daily totals
+        assertEquals("2026-11-29_s00", mgr.buildShardedDateKey("2026-11-29", 0))
+        assertEquals("2026-11-29_s19", mgr.buildShardedDateKey("2026-11-29", 19))
+        assertEquals("2026-11-29_s00", mgr.buildShardedDateKey("2026-11-29_s05", 20))
+        assertEquals("2026-11-29", mgr.extractBaseDateKey("2026-11-29_s14"))
+
+        val aggregated = mgr.aggregateShardedAnalytics(
+            listOf(
+                com.example.data.cloud.DailyAnalyticsDoc(
+                    id = "2026-11-29_s00", dateKey = "2026-11-29_s00",
+                    activeUsers = 50_000, quranVersesRead = 300_000, adhkarCompleted = 120_000, sectionQuranHits = 40_000
+                ),
+                com.example.data.cloud.DailyAnalyticsDoc(
+                    id = "2026-11-29_s07", dateKey = "2026-11-29_s07",
+                    activeUsers = 52_000, quranVersesRead = 310_000, adhkarCompleted = 130_000, sectionQuranHits = 45_000
+                ),
+                com.example.data.cloud.DailyAnalyticsDoc(
+                    id = "2026-11-28", dateKey = "2026-11-28",
+                    activeUsers = 900_000, quranVersesRead = 4_000_000
+                )
+            )
+        )
+        assertEquals(2, aggregated.size)
+        assertEquals("2026-11-28", aggregated[0].dateKey)
+        assertEquals(900_000L, aggregated[0].activeUsers)
+        assertEquals("2026-11-29", aggregated[1].dateKey)
+        assertEquals(102_000L, aggregated[1].activeUsers)
+        assertEquals(610_000L, aggregated[1].quranVersesRead)
+        assertEquals(250_000L, aggregated[1].adhkarCompleted)
+        assertEquals(85_000L, aggregated[1].sectionQuranHits)
+
+        // 2. Client-side AnalyticsWriteBatcher collapses bursty events into 1 write per interval/threshold
+        val batcher = com.example.data.cloud.CloudScaleManager.AnalyticsWriteBatcher(
+            flushIntervalMs = 60_000L,
+            eventThreshold = 5
+        )
+        // First event flushes immediately (cold start)
+        val first = batcher.recordAndDrainIfReady("2026-11-29", nowMs = 1_000L, activeUsers = 1L)
+        assertTrue(first != null && first.activeUsers == 1L)
+        // Next 4 events within 60s stay buffered in memory (0 cloud writes!)
+        assertEquals(null, batcher.recordAndDrainIfReady("2026-11-29", nowMs = 5_000L, quranVersesRead = 3L, sectionKey = "quran"))
+        assertEquals(null, batcher.recordAndDrainIfReady("2026-11-29", nowMs = 10_000L, adhkarCompleted = 2L))
+        assertEquals(null, batcher.recordAndDrainIfReady("2026-11-29", nowMs = 15_000L, audioPlays = 1L))
+        assertEquals(null, batcher.recordAndDrainIfReady("2026-11-29", nowMs = 20_000L, tasbihTaps = 33L))
+        assertEquals(4, batcher.pendingEventCount())
+        // 5th event hits threshold -> flushes all accumulated deltas in a single write!
+        val flushed = batcher.recordAndDrainIfReady("2026-11-29", nowMs = 25_000L, quranVersesRead = 7L)
+        assertTrue(flushed != null)
+        assertEquals(10L, flushed!!.quranVersesRead)
+        assertEquals(2L, flushed.adhkarCompleted)
+        assertEquals(1L, flushed.audioPlays)
+        assertEquals(33L, flushed.tasbihTaps)
+        assertEquals(1L, flushed.sectionQuranHits)
+
+        // 3. Broadcast read-receipt isolation (prevents 200-UID array wall at 1M users)
+        assertFalse(mgr.shouldWriteReadReceiptToCloud("ALL"))
+        assertFalse(mgr.shouldWriteReadReceiptToCloud("GROUP"))
+        assertTrue(mgr.shouldWriteReadReceiptToCloud("USER"))
+
+        // 4. Ad Telemetry session deduplication & 1-in-20 sampling
+        val sampler = com.example.data.cloud.CloudScaleManager.AdTelemetrySampler(sampleRate = 20)
+        assertEquals(20L, sampler.impressionIncrementToWrite("ad_1", sampleRoll = 0))
+        // Duplicate impression for same ad in same session MUST return 0
+        assertEquals(0L, sampler.impressionIncrementToWrite("ad_1", sampleRoll = 0))
+        // Non-sampled roll returns 0
+        assertEquals(0L, sampler.impressionIncrementToWrite("ad_2", sampleRoll = 7))
+        assertTrue(sampler.shouldWriteClick("ad_1"))
+        assertFalse(sampler.shouldWriteClick("ad_1"))
+
+        // 5. Jittered TTL, profile sync throttling & LRU/TTL response cache
+        val j0 = mgr.jitteredIntervalMs(600_000L, jitterFraction = 0.20, randomUnit = 0.0)
+        val j1 = mgr.jitteredIntervalMs(600_000L, jitterFraction = 0.20, randomUnit = 1.0)
+        assertEquals(600_000L, j0)
+        assertEquals(720_000L, j1)
+        assertFalse(mgr.shouldSyncUserProfile(lastSyncedAtMs = 1_000L, nowMs = 60_000L, profileSignatureChanged = false))
+        assertTrue(mgr.shouldSyncUserProfile(lastSyncedAtMs = 1_000L, nowMs = 60_000L, profileSignatureChanged = true))
+
+        val cache = com.example.data.cloud.CloudScaleManager.TtlResponseCache<String>(maxEntries = 2)
+        cache.put("a", "1", ttlMs = 10_000L, nowMs = 1_000L)
+        cache.put("b", "2", ttlMs = 10_000L, nowMs = 1_000L)
+        assertEquals("1", cache.get("a", nowMs = 5_000L))
+        assertEquals(null, cache.get("a", nowMs = 12_000L))
+        cache.put("c", "3", ttlMs = 10_000L, nowMs = 12_000L)
+        cache.put("d", "4", ttlMs = 10_000L, nowMs = 12_000L)
+        assertTrue(cache.size() <= 2)
     }
 }

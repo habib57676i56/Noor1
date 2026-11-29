@@ -121,9 +121,33 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         .map { it.isPrivileged }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val allUsers: StateFlow<List<UserAccountDoc>> = isAuthorizedStream
+    private val _serverTotalUsersCount = MutableStateFlow<Long>(-1L)
+    val serverTotalUsersCount: StateFlow<Long> = _serverTotalUsersCount.asStateFlow()
+
+    private val _searchedUsers = MutableStateFlow<List<UserAccountDoc>>(emptyList())
+    val searchedUsers: StateFlow<List<UserAccountDoc>> = _searchedUsers.asStateFlow()
+
+    private val _pagedUsers = MutableStateFlow<List<UserAccountDoc>>(emptyList())
+
+    private val observedUsers: StateFlow<List<UserAccountDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllUsersAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allUsers: StateFlow<List<UserAccountDoc>> = combine(
+        observedUsers,
+        _pagedUsers,
+        _searchedUsers
+    ) { live, paged, searched ->
+        if (paged.isEmpty() && searched.isEmpty()) {
+            live
+        } else {
+            val merged = LinkedHashMap<String, UserAccountDoc>()
+            live.forEach { merged[it.uid.ifBlank { it.id }] = it }
+            paged.forEach { merged[it.uid.ifBlank { it.id }] = it }
+            searched.forEach { merged[it.uid.ifBlank { it.id }] = it }
+            merged.values.sortedByDescending { it.lastActiveAt?.seconds ?: 0L }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allCmsContent: StateFlow<List<CmsContentDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCmsContentAdmin() else flowOf(emptyList()) }
@@ -377,10 +401,16 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         ecosystemTelemetry,
         allAdCards,
         allAdminMessages,
-        systemErrorLogs
-    ) { base, eco, ads, msgs, errors ->
+        combine(systemErrorLogs, _serverTotalUsersCount) { errors, serverCount -> errors to serverCount }
+    ) { base, eco, ads, msgs, (errors, serverCount) ->
         val healthAdjusted = (base.systemHealthScore - (errors.size.coerceAtMost(10))).coerceIn(50, 100)
+        val exactTotalUsers = if (serverCount >= 0L) {
+            maxOf(base.totalUsers, serverCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        } else {
+            base.totalUsers
+        }
         base.copy(
+            totalUsers = exactTotalUsers,
             systemHealthScore = healthAdjusted,
             khatmPlansCount = eco.khatmPlansCount,
             completedKhatmCount = eco.completedKhatmCount,
@@ -403,6 +433,38 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         _currentRole.value = role
         if (!role.isPrivileged) {
             _isPrivilegedUnlocked.value = false
+        } else {
+            refreshServerUserCount()
+        }
+    }
+
+    fun refreshServerUserCount() = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val count = cloudRepo.fetchTotalUsersCountAdmin()
+        if (count >= 0L) {
+            _serverTotalUsersCount.value = count
+        }
+    }
+
+    fun searchUsersServer(query: String) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            _searchedUsers.value = emptyList()
+            return@launch
+        }
+        _searchedUsers.value = cloudRepo.searchUsersAdmin(clean)
+    }
+
+    fun loadMoreUsersPage(pageSize: Int = 50) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val lastUid = (_pagedUsers.value.lastOrNull() ?: observedUsers.value.lastOrNull())?.uid
+        val page = cloudRepo.fetchUsersPageAdmin(pageSize = pageSize, startAfterUid = lastUid)
+        if (page.isNotEmpty()) {
+            val merged = LinkedHashMap<String, UserAccountDoc>()
+            _pagedUsers.value.forEach { merged[it.uid.ifBlank { it.id }] = it }
+            page.forEach { merged[it.uid.ifBlank { it.id }] = it }
+            _pagedUsers.value = merged.values.toList()
         }
     }
 

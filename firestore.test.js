@@ -530,3 +530,76 @@ test("admin_messages enforce direct-message privacy, admin-only creation, and us
   );
 });
 
+test("1M-user sharded analytics_daily accepts valid shard keys, rejects invalid keys, and restricts reads to admins", async () => {
+  const ownerDb = dbFor(
+    testEnv.authenticatedContext("owner-uid", { email: OWNER_EMAIL, email_verified: true })
+  );
+  const userDb = dbFor(
+    testEnv.authenticatedContext("user-1", { email: "u1@example.com", email_verified: true })
+  );
+
+  // Authenticated user can write batched delta to a distributed shard (yyyy-MM-dd_s07)
+  await assertSucceeds(
+    userDb.collection("analytics_daily").doc("2026-11-29_s07").set({
+      dateKey: "2026-11-29_s07",
+      activeUsers: 1,
+      quranVersesRead: 12,
+      adhkarCompleted: 3,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Invalid shard key format must be rejected
+  await assertFails(
+    userDb.collection("analytics_daily").doc("2026-11-29_bad").set({
+      dateKey: "2026-11-29_bad",
+      activeUsers: 1,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Regular user cannot read analytics_daily; Owner/Admin can query sharded analytics
+  await assertFails(userDb.collection("analytics_daily").doc("2026-11-29_s07").get());
+  await assertSucceeds(ownerDb.collection("analytics_daily").doc("2026-11-29_s07").get());
+});
+
+test("1M-user sampled ad_cards telemetry permits +20 sampled impression increment and rejects oversized spikes", async () => {
+  const ownerDb = dbFor(
+    testEnv.authenticatedContext("owner-uid", { email: OWNER_EMAIL, email_verified: true })
+  );
+  const userDb = dbFor(
+    testEnv.authenticatedContext("user-1", { email: "u1@example.com", email_verified: true })
+  );
+
+  await assertSucceeds(
+    ownerDb.collection("ad_cards").doc("ad_scale_1").set({
+      titleAr: "إعلان نور",
+      placement: "HOME",
+      enabled: true,
+      displayOrder: 1,
+      impressionsCount: 0,
+      clicksCount: 0,
+      createdBy: "owner-uid",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // 1-in-20 sampled increment (+20) succeeds
+  await assertSucceeds(
+    userDb.collection("ad_cards").doc("ad_scale_1").update({
+      impressionsCount: 20,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Oversized increment (+50 -> 70) must be rejected
+  await assertFails(
+    userDb.collection("ad_cards").doc("ad_scale_1").update({
+      impressionsCount: 70,
+      updatedAt: serverTimestamp(),
+    })
+  );
+});
+
+

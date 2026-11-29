@@ -69,9 +69,10 @@ class NoorApplication : Application() {
         } catch (_: Exception) {
         }
         NoorNotificationHelper.createChannels(this)
+        com.example.data.remote.NoorLiveOnlineService.configureHttpCache(cacheDir)
         val db = NoorDatabase.getInstance(this)
         val prefs = UserPreferencesRepository(this)
-        val api = QuranApiService.create()
+        val api = QuranApiService.create(cacheDir)
         val overpass = OverpassApiService()
         repository = NoorRepository(
             dao = db.noorDao(),

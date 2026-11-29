@@ -335,7 +335,7 @@ service cloud.firestore {
         'audioPlays', 'tasbihTaps', 'sectionHomeHits', 'sectionQuranHits',
         'sectionAdhkarHits', 'sectionAudioHits', 'updatedAt'
       ])
-      && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}(_s[0-9]{2})?$')
       && (!('activeUsers' in data) || (data.activeUsers is number && data.activeUsers >= 0))
       && (!('newRegistrations' in data) || (data.newRegistrations is number && data.newRegistrations >= 0))
       && (!('quranVersesRead' in data) || (data.quranVersesRead is number && data.quranVersesRead >= 0))
@@ -379,7 +379,7 @@ service cloud.firestore {
       let newImp = ('impressionsCount' in newData) ? newData.impressionsCount : oldImp;
       let newClk = ('clicksCount' in newData) ? newData.clicksCount : oldClk;
       return newData.diff(oldData).affectedKeys().hasOnly(['impressionsCount', 'clicksCount', 'updatedAt'])
-        && newImp is number && newImp >= oldImp && newImp <= oldImp + 1
+        && newImp is number && newImp >= oldImp && newImp <= oldImp + 20
         && newClk is number && newClk >= oldClk && newClk <= oldClk + 1
         && newData.updatedAt is timestamp && newData.updatedAt <= request.time;
     }
