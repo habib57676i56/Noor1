@@ -1017,7 +1017,7 @@ private fun OfficialCompetitionEditorDialog(
                         rankRewards = cleanRewards,
                         category = category,
                         difficulty = difficulty,
-                        questionCount = (questionCount.toIntOrNull() ?: 12).coerceIn(5, 30),
+                        questionCount = (questionCount.toIntOrNull() ?: 15).coerceIn(5, 40),
                         passThreshold = (passThreshold.toIntOrNull() ?: 80).coerceIn(50, 100),
                         secondsPerQuestion = (secondsPerQ.toIntOrNull() ?: 20).coerceIn(10, 90),
                         maxHearts = (maxHearts.toIntOrNull() ?: 3).coerceIn(1, 5),

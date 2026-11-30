@@ -137,7 +137,7 @@ fun NoorQuizScreen(
                 prizeEn = doc.prizeEn.ifBlank { doc.prizeAr },
                 category = CompetitionCategory.fromKey(doc.category),
                 difficulty = CompetitionDifficulty.fromKey(doc.difficulty),
-                questionCount = doc.questionCount.coerceIn(5, 30),
+                questionCount = doc.questionCount.coerceIn(5, 40),
                 passThresholdPercent = doc.passThreshold.coerceIn(50, 100),
                 secondsPerQuestion = doc.secondsPerQuestion.coerceIn(10, 120),
                 maxHearts = doc.maxHearts.coerceIn(1, 5),
@@ -909,7 +909,19 @@ private fun OfflinePracticeQuizTab(
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = {
-                            val list = matchingPool.shuffled().take(10)
+                            val list = matchingPool.shuffled().take(10).map { q ->
+                                val origOpts = listOf(q.optionA, q.optionB, q.optionC, q.optionD)
+                                val safeCorrect = q.correctIndex.coerceIn(0, 3)
+                                val perm = listOf(0, 1, 2, 3).shuffled()
+                                val newCorrect = perm.indexOf(safeCorrect).coerceIn(0, 3)
+                                q.copy(
+                                    optionA = origOpts[perm[0]],
+                                    optionB = origOpts[perm[1]],
+                                    optionC = origOpts[perm[2]],
+                                    optionD = origOpts[perm[3]],
+                                    correctIndex = newCorrect
+                                )
+                            }
                             if (list.isNotEmpty()) {
                                 activeQuiz = list
                                 currentIdx = 0

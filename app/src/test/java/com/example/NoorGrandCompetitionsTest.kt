@@ -116,15 +116,73 @@ class NoorGrandCompetitionsTest {
 
     @Test
     fun builtInChampionshipsAndAwardStatusesAreWellFormed() {
-        assertEquals(5, GrandCompetitionEngine.builtInCompetitions.size)
+        assertEquals(6, GrandCompetitionEngine.builtInCompetitions.size)
+        val sahihainUltra = GrandCompetitionEngine.builtInCompetitions.first()
+        assertEquals("builtin_sahihain_ultra_hard", sahihainUltra.id)
+        assertEquals(CompetitionCategory.HADITH, sahihainUltra.category)
+        assertEquals(CompetitionDifficulty.SCHOLAR, sahihainUltra.difficulty)
+        assertEquals(15, sahihainUltra.questionCount)
+        assertEquals(85, sahihainUltra.passThresholdPercent)
         for (tpl in GrandCompetitionEngine.builtInCompetitions) {
             assertTrue(tpl.passThresholdPercent in 70..95)
-            assertTrue(tpl.questionCount in 8..15)
+            assertTrue(tpl.questionCount in 8..20)
             assertTrue(tpl.secondsPerQuestion in 15..30)
             assertTrue(tpl.maxHearts in 2..4)
         }
         assertEquals(AdminAwardStatus.WINNER, AdminAwardStatus.fromKey("WINNER"))
         assertEquals(AdminAwardStatus.PENDING, AdminAwardStatus.fromKey("unknown"))
+    }
+
+    @Test
+    fun ultraHardSahihainBankHasOver100TotalAnd44PlusHadithQuestions() {
+        val all = GrandCompetitionEngine.allQuestions
+        assertTrue("Expected >= 100 total scholarly questions, got ${all.size}", all.size >= 100)
+        assertEquals("All question IDs must be unique", all.size, all.map { it.id }.toSet().size)
+        val hadithCount = all.count { it.category == CompetitionCategory.HADITH }
+        assertTrue("Expected >= 44 Sahihain/Hadith questions, got $hadithCount", hadithCount >= 44)
+    }
+
+    @Test
+    fun buildQuestionSetAutomaticallyShufflesOptionsAcrossAllFourRowsWithoutCorruptingAnswers() {
+        val origById = GrandCompetitionEngine.allQuestions.associateBy { it.id }
+
+        val setA = GrandCompetitionEngine.buildQuestionSet(
+            category = CompetitionCategory.HADITH,
+            difficulty = CompetitionDifficulty.SCHOLAR,
+            count = 16,
+            seed = 123456L
+        )
+        assertEquals(16, setA.size)
+
+        // 1. All 4 answer slots (0, 1, 2, 3) MUST be used — never stuck on row 0!
+        val slotSet = setA.map { it.correctIndex }.toSet()
+        assertEquals("Correct answers must be automatically balanced across all 4 slots", setOf(0, 1, 2, 3), slotSet)
+        val slotCounts = setA.groupingBy { it.correctIndex }.eachCount()
+        assertEquals(4, slotCounts[0])
+        assertEquals(4, slotCounts[1])
+        assertEquals(4, slotCounts[2])
+        assertEquals(4, slotCounts[3])
+
+        // 2. Exact correct Arabic & English option text MUST remain aligned with correctIndex
+        for (q in setA) {
+            val orig = origById.getValue(q.id)
+            assertEquals(orig.optionsAr[orig.correctIndex], q.optionsAr[q.correctIndex])
+            assertEquals(orig.optionsEn[orig.correctIndex], q.optionsEn[q.correctIndex])
+            assertEquals(orig.optionsAr.toSet(), q.optionsAr.toSet())
+            assertEquals(orig.optionsEn.toSet(), q.optionsEn.toSet())
+        }
+
+        // 3. Different seeds produce different correctIndex patterns
+        val setB = GrandCompetitionEngine.buildQuestionSet(
+            category = CompetitionCategory.HADITH,
+            difficulty = CompetitionDifficulty.SCHOLAR,
+            count = 16,
+            seed = 987654L
+        )
+        assertFalse(
+            "Different attempts should shuffle differently",
+            setA.map { it.id to it.correctIndex } == setB.map { it.id to it.correctIndex }
+        )
     }
 
     @Test

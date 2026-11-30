@@ -130,6 +130,29 @@ object GrandCompetitionEngine {
 
     val builtInCompetitions: List<CompetitionTemplate> = listOf(
         CompetitionTemplate(
+            id = "builtin_sahihain_ultra_hard",
+            titleAr = "بطولة صحيح البخاري ومسلم الكبرى (صعب جداً 🔥)",
+            titleEn = "Ultra-Hard Sahih al-Bukhari & Muslim Championship 🔥",
+            subtitleAr = "أصعب اختبار ناري في متون ورواة وأفراد وأسانيد الصحيحين · ١٥ سؤالاً خارقاً · نسبة النجاح ٨٥٪ · قلبان فقط!",
+            subtitleEn = "Master-level Sahihain challenge: exact texts, narrators, uniques & chains · 15 Qs · 85% Pass · 2 Hearts",
+            prizeAr = "وسام حافظ الصحيحين الذهبي + تصدّر لوحة الشرف المعتمدة",
+            prizeEn = "Golden Sahihain Hafiz Medal + Top Honor Roll Distinction",
+            category = CompetitionCategory.HADITH,
+            difficulty = CompetitionDifficulty.SCHOLAR,
+            questionCount = 15,
+            passThresholdPercent = 85,
+            secondsPerQuestion = 20,
+            maxHearts = 2,
+            winnersCount = 5,
+            rankRewards = listOf(
+                "وسام حافظ الصحيحين الذهبي + شهادة إتقان معتمدة في المركز الأول",
+                "وسام محدّث نور الفضي + شهادة تقدير رفيعة",
+                "وسام السنة البرونزي + إدراج رسمي في لوحة الشرف",
+                "شهادة تميّز في صحيح البخاري ومسلم — المركز الرابع",
+                "شهادة إشادة وتفوق في الصحيحين — المركز الخامس"
+            )
+        ),
+        CompetitionTemplate(
             id = "builtin_scholars_grand",
             titleAr = "بطولة نور الكبرى للنخبة والعلماء",
             titleEn = "NOOR Grand Scholars Championship",
@@ -212,7 +235,7 @@ object GrandCompetitionEngine {
         )
     )
 
-    val allQuestions: List<GrandCompetitionQuestion> = listOf(
+    private val coreQuestions: List<GrandCompetitionQuestion> = listOf(
         // =========================================================================
         // 1. QURAN & ULUM AL-QURAN & MUTASHABIHAT (14 Scholarly Questions)
         // =========================================================================
@@ -1077,14 +1100,51 @@ object GrandCompetitionEngine {
     )
 
     /**
+     * Full verified scholarly bank: 52 core questions + 50 ultra-hard questions (including 32 deep Sahihain questions) = 102 questions.
+     */
+    val allQuestions: List<GrandCompetitionQuestion> =
+        coreQuestions + UltraHardScholarlyQuestions.allUltraHardQuestions
+
+    /**
+     * Reorders a single question's 4 options (Arabic & English in lockstep) so the correct answer lands at
+     * [targetCorrectSlot] (0..3) and all distractor options are randomly shuffled.
+     */
+    fun shuffleQuestionOptions(
+        question: GrandCompetitionQuestion,
+        rng: Random,
+        targetCorrectSlot: Int? = null
+    ): GrandCompetitionQuestion {
+        val optionCount = minOf(question.optionsAr.size, question.optionsEn.size)
+        if (optionCount < 2) return question
+        val origCorrect = question.correctIndex.coerceIn(0, optionCount - 1)
+        val distractorIndices = (0 until optionCount).filter { it != origCorrect }.shuffled(rng)
+        val desiredSlot = (targetCorrectSlot ?: rng.nextInt(optionCount)).coerceIn(0, optionCount - 1)
+
+        val permutation = IntArray(optionCount)
+        var dCursor = 0
+        for (slot in 0 until optionCount) {
+            permutation[slot] = if (slot == desiredSlot) origCorrect else distractorIndices[dCursor++]
+        }
+
+        val newAr = permutation.map { question.optionsAr[it] }
+        val newEn = permutation.map { question.optionsEn[it] }
+        return question.copy(
+            optionsAr = newAr,
+            optionsEn = newEn,
+            correctIndex = desiredSlot
+        )
+    }
+
+    /**
      * Selects a balanced, shuffled set of scholarly questions tailored to the competition's
-     * category and difficulty, ensuring zero duplicates.
+     * category and difficulty, ensuring zero duplicates AND automatic balanced randomization
+     * of answer positions across all 4 choices (never stuck on row 1!).
      */
     fun buildQuestionSet(
         category: CompetitionCategory,
         difficulty: CompetitionDifficulty,
         count: Int,
-        seed: Long = System.currentTimeMillis()
+        seed: Long = System.nanoTime() xor System.currentTimeMillis()
     ): List<GrandCompetitionQuestion> {
         val rng = Random(seed)
         val primaryPool = when (category) {
@@ -1109,7 +1169,7 @@ object GrandCompetitionEngine {
             CompetitionDifficulty.HARD -> primaryPool.shuffled(rng)
         }
 
-        // Group by priority tier and shuffle within each tier so repeats feel fresh while keeping rigor high
+        // Group by priority tier and shuffle within each tier so repeats feel fresh while keeping rigor ultra-high
         val prioritized = if (difficulty == CompetitionDifficulty.HARD) {
             preferredByDiff
         } else {
@@ -1131,7 +1191,29 @@ object GrandCompetitionEngine {
                 picked.putIfAbsent(q.id, q)
             }
         }
-        return picked.values.toList().shuffled(rng)
+
+        // Build a balanced random slot schedule over [0, 1, 2, 3] so correct answers are spread evenly across all 4 rows
+        val orderedQuestions = picked.values.toList().shuffled(rng)
+        val slotSchedule = ArrayList<Int>(orderedQuestions.size)
+        var lastSlot = -1
+        while (slotSchedule.size < orderedQuestions.size) {
+            val block = mutableListOf(0, 1, 2, 3).apply { shuffle(rng) }
+            if (block.first() == lastSlot) {
+                val swapIdx = rng.nextInt(1, 4)
+                val tmp = block[0]
+                block[0] = block[swapIdx]
+                block[swapIdx] = tmp
+            }
+            for (slot in block) {
+                if (slotSchedule.size >= orderedQuestions.size) break
+                slotSchedule.add(slot)
+                lastSlot = slot
+            }
+        }
+
+        return orderedQuestions.mapIndexed { idx, q ->
+            shuffleQuestionOptions(q, rng, targetCorrectSlot = slotSchedule[idx])
+        }
     }
 
     /**
