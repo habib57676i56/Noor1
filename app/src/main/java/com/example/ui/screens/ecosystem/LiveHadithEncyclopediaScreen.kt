@@ -29,10 +29,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,10 +59,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.HadithMemorizationStore
 import com.example.data.remote.LiveHadithCategory
 import com.example.data.remote.LiveHadithDetail
 import com.example.data.remote.LiveHadithSummary
 import com.example.data.remote.NoorLiveOnlineService
+import com.example.domain.hadith.HadithCollection
+import com.example.domain.hadith.HadithDifficulty
+import com.example.domain.hadith.HadithMemorizationTrack
+import com.example.domain.hadith.SahihHadithItem
 import com.example.domain.model.AppLanguage
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
@@ -67,10 +75,18 @@ import com.example.ui.components.NoorScreenHeader
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import kotlinx.coroutines.launch
+
+private enum class HadithHubTab {
+    MEMORIZATION,
+    BUKHARI,
+    MUSLIM,
+    LIVE_ENCYCLOPEDIA
+}
 
 @Composable
 fun LiveHadithEncyclopediaScreen(
@@ -88,13 +104,19 @@ fun LiveHadithEncyclopediaScreen(
         AppLanguage.RUSSIAN -> "ru"
     }
 
+    var activeTab by remember { mutableStateOf(HadithHubTab.MEMORIZATION) }
+    var hifzProgress by remember { mutableStateOf(HadithMemorizationStore.load(context)) }
+    var activeTrainerHadith by remember { mutableStateOf<SahihHadithItem?>(null) }
+    var celebrationMessage by remember { mutableStateOf<String?>(null) }
+
+    // Live HadeethEnc tab state
     var categories by remember { mutableStateOf<List<LiveHadithCategory>>(emptyList()) }
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
     var hadiths by remember { mutableStateOf<List<LiveHadithSummary>>(emptyList()) }
     var currentPage by remember { mutableIntStateOf(1) }
     var filterQuery by remember { mutableStateOf("") }
 
-    var loadingCategories by remember { mutableStateOf(true) }
+    var loadingCategories by remember { mutableStateOf(false) }
     var loadingList by remember { mutableStateOf(false) }
     var loadingDetail by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -146,7 +168,15 @@ fun LiveHadithEncyclopediaScreen(
         }
     }
 
-    LaunchedEffect(apiLang) { loadCategories() }
+    LaunchedEffect(activeTab, apiLang) {
+        if (activeTab == HadithHubTab.LIVE_ENCYCLOPEDIA && categories.isEmpty()) {
+            loadCategories()
+        }
+    }
+
+    val savedCustomIds = remember(hifzProgress.customSavedHadiths) {
+        hifzProgress.customSavedHadiths.map { it.id }.toSet()
+    }
 
     val visibleHadiths = remember(hadiths, filterQuery) {
         val q = filterQuery.trim().lowercase()
@@ -159,131 +189,226 @@ fun LiveHadithEncyclopediaScreen(
             .testTag("live_hadith_encyclopedia_screen")
     ) {
         NoorScreenHeader(
-            title = L10n.pick(lang, "موسوعة الحديث النبوي الحية", "Live Hadith Encyclopedia", "Jonli Hadislar ensiklopediyasi"),
+            title = L10n.pick(
+                lang,
+                "الصحيحان وتحفيظ الحديث",
+                "Sahih Bukhari, Muslim & Hifz",
+                "Sahih Buxoriy, Muslim va Hadis Hifz",
+                "Сахих Бухари, Муслим и Хадисы"
+            ),
             subtitle = L10n.pick(
                 lang,
-                "آلاف الأحاديث الصحيحة مع التخريج والدرجة والشرح والفوائد (عربي · إنجليزي · أوزبكي)",
-                "Thousands of verified Hadiths with grading, explanation & benefits (AR/EN/UZ)",
-                "Minglab sahih hadislar, ularning darajasi, sharhi va foydalari (O'zbekcha/AR/EN)"
+                "صحيح البخاري · صحيح مسلم · تحفيظ لطيف ومحفّز بالتكرار والإخفاء والتسميع الصوتي",
+                "Sahih al-Bukhari · Sahih Muslim · Gentle interactive memorization & motivation",
+                "Sahih al-Buxoriy · Sahih Muslim · Hadis yodlash va rag'batlantirish studiyasi",
+                "Сахих аль-Бухари · Сахих Муслим · Мягкое заучивание и мотивация"
             ),
             onBack = onBack
         )
 
-        Column(
+        // 4 Top Module Selector Pills
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (categories.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(categories, key = { it.id }) { cat ->
-                        LiquidGlassChip(
-                            label = "${cat.title} (${cat.hadithsCount})",
-                            selected = selectedCategoryId == cat.id,
-                            onClick = {
-                                selectedCategoryId = cat.id
-                                filterQuery = ""
-                                loadList(cat.id, 1, append = false)
-                            }
-                        )
-                    }
-                }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تحفيظ الحديث ✨", "Memorize ✨", "Yodlash ✨", "Заучивание ✨"),
+                    selected = activeTab == HadithHubTab.MEMORIZATION,
+                    onClick = { activeTab = HadithHubTab.MEMORIZATION },
+                    modifier = Modifier.testTag("tab_hadith_memorization")
+                )
             }
-
-            OutlinedTextField(
-                value = filterQuery,
-                onValueChange = { filterQuery = it },
-                placeholder = {
-                    Text(L10n.pick(lang, "تصفية الأحاديث بالعنوان...", "Filter hadiths by title...", "Hadislarni sarlavha bo'yicha saralash..."))
-                },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "صحيح البخاري", "Sahih Bukhari", "Sahih Buxoriy", "Сахих Бухари"),
+                    selected = activeTab == HadithHubTab.BUKHARI,
+                    onClick = { activeTab = HadithHubTab.BUKHARI },
+                    modifier = Modifier.testTag("tab_sahih_bukhari")
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "صحيح مسلم", "Sahih Muslim", "Sahih Muslim", "Сахих Муслим"),
+                    selected = activeTab == HadithHubTab.MUSLIM,
+                    onClick = { activeTab = HadithHubTab.MUSLIM },
+                    modifier = Modifier.testTag("tab_sahih_muslim")
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "الموسوعة الحية", "Live HadeethEnc", "Jonli Hadislar", "Энциклопедия"),
+                    selected = activeTab == HadithHubTab.LIVE_ENCYCLOPEDIA,
+                    onClick = { activeTab = HadithHubTab.LIVE_ENCYCLOPEDIA },
+                    modifier = Modifier.testTag("tab_live_hadeethenc")
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        if (loadingCategories || loadingDetail) {
-            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = GoldPrimary)
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (errorMsg != null) {
-                item {
-                    LiquidGlassCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(text = errorMsg.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                            OutlinedButton(onClick = { loadCategories() }) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(L10n.pick(lang, "إعادة المحاولة", "Retry", "Qayta urinish"))
-                            }
-                        }
-                    }
-                }
-            }
-
-            items(visibleHadiths, key = { it.id }) { item ->
-                LiquidGlassCard(
-                    onClick = {
-                        scope.launch {
-                            loadingDetail = true
-                            NoorLiveOnlineService.fetchHadithDetail(apiLang, item.id)
-                                .onSuccess { selectedDetail = it }
-                                .onFailure {
-                                    Toast.makeText(
-                                        context,
-                                        L10n.pick(lang, "تعذّر فتح شرح الحديث", "Unable to open Hadith detail", "Hadis tafsiloti ochilmadi"),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            loadingDetail = false
-                        }
+        when (activeTab) {
+            HadithHubTab.MEMORIZATION -> {
+                HadithMemorizationTab(
+                    lang = lang,
+                    progress = hifzProgress,
+                    celebrationMessage = celebrationMessage,
+                    onDismissCelebration = { celebrationMessage = null },
+                    onChangeDailyGoal = { newGoal ->
+                        hifzProgress = HadithMemorizationStore.setDailyGoal(context, newGoal)
                     },
-                    contentPadding = PaddingValues(14.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.AutoStories,
-                            contentDescription = null,
-                            tint = noorColors.goldAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
+                    onOpenTrainer = { hadith ->
+                        activeTrainerHadith = hadith
                     }
-                }
+                )
             }
 
-            if (hadiths.isNotEmpty() && selectedCategoryId != null) {
-                item {
-                    OutlinedButton(
-                        onClick = {
-                            if (!loadingList) {
-                                loadList(selectedCategoryId!!, currentPage + 1, append = true)
+            HadithHubTab.BUKHARI -> {
+                SahihainCollectionTab(
+                    collection = HadithCollection.BUKHARI,
+                    lang = lang,
+                    memorizedIds = hifzProgress.memorizedIds,
+                    savedCustomIds = savedCustomIds,
+                    onStartMemorizing = { activeTrainerHadith = it },
+                    onBookmarkForMemorization = { item ->
+                        hifzProgress = HadithMemorizationStore.saveToPersonalMemorizationList(context, item)
+                    }
+                )
+            }
+
+            HadithHubTab.MUSLIM -> {
+                SahihainCollectionTab(
+                    collection = HadithCollection.MUSLIM,
+                    lang = lang,
+                    memorizedIds = hifzProgress.memorizedIds,
+                    savedCustomIds = savedCustomIds,
+                    onStartMemorizing = { activeTrainerHadith = it },
+                    onBookmarkForMemorization = { item ->
+                        hifzProgress = HadithMemorizationStore.saveToPersonalMemorizationList(context, item)
+                    }
+                )
+            }
+
+            HadithHubTab.LIVE_ENCYCLOPEDIA -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (categories.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(categories, key = { it.id }) { cat ->
+                                LiquidGlassChip(
+                                    label = "${cat.title} (${cat.hadithsCount})",
+                                    selected = selectedCategoryId == cat.id,
+                                    onClick = {
+                                        selectedCategoryId = cat.id
+                                        filterQuery = ""
+                                        loadList(cat.id, 1, append = false)
+                                    }
+                                )
                             }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        placeholder = {
+                            Text(L10n.pick(lang, "تصفية الأحاديث بالعنوان...", "Filter hadiths by title...", "Hadislarni sarlavha bo'yicha saralash..."))
                         },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) {
-                        if (loadingList) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = GoldPrimary)
-                        } else {
-                            Text(L10n.pick(lang, "تحميل المزيد من الأحاديث", "Load More Hadiths", "Ko'proq hadis yuklash"))
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (loadingCategories || loadingDetail) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = GoldPrimary)
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (errorMsg != null) {
+                        item {
+                            LiquidGlassCard {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(text = errorMsg.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                                    OutlinedButton(onClick = { loadCategories() }) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(L10n.pick(lang, "إعادة المحاولة", "Retry", "Qayta urinish"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(visibleHadiths, key = { it.id }) { item ->
+                        LiquidGlassCard(
+                            onClick = {
+                                scope.launch {
+                                    loadingDetail = true
+                                    NoorLiveOnlineService.fetchHadithDetail(apiLang, item.id)
+                                        .onSuccess { selectedDetail = it }
+                                        .onFailure {
+                                            Toast.makeText(
+                                                context,
+                                                L10n.pick(lang, "تعذّر فتح شرح الحديث", "Unable to open Hadith detail", "Hadis tafsiloti ochilmadi"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    loadingDetail = false
+                                }
+                            },
+                            contentPadding = PaddingValues(14.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.AutoStories,
+                                    contentDescription = null,
+                                    tint = noorColors.goldAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    if (hadiths.isNotEmpty() && selectedCategoryId != null) {
+                        item {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!loadingList) {
+                                        loadList(selectedCategoryId!!, currentPage + 1, append = true)
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                if (loadingList) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = GoldPrimary)
+                                } else {
+                                    Text(L10n.pick(lang, "تحميل المزيد من الأحاديث", "Load More Hadiths", "Ko'proq hadis yuklash"))
+                                }
+                            }
                         }
                     }
                 }
@@ -291,6 +416,40 @@ fun LiveHadithEncyclopediaScreen(
         }
     }
 
+    // Interactive Gentle Hadith Memorization Trainer Modal
+    activeTrainerHadith?.let { trainerItem ->
+        HadithMemorizationTrainerDialog(
+            hadith = trainerItem,
+            lang = lang,
+            alreadyMemorized = trainerItem.id in hifzProgress.memorizedIds,
+            onDismiss = { activeTrainerHadith = null },
+            onCompletedMemorization = { stars ->
+                val wasMem = trainerItem.id in hifzProgress.memorizedIds
+                hifzProgress = HadithMemorizationStore.markMemorizedOrReviewed(
+                    context = context,
+                    hadith = trainerItem,
+                    earnedStars = stars
+                )
+                activeTrainerHadith = null
+                celebrationMessage = if (wasMem) {
+                    L10n.pick(
+                        lang,
+                        "بارك الله في مراجعتك! ثبت الله حفظك وزادك نوراً (+15 نقطة) ✨",
+                        "Blessed review! May Allah keep your memorization firm (+15 XP) ✨"
+                    )
+                } else {
+                    L10n.pick(
+                        lang,
+                        "ما شاء الله تبارك الله! أتممت حفظ حديث «${trainerItem.titleAr}» — نضّر الله وجهك 🌟",
+                        "MashaAllah! You memorized \"${trainerItem.titleEn}\" — may Allah illuminate your heart 🌟"
+                    )
+                }
+                activeTab = HadithHubTab.MEMORIZATION
+            }
+        )
+    }
+
+    // HadeethEnc Live Detail Dialog (with 1-tap Memorize button!)
     selectedDetail?.let { detail ->
         AlertDialog(
             onDismissRequest = { selectedDetail = null },
@@ -370,6 +529,40 @@ fun LiveHadithEncyclopediaScreen(
                                 lineHeight = 19.sp
                             )
                         }
+                    }
+
+                    Button(
+                        onClick = {
+                            val customItem = SahihHadithItem(
+                                id = "live_${detail.id}",
+                                collection = if (detail.attribution.contains("مسلم") || detail.attribution.contains("Muslim", true)) {
+                                    HadithCollection.MUSLIM
+                                } else {
+                                    HadithCollection.BUKHARI
+                                },
+                                hadithNumber = detail.id.toIntOrNull() ?: 0,
+                                bookNumber = 0,
+                                bookTitleAr = detail.attribution.ifBlank { "الموسوعة النبوية" },
+                                titleAr = detail.title,
+                                titleEn = detail.title,
+                                arabicText = detail.arabicText.ifBlank { detail.hadithText },
+                                translationEn = if (detail.hadithText != detail.arabicText) detail.hadithText else "",
+                                gradeAr = detail.grade.ifBlank { "صحيح" },
+                                benefitAr = detail.hints.firstOrNull().orEmpty(),
+                                track = HadithMemorizationTrack.CHARACTER,
+                                difficulty = HadithDifficulty.MEDIUM
+                            )
+                            hifzProgress = HadithMemorizationStore.saveToPersonalMemorizationList(context, customItem)
+                            selectedDetail = null
+                            activeTrainerHadith = customItem
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(L10n.pick(lang, "احفظ هذا الحديث الآن ✨", "Memorize This Hadith ✨"), fontWeight = FontWeight.Bold)
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

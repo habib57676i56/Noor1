@@ -383,8 +383,8 @@ fun EcosystemHubScreen(
             Icons.Rounded.TravelExplore, GoldPrimary, "hub_global_quran_search", onOpenGlobalQuranSearch
         ),
         EcosystemModuleItem(
-            "موسوعة الحديث النبوي الحية", "Live Hadith Encyclopedia",
-            "آلاف الأحاديث الصحيحة بالدرجة والشرح والفوائد", "Verified Hadiths with Grading, Notes (AR/EN/UZ)",
+            "صحيح البخاري ومسلم وتحفيظ الحديث", "Bukhari, Muslim & Hadith Hifz",
+            "الصحيحان كاملاً + تحفيظ لطيف بالتكرار والإخفاء والتسميع الصوتي", "Full Sahihain + Gentle Hadith Memorization & Motivation",
             Icons.Rounded.MenuBook, EmeraldPrimary, "hub_live_hadith", onOpenLiveHadith
         ),
         EcosystemModuleItem(

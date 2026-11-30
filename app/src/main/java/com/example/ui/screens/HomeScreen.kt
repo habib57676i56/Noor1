@@ -640,7 +640,7 @@ fun HomeScreen(
                             add(Triple(L10n.pick(lang, "بث الحرمين", "Haramain", "Haramayn"), Icons.Rounded.LiveTv, onOpenHaramainLive))
                         }
                         add(Triple(L10n.pick(lang, "الباحث القرآني", "Quran Search", "Qur'on izlash"), Icons.Rounded.TravelExplore, onOpenGlobalQuranSearch))
-                        add(Triple(L10n.pick(lang, "موسوعة الحديث", "Live Hadith", "Hadislar"), Icons.Rounded.MenuBook, onOpenLiveHadith))
+                        add(Triple(L10n.pick(lang, "الصحيحان والتحفيظ", "Bukhari & Hifz", "Sahihayn va Hifz", "Бухари и Хадисы"), Icons.Rounded.MenuBook, onOpenLiveHadith))
                         if (globalConfig.featureIrabSarfEnabled) {
                             add(Triple(L10n.pick(lang, "إعراب وصرف", "I'rab & Sarf", "E'rob va Sarf"), Icons.Rounded.Spellcheck, onOpenQuranIrabSarf))
                         }
