@@ -42,6 +42,7 @@ object NoorAlarmScheduler {
     const val REQ_QURAN_REMINDER = 2203
     const val REQ_TASBIH_REMINDER = 2204
     const val REQ_TAHAJJUD_REMINDER = 2205
+    const val REQ_HADITH_HIFZ_REMINDER = 2206
     private const val REQ_TEST_ADHAN = 2299
 
     fun hasExactAlarmPermission(context: Context): Boolean {
@@ -200,6 +201,12 @@ object NoorAlarmScheduler {
             AppLanguage.UZBEK -> "Kunlik Qur'on virdi" to "Bugun Qur'oni Karim tilovati uchun bir necha daqiqa ajrating"
             AppLanguage.RUSSIAN -> "Ежедневное чтение Корана" to "Уделите несколько минут чтению Священного Корана сегодня"
             AppLanguage.ENGLISH -> "Daily Quran Reading" to "Take a peaceful moment to read the Holy Quran"
+        }
+        "hadith_hifz" -> when (lang) {
+            AppLanguage.ARABIC -> "موعد ورد حفظ ومراجعة الحديث النبوي ✨" to "حان وقت جدولك اليومي لحفظ ومراجعة أحاديث الصحيحين — نضّر الله وجهك"
+            AppLanguage.UZBEK -> "Hadis yodlash va takrorlash vaqti ✨" to "Bugungi Sahihayn hadislarini yodlash va takrorlash jadvali vaqti keldi"
+            AppLanguage.RUSSIAN -> "Время заучивания и повторения хадисов ✨" to "Наступило время вашего ежедневного расписания по хадисам Сахихайн"
+            AppLanguage.ENGLISH -> "Daily Hadith Memorization & Review ✨" to "It is time for your scheduled Sahih Bukhari & Muslim memorization session"
         }
         else -> when (lang) {
             AppLanguage.ARABIC -> "تذكير التسبيح" to "سبحان الله والحمد لله والله أكبر"
@@ -361,9 +368,41 @@ object NoorAlarmScheduler {
             reminderType = "tasbih"
         )
 
+        // Sync daily Hadith Memorization & Review schedule reminder if enabled by user
+        val hifzProg = com.example.data.local.HadithMemorizationStore.load(context)
+        scheduleHadithHifzReminder(
+            context = context,
+            enabled = hifzProg.studyReminderEnabled,
+            hour = hifzProg.studyHour,
+            minute = hifzProg.studyMinute,
+            lang = lang
+        )
+
         // Sync persistent prayer notification bar and Prayer Times Home Screen Widget
         PrayerNotificationController.updateOrCancel(context, prefs)
         com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
+    }
+
+    fun scheduleHadithHifzReminder(
+        context: Context,
+        enabled: Boolean,
+        hour: Int,
+        minute: Int,
+        lang: AppLanguage
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val (title, body) = reminderCopy("hadith_hifz", lang)
+        scheduleDailyReminder(
+            context = context,
+            alarmManager = alarmManager,
+            requestCode = REQ_HADITH_HIFZ_REMINDER,
+            enabled = enabled,
+            hour = hour,
+            minute = minute,
+            title = title,
+            body = body,
+            reminderType = "hadith_hifz"
+        )
     }
 
     private fun scheduleDailyReminder(

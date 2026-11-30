@@ -68,7 +68,9 @@ import com.example.domain.hadith.HadithCollection
 import com.example.domain.hadith.HadithDifficulty
 import com.example.domain.hadith.HadithMemorizationTrack
 import com.example.domain.hadith.SahihHadithItem
+import com.example.domain.hadith.SahihainHadithCatalog
 import com.example.domain.model.AppLanguage
+import com.example.notifications.NoorAlarmScheduler
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -83,6 +85,8 @@ import kotlinx.coroutines.launch
 
 private enum class HadithHubTab {
     MEMORIZATION,
+    SCHEDULE_REVIEW,
+    HARD_EXAM,
     BUKHARI,
     MUSLIM,
     LIVE_ENCYCLOPEDIA
@@ -178,6 +182,11 @@ fun LiveHadithEncyclopediaScreen(
         hifzProgress.customSavedHadiths.map { it.id }.toSet()
     }
 
+    val combinedPool = remember(hifzProgress.customSavedHadiths) {
+        val curatedIds = SahihainHadithCatalog.curatedMemorizationHadiths.map { it.id }.toSet()
+        hifzProgress.customSavedHadiths.filterNot { it.id in curatedIds } + SahihainHadithCatalog.curatedMemorizationHadiths
+    }
+
     val visibleHadiths = remember(hadiths, filterQuery) {
         val q = filterQuery.trim().lowercase()
         if (q.isEmpty()) hadiths else hadiths.filter { it.title.lowercase().contains(q) }
@@ -198,15 +207,15 @@ fun LiveHadithEncyclopediaScreen(
             ),
             subtitle = L10n.pick(
                 lang,
-                "صحيح البخاري · صحيح مسلم · تحفيظ لطيف ومحفّز بالتكرار والإخفاء والتسميع الصوتي",
-                "Sahih al-Bukhari · Sahih Muslim · Gentle interactive memorization & motivation",
-                "Sahih al-Buxoriy · Sahih Muslim · Hadis yodlash va rag'batlantirish studiyasi",
-                "Сахих аль-Бухари · Сахих Муслим · Мягкое заучивание и мотивация"
+                "صحيح البخاري · صحيح مسلم · جدول الحفظ ومراجعة الحُفّاظ والاختبارات الصعبة",
+                "Sahih al-Bukhari · Sahih Muslim · Schedule, Memorizer Reviews & Hard Exams",
+                "Sahih al-Buxoriy · Sahih Muslim · Jadval, takrorlash va qiyin imtihonlar",
+                "Сахих аль-Бухари · Сахих Муслим · Расписание, повторение и сложные экзамены"
             ),
             onBack = onBack
         )
 
-        // 4 Top Module Selector Pills
+        // 6 Top Module Selector Pills
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
@@ -219,6 +228,22 @@ fun LiveHadithEncyclopediaScreen(
                     selected = activeTab == HadithHubTab.MEMORIZATION,
                     onClick = { activeTab = HadithHubTab.MEMORIZATION },
                     modifier = Modifier.testTag("tab_hadith_memorization")
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "الجدول والمراجعة 📅", "Schedule & Review 📅", "Jadval va Takror 📅", "График и Повтор 📅"),
+                    selected = activeTab == HadithHubTab.SCHEDULE_REVIEW,
+                    onClick = { activeTab = HadithHubTab.SCHEDULE_REVIEW },
+                    modifier = Modifier.testTag("tab_hadith_schedule_review")
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "اختبار الحُفّاظ 🔥", "Hard Exams 🔥", "Qiyin Imtihon 🔥", "Экзамен 🔥"),
+                    selected = activeTab == HadithHubTab.HARD_EXAM,
+                    onClick = { activeTab = HadithHubTab.HARD_EXAM },
+                    modifier = Modifier.testTag("tab_hadith_hard_exam")
                 )
             }
             item {
@@ -262,6 +287,76 @@ fun LiveHadithEncyclopediaScreen(
                     onOpenTrainer = { hadith ->
                         activeTrainerHadith = hadith
                     }
+                )
+            }
+
+            HadithHubTab.SCHEDULE_REVIEW -> {
+                HadithScheduleAndReviewTab(
+                    lang = lang,
+                    progress = hifzProgress,
+                    combinedPool = combinedPool,
+                    onUpdateSchedule = { dailyGoal, hour, minute, reminderEnabled ->
+                        hifzProgress = HadithMemorizationStore.updateStudySchedule(
+                            context = context,
+                            dailyGoal = dailyGoal,
+                            studyHour = hour,
+                            studyMinute = minute,
+                            reminderEnabled = reminderEnabled
+                        )
+                        NoorAlarmScheduler.scheduleHadithHifzReminder(
+                            context = context,
+                            enabled = reminderEnabled,
+                            hour = hour,
+                            minute = minute,
+                            lang = lang
+                        )
+                    },
+                    onAddCustomHadith = { titleAr, arabicText, narratorAr, sourceAr ->
+                        hifzProgress = HadithMemorizationStore.addUserCustomHadith(
+                            context = context,
+                            titleAr = titleAr,
+                            arabicText = arabicText,
+                            narratorAr = narratorAr,
+                            sourceAr = sourceAr
+                        )
+                    },
+                    onRecordReviewCheck = { hadithId, rememberedWell ->
+                        hifzProgress = HadithMemorizationStore.recordReviewCheck(
+                            context = context,
+                            hadithId = hadithId,
+                            rememberedWell = rememberedWell
+                        )
+                        Toast.makeText(
+                            context,
+                            if (rememberedWell) {
+                                L10n.pick(lang, "بارك الله فيك! تم تمديد فترة المراجعة (+20 نقطة) 🌟", "Great! Next review interval extended (+20 XP) 🌟")
+                            } else {
+                                L10n.pick(lang, "تمت جدولته للمراجعة العاجلة غداً 🌿", "Scheduled for urgent review tomorrow 🌿")
+                            },
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onOpenTrainer = { activeTrainerHadith = it },
+                    onOpenHardExam = { activeTab = HadithHubTab.HARD_EXAM }
+                )
+            }
+
+            HadithHubTab.HARD_EXAM -> {
+                HadithHardExamTab(
+                    lang = lang,
+                    progress = hifzProgress,
+                    combinedPool = combinedPool,
+                    onExamFinished = { summary ->
+                        val missedIds = summary.mistakes.map { it.question.hadith.id }.toSet()
+                        hifzProgress = HadithMemorizationStore.recordHardExamResult(
+                            context = context,
+                            scorePercent = summary.scorePercent,
+                            passed = summary.passed,
+                            xpEarned = summary.xpEarned,
+                            missedHadithIds = missedIds
+                        )
+                    },
+                    onGoToReviewCenter = { activeTab = HadithHubTab.SCHEDULE_REVIEW }
                 )
             }
 

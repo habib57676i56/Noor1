@@ -131,4 +131,120 @@ class NoorSahihainAndHadithHifzTest {
         assertEquals(hadith.difficulty.xpReward + 15, afterReview.totalXp)
         assertEquals(2, afterReview.reviewCounts["muslim_2699"])
     }
+
+    @Test
+    fun hadithScheduleAndReviewEngine_buildsTimedPlanAndSpacedRepetitionQueue() {
+        val now = 1_730_000_000_000L
+        val pool = SahihainHadithCatalog.curatedMemorizationHadiths
+
+        // Configure schedule: 2 Hadiths/day at 05:45 with daily reminder ON
+        val schedProgress = HadithMemorizationStore.updateStudySchedule(
+            context = context,
+            dailyGoal = 2,
+            studyHour = 5,
+            studyMinute = 45,
+            reminderEnabled = true
+        )
+        assertEquals(2, schedProgress.dailyGoal)
+        assertEquals(5, schedProgress.studyHour)
+        assertEquals(45, schedProgress.studyMinute)
+        assertTrue(schedProgress.studyReminderEnabled)
+
+        val plan = com.example.domain.hadith.HadithScheduleEngine.buildMemorizationSchedule(
+            pool = pool,
+            progress = schedProgress,
+            nowMillis = now
+        )
+        assertEquals(pool.size, plan.remainingToMemorize)
+        assertEquals("05:45", plan.upcomingDays.first().timeLabel)
+        assertEquals(2, plan.upcomingDays.first().hadithsToMemorize.size)
+        assertTrue(plan.upcomingDays.first().isToday)
+
+        // Add custom user extra Hadith / Sunnah Matn
+        val withCustom = HadithMemorizationStore.addUserCustomHadith(
+            context = context,
+            titleAr = "دعاء سيد الاستغفار",
+            arabicText = "اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلَّا أَنْتَ خَلَقْتَنِي وَأَنَا عَبْدُكَ",
+            narratorAr = "شداد بن أوس رضي الله عنه",
+            sourceAr = "صحيح البخاري"
+        )
+        assertEquals(1, withCustom.customSavedHadiths.size)
+        assertEquals("دعاء سيد الاستغفار", withCustom.customSavedHadiths.first().titleAr)
+
+        // Memorize first Hadith, then fail a review check -> flagged as urgent priority
+        val first = pool.first()
+        HadithMemorizationStore.markMemorizedOrReviewed(context, first, earnedStars = 3, nowMillis = now)
+        val afterWeak = HadithMemorizationStore.recordReviewCheck(context, first.id, rememberedWell = false, nowMillis = now)
+        assertTrue(first.id in afterWeak.weakIds)
+
+        val queue = com.example.domain.hadith.HadithScheduleEngine.computeReviewQueue(pool, afterWeak, nowMillis = now)
+        assertEquals(1, queue.size)
+        assertTrue(queue.first().isWeakPriority)
+        assertTrue(queue.first().isDueNow)
+
+        // Master it on review -> clears weak flag & advances mastery level
+        val afterSolid = HadithMemorizationStore.recordReviewCheck(context, first.id, rememberedWell = true, nowMillis = now)
+        assertFalse(first.id in afterSolid.weakIds)
+        assertTrue((afterSolid.masteryLevels[first.id] ?: 0) >= 2)
+
+        // Verify localized reminder copy for hadith_hifz alarm
+        val (arTitle, arBody) = com.example.notifications.NoorAlarmScheduler.reminderCopy("hadith_hifz", AppLanguage.ARABIC)
+        assertTrue(arTitle.contains("الحديث"))
+        assertTrue(arBody.isNotBlank())
+    }
+
+    @Test
+    fun hadithHardExamEngine_generatesAllTiersAndRecordsMissedItemsForUrgentReview() {
+        val pool = SahihainHadithCatalog.curatedMemorizationHadiths
+
+        com.example.domain.hadith.ExamDifficultyTier.entries.forEach { tier ->
+            val questions = com.example.domain.hadith.HadithHardExamEngine.generateExam(
+                pool = pool,
+                tier = tier,
+                seed = 42L
+            )
+            assertEquals("Wrong question count for ${tier.key}", tier.questionCount, questions.size)
+            questions.forEach { q ->
+                if (q.type == com.example.domain.hadith.HardQuestionType.STRICT_MEMORY_RECALL) {
+                    assertTrue(q.expectedRecallText.isNotBlank())
+                } else {
+                    assertTrue("MCQ must have >= 3 options", q.options.size >= 3)
+                    assertTrue(q.correctOptionIndex in q.options.indices)
+                }
+            }
+        }
+
+        val hardQuestions = com.example.domain.hadith.HadithHardExamEngine.generateExam(
+            pool = pool,
+            tier = com.example.domain.hadith.ExamDifficultyTier.HARD_HAFIZ,
+            seed = 99L
+        )
+        assertTrue(hardQuestions.any { it.type == com.example.domain.hadith.HardQuestionType.SPOT_TAMPERED_WORD })
+        assertTrue(hardQuestions.any { it.type == com.example.domain.hadith.HardQuestionType.STRICT_MEMORY_RECALL })
+
+        val sampleMistake = com.example.domain.hadith.HardExamMistake(
+            question = hardQuestions.first(),
+            userAnswerLabel = "إجابة خاطئة",
+            correctAnswerLabel = "الصواب"
+        )
+        val summary = com.example.domain.hadith.HadithHardExamEngine.evaluateSummary(
+            tier = com.example.domain.hadith.ExamDifficultyTier.HARD_HAFIZ,
+            correctCount = 9,
+            totalAnswered = 10,
+            mistakes = listOf(sampleMistake)
+        )
+        assertEquals(90, summary.scorePercent)
+        assertTrue(summary.passed)
+
+        val stored = HadithMemorizationStore.recordHardExamResult(
+            context = context,
+            scorePercent = summary.scorePercent,
+            passed = summary.passed,
+            xpEarned = summary.xpEarned,
+            missedHadithIds = setOf(sampleMistake.question.hadith.id)
+        )
+        assertEquals(90, stored.bestHardExamScore)
+        assertEquals(1, stored.hardExamsPassed)
+        assertTrue(sampleMistake.question.hadith.id in stored.weakIds)
+    }
 }
