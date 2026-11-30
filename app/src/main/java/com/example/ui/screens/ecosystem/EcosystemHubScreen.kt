@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ChildCare
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
@@ -194,9 +195,9 @@ fun EcosystemHubScreen(
             Icons.Rounded.NightsStay, GoldPrimary, "hub_khatm", onOpenKhatm
         ),
         EcosystemModuleItem(
-            "مسابقات نور", "NOOR Quiz",
-            "اختبارات إسلامية وقرآنية بثلاثة مستويات", "Offline Quizzes (Easy/Medium/Hard)",
-            Icons.Rounded.Quiz, Color(0xFF2FC291), "hub_quiz", onOpenQuiz
+            "مسابقات نور الكبرى 🏆", "NOOR Competitions",
+            "أسئلة شرعية قوية · نجاح ورسوب · لوحة الشرف", "Scholarly Contests · Pass/Fail · Honor Roll",
+            Icons.Rounded.EmojiEvents, GoldPrimary, "hub_quiz", onOpenQuiz
         ),
         EcosystemModuleItem(
             "ملاحظات القرآن", "NOOR Notes",

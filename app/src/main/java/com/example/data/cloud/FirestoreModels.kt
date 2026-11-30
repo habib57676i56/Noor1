@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.17"
-    const val APP_VERSION_TAG = "v4.2.17"
+    const val APP_VERSION_NAME = "4.2.18"
+    const val APP_VERSION_TAG = "v4.2.18"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -480,6 +480,54 @@ data class CustomReciterDoc(
     val addedByEmail: String = "",
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CompetitionDoc(
+    @DocumentId val id: String = "",
+    val titleAr: String = "",
+    val titleEn: String = "",
+    val subtitleAr: String = "",
+    val subtitleEn: String = "",
+    val prizeAr: String = "",
+    val prizeEn: String = "",
+    val category: String = "MIXED_SCHOLARS",
+    val difficulty: String = "SCHOLAR",
+    val questionCount: Int = 12,
+    val passThreshold: Int = 80,
+    val secondsPerQuestion: Int = 22,
+    val maxHearts: Int = 3,
+    val active: Boolean = true,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CompetitionEntryDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val contestantName: String = "",
+    val contestantEmail: String = "",
+    val city: String = "",
+    val competitionId: String = "",
+    val competitionTitleAr: String = "",
+    val category: String = "MIXED_SCHOLARS",
+    val difficulty: String = "HARD",
+    val scorePercent: Int = 0,
+    val correctCount: Int = 0,
+    val totalQuestions: Int = 10,
+    val passThreshold: Int = 75,
+    val resultStatus: String = "FAILED", // PASSED | FAILED
+    val gradeLabelAr: String = "",
+    val durationSeconds: Int = 0,
+    val pointsEarned: Int = 0,
+    val adminAwardStatus: String = "PENDING", // PENDING | APPROVED | WINNER | DISQUALIFIED
+    val adminNote: String = "",
+    @ServerTimestamp val submittedAt: Timestamp? = null,
+    @ServerTimestamp val reviewedAt: Timestamp? = null
 )
 
 /**

@@ -26,8 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LibraryBooks
@@ -83,6 +86,7 @@ private data class AdminNavDest(
 
 private val adminDestinations = listOf(
     AdminNavDest(0, "القيادة", "Overview", Icons.Rounded.Dashboard, "admin_nav_overview"),
+    AdminNavDest(7, "المسابقات", "Contests", Icons.Rounded.EmojiEvents, "admin_nav_competitions"),
     AdminNavDest(1, "المستخدمون", "Users", Icons.Rounded.Group, "admin_nav_users"),
     AdminNavDest(6, "القراء", "Reciters", Icons.Rounded.GraphicEq, "admin_nav_reciters"),
     AdminNavDest(2, "المحتوى", "CMS", Icons.Rounded.LibraryBooks, "admin_nav_cms"),
@@ -349,21 +353,23 @@ fun AdminControlCenterScreen(
                                                 ),
                                                 shape = RoundedCornerShape(26.dp)
                                             )
+                                            .horizontalScroll(rememberScrollState())
                                             .padding(horizontal = 6.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         adminDestinations.forEach { dest ->
                                             val isSelected = selectedTab == dest.index
+                                            val isContests = dest.index == 7
                                             Column(
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .width(64.dp)
                                                     .clip(RoundedCornerShape(18.dp))
                                                     .background(
                                                         if (isSelected) {
                                                             Brush.verticalGradient(
                                                                 listOf(
-                                                                    AdminPalette.AccentCyan.copy(alpha = 0.28f),
+                                                                    (if (isContests) AdminPalette.GoldLuxe else AdminPalette.AccentCyan).copy(alpha = 0.28f),
                                                                     AdminPalette.AccentEmerald.copy(alpha = 0.14f)
                                                                 )
                                                             )
@@ -372,14 +378,19 @@ fun AdminControlCenterScreen(
                                                         }
                                                     )
                                                     .clickable { selectedTab = dest.index }
-                                                    .padding(vertical = 7.dp, horizontal = 2.dp)
+                                                    .padding(vertical = 7.dp, horizontal = 3.dp)
                                                     .testTag(dest.tag),
                                                 horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
                                                 Icon(
                                                     imageVector = dest.icon,
                                                     contentDescription = dest.labelEn,
-                                                    tint = if (isSelected) AdminPalette.AccentCyan else AdminPalette.TextMuted,
+                                                    tint = when {
+                                                        isSelected && isContests -> AdminPalette.GoldLuxe
+                                                        isSelected -> AdminPalette.AccentCyan
+                                                        isContests -> AdminPalette.GoldLuxe.copy(alpha = 0.8f)
+                                                        else -> AdminPalette.TextMuted
+                                                    },
                                                     modifier = Modifier.size(20.dp)
                                                 )
                                                 Spacer(modifier = Modifier.height(2.dp))
@@ -448,6 +459,10 @@ fun AdminControlCenterScreen(
                                 )
                                 6 -> AdminRecitersTab(
                                     adminViewModel = adminViewModel
+                                )
+                                7 -> AdminCompetitionsTab(
+                                    adminViewModel = adminViewModel,
+                                    onRequireMfa = ::requireMfa
                                 )
                                 else -> AdminSecuritySystemTab(
                                     adminViewModel = adminViewModel,

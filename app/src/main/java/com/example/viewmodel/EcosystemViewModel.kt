@@ -13,6 +13,10 @@ import com.example.audio.QuranRecitationRecorder
 import com.example.audio.RecitationMistakeSoundPlayer
 import com.example.audio.RecitationRecordingState
 import com.example.audio.RecordingPlaybackState
+import com.example.data.cloud.CompetitionDoc
+import com.example.data.cloud.CompetitionEntryDoc
+import com.example.data.cloud.FirebaseAuthHelper
+import com.google.firebase.auth.FirebaseAuth
 import com.example.data.local.catalog.IslamicVideoCatalog
 import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.data.local.catalog.IslamicVideoCollection
@@ -58,12 +62,17 @@ import com.example.domain.quran.QuranTajweedAnalyzer
 import com.example.domain.quran.RecitationAssessmentReport
 import com.example.domain.quran.RecitationOverallLevel
 import com.example.domain.quran.VoiceClaritySnapshot
+import com.example.domain.competition.CompetitionGradeResult
+import com.example.domain.competition.CompetitionTemplate
 import com.example.security.LocalAdminRole
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -135,17 +144,41 @@ data class KidsParentSettings(
  * Halaqat, Hifz AI, Local NOOR AI, Islamic Library, Tajweed, Kids, Fasting, Khatm,
  * Quiz, Personal Quran Notes, Radio, and Offline Local Super Admin.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class EcosystemViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as NoorApplication
     private val repo = app.ecosystemRepository
     private val mainRepo = app.repository
+    private val cloudRepo = app.cloudRepository
     private val audioPlayer = app.quranAudioPlayer
     private val hifzMicListener = QuranLiveRecitationListener(application.applicationContext)
     private val recitationRecorder = QuranRecitationRecorder(application.applicationContext)
     private val mistakeSoundPlayer = RecitationMistakeSoundPlayer()
     private val progressiveTracker = ProgressiveRecitationTracker()
     private val videoRepository = app.islamicVideoRepository
+
+    // Grand Competitions Cloud Flows (reactive to Firebase Auth state)
+    val officialCompetitions: StateFlow<List<CompetitionDoc>> = FirebaseAuthHelper.observeAuthState()
+        .flatMapLatest { user ->
+            if (user != null) cloudRepo.observeActiveCompetitions() else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val competitionLeaderboard: StateFlow<List<CompetitionEntryDoc>> = FirebaseAuthHelper.observeAuthState()
+        .flatMapLatest { user ->
+            if (user != null) cloudRepo.observeCompetitionLeaderboard(100) else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val myCompetitionEntries: StateFlow<List<CompetitionEntryDoc>> = FirebaseAuthHelper.observeAuthState()
+        .flatMapLatest { user ->
+            if (user != null) cloudRepo.observeMyCompetitionEntries(user.uid) else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _competitionSubmitStatus = MutableStateFlow<String?>(null)
+    val competitionSubmitStatus: StateFlow<String?> = _competitionSubmitStatus.asStateFlow()
 
     // Halaqat flows
     val circles = repo.circles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1662,6 +1695,55 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         postStatus("تم حذف الفيديو")
     }
 
+    fun clearCompetitionSubmitStatus() {
+        _competitionSubmitStatus.value = null
+    }
+
+    fun submitGrandCompetitionAttempt(
+        template: CompetitionTemplate,
+        grade: CompetitionGradeResult,
+        contestantName: String,
+        city: String
+    ) = viewModelScope.launch {
+        // 1. Always save locally in Room for offline history
+        saveQuizAttempt(
+            category = template.category.key,
+            difficulty = template.difficulty.key,
+            score = grade.correctCount,
+            total = grade.totalQuestions
+        )
+        // 2. Submit to Firestore so it appears live in Super Admin & Honor Roll
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) {
+            _competitionSubmitStatus.value = "LOCAL_ONLY"
+            return@launch
+        }
+        val entry = CompetitionEntryDoc(
+            userId = user.uid,
+            contestantName = contestantName.trim().ifBlank { user.displayName ?: "متسابق نور" },
+            contestantEmail = user.email.orEmpty(),
+            city = city.trim(),
+            competitionId = template.id,
+            competitionTitleAr = template.titleAr,
+            category = template.category.key,
+            difficulty = template.difficulty.key,
+            scorePercent = grade.scorePercent,
+            correctCount = grade.correctCount,
+            totalQuestions = grade.totalQuestions,
+            passThreshold = grade.passThresholdPercent,
+            resultStatus = grade.resultStatus.key,
+            gradeLabelAr = grade.gradeLabelAr,
+            durationSeconds = grade.durationSeconds,
+            pointsEarned = grade.pointsEarned
+        )
+        val res = cloudRepo.submitCompetitionEntry(entry)
+        _competitionSubmitStatus.value = if (res.isSuccess) {
+            "SUBMITTED"
+        } else {
+            "ERROR:${res.exceptionOrNull()?.message ?: "تعذّر الإرسال للسحابة"}"
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         hifzMicListener.stopListening()
@@ -1669,3 +1751,4 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         mistakeSoundPlayer.release()
     }
 }
+

@@ -15,6 +15,8 @@ import com.example.data.cloud.CmsContentCategory
 import com.example.data.cloud.CmsContentDoc
 import com.example.data.cloud.CmsRevisionDoc
 import com.example.data.cloud.CmsWorkflowStatus
+import com.example.data.cloud.CompetitionDoc
+import com.example.data.cloud.CompetitionEntryDoc
 import com.example.data.cloud.DailyAnalyticsDoc
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.GlobalAppConfigDoc
@@ -167,6 +169,14 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     val auditLogs: StateFlow<List<AuditLogDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAuditLogsAdmin() else flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCompetitions: StateFlow<List<CompetitionDoc>> = isAuthorizedStream
+        .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCompetitionsAdmin() else flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCompetitionEntries: StateFlow<List<CompetitionEntryDoc>> = isAuthorizedStream
+        .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCompetitionEntriesAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dailyAnalytics: StateFlow<List<DailyAnalyticsDoc>> = isAuthorizedStream
@@ -988,5 +998,75 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     fun stopPreviewAudio() {
         quranAudioPlayer.stop()
     }
+
+    // -------------------------------------------------------------------------
+    // Super Admin Grand Competitions & Contestant Applicants Management
+    // -------------------------------------------------------------------------
+
+    fun saveOfficialCompetition(doc: CompetitionDoc) = viewModelScope.launch {
+        if (!_currentRole.value.canManageContent) {
+            _adminFeedback.value = "صلاحية غير كافية لإدارة المسابقات الرسمية."
+            return@launch
+        }
+        val res = cloudRepo.saveCompetitionAdmin(doc)
+        _adminFeedback.value = if (res.isSuccess) {
+            "تم حفظ ونشر المسابقة الرسمية (${doc.titleAr}) بنجاح 🏆"
+        } else {
+            res.exceptionOrNull()?.message ?: "تعذّر حفظ المسابقة"
+        }
+    }
+
+    fun toggleOfficialCompetitionActive(doc: CompetitionDoc, active: Boolean) {
+        saveOfficialCompetition(doc.copy(active = active))
+    }
+
+    fun deleteOfficialCompetition(competitionId: String) = viewModelScope.launch {
+        if (_currentRole.value != AdminRole.SUPER_ADMIN) {
+            _adminFeedback.value = "حذف المسابقات الرسمية حصري للمالك / السوبر أدمن."
+            return@launch
+        }
+        val res = cloudRepo.deleteCompetitionAdmin(competitionId)
+        _adminFeedback.value = if (res.isSuccess) {
+            "تم حذف المسابقة الرسمية بنجاح"
+        } else {
+            res.exceptionOrNull()?.message ?: "تعذّر حذف المسابقة"
+        }
+    }
+
+    fun reviewCompetitionEntry(
+        entryId: String,
+        awardStatus: String,
+        adminNote: String
+    ) = viewModelScope.launch {
+        if (!_currentRole.value.canManageUsers) {
+            _adminFeedback.value = "صلاحية غير كافية لاعتماد نتائج المتسابقين."
+            return@launch
+        }
+        val res = cloudRepo.reviewCompetitionEntryAdmin(entryId, awardStatus, adminNote)
+        _adminFeedback.value = if (res.isSuccess) {
+            when (awardStatus) {
+                "WINNER" -> "تم تتويج المتسابق كفائز رسمي 👑"
+                "APPROVED" -> "تم اعتماد نتيجة المتسابق بنجاح ✓"
+                "DISQUALIFIED" -> "تم استبعاد المشاركة"
+                else -> "تم تحديث حالة المتسابق"
+            }
+        } else {
+            res.exceptionOrNull()?.message ?: "تعذّر تحديث حالة المتسابق"
+        }
+    }
+
+    fun deleteCompetitionEntry(entryId: String) = viewModelScope.launch {
+        if (_currentRole.value != AdminRole.SUPER_ADMIN) {
+            _adminFeedback.value = "حذف سجلات المتسابقين حصري للمالك / السوبر أدمن."
+            return@launch
+        }
+        val res = cloudRepo.deleteCompetitionEntryAdmin(entryId)
+        _adminFeedback.value = if (res.isSuccess) {
+            "تم حذف سجل المتسابق من المسابقة"
+        } else {
+            res.exceptionOrNull()?.message ?: "تعذّر حذف السجل"
+        }
+    }
 }
+
 

@@ -920,9 +920,16 @@ fun NoorAppShell(
                                 )
                             }
                             composable(NoorRoutes.QUIZ) {
+                                val authUser by viewModel.currentUser.collectAsStateWithLifecycle()
+                                val userProfile by viewModel.currentUserProfile.collectAsStateWithLifecycle()
+                                val effectiveName = prefs.userName.ifBlank {
+                                    userProfile?.displayName.orEmpty().ifBlank { authUser?.displayName.orEmpty() }
+                                }
                                 NoorQuizScreen(
                                     viewModel = ecosystemViewModel,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    defaultContestantName = effectiveName,
+                                    defaultCity = prefs.cityNameAr.ifBlank { prefs.cityNameEn }
                                 )
                             }
                             composable(NoorRoutes.KIDS_QUIZ) {

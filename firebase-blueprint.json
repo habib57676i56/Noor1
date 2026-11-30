@@ -185,7 +185,7 @@
         "actorUid": { "type": "string" },
         "actorEmail": { "type": "string" },
         "action": { "type": "string" },
-        "category": { "type": "string", "enum": ["AUTH", "USER_MGMT", "CMS", "SETTINGS", "SECURITY", "SYSTEM", "ADS", "MESSAGING"] },
+        "category": { "type": "string", "enum": ["AUTH", "USER_MGMT", "CMS", "SETTINGS", "SECURITY", "SYSTEM", "ADS", "MESSAGING", "COMPETITIONS"] },
         "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
         "details": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -260,6 +260,58 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetType", "titleAr", "bodyAr", "messageType", "priority", "active", "createdBy", "createdAt"]
+    },
+    "Competition": {
+      "title": "Competition",
+      "description": "Super Admin managed official Islamic competitions with strict pass/fail thresholds, timer, category, difficulty, and prize.",
+      "type": "object",
+      "properties": {
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "subtitleAr": { "type": "string" },
+        "subtitleEn": { "type": "string" },
+        "prizeAr": { "type": "string" },
+        "prizeEn": { "type": "string" },
+        "category": { "type": "string", "enum": ["QURAN", "HADITH", "FIQH_AQEEDAH", "SEERAH_HISTORY", "MIXED_SCHOLARS"] },
+        "difficulty": { "type": "string", "enum": ["HARD", "EXPERT", "SCHOLAR"] },
+        "questionCount": { "type": "number" },
+        "passThreshold": { "type": "number" },
+        "secondsPerQuestion": { "type": "number" },
+        "maxHearts": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleAr", "category", "difficulty", "questionCount", "passThreshold", "secondsPerQuestion", "maxHearts", "active", "createdBy", "updatedAt"]
+    },
+    "CompetitionEntry": {
+      "title": "CompetitionEntry",
+      "description": "Contestant attempt submitted upon finishing a competition with strict Pass/Fail verdict and Super Admin review status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "contestantName": { "type": "string" },
+        "contestantEmail": { "type": "string" },
+        "city": { "type": "string" },
+        "competitionId": { "type": "string" },
+        "competitionTitleAr": { "type": "string" },
+        "category": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "scorePercent": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "passThreshold": { "type": "number" },
+        "resultStatus": { "type": "string", "enum": ["PASSED", "FAILED"] },
+        "gradeLabelAr": { "type": "string" },
+        "durationSeconds": { "type": "number" },
+        "pointsEarned": { "type": "number" },
+        "adminAwardStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "WINNER", "DISQUALIFIED"] },
+        "adminNote": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "contestantName", "competitionId", "competitionTitleAr", "category", "difficulty", "scorePercent", "correctCount", "totalQuestions", "passThreshold", "resultStatus", "gradeLabelAr", "durationSeconds", "adminAwardStatus", "submittedAt"]
     }
   },
   "firestore": {
@@ -310,6 +362,14 @@
     "/admin_messages/{messageId}": {
       "schema": "AdminMessage",
       "description": "Admin-to-user broadcast, group, and direct messages with read tracking"
+    },
+    "/competitions/{competitionId}": {
+      "schema": "Competition",
+      "description": "Super Admin managed official Islamic competitions"
+    },
+    "/competition_entries/{entryId}": {
+      "schema": "CompetitionEntry",
+      "description": "Contestant results (Pass/Fail) reviewed and awarded by Super Admin"
     }
   }
 }

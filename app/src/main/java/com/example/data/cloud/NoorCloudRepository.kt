@@ -1395,5 +1395,245 @@ class NoorCloudRepository(private val appContext: Context) {
         FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "custom_reciters/$reciterId")
         Result.failure(e)
     }
+
+    // -------------------------------------------------------------------------
+    // Grand Islamic Competitions & Contestant Entries (Pass/Fail + Super Admin)
+    // -------------------------------------------------------------------------
+
+    fun observeActiveCompetitions(): Flow<List<CompetitionDoc>> = callbackFlow {
+        if (currentUserOrNull() == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = db.collection("competitions")
+            .whereEqualTo("active", true)
+            .limit(40)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
+                    ?.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeAllCompetitionsAdmin(): Flow<List<CompetitionDoc>> = callbackFlow {
+        val reg = db.collection("competitions")
+            .limit(80)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
+                    ?.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun saveCompetitionAdmin(doc: CompetitionDoc): Result<String> {
+        val uid = currentUserOrNull()?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val docId = doc.id.ifBlank { "comp_${UUID.randomUUID().toString().take(10)}" }
+        val allowedCategories = setOf("QURAN", "HADITH", "FIQH_AQEEDAH", "SEERAH_HISTORY", "MIXED_SCHOLARS")
+        val allowedDifficulties = setOf("HARD", "EXPERT", "SCHOLAR")
+        val cleanCategory = doc.category.uppercase(Locale.US).let { if (it in allowedCategories) it else "MIXED_SCHOLARS" }
+        val cleanDifficulty = doc.difficulty.uppercase(Locale.US).let { if (it in allowedDifficulties) it else "SCHOLAR" }
+        val cleanTitleAr = doc.titleAr.trim().take(180)
+        if (cleanTitleAr.length < 2) {
+            return Result.failure(IllegalArgumentException("عنوان المسابقة مطلوب (حرفان على الأقل)"))
+        }
+        return try {
+            val payload = mapOf(
+                "titleAr" to cleanTitleAr,
+                "titleEn" to doc.titleEn.trim().ifBlank { cleanTitleAr }.take(180),
+                "subtitleAr" to doc.subtitleAr.trim().take(350),
+                "subtitleEn" to doc.subtitleEn.trim().take(350),
+                "prizeAr" to doc.prizeAr.trim().take(200),
+                "prizeEn" to doc.prizeEn.trim().take(200),
+                "category" to cleanCategory,
+                "difficulty" to cleanDifficulty,
+                "questionCount" to doc.questionCount.coerceIn(5, 40),
+                "passThreshold" to doc.passThreshold.coerceIn(50, 100),
+                "secondsPerQuestion" to doc.secondsPerQuestion.coerceIn(10, 120),
+                "maxHearts" to doc.maxHearts.coerceIn(1, 5),
+                "active" to doc.active,
+                "createdBy" to (doc.createdBy.ifBlank { uid }),
+                "createdAt" to (doc.createdAt ?: FieldValue.serverTimestamp()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("competitions").document(docId).set(payload).await()
+            recordAuditLog("COMPETITION_UPSERT", "COMPETITIONS", "INFO", "Saved competition $docId ($cleanTitleAr, pass=${doc.passThreshold}%)")
+            Result.success(docId)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "competitions/$docId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCompetitionAdmin(competitionId: String): Result<Unit> = try {
+        db.collection("competitions").document(competitionId).delete().await()
+        recordAuditLog("COMPETITION_DELETE", "COMPETITIONS", "WARNING", "Deleted competition $competitionId")
+        Result.success(Unit)
+    } catch (e: Exception) {
+        FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "competitions/$competitionId")
+        Result.failure(e)
+    }
+
+    suspend fun submitCompetitionEntry(entry: CompetitionEntryDoc): Result<String> {
+        val user = currentUserOrNull() ?: return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google لتسجيل نتيجتك في لوحة المسابقات"))
+        val docId = "cent_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}"
+        val allowedCategories = setOf("QURAN", "HADITH", "FIQH_AQEEDAH", "SEERAH_HISTORY", "MIXED_SCHOLARS")
+        val allowedDifficulties = setOf("HARD", "EXPERT", "SCHOLAR")
+        val safeCategory = entry.category.uppercase(Locale.US).let { if (it in allowedCategories) it else "MIXED_SCHOLARS" }
+        val safeDifficulty = entry.difficulty.uppercase(Locale.US).let { if (it in allowedDifficulties) it else "HARD" }
+        val safeTotal = entry.totalQuestions.coerceIn(1, 40)
+        val safeCorrect = entry.correctCount.coerceIn(0, safeTotal)
+        val safeScore = entry.scorePercent.coerceIn(0, 100)
+        val safeStatus = if (entry.resultStatus.equals("PASSED", ignoreCase = true)) "PASSED" else "FAILED"
+        val safeName = entry.contestantName.trim().ifBlank { user.displayName ?: "متسابق نور" }.take(100)
+        return try {
+            val payload = mapOf(
+                "userId" to user.uid,
+                "contestantName" to safeName,
+                "contestantEmail" to (user.email ?: entry.contestantEmail).trim().take(254),
+                "city" to entry.city.trim().take(100),
+                "competitionId" to entry.competitionId.trim().ifBlank { "builtin_scholars_grand" }.take(128),
+                "competitionTitleAr" to entry.competitionTitleAr.trim().ifBlank { "مسابقة نور الكبرى" }.take(180),
+                "category" to safeCategory,
+                "difficulty" to safeDifficulty,
+                "scorePercent" to safeScore,
+                "correctCount" to safeCorrect,
+                "totalQuestions" to safeTotal,
+                "passThreshold" to entry.passThreshold.coerceIn(50, 100),
+                "resultStatus" to safeStatus,
+                "gradeLabelAr" to entry.gradeLabelAr.trim().ifBlank { if (safeStatus == "PASSED") "ناجح" else "راسب" }.take(80),
+                "durationSeconds" to entry.durationSeconds.coerceIn(0, 7200),
+                "pointsEarned" to entry.pointsEarned.coerceIn(0, 50000),
+                "adminAwardStatus" to "PENDING",
+                "adminNote" to "",
+                "submittedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("competition_entries").document(docId).set(payload).await()
+            Result.success(docId)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "competition_entries/$docId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeCompetitionLeaderboard(limitCount: Long = 100): Flow<List<CompetitionEntryDoc>> = callbackFlow {
+        if (currentUserOrNull() == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = db.collection("competition_entries")
+            .limit(limitCount)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(CompetitionEntryDoc::class.java) }
+                    ?.filter { it.resultStatus == "PASSED" && it.adminAwardStatus != "DISQUALIFIED" }
+                    ?.sortedWith(
+                        compareByDescending<CompetitionEntryDoc> { it.adminAwardStatus == "WINNER" }
+                            .thenByDescending { it.pointsEarned }
+                            .thenByDescending { it.scorePercent }
+                            .thenBy { it.durationSeconds }
+                    )
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeMyCompetitionEntries(uid: String): Flow<List<CompetitionEntryDoc>> = callbackFlow {
+        if (uid.isBlank() || currentUserOrNull() == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = db.collection("competition_entries")
+            .whereEqualTo("userId", uid)
+            .limit(60)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(CompetitionEntryDoc::class.java) }
+                    ?.sortedByDescending { it.submittedAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeAllCompetitionEntriesAdmin(): Flow<List<CompetitionEntryDoc>> = callbackFlow {
+        val reg = db.collection("competition_entries")
+            .limit(200)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(CompetitionEntryDoc::class.java) }
+                    ?.sortedByDescending { it.submittedAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun reviewCompetitionEntryAdmin(
+        entryId: String,
+        awardStatus: String,
+        adminNote: String
+    ): Result<Unit> {
+        val allowedStatuses = setOf("PENDING", "APPROVED", "WINNER", "DISQUALIFIED")
+        val cleanStatus = awardStatus.uppercase(Locale.US).let { if (it in allowedStatuses) it else "PENDING" }
+        return try {
+            db.collection("competition_entries").document(entryId).update(
+                mapOf(
+                    "adminAwardStatus" to cleanStatus,
+                    "adminNote" to adminNote.trim().take(500),
+                    "reviewedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            recordAuditLog(
+                "COMPETITION_ENTRY_REVIEW",
+                "COMPETITIONS",
+                if (cleanStatus == "WINNER") "INFO" else "WARNING",
+                "Reviewed entry $entryId -> $cleanStatus"
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "competition_entries/$entryId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCompetitionEntryAdmin(entryId: String): Result<Unit> = try {
+        db.collection("competition_entries").document(entryId).delete().await()
+        recordAuditLog("COMPETITION_ENTRY_DELETE", "COMPETITIONS", "WARNING", "Deleted competition entry $entryId")
+        Result.success(Unit)
+    } catch (e: Exception) {
+        FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "competition_entries/$entryId")
+        Result.failure(e)
+    }
 }
+
 

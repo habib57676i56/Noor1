@@ -333,7 +333,7 @@ service cloud.firestore {
         && data.actorUid == request.auth.uid
         && (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 254))
         && data.action is string && data.action.size() >= 2 && data.action.size() <= 150
-        && data.category in ['AUTH', 'USER_MGMT', 'CMS', 'SETTINGS', 'SECURITY', 'SYSTEM', 'ADS', 'MESSAGING']
+        && data.category in ['AUTH', 'USER_MGMT', 'CMS', 'SETTINGS', 'SECURITY', 'SYSTEM', 'ADS', 'MESSAGING', 'COMPETITIONS']
         && data.severity in ['INFO', 'WARNING', 'CRITICAL']
         && (!('details' in data) || (data.details is string && data.details.size() <= 2000))
         && data.createdAt is timestamp && data.createdAt <= request.time;
@@ -428,6 +428,73 @@ service cloud.firestore {
         && request.auth.uid in newData.readByUids;
     }
 
+    function isValidCompetition(data) {
+      return data.keys().hasOnly([
+        'titleAr', 'titleEn', 'subtitleAr', 'subtitleEn', 'prizeAr', 'prizeEn',
+        'category', 'difficulty', 'questionCount', 'passThreshold',
+        'secondsPerQuestion', 'maxHearts', 'active', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 180
+      && (!('titleEn' in data) || (data.titleEn is string && data.titleEn.size() <= 180))
+      && (!('subtitleAr' in data) || (data.subtitleAr is string && data.subtitleAr.size() <= 350))
+      && (!('subtitleEn' in data) || (data.subtitleEn is string && data.subtitleEn.size() <= 350))
+      && (!('prizeAr' in data) || (data.prizeAr is string && data.prizeAr.size() <= 200))
+      && (!('prizeEn' in data) || (data.prizeEn is string && data.prizeEn.size() <= 200))
+      && data.category in ['QURAN', 'HADITH', 'FIQH_AQEEDAH', 'SEERAH_HISTORY', 'MIXED_SCHOLARS']
+      && data.difficulty in ['HARD', 'EXPERT', 'SCHOLAR']
+      && data.questionCount is number && data.questionCount >= 5 && data.questionCount <= 40
+      && data.passThreshold is number && data.passThreshold >= 50 && data.passThreshold <= 100
+      && data.secondsPerQuestion is number && data.secondsPerQuestion >= 10 && data.secondsPerQuestion <= 120
+      && data.maxHearts is number && data.maxHearts >= 1 && data.maxHearts <= 5
+      && data.active is bool
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time))
+      && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCompetitionEntryCreate(data) {
+      return data.keys().hasOnly([
+        'userId', 'contestantName', 'contestantEmail', 'city',
+        'competitionId', 'competitionTitleAr', 'category', 'difficulty',
+        'scorePercent', 'correctCount', 'totalQuestions', 'passThreshold',
+        'resultStatus', 'gradeLabelAr', 'durationSeconds', 'pointsEarned',
+        'adminAwardStatus', 'adminNote', 'submittedAt', 'reviewedAt'
+      ])
+      && data.userId == request.auth.uid
+      && data.contestantName is string && data.contestantName.size() >= 1 && data.contestantName.size() <= 100
+      && (!('contestantEmail' in data) || (data.contestantEmail is string && data.contestantEmail.size() <= 254))
+      && (!('city' in data) || (data.city is string && data.city.size() <= 100))
+      && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 128
+      && data.competitionTitleAr is string && data.competitionTitleAr.size() >= 1 && data.competitionTitleAr.size() <= 180
+      && data.category in ['QURAN', 'HADITH', 'FIQH_AQEEDAH', 'SEERAH_HISTORY', 'MIXED_SCHOLARS']
+      && data.difficulty in ['HARD', 'EXPERT', 'SCHOLAR']
+      && data.scorePercent is number && data.scorePercent >= 0 && data.scorePercent <= 100
+      && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 40
+      && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 40
+      && data.correctCount <= data.totalQuestions
+      && data.passThreshold is number && data.passThreshold >= 50 && data.passThreshold <= 100
+      && data.resultStatus in ['PASSED', 'FAILED']
+      && data.gradeLabelAr is string && data.gradeLabelAr.size() >= 1 && data.gradeLabelAr.size() <= 80
+      && data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 7200
+      && (!('pointsEarned' in data) || (data.pointsEarned is number && data.pointsEarned >= 0 && data.pointsEarned <= 50000))
+      && data.adminAwardStatus == 'PENDING'
+      && (!('adminNote' in data) || data.adminNote == '')
+      && data.submittedAt is timestamp && data.submittedAt <= request.time
+      && !('reviewedAt' in data);
+    }
+
+    function isValidCompetitionEntryAdminUpdate(newData, oldData) {
+      return newData.diff(oldData).affectedKeys().hasOnly(['adminAwardStatus', 'adminNote', 'reviewedAt'])
+        && newData.userId == oldData.userId
+        && newData.competitionId == oldData.competitionId
+        && newData.scorePercent == oldData.scorePercent
+        && newData.resultStatus == oldData.resultStatus
+        && newData.submittedAt == oldData.submittedAt
+        && newData.adminAwardStatus in ['PENDING', 'APPROVED', 'WINNER', 'DISQUALIFIED']
+        && (!('adminNote' in newData) || (newData.adminNote is string && newData.adminNote.size() <= 500))
+        && newData.reviewedAt is timestamp && newData.reviewedAt <= request.time;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Match Rules
     // -------------------------------------------------------------------------
@@ -519,6 +586,19 @@ service cloud.firestore {
     match /custom_reciters/{reciterId} {
       allow get, list: if isAuthenticated();
       allow create, update: if isSuperAdmin() && isValidId(reciterId) && isValidCustomReciter(request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /competitions/{competitionId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(competitionId) && isValidCompetition(request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    match /competition_entries/{entryId} {
+      allow get, list: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidId(entryId) && isValidCompetitionEntryCreate(request.resource.data);
+      allow update: if isAdmin() && isValidCompetitionEntryAdminUpdate(request.resource.data, resource.data);
       allow delete: if isSuperAdmin();
     }
 

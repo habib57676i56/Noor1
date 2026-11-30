@@ -602,4 +602,168 @@ test("1M-user sampled ad_cards telemetry permits +20 sampled impression incremen
   );
 });
 
+test("competitions are admin-managed and competition_entries enforce contestant ownership, Pass/Fail bounds, and Super Admin award review", async () => {
+  const ownerDb = dbFor(
+    testEnv.authenticatedContext("owner-uid", { email: OWNER_EMAIL, email_verified: true })
+  );
+  const user1Db = dbFor(
+    testEnv.authenticatedContext("user-1", { email: "u1@example.com", email_verified: true })
+  );
+  const user2Db = dbFor(
+    testEnv.authenticatedContext("user-2", { email: "u2@example.com", email_verified: true })
+  );
+  const unauthDb = dbFor(testEnv.unauthenticatedContext());
+
+  // Super Admin publishes an official competition
+  await assertSucceeds(
+    ownerDb.collection("competitions").doc("comp_ramadan_2026").set({
+      titleAr: "مسابقة نور الكبرى في القرآن والحديث",
+      titleEn: "NOOR Grand Quran & Hadith Championship",
+      subtitleAr: "أسئلة علمية دقيقة ونظام نجاح ورسوب صارم",
+      subtitleEn: "Rigorous scholarly questions with Pass/Fail grading",
+      prizeAr: "شهادة تميز معتمدة + وسام الحافظ المتقن",
+      prizeEn: "Official Distinction Certificate + Master Badge",
+      category: "MIXED_SCHOLARS",
+      difficulty: "SCHOLAR",
+      questionCount: 12,
+      passThreshold: 80,
+      secondsPerQuestion: 20,
+      maxHearts: 2,
+      active: true,
+      createdBy: "owner-uid",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Regular user CANNOT create or delete competitions
+  await assertFails(
+    user1Db.collection("competitions").doc("comp_fake").set({
+      titleAr: "مسابقة مزيفة",
+      category: "QURAN",
+      difficulty: "HARD",
+      questionCount: 10,
+      passThreshold: 75,
+      secondsPerQuestion: 20,
+      maxHearts: 3,
+      active: true,
+      createdBy: "user-1",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(user1Db.collection("competitions").doc("comp_ramadan_2026").delete());
+
+  // Unauthenticated cannot read competitions or entries
+  await assertFails(unauthDb.collection("competitions").doc("comp_ramadan_2026").get());
+
+  // Authenticated user can read official competition and submit valid PASSED entry
+  await assertSucceeds(user1Db.collection("competitions").doc("comp_ramadan_2026").get());
+  await assertSucceeds(
+    user1Db.collection("competition_entries").doc("entry_u1_1").set({
+      userId: "user-1",
+      contestantName: "أحمد عبد الله",
+      contestantEmail: "u1@example.com",
+      city: "مكة المكرمة",
+      competitionId: "comp_ramadan_2026",
+      competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+      category: "MIXED_SCHOLARS",
+      difficulty: "SCHOLAR",
+      scorePercent: 92,
+      correctCount: 11,
+      totalQuestions: 12,
+      passThreshold: 80,
+      resultStatus: "PASSED",
+      gradeLabelAr: "ممتاز",
+      durationSeconds: 145,
+      pointsEarned: 1380,
+      adminAwardStatus: "PENDING",
+      adminNote: "",
+      submittedAt: serverTimestamp(),
+    })
+  );
+
+  // User CANNOT self-approve as WINNER on create
+  await assertFails(
+    user1Db.collection("competition_entries").doc("entry_cheat").set({
+      userId: "user-1",
+      contestantName: "أحمد",
+      contestantEmail: "u1@example.com",
+      city: "المدينة",
+      competitionId: "comp_ramadan_2026",
+      competitionTitleAr: "مسابقة نور الكبرى",
+      category: "QURAN",
+      difficulty: "HARD",
+      scorePercent: 100,
+      correctCount: 12,
+      totalQuestions: 12,
+      passThreshold: 80,
+      resultStatus: "PASSED",
+      gradeLabelAr: "ممتاز مع مرتبة الشرف",
+      durationSeconds: 90,
+      pointsEarned: 1500,
+      adminAwardStatus: "WINNER",
+      adminNote: "",
+      submittedAt: serverTimestamp(),
+    })
+  );
+
+  // User CANNOT forge another user's entry or modify their own score after submission
+  await assertFails(
+    user2Db.collection("competition_entries").doc("entry_forged").set({
+      userId: "user-1",
+      contestantName: "محتال",
+      competitionId: "comp_ramadan_2026",
+      competitionTitleAr: "مسابقة",
+      category: "QURAN",
+      difficulty: "HARD",
+      scorePercent: 100,
+      correctCount: 10,
+      totalQuestions: 10,
+      passThreshold: 80,
+      resultStatus: "PASSED",
+      gradeLabelAr: "ممتاز",
+      durationSeconds: 60,
+      pointsEarned: 1000,
+      adminAwardStatus: "PENDING",
+      adminNote: "",
+      submittedAt: serverTimestamp(),
+    })
+  );
+  await assertFails(
+    user1Db.collection("competition_entries").doc("entry_u1_1").update({
+      adminAwardStatus: "WINNER",
+      adminNote: "Self-approved",
+      reviewedAt: serverTimestamp(),
+    })
+  );
+
+  // Authenticated users can view leaderboard entries; unauthenticated cannot
+  await assertSucceeds(user2Db.collection("competition_entries").doc("entry_u1_1").get());
+  await assertFails(unauthDb.collection("competition_entries").doc("entry_u1_1").get());
+
+  // Super Admin crowns contestant as WINNER with an official note
+  await assertSucceeds(
+    ownerDb.collection("competition_entries").doc("entry_u1_1").update({
+      adminAwardStatus: "WINNER",
+      adminNote: "مبارك الفوز بالمركز الأول في مسابقة نور الكبرى!",
+      reviewedAt: serverTimestamp(),
+    })
+  );
+
+  // Super Admin CANNOT tamper with contestant's scorePercent during review update
+  await assertFails(
+    ownerDb.collection("competition_entries").doc("entry_u1_1").update({
+      scorePercent: 50,
+      adminAwardStatus: "APPROVED",
+      reviewedAt: serverTimestamp(),
+    })
+  );
+
+  // Regular user cannot delete entries, Super Admin can
+  await assertFails(user1Db.collection("competition_entries").doc("entry_u1_1").delete());
+  await assertSucceeds(ownerDb.collection("competition_entries").doc("entry_u1_1").delete());
+});
+
+
 
