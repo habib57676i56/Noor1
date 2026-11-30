@@ -487,10 +487,10 @@ private val appGuideItems = listOf(
     ),
     GuideItem(
         "compete",
-        "استوديو الشهادات الرسمية القابلة للمشاركة",
-        "Official Shareable Certificates Studio",
-        "بعد نجاحك في مسابقة أو إتمام ختمة قرآن أو حفظ أحاديث، أصدر شهادتك الفخمة باسمك واحفظها بالمعرض أو شاركها على واتساب وإنستغرام.",
-        "Export print-grade royal certificates with your name, rank, and NOOR verified seal for WhatsApp & Instagram.",
+        "شهاداتي المعتمدة من إدارة نور",
+        "Official Admin-Issued Certificates",
+        "تصدر الشهادات الرسمية حصرياً من السوبر أدمن لفائزي المسابقات الكبرى، وتصلك مباشرةً هنا لحفظها ومشاركتها.",
+        "Official certificates are awarded exclusively by NOOR Super Admin to competition winners and delivered directly to your vault.",
         Icons.Rounded.WorkspacePremium,
         "certificates"
     ),

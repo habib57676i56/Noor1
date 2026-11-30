@@ -356,7 +356,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.WorkspacePremium, null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(L10n.pick(lang, "استوديو الشهادات الرسمية القابلة للمشاركة 🏆", "Official Shareable Certificates Studio 🏆"))
+                        Text(L10n.pick(lang, "شهاداتي المعتمدة (تصدر من إدارة نور 🏆)", "My Official Certificates (Admin Issued 🏆)"))
                     }
                     OutlinedButton(
                         onClick = onOpenShareInvite,

@@ -132,4 +132,36 @@ class NoorLaunchGrowthFeaturesTest {
             assertTrue(cat.defaultTitleEn.isNotBlank())
         }
     }
+
+    @Test
+    fun officialWinnerCertificateSpec_hasDeterministicSerialMatchingAdminAndWinnerVault() {
+        val entry = com.example.data.cloud.CompetitionEntryDoc(
+            id = "entry_sahihain_winner_01",
+            contestantName = "أحمد الخطيب",
+            city = "دمشق",
+            competitionTitleAr = "بطولة صحيح البخاري ومسلم الكبرى",
+            scorePercent = 96,
+            correctCount = 24,
+            totalQuestions = 25,
+            resultStatus = "PASSED",
+            adminAwardStatus = "WINNER",
+            awardRank = 1,
+            awardRewardText = "جائزة المركز الأول الذهبية"
+        )
+        val serial1 = NoorCertificateRenderer.generateEntrySerialCode(entry.id)
+        val serial2 = NoorCertificateRenderer.generateEntrySerialCode(entry.id)
+        assertEquals(serial1, serial2)
+        assertTrue(serial1.startsWith("NOOR-"))
+
+        val spec = com.example.ui.screens.buildOfficialWinnerSpec(
+            entry = entry,
+            theme = CertificateTheme.EMERALD_ROYAL,
+            channelUrl = "https://t.me/Noor_ui",
+            isArabic = true
+        )
+        assertEquals("أحمد الخطيب", spec.recipientName)
+        assertEquals(serial1, spec.serialCode)
+        assertTrue(spec.scoreBadge.contains("96%"))
+        assertTrue(spec.detailLine.contains("جائزة المركز الأول الذهبية"))
+    }
 }

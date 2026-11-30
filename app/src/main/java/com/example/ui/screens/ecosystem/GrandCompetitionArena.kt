@@ -1,6 +1,5 @@
 package com.example.ui.screens.ecosystem
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -26,13 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
@@ -55,17 +52,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.cloud.NoorPlatformConstants
-import com.example.domain.certificates.CertificateCategory
-import com.example.domain.certificates.CertificateTheme
-import com.example.domain.certificates.NoorCertificateRenderer
-import com.example.domain.certificates.NoorCertificateSpec
 import com.example.domain.competition.CompetitionGradeResult
 import com.example.domain.competition.CompetitionMistake
 import com.example.domain.competition.CompetitionTemplate
@@ -459,9 +450,7 @@ private fun GrandCompetitionVerdictScreen(
     onRetry: () -> Unit,
     onExitArena: () -> Unit
 ) {
-    val context = LocalContext.current
     val lang = LocalAppLanguage.current
-    val isAr = lang == AppLanguage.ARABIC
     val noorColors = LocalNoorColors.current
     val accent = if (result.passed) SemanticSuccess else SemanticError
 
@@ -619,100 +608,44 @@ private fun GrandCompetitionVerdictScreen(
             }
         }
 
-        // Shareable Royal PNG Certificate Export (available immediately on Verdict!)
-        item {
-            val certSpec = remember(contestantName, city, template.id, result.scorePercent, result.pointsEarned, isAr) {
-                NoorCertificateSpec(
-                    recipientName = contestantName.ifBlank { if (isAr) "طالب العلم" else "NOOR Scholar" },
-                    category = CertificateCategory.COMPETITION_PASS,
-                    achievementTitle = if (isAr) template.titleAr else template.titleEn,
-                    detailLine = if (isAr) {
-                        "${result.gradeLabelAr} · ${result.correctCount}/${result.totalQuestions} إجابة صحيحة"
-                    } else {
-                        "${result.gradeLabelEn} · ${result.correctCount}/${result.totalQuestions} Correct"
-                    },
-                    scoreBadge = "${result.scorePercent}% (+${result.pointsEarned})",
-                    rankLabel = if (result.passed) {
-                        if (isAr) "ناجح ومُعتمد رسمياً 🏆" else "OFFICIALLY PASSED 🏆"
-                    } else {
-                        if (isAr) "شهادة مشاركة وتدريب" else "PARTICIPATION CERTIFICATE"
-                    },
-                    city = city,
-                    dateText = NoorCertificateRenderer.formatTodayDate(isAr),
-                    serialCode = NoorCertificateRenderer.generateSerialCode(),
-                    channelUrl = NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL,
-                    theme = if (result.passed) CertificateTheme.EMERALD_ROYAL else CertificateTheme.IMPERIAL_SAPPHIRE,
-                    isArabic = isAr
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = {
-                        val bmp = NoorCertificateRenderer.renderCertificateBitmap(context, certSpec)
-                        NoorCertificateRenderer.shareImageBitmap(
-                            context = context,
-                            bitmap = bmp,
-                            filePrefix = "noor_competition_cert",
-                            caption = L10n.pick(
-                                lang,
-                                "شهادتي الرسمية من تطبيق نور في ${template.titleAr} — النتيجة: ${result.scorePercent}% 🏆\n${NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL}",
-                                "My Official NOOR Certificate in ${template.titleEn} — Score: ${result.scorePercent}% 🏆\n${NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL}"
+        // Official Certificate Policy Notice: Certificates are issued exclusively by NOOR Super Admin after reviewing winners!
+        if (result.passed) {
+            item {
+                LiquidGlassCard(
+                    goldBorder = true,
+                    modifier = Modifier.testTag("comp_admin_certificate_notice")
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = null,
+                            tint = GoldPrimary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "إصدار الشهادات الرسمية حصري لإدارة نور 👑",
+                                    "Official Certificates Issued by NOOR Admin 👑"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldPrimary
                             )
-                        ).onFailure {
-                            Toast.makeText(
-                                context,
-                                L10n.pick(lang, "تعذر فتح قائمة المشاركة", "Unable to open share sheet"),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "تم تسجيل نتيجتك لدى السوبر أدمن. عند اختيارك ضمن الفائزين واعتماد شهادتك الرسمية سيصلك إشعار فوري وتُفتح لك تلقائياً في «شهاداتي المعتمدة 🏆».",
+                                    "Your score has been sent to the Super Admin. Once selected as an official winner, your certificate will be issued and unlocked automatically in 'My Certificates 🏆'."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("comp_share_certificate_png_btn"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (result.passed) SemanticSuccess else GoldPrimary,
-                        contentColor = EmeraldDeep
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        L10n.pick(lang, "مشاركة الشهادة كصورة 🏆", "Share Certificate PNG 🏆"),
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(
-                    onClick = {
-                        val bmp = NoorCertificateRenderer.renderCertificateBitmap(context, certSpec)
-                        NoorCertificateRenderer.saveImageToGallery(
-                            context = context,
-                            bitmap = bmp,
-                            filePrefix = "NOOR_Competition_Cert"
-                        ).onSuccess {
-                            Toast.makeText(
-                                context,
-                                L10n.pick(lang, "تم حفظ الشهادة في معرض الصور ✓", "Certificate saved to Gallery ✓"),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }.onFailure {
-                            Toast.makeText(
-                                context,
-                                L10n.pick(lang, "تعذر حفظ الشهادة بالمعرض", "Could not save certificate"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("comp_save_certificate_png_btn"),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(L10n.pick(lang, "حفظ", "Save"), fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }

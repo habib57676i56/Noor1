@@ -1,5 +1,8 @@
 package com.example.ui.admin
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +24,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -53,20 +59,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.CompetitionDoc
 import com.example.data.cloud.CompetitionEntryDoc
+import com.example.domain.certificates.CertificateTheme
+import com.example.domain.certificates.NoorCertificateRenderer
 import com.example.domain.competition.AdminAwardStatus
 import com.example.domain.competition.CompetitionCategory
 import com.example.domain.competition.CompetitionDifficulty
 import com.example.domain.competition.GrandCompetitionEngine
+import com.example.domain.model.AppLanguage
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.screens.RoyalCertificatePreviewCard
+import com.example.ui.screens.RoyalThemePickerRow
+import com.example.ui.screens.buildOfficialWinnerSpec
 import com.example.viewmodel.AdminViewModel
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -85,12 +99,17 @@ fun AdminCompetitionsTab(
     val lang = LocalAppLanguage.current
     val entries by adminViewModel.allCompetitionEntries.collectAsStateWithLifecycle()
     val competitions by adminViewModel.allCompetitions.collectAsStateWithLifecycle()
+    val liveGlobalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
+    val channelUrl = remember(liveGlobalConfig.updateChannelUrl) {
+        AppVersionGate.resolveSafeUpdateUrl(liveGlobalConfig.updateChannelUrl)
+    }
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Applicants, 1 = Official Competitions
     var searchQuery by remember { mutableStateOf("") }
     var filterKey by remember { mutableStateOf("ALL") } // ALL, PASSED, FAILED, WINNER, PENDING
 
     var reviewingEntry by remember { mutableStateOf<CompetitionEntryDoc?>(null) }
+    var certificateTargetEntry by remember { mutableStateOf<CompetitionEntryDoc?>(null) }
     var editingCompetition by remember { mutableStateOf<CompetitionDoc?>(null) }
     var showCreateCompetitionDialog by remember { mutableStateOf(false) }
 
@@ -279,6 +298,9 @@ fun AdminCompetitionsTab(
                                 awardRank = if (entry.awardRank > 0) entry.awardRank else 1
                             )
                         },
+                        onIssueCertificate = {
+                            certificateTargetEntry = entry
+                        },
                         onApprove = {
                             adminViewModel.reviewCompetitionEntry(
                                 entryId = entry.id,
@@ -453,23 +475,73 @@ fun AdminCompetitionsTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    adminViewModel.reviewCompetitionEntry(
-                        entryId = target.id,
-                        awardStatus = statusChoice,
-                        adminNote = noteText,
-                        awardRank = if (statusChoice == AdminAwardStatus.WINNER.key) selectedRank else 0,
-                        awardRewardText = if (statusChoice == AdminAwardStatus.WINNER.key) rewardText else ""
-                    )
-                    reviewingEntry = null
-                }) {
-                    Text(L10n.pick(lang, "حفظ الاعتماد", "Save Review"))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (statusChoice == AdminAwardStatus.WINNER.key) {
+                        Button(
+                            onClick = {
+                                val updatedTarget = target.copy(
+                                    adminAwardStatus = AdminAwardStatus.WINNER.key,
+                                    awardRank = selectedRank,
+                                    awardRewardText = rewardText,
+                                    adminNote = noteText
+                                )
+                                val serial = NoorCertificateRenderer.generateEntrySerialCode(target.id)
+                                adminViewModel.issueOfficialCertificateToWinner(
+                                    entry = updatedTarget,
+                                    awardRank = selectedRank,
+                                    awardRewardText = rewardText,
+                                    commendationNote = noteText,
+                                    serialCode = serial
+                                )
+                                reviewingEntry = null
+                                certificateTargetEntry = updatedTarget
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AdminPalette.GoldLuxe,
+                                contentColor = Color(0xFF171204)
+                            ),
+                            modifier = Modifier.testTag("admin_crown_and_issue_cert_btn")
+                        ) {
+                            Text(L10n.pick(lang, "تتويج وإصدار الشهادة 🏆", "Crown & Issue Cert 🏆"), fontWeight = FontWeight.ExtraBold)
+                        }
+                    } else {
+                        Button(onClick = {
+                            adminViewModel.reviewCompetitionEntry(
+                                entryId = target.id,
+                                awardStatus = statusChoice,
+                                adminNote = noteText,
+                                awardRank = 0,
+                                awardRewardText = ""
+                            )
+                            reviewingEntry = null
+                        }) {
+                            Text(L10n.pick(lang, "حفظ الاعتماد", "Save Review"))
+                        }
+                    }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { reviewingEntry = null }) {
                     Text(L10n.pick(lang, "إلغاء", "Cancel"))
                 }
+            }
+        )
+    }
+
+    // Super Admin Exclusive Official Winner Certificate Issuance, Delivery & Sharing Dialog
+    certificateTargetEntry?.let { winnerEntry ->
+        AdminWinnerCertificateDialog(
+            entry = winnerEntry,
+            channelUrl = channelUrl,
+            onDismiss = { certificateTargetEntry = null },
+            onConfirmSendInApp = { rank, reward, note, serial ->
+                adminViewModel.issueOfficialCertificateToWinner(
+                    entry = winnerEntry,
+                    awardRank = rank,
+                    awardRewardText = reward,
+                    commendationNote = note,
+                    serialCode = serial
+                )
             }
         )
     }
@@ -495,6 +567,7 @@ fun AdminCompetitionsTab(
 private fun AdminApplicantCard(
     entry: CompetitionEntryDoc,
     onCrownWinner: () -> Unit,
+    onIssueCertificate: () -> Unit,
     onApprove: () -> Unit,
     onOpenReviewDialog: () -> Unit,
     onDelete: () -> Unit
@@ -656,6 +729,30 @@ private fun AdminApplicantCard(
         }
 
         Spacer(Modifier.height(10.dp))
+        if (awardStatus == AdminAwardStatus.WINNER) {
+            Button(
+                onClick = onIssueCertificate,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AdminPalette.GoldLuxe,
+                    contentColor = Color(0xFF171204)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("admin_issue_cert_btn_${entry.id}"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    L10n.pick(lang, "إصدار وإرسال ومشاركة شهادة الفائز 🏆", "Issue, Send & Share Winner Certificate 🏆"),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -700,6 +797,200 @@ private fun AdminApplicantCard(
             }
         }
     }
+}
+
+@Composable
+private fun AdminWinnerCertificateDialog(
+    entry: CompetitionEntryDoc,
+    channelUrl: String,
+    onDismiss: () -> Unit,
+    onConfirmSendInApp: (rank: Int, reward: String, note: String, serial: String) -> Unit
+) {
+    val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val isAr = lang == AppLanguage.ARABIC
+
+    var selectedTheme by remember { mutableStateOf(CertificateTheme.EMERALD_ROYAL) }
+    var customDetail by remember(entry.id) {
+        mutableStateOf(
+            entry.awardRewardText.ifBlank {
+                entry.gradeLabelAr.ifBlank { "اجتياز المسابقة بتفوق واعتماد رسمي من السوبر أدمن" }
+            }
+        )
+    }
+
+    val effectiveRank = if (entry.awardRank > 0) entry.awardRank else 1
+    val serial = remember(entry.id) { NoorCertificateRenderer.generateEntrySerialCode(entry.id) }
+    val previewEntry = remember(entry, customDetail, effectiveRank) {
+        entry.copy(awardRank = effectiveRank, awardRewardText = customDetail)
+    }
+    val certSpec = remember(previewEntry, selectedTheme, channelUrl, isAr) {
+        buildOfficialWinnerSpec(previewEntry, selectedTheme, channelUrl, isAr)
+    }
+    val congratsCaption = remember(certSpec, channelUrl, isAr) {
+        if (isAr) {
+            "👑 تهنئة رسمية من إدارة تطبيق نور!\n" +
+                "مبارك للفائز/ة «${certSpec.recipientName}» حصوله على ${certSpec.rankLabel} في «${certSpec.achievementTitle}» بنتيجة ${certSpec.scoreBadge} 🏆\n" +
+                (if (customDetail.isNotBlank()) "🎁 $customDetail\n" else "") +
+                "الرقم المرجعي المعتمد: ${certSpec.serialCode}\n" +
+                "حمّل تطبيق نور وشارك في المسابقات القادمة:\n$channelUrl"
+        } else {
+            "👑 Official Announcement from NOOR Admin!\n" +
+                "Congratulations to '${certSpec.recipientName}' — ${certSpec.rankLabel} in '${certSpec.achievementTitle}' (${certSpec.scoreBadge}) 🏆\n" +
+                "Official Serial: ${certSpec.serialCode}\n$channelUrl"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = L10n.pick(lang, "إصدار وإرسال شهادة الفائز 👑", "Issue & Share Winner Certificate 👑"),
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .testTag("admin_winner_certificate_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                RoyalCertificatePreviewCard(spec = certSpec)
+
+                Text(
+                    text = L10n.pick(lang, "اختر تصميم الشهادة الملكي:", "Select Royal Theme:"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = AdminPalette.GoldLuxe
+                )
+                RoyalThemePickerRow(selectedTheme = selectedTheme, onSelect = { selectedTheme = it })
+
+                OutlinedTextField(
+                    value = customDetail,
+                    onValueChange = { customDetail = it.take(300) },
+                    label = { Text(L10n.pick(lang, "عبارة الجائزة / التكريم على الشهادة", "Reward / Commendation Line")) },
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // 1. Send Official In-App Notification & Unlock in Winner's Vault
+                Button(
+                    onClick = {
+                        onConfirmSendInApp(effectiveRank, customDetail, "تم إصدار الشهادة الرسمية وإرسالها للفائز 🏆", serial)
+                        Toast.makeText(
+                            context,
+                            L10n.pick(lang, "✓ تم إرسال إشعار الشهادة وتفعيلها في حساب الفائز", "✓ Certificate unlocked & notified in winner's app"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_send_cert_inapp_btn"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AdminPalette.AccentEmerald,
+                        contentColor = Color(0xFF031912)
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(L10n.pick(lang, "إرسال الشهادة لحساب الفائز داخل التطبيق 📩", "Deliver to Winner's App Inbox 📩"), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                }
+
+                // 2. Share High-Res PNG to WhatsApp / Telegram / Channel
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val bmp = NoorCertificateRenderer.renderCertificateBitmap(context, certSpec)
+                            NoorCertificateRenderer.shareImageBitmap(
+                                context = context,
+                                bitmap = bmp,
+                                filePrefix = "noor_winner_certificate",
+                                caption = congratsCaption
+                            ).onFailure {
+                                Toast.makeText(context, L10n.pick(lang, "تعذر فتح قائمة المشاركة", "Share failed"), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("admin_share_winner_cert_png_btn"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AdminPalette.GoldLuxe,
+                            contentColor = Color(0xFF171204)
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(L10n.pick(lang, "مشاركة الصورة 🏆", "Share PNG 🏆"), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val bmp = NoorCertificateRenderer.renderCertificateBitmap(context, certSpec)
+                            NoorCertificateRenderer.saveImageToGallery(
+                                context = context,
+                                bitmap = bmp,
+                                filePrefix = "NOOR_Winner_Cert"
+                            ).onSuccess {
+                                Toast.makeText(
+                                    context,
+                                    L10n.pick(lang, "✓ تم حفظ الشهادة في المعرض (Pictures/NOOR)", "✓ Saved certificate to Gallery (Pictures/NOOR)"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }.onFailure {
+                                Toast.makeText(context, L10n.pick(lang, "تعذر الحفظ بالمعرض", "Save failed"), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("admin_save_winner_cert_png_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(L10n.pick(lang, "حفظ", "Save"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // 3. Direct WhatsApp Message to Winner's Phone (when provided at registration)
+                val cleanPhone = remember(entry.phoneNumber) { entry.phoneNumber.filter { it.isDigit() } }
+                if (cleanPhone.length >= 8) {
+                    OutlinedButton(
+                        onClick = {
+                            val waUri = Uri.parse("https://wa.me/$cleanPhone?text=${Uri.encode(congratsCaption)}")
+                            val intent = Intent(Intent.ACTION_VIEW, waUri).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(intent) }
+                                .onFailure {
+                                    Toast.makeText(context, L10n.pick(lang, "تعذر فتح واتساب على هذا الجهاز", "Unable to open WhatsApp"), Toast.LENGTH_SHORT).show()
+                                }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .testTag("admin_whatsapp_winner_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            L10n.pick(lang, "💬 إرسال تهنئة مباشرة لواتساب الفائز (${entry.phoneNumber})", "💬 Send Direct WhatsApp to Winner"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AdminPalette.AccentEmerald
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(L10n.pick(lang, "إغلاق", "Close"))
+            }
+        }
+    )
 }
 
 @Composable

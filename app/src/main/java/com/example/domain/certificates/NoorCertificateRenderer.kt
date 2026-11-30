@@ -180,6 +180,33 @@ object NoorCertificateRenderer {
         return "NOOR-$code"
     }
 
+    /**
+     * Deterministic official certificate serial number tied to a Firestore competition entry ID,
+     * ensuring the serial issued by Super Admin matches the winner's unlocked certificate identically.
+     */
+    fun generateEntrySerialCode(entryId: String): String {
+        val cleaned = entryId.trim()
+        if (cleaned.isEmpty()) return generateSerialCode()
+        val hash = cleaned.hashCode().toLong() and 0x7FFFFFFFL
+        val num = (hash % 900_000L) + 100_000L
+        return "NOOR-$num"
+    }
+
+    /**
+     * Deterministic official certificate serial number tied to a Firestore competition entry ID,
+     * ensuring Super Admin's exported certificate and the Winner's Vault display the exact same ID.
+     */
+    fun generateSerialCodeForEntry(entryId: String): String {
+        if (entryId.isBlank()) return generateSerialCode()
+        var hash = 1125899906842597L
+        for (ch in entryId) {
+            hash = 31L * hash + ch.code.toLong()
+        }
+        val positive = hash and Long.MAX_VALUE
+        val sixDigits = (positive % 900_000L) + 100_000L
+        return "NOOR-$sixDigits"
+    }
+
     fun formatTodayDate(isArabic: Boolean): String {
         val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
         return SimpleDateFormat("dd MMM yyyy", locale).format(Date())

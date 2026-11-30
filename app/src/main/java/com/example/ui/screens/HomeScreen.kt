@@ -669,8 +669,8 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                     NoorHubMiniTile(
-                        title = L10n.pick(lang, "الشهادات الرسمية", "Certificates"),
-                        subtitle = L10n.pick(lang, "حفظ ومشاركة PNG", "Royal PNG"),
+                        title = L10n.pick(lang, "شهاداتي المعتمدة", "My Certificates"),
+                        subtitle = L10n.pick(lang, "تصدر من إدارة نور", "Admin Issued"),
                         icon = Icons.Rounded.WorkspacePremium,
                         accent = Color(0xFFFBBF24),
                         testTag = "home_tile_certificates",

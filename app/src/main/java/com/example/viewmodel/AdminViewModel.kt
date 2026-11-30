@@ -1063,6 +1063,68 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Exclusively invoked by Super Admin / Admin to formally crown a contestant as WINNER,
+     * attach the verified official certificate serial code, and dispatch an immediate in-app
+     * direct notification message to the winner so their certificate unlocks in their vault.
+     */
+    fun issueOfficialCertificateToWinner(
+        entry: CompetitionEntryDoc,
+        awardRank: Int,
+        awardRewardText: String,
+        commendationNote: String,
+        serialCode: String
+    ) = viewModelScope.launch {
+        if (!_currentRole.value.canManageUsers) {
+            _adminFeedback.value = "صلاحية غير كافية: إصدار الشهادات حصري للسوبر أدمن."
+            return@launch
+        }
+        val cleanRank = awardRank.coerceIn(1, 20)
+        val cleanReward = awardRewardText.trim().take(300)
+        val rankLabelAr = com.example.domain.competition.GrandCompetitionEngine.formatRankLabelAr(cleanRank)
+        val finalNote = buildString {
+            append(commendationNote.trim().ifBlank { "مبارك الفوز والتميز — تم اعتماد وإصدار شهادتك الرسمية من إدارة نور 🏆" })
+            if (!contains(serialCode)) {
+                append(" · الرقم المرجعي: $serialCode")
+            }
+        }.take(500)
+
+        val reviewRes = cloudRepo.reviewCompetitionEntryAdmin(
+            entryId = entry.id,
+            awardStatus = "WINNER",
+            adminNote = finalNote,
+            awardRank = cleanRank,
+            awardRewardText = cleanReward
+        )
+        if (reviewRes.isFailure) {
+            _adminFeedback.value = reviewRes.exceptionOrNull()?.message ?: "تعذّر اعتماد الفائز وإصدار الشهادة"
+            return@launch
+        }
+
+        if (entry.userId.isNotBlank()) {
+            val winnerName = entry.contestantName.ifBlank { "فائز نور" }
+            val rewardLineAr = if (cleanReward.isNotBlank()) "\n🎁 المكافأة المعتمدة: $cleanReward" else ""
+            val directMsg = AdminMessageDoc(
+                targetType = "USER",
+                targetGroup = "ALL",
+                targetUserUid = entry.userId,
+                targetUserEmail = entry.contestantEmail,
+                titleAr = "🏆 مبارك! تم إصدار شهادتك الرسمية من إدارة نور",
+                titleEn = "🏆 Congratulations! Your Official NOOR Certificate Is Ready",
+                bodyAr = "مبارك للفائز/ة $winnerName حصولك على $rankLabelAr في «${entry.competitionTitleAr}» بنتيجة ${entry.scorePercent}٪!$rewardLineAr\n" +
+                    "الرقم المرجعي للشهادة: $serialCode\n" +
+                    "يمكنك الآن فتح قسم «شهاداتي المعتمدة 🏆» في التطبيق لحفظ شهادتك الرسمية ومشاركتها.",
+                bodyEn = "Congratulations $winnerName! You have been officially crowned #$cleanRank in '${entry.competitionTitleAr}' (${entry.scorePercent}%). Certificate Serial: $serialCode. Open 'My Official Certificates' to download & share it.",
+                messageType = com.example.data.cloud.AdminMessageType.DIRECT.key,
+                priority = com.example.data.cloud.AdminMessagePriority.HIGH.key,
+                active = true
+            )
+            cloudRepo.sendAdminMessage(directMsg)
+        }
+
+        _adminFeedback.value = "تم اعتماد الفائز ($rankLabelAr) وإرسال إشعار الشهادة الرسمية بنجاح 🏆"
+    }
+
     fun deleteCompetitionEntry(entryId: String) = viewModelScope.launch {
         if (_currentRole.value != AdminRole.SUPER_ADMIN) {
             _adminFeedback.value = "حذف سجلات المتسابقين حصري للمالك / السوبر أدمن."
