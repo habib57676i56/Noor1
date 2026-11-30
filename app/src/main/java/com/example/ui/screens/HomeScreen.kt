@@ -70,9 +70,13 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -194,7 +198,11 @@ fun HomeScreen(
     onOpenYasserIraqiMaqam: () -> Unit = {},
     onOpenWaqfLab: () -> Unit = {},
     onOpenLunarObservatory: () -> Unit = {},
-    onOpenQuiz: () -> Unit = {}
+    onOpenQuiz: () -> Unit = {},
+    onOpenAppGuide: () -> Unit = {},
+    onOpenCertificatesStudio: () -> Unit = {},
+    onOpenSunnahReminders: () -> Unit = {},
+    onOpenShareInvite: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
@@ -623,6 +631,76 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // 1F. Quick Discovery Hub: How to Use NOOR, Royal Certificates, Smart Sunnah Reminders, Share for Reward
+        item {
+            LiquidGlassCard(
+                goldBorder = true,
+                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.testTag("home_growth_hub_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = L10n.pick(lang, "دليل نور، الشهادات، السنن والمشاركة ✨", "Guide, Certificates, Sunnah & Share ✨"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = noorColors.goldAccent
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "كيف تستخدم نور", "App Guide"),
+                        subtitle = L10n.pick(lang, "دليل وجولة ترحيبية", "Tour & Tips"),
+                        icon = Icons.Rounded.AutoStories,
+                        accent = GoldPrimary,
+                        testTag = "home_tile_app_guide",
+                        onClick = onOpenAppGuide,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "الشهادات الرسمية", "Certificates"),
+                        subtitle = L10n.pick(lang, "حفظ ومشاركة PNG", "Royal PNG"),
+                        icon = Icons.Rounded.WorkspacePremium,
+                        accent = Color(0xFFFBBF24),
+                        testTag = "home_tile_certificates",
+                        onClick = onOpenCertificatesStudio,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "منبّهات السنن", "Sunnah Alerts"),
+                        subtitle = L10n.pick(lang, "الكهف والبيض والوتر", "6 Smart Alerts"),
+                        icon = Icons.Rounded.NotificationsActive,
+                        accent = Color(0xFF60A5FA),
+                        testTag = "home_tile_sunnah_reminders",
+                        onClick = onOpenSunnahReminders,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "شارك نور للخير", "Share NOOR"),
+                        subtitle = L10n.pick(lang, "دعوة وبطاقة APK", "Sadaqah Card"),
+                        icon = Icons.Rounded.Share,
+                        accent = Color(0xFF4ADE80),
+                        testTag = "home_tile_share_invite",
+                        onClick = onOpenShareInvite,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -1516,4 +1594,62 @@ private fun HomeEcoMiniTile(
         )
     }
 }
+
+@Composable
+private fun NoorHubMiniTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val noorColors = LocalNoorColors.current
+    val shape = RoundedCornerShape(16.dp)
+    val bgBrush = if (noorColors.isDark) {
+        Brush.linearGradient(listOf(accent.copy(alpha = 0.16f), Color(0xFF0A241C).copy(alpha = 0.72f)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xF0FFFFFF), accent.copy(alpha = 0.14f)))
+    }
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bgBrush)
+            .border(1.dp, accent.copy(alpha = 0.45f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.20f))
+                .border(1.dp, accent.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
 

@@ -37,9 +37,11 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -98,7 +100,11 @@ fun SettingsScreen(
     onOpenAdminCenter: () -> Unit,
     onOpenAdhanSettings: () -> Unit = {},
     onOpenOfflineAdmin: () -> Unit = {},
-    onOpenEcosystemHub: () -> Unit = {}
+    onOpenEcosystemHub: () -> Unit = {},
+    onOpenAppGuide: () -> Unit = {},
+    onOpenCertificatesStudio: () -> Unit = {},
+    onOpenSunnahReminders: () -> Unit = {},
+    onOpenShareInvite: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -304,6 +310,62 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.AdminPanelSettings, null)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(L10n.pick(lang, "فتح مركز تحكم المالك (Super Admin)", "Open Super Admin Control Center"), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Smart Launch & Growth Tools: Guide & Tour, Sunnah Reminders, Royal Certificates, Share Invite
+        item {
+            LiquidGlassCard(
+                goldBorder = true,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("settings_growth_tools_card")
+            ) {
+                Text(
+                    text = L10n.pick(lang, "دليل نور، السنن، الشهادات والمشاركة ✨", "Guide, Sunnah Reminders, Certificates & Share ✨"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = noorColors.goldAccent
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenAppGuide,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_app_guide_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoStories, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "كيف تستخدم نور + إعادة الجولة الترحيبية", "How to Use NOOR + Replay Welcome Tour"))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenSunnahReminders,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_sunnah_reminders_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "منبّهات السنن والمواسم الذكية (٦ منبّهات)", "Smart Sunnah & Seasons Reminders (6 Alerts)"))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenCertificatesStudio,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_certificates_studio_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.WorkspacePremium, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "استوديو الشهادات الرسمية القابلة للمشاركة 🏆", "Official Shareable Certificates Studio 🏆"))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenShareInvite,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_share_invite_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "شارك نور وادعُ للخير (بطاقة + رابط + APK)", "Share NOOR for Reward (Poster + Link + APK)"))
                     }
                 }
             }

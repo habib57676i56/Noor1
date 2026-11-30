@@ -1,0 +1,135 @@
+package com.example
+
+import com.example.domain.calendar.HijriCalendarEngine
+import com.example.domain.certificates.CertificateCategory
+import com.example.domain.certificates.CertificateTheme
+import com.example.domain.certificates.NoorCertificateRenderer
+import com.example.domain.model.AppLanguage
+import com.example.notifications.SunnahReminderConfig
+import com.example.notifications.SunnahRemindersManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
+
+class NoorLaunchGrowthFeaturesTest {
+
+    @Test
+    fun sunnahReminderConfig_countsAndAllEnabledFlag_areAccurate() {
+        val none = SunnahReminderConfig()
+        assertEquals(0, none.activeCount)
+        assertFalse(none.allEnabled)
+
+        val partial = none.copy(kahfFridayEnabled = true, witrPrayerEnabled = true)
+        assertEquals(2, partial.activeCount)
+        assertFalse(partial.allEnabled)
+
+        val all = SunnahReminderConfig(
+            kahfFridayEnabled = true,
+            monThuFastingEnabled = true,
+            whiteDaysFastingEnabled = true,
+            duhaPrayerEnabled = true,
+            witrPrayerEnabled = true,
+            salawatDailyEnabled = true
+        )
+        assertEquals(6, all.activeCount)
+        assertTrue(all.allEnabled)
+    }
+
+    @Test
+    fun computeNextWeekdayTriggerMillis_alwaysTargetsRequestedDayInFuture() {
+        val utc = TimeZone.getTimeZone("UTC")
+        // Thursday, 2026-06-11 10:00 UTC
+        val thursdayMorning = Calendar.getInstance(utc).apply {
+            set(2026, Calendar.JUNE, 11, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val fridayTrigger = SunnahRemindersManager.computeNextWeekdayTriggerMillis(
+            targetDaysOfWeek = setOf(Calendar.FRIDAY),
+            hour = 9,
+            minute = 0,
+            nowMillis = thursdayMorning,
+            timeZone = utc
+        )
+        assertTrue(fridayTrigger > thursdayMorning)
+        val fridayCal = Calendar.getInstance(utc).apply { timeInMillis = fridayTrigger }
+        assertEquals(Calendar.FRIDAY, fridayCal.get(Calendar.DAY_OF_WEEK))
+        assertEquals(9, fridayCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, fridayCal.get(Calendar.MINUTE))
+
+        // Mon/Thu eve targets Sunday or Wednesday -> from Thursday morning, next should be Sunday
+        val monThuEveTrigger = SunnahRemindersManager.computeNextWeekdayTriggerMillis(
+            targetDaysOfWeek = setOf(Calendar.SUNDAY, Calendar.WEDNESDAY),
+            hour = 20,
+            minute = 30,
+            nowMillis = thursdayMorning,
+            timeZone = utc
+        )
+        val eveCal = Calendar.getInstance(utc).apply { timeInMillis = monThuEveTrigger }
+        assertEquals(Calendar.SUNDAY, eveCal.get(Calendar.DAY_OF_WEEK))
+        assertEquals(20, eveCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, eveCal.get(Calendar.MINUTE))
+    }
+
+    @Test
+    fun computeNextWhiteDaysEveTriggerMillis_targetsHijri12To14AndSkipsRamadan() {
+        val utc = TimeZone.getTimeZone("UTC")
+        // Start of Shawwal / mid-year non-Ramadan date: 2026-06-01
+        val juneStart = Calendar.getInstance(utc).apply {
+            set(2026, Calendar.JUNE, 1, 8, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val trigger = SunnahRemindersManager.computeNextWhiteDaysEveTriggerMillis(
+            hour = 20,
+            minute = 0,
+            hijriAdjustmentDays = 0,
+            nowMillis = juneStart,
+            timeZone = utc
+        )
+        assertTrue(trigger > juneStart)
+        val cal = Calendar.getInstance(utc).apply { timeInMillis = trigger }
+        val hijri = HijriCalendarEngine.gregorianToHijri(
+            year = cal.get(Calendar.YEAR),
+            month = cal.get(Calendar.MONTH) + 1,
+            day = cal.get(Calendar.DAY_OF_MONTH),
+            dayAdjustment = 0
+        )
+        assertNotEquals("White Days reminder should skip Ramadan", 9, hijri.month)
+        assertTrue("Expected Hijri eve day 12..14, got ${hijri.day}", hijri.day in 12..14)
+    }
+
+    @Test
+    fun sunnahRemindersCopy_hasNonBlankArabicAndEnglishForAllSixKeys() {
+        val keys = listOf("kahf", "mon_thu", "white_days", "duha", "witr", "salawat")
+        for (key in keys) {
+            val (arTitle, arBody) = SunnahRemindersManager.copyFor(key, AppLanguage.ARABIC)
+            val (enTitle, enBody) = SunnahRemindersManager.copyFor(key, AppLanguage.ENGLISH)
+            assertTrue("Arabic title blank for $key", arTitle.isNotBlank())
+            assertTrue("Arabic body blank for $key", arBody.isNotBlank())
+            assertTrue("English title blank for $key", enTitle.isNotBlank())
+            assertTrue("English body blank for $key", enBody.isNotBlank())
+        }
+    }
+
+    @Test
+    fun certificatesMetadata_andSerialCode_areCompleteAndWellFormed() {
+        assertEquals(4, CertificateTheme.entries.size)
+        assertEquals(5, CertificateCategory.entries.size)
+
+        val serial = NoorCertificateRenderer.generateSerialCode(1_750_000_000_000L)
+        assertTrue(serial.startsWith("NOOR-"))
+        assertEquals(11, serial.length) // "NOOR-" + 6 digits
+
+        for (cat in CertificateCategory.entries) {
+            assertTrue(cat.badgeAr.isNotBlank())
+            assertTrue(cat.badgeEn.isNotBlank())
+            assertTrue(cat.defaultTitleAr.isNotBlank())
+            assertTrue(cat.defaultTitleEn.isNotBlank())
+        }
+    }
+}

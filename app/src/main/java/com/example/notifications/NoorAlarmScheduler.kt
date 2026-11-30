@@ -378,6 +378,13 @@ object NoorAlarmScheduler {
             lang = lang
         )
 
+        // Sync Smart Sunnah & Islamic Seasons Reminders (Friday Al-Kahf, Mon/Thu, White Days, Duha, Witr, Salawat)
+        SunnahRemindersManager.scheduleAll(
+            context = context,
+            lang = lang,
+            hijriAdjustmentDays = prefs.hijriAdjustmentDays
+        )
+
         // Sync persistent prayer notification bar and Prayer Times Home Screen Widget
         PrayerNotificationController.updateOrCancel(context, prefs)
         com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)

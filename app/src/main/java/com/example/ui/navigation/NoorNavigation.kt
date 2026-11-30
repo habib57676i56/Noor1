@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +101,11 @@ import com.example.ui.screens.HijriCalendarScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MorningAdhkarScreen
 import com.example.ui.screens.MosqueFinderScreen
+import com.example.ui.screens.NoorAppGuideScreen
+import com.example.ui.screens.NoorCertificatesStudioScreen
+import com.example.ui.screens.NoorShareInviteScreen
+import com.example.ui.screens.NoorTourPreferences
+import com.example.ui.screens.NoorWelcomeTourOverlay
 import com.example.ui.screens.NotificationCenterScreen
 import com.example.ui.screens.PrayerTimesScreen
 import com.example.ui.screens.QiblaScreen
@@ -107,6 +113,7 @@ import com.example.ui.screens.QuranReaderScreen
 import com.example.ui.screens.QuranScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.SunnahRemindersScreen
 import com.example.ui.screens.TasbihScreen
 import com.example.ui.screens.ecosystem.AsmaUlHusnaScreen
 import com.example.ui.screens.ecosystem.CosmicQiblaGlobeScreen
@@ -242,6 +249,10 @@ object NoorRoutes {
     const val YASSER_IRAQI_MAQAM = "yasser_iraqi_maqam"
     const val QURAN_WAQF_LAB = "quran_waqf_lab"
     const val LUNAR_ECLIPSE_OBSERVATORY = "lunar_eclipse_observatory"
+    const val APP_GUIDE = "app_guide"
+    const val CERTIFICATES_STUDIO = "certificates_studio"
+    const val SUNNAH_REMINDERS = "sunnah_reminders"
+    const val SHARE_INVITE = "share_invite"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -272,9 +283,11 @@ fun NoorAppShell(
     adminViewModel: AdminViewModel,
     ecosystemViewModel: EcosystemViewModel
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: NoorRoutes.HOME
+    var showWelcomeTour by remember { mutableStateOf(!NoorTourPreferences.hasCompletedTour(context)) }
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -532,7 +545,11 @@ fun NoorAppShell(
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
                                     onOpenLunarObservatory = { navController.navigate(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) },
-                                    onOpenQuiz = { navController.navigate(NoorRoutes.QUIZ) }
+                                    onOpenQuiz = { navController.navigate(NoorRoutes.QUIZ) },
+                                    onOpenAppGuide = { navController.navigate(NoorRoutes.APP_GUIDE) },
+                                    onOpenCertificatesStudio = { navController.navigate(NoorRoutes.CERTIFICATES_STUDIO) },
+                                    onOpenSunnahReminders = { navController.navigate(NoorRoutes.SUNNAH_REMINDERS) },
+                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) }
                                 )
                             }
                             composable(NoorRoutes.PRAYERS) {
@@ -731,7 +748,11 @@ fun NoorAppShell(
                                     onOpenAdminCenter = { navController.navigate(NoorRoutes.ADMIN_CENTER) },
                                     onOpenAdhanSettings = { navController.navigate(NoorRoutes.ADHAN_SETTINGS) },
                                     onOpenOfflineAdmin = { navController.navigate(NoorRoutes.OFFLINE_ADMIN) },
-                                    onOpenEcosystemHub = { navController.navigate(NoorRoutes.ECOSYSTEM_HUB) }
+                                    onOpenEcosystemHub = { navController.navigate(NoorRoutes.ECOSYSTEM_HUB) },
+                                    onOpenAppGuide = { navController.navigate(NoorRoutes.APP_GUIDE) },
+                                    onOpenCertificatesStudio = { navController.navigate(NoorRoutes.CERTIFICATES_STUDIO) },
+                                    onOpenSunnahReminders = { navController.navigate(NoorRoutes.SUNNAH_REMINDERS) },
+                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) }
                                 )
                             }
                             composable(NoorRoutes.ADHAN_SETTINGS) {
@@ -1169,10 +1190,55 @@ fun NoorAppShell(
                                     onBack = { navController.popBackStack() }
                                 )
                             }
+                            composable(NoorRoutes.APP_GUIDE) {
+                                NoorAppGuideScreen(
+                                    onBack = { navController.popBackStack() },
+                                    onReplayWelcomeTour = { showWelcomeTour = true },
+                                    onOpenAction = { key ->
+                                        when (key) {
+                                            "adhan" -> navController.navigate(NoorRoutes.ADHAN_SETTINGS)
+                                            "sunnah" -> navController.navigate(NoorRoutes.SUNNAH_REMINDERS)
+                                            "tajweed" -> navController.navigate(NoorRoutes.TAJWEED_VOICE_ANALYZER)
+                                            "hadith" -> navController.navigate(NoorRoutes.HADITH_LIB)
+                                            "quiz" -> navController.navigate(NoorRoutes.QUIZ)
+                                            "certificates" -> navController.navigate(NoorRoutes.CERTIFICATES_STUDIO)
+                                            "share_invite" -> navController.navigate(NoorRoutes.SHARE_INVITE)
+                                        }
+                                    }
+                                )
+                            }
+                            composable(NoorRoutes.CERTIFICATES_STUDIO) {
+                                NoorCertificatesStudioScreen(
+                                    viewModel = viewModel,
+                                    ecosystemViewModel = ecosystemViewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SUNNAH_REMINDERS) {
+                                SunnahRemindersScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SHARE_INVITE) {
+                                NoorShareInviteScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
                         }
                     }
                 }
             }
+
+            // First-launch interactive Welcome Tour (and replayable anytime from "كيف تستخدم نور")
+            NoorWelcomeTourOverlay(
+                visible = showWelcomeTour,
+                onFinish = {
+                    NoorTourPreferences.markCompleted(context)
+                    showWelcomeTour = false
+                }
+            )
         }
     }
 }
