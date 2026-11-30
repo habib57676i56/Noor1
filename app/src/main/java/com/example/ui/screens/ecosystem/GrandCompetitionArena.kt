@@ -266,13 +266,35 @@ fun GrandCompetitionPlayArena(
         // Question Statement
         item {
             LiquidGlassCard(strong = true) {
-                Text(
-                    text = L10n.pick(lang, currentQ.difficulty.titleAr, currentQ.difficulty.titleEn),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = EmeraldPrimary
-                )
-                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = L10n.pick(lang, currentQ.difficulty.titleAr, currentQ.difficulty.titleEn),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                    if (currentQ.subtopicAr.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.50f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, currentQ.subtopicAr, currentQ.subtopicEn),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldPrimary
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = L10n.pick(lang, currentQ.questionAr, currentQ.questionEn),
                     style = MaterialTheme.typography.titleMedium,

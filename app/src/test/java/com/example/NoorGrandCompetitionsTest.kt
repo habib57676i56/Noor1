@@ -134,12 +134,36 @@ class NoorGrandCompetitionsTest {
     }
 
     @Test
-    fun ultraHardSahihainBankHasOver100TotalAnd44PlusHadithQuestions() {
+    fun ultraHardSahihainBankHasOver155TotalAndAllSpecializedDisciplines() {
         val all = GrandCompetitionEngine.allQuestions
-        assertTrue("Expected >= 100 total scholarly questions, got ${all.size}", all.size >= 100)
+        assertTrue("Expected >= 155 total scholarly questions, got ${all.size}", all.size >= 155)
         assertEquals("All question IDs must be unique", all.size, all.map { it.id }.toSet().size)
+
         val hadithCount = all.count { it.category == CompetitionCategory.HADITH }
-        assertTrue("Expected >= 44 Sahihain/Hadith questions, got $hadithCount", hadithCount >= 44)
+        val quranCount = all.count { it.category == CompetitionCategory.QURAN }
+        val fiqhCount = all.count { it.category == CompetitionCategory.FIQH_AQEEDAH }
+        assertTrue("Expected >= 60 Sahihain/Hadith questions, got $hadithCount", hadithCount >= 60)
+        assertTrue("Expected >= 40 Quran/Tajweed questions, got $quranCount", quranCount >= 40)
+        assertTrue("Expected >= 32 Fiqh/Shar'i rulings questions, got $fiqhCount", fiqhCount >= 32)
+
+        // Verify all 5 requested specialized sub-banks are present
+        assertTrue(all.count { it.id.startsWith("hd_cmp_") } >= 10)
+        assertTrue(all.count { it.id.startsWith("hd_nm_") } >= 8)
+        assertTrue(all.count { it.id.startsWith("fq_hk_") } >= 16)
+        assertTrue(all.count { it.id.startsWith("qr_cmp_") } >= 10)
+        assertTrue(all.count { it.id.startsWith("qr_tjw_") } >= 12)
+
+        // Verify buildQuestionSet actively draws from specialized subtopics in Quran, Hadith, and Fiqh
+        val quranQuiz = GrandCompetitionEngine.buildQuestionSet(CompetitionCategory.QURAN, CompetitionDifficulty.SCHOLAR, 12, seed = 77L)
+        assertTrue("Quran quiz must include verse completion", quranQuiz.any { it.id.startsWith("qr_cmp_") })
+        assertTrue("Quran quiz must include Tajweed rulings", quranQuiz.any { it.id.startsWith("qr_tjw_") })
+
+        val hadithQuiz = GrandCompetitionEngine.buildQuestionSet(CompetitionCategory.HADITH, CompetitionDifficulty.SCHOLAR, 15, seed = 88L)
+        assertTrue("Hadith quiz must include Hadith completion", hadithQuiz.any { it.id.startsWith("hd_cmp_") })
+        assertTrue("Hadith quiz must include narrator & Mukhrij", hadithQuiz.any { it.id.startsWith("hd_nm_") })
+
+        val fiqhQuiz = GrandCompetitionEngine.buildQuestionSet(CompetitionCategory.FIQH_AQEEDAH, CompetitionDifficulty.SCHOLAR, 12, seed = 99L)
+        assertTrue("Fiqh quiz must include Shar'i legal rulings", fiqhQuiz.any { it.id.startsWith("fq_hk_") })
     }
 
     @Test

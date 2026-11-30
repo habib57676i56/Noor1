@@ -76,7 +76,9 @@ data class GrandCompetitionQuestion(
     val correctIndex: Int,
     val explanationAr: String,
     val explanationEn: String,
-    val referenceAr: String
+    val referenceAr: String,
+    val subtopicAr: String = "",
+    val subtopicEn: String = ""
 )
 
 data class CompetitionTemplate(
@@ -133,8 +135,8 @@ object GrandCompetitionEngine {
             id = "builtin_sahihain_ultra_hard",
             titleAr = "بطولة صحيح البخاري ومسلم الكبرى (صعب جداً 🔥)",
             titleEn = "Ultra-Hard Sahih al-Bukhari & Muslim Championship 🔥",
-            subtitleAr = "أصعب اختبار ناري في متون ورواة وأفراد وأسانيد الصحيحين · ١٥ سؤالاً خارقاً · نسبة النجاح ٨٥٪ · قلبان فقط!",
-            subtitleEn = "Master-level Sahihain challenge: exact texts, narrators, uniques & chains · 15 Qs · 85% Pass · 2 Hearts",
+            subtitleAr = "أصعب اختبار ناري في تكملة المتون وأسماء الرواة والمُخرِّج وأفراد الصحيحين · ١٥ سؤالاً خارقاً · النجاح ٨٥٪ · قلبان فقط!",
+            subtitleEn = "Master Sahihain challenge: Hadith completion, narrators, compiler/Mukhrij & uniques · 15 Qs · 85% Pass · 2 Hearts",
             prizeAr = "وسام حافظ الصحيحين الذهبي + تصدّر لوحة الشرف المعتمدة",
             prizeEn = "Golden Sahihain Hafiz Medal + Top Honor Roll Distinction",
             category = CompetitionCategory.HADITH,
@@ -156,8 +158,8 @@ object GrandCompetitionEngine {
             id = "builtin_scholars_grand",
             titleAr = "بطولة نور الكبرى للنخبة والعلماء",
             titleEn = "NOOR Grand Scholars Championship",
-            subtitleAr = "أصعب تحدٍ شامل في القرآن والحديث والفقه والسيرة · نسبة النجاح ٨٠٪",
-            subtitleEn = "Ultimate mixed challenge in Quran, Hadith, Fiqh & Seerah · 80% Pass Mark",
+            subtitleAr = "تحدٍ شامل في تكملة القرآن والتجويد، تكملة الحديث والراوي والمُخرِّج، والأحكام الشرعية · النجاح ٨٠٪",
+            subtitleEn = "Ultimate challenge: Quran completion & Tajweed, Hadith completion/narrator/source & Shar'i Fiqh rulings · 80% Pass",
             prizeAr = "وسام نخبة نور + شهادة تميز معتمدة في لوحة الشرف",
             prizeEn = "NOOR Elite Medal + Official Honor Roll Certificate",
             category = CompetitionCategory.MIXED_SCHOLARS,
@@ -175,46 +177,46 @@ object GrandCompetitionEngine {
         ),
         CompetitionTemplate(
             id = "builtin_quran_mutashabihat",
-            titleAr = "مسابقة القرآن وعلومه والمتشابهات",
-            titleEn = "Quran Sciences & Mutashabihat Cup",
-            subtitleAr = "دقائق الآيات المتشابهة، أسباب النزول، غريب القرآن والقراءات · نسبة النجاح ٨٠٪",
-            subtitleEn = "Mutashabihat precision, Asbab al-Nuzul, rare lexicon & Qira'at · 80% Pass",
-            prizeAr = "شهادة إتقان علوم القرآن الكريم",
-            prizeEn = "Quranic Sciences Mastery Certificate",
+            titleAr = "مسابقة القرآن: التكملة والتجويد والمتشابهات",
+            titleEn = "Quran Completion, Tajweed & Mutashabihat Cup",
+            subtitleAr = "تكملة الآيات المتشابهة، أحكام التجويد الدقيقة، المخارج والمدود والقراءات · ١٢ سؤالاً · النجاح ٨٠٪",
+            subtitleEn = "Verse completion, applied Tajweed rulings, Madd/Makharij & Mutashabihat · 12 Qs · 80% Pass",
+            prizeAr = "شهادة إتقان القرآن الكريم وأحكام التجويد",
+            prizeEn = "Quranic Completion & Tajweed Mastery Certificate",
             category = CompetitionCategory.QURAN,
-            difficulty = CompetitionDifficulty.EXPERT,
-            questionCount = 10,
+            difficulty = CompetitionDifficulty.SCHOLAR,
+            questionCount = 12,
             passThresholdPercent = 80,
             secondsPerQuestion = 20,
             maxHearts = 3
         ),
         CompetitionTemplate(
             id = "builtin_sahihain_hadith",
-            titleAr = "مسابقة الصحيحين ومصطلح الحديث",
-            titleEn = "Sahihain & Hadith Sciences Challenge",
-            subtitleAr = "صحيح البخاري ومسلم، الرواة، الأسانيد وعلل الحديث · نسبة النجاح ٨٠٪",
-            subtitleEn = "Bukhari & Muslim depths, narrators, chains & Hadith terminology · 80% Pass",
+            titleAr = "مسابقة الصحيحين: التكملة والراوي والمُخرِّج",
+            titleEn = "Sahihain: Completion, Narrator & Mukhrij Challenge",
+            subtitleAr = "إكمال الأحاديث النبوية، تمييز الصحابي الراوي، والمُخرِّج (البخاري/مسلم/متفق عليه) · ١٢ سؤالاً · النجاح ٨٠٪",
+            subtitleEn = "Hadith text completion, Companion narrator & Mukhrij precision · 12 Qs · 80% Pass",
             prizeAr = "شهادة التميز في السنة النبوية وعلومها",
             prizeEn = "Prophetic Sunnah Excellence Certificate",
             category = CompetitionCategory.HADITH,
             difficulty = CompetitionDifficulty.SCHOLAR,
-            questionCount = 10,
+            questionCount = 12,
             passThresholdPercent = 80,
             secondsPerQuestion = 22,
             maxHearts = 2
         ),
         CompetitionTemplate(
             id = "builtin_fiqh_aqeedah",
-            titleAr = "مسابقة الفقه المقارن والعقيدة والأصول",
-            titleEn = "Fiqh, Aqeedah & Usul Championship",
-            subtitleAr = "مسائل دقيقة في العبادات والمواريث وأصول الفقه والتوحيد · نسبة النجاح ٧٥٪",
-            subtitleEn = "Precision rulings in worship, inheritance, Usul & Aqeedah · 75% Pass",
+            titleAr = "مسابقة الأحكام الشرعية والفقه المقارن والأصول",
+            titleEn = "Shar'i Fiqh Rulings, Mirath & Usul Championship",
+            subtitleAr = "الأحكام الشرعية الدقيقة في الطهارة والصلاة والصيام والزكاة والحج والبيوع والمواريث · ١٢ سؤالاً · النجاح ٨٠٪",
+            subtitleEn = "Precision Shar'i rulings in worship, transactions, family law, Mirath & Usul · 12 Qs · 80% Pass",
             prizeAr = "شهادة الفقيه المتميّز",
             prizeEn = "Distinguished Jurisprudence Certificate",
             category = CompetitionCategory.FIQH_AQEEDAH,
-            difficulty = CompetitionDifficulty.HARD,
-            questionCount = 10,
-            passThresholdPercent = 75,
+            difficulty = CompetitionDifficulty.SCHOLAR,
+            questionCount = 12,
+            passThresholdPercent = 80,
             secondsPerQuestion = 24,
             maxHearts = 3
         ),
@@ -1100,10 +1102,15 @@ object GrandCompetitionEngine {
     )
 
     /**
-     * Full verified scholarly bank: 52 core questions + 50 ultra-hard questions (including 32 deep Sahihain questions) = 102 questions.
+     * Full verified scholarly bank:
+     * 52 core questions + 50 ultra-hard questions + 56 specialized questions
+     * (Hadith completion + narrator & Mukhrij, Fiqh Shar'i rulings, Quran verse completion & Tajweed)
+     * = 158 verified scholarly questions.
      */
     val allQuestions: List<GrandCompetitionQuestion> =
-        coreQuestions + UltraHardScholarlyQuestions.allUltraHardQuestions
+        coreQuestions +
+            UltraHardScholarlyQuestions.allUltraHardQuestions +
+            SpecializedScholarlyQuestionBank.allSpecializedQuestions
 
     /**
      * Reorders a single question's 4 options (Arabic & English in lockstep) so the correct answer lands at
@@ -1169,20 +1176,59 @@ object GrandCompetitionEngine {
             CompetitionDifficulty.HARD -> primaryPool.shuffled(rng)
         }
 
-        // Group by priority tier and shuffle within each tier so repeats feel fresh while keeping rigor ultra-high
-        val prioritized = if (difficulty == CompetitionDifficulty.HARD) {
-            preferredByDiff
-        } else {
-            val topTier = preferredByDiff.filter { it.difficulty == difficulty }.shuffled(rng)
-            val restTier = preferredByDiff.filter { it.difficulty != difficulty }.shuffled(rng)
-            topTier + restTier
+        // Group by priority tier and shuffle within each tier so repeats feel fresh while keeping rigor ultra-high.
+        // For EXPERT, include SCHOLAR alongside EXPERT so specialized ultra-hard questions always participate.
+        val prioritized = when (difficulty) {
+            CompetitionDifficulty.HARD -> preferredByDiff
+            CompetitionDifficulty.EXPERT -> {
+                val topTier = preferredByDiff.filter {
+                    it.difficulty == CompetitionDifficulty.EXPERT || it.difficulty == CompetitionDifficulty.SCHOLAR
+                }.shuffled(rng)
+                val restTier = preferredByDiff.filter {
+                    it.difficulty != CompetitionDifficulty.EXPERT && it.difficulty != CompetitionDifficulty.SCHOLAR
+                }.shuffled(rng)
+                topTier + restTier
+            }
+            CompetitionDifficulty.SCHOLAR -> {
+                val topTier = preferredByDiff.filter { it.difficulty == CompetitionDifficulty.SCHOLAR }.shuffled(rng)
+                val restTier = preferredByDiff.filter { it.difficulty != CompetitionDifficulty.SCHOLAR }.shuffled(rng)
+                topTier + restTier
+            }
         }
 
         val targetCount = count.coerceIn(5, allQuestions.size)
         val picked = LinkedHashMap<String, GrandCompetitionQuestion>()
+
+        // Guarantee strong representation of the specialized subtopics (Hadith completion + narrator/mukhrij,
+        // Quran verse completion + Tajweed, Fiqh Shar'i rulings) on every attempt!
+        val specializedPool = primaryPool.filter { it.subtopicAr.isNotBlank() }.shuffled(rng)
+        val specializedQuota = (targetCount / 2).coerceAtMost(specializedPool.size)
+        if (specializedQuota > 0) {
+            // Pull round-robin across distinct subtopics so e.g. Quran always mixes Completion + Tajweed,
+            // and Hadith always mixes Completion + Narrator/Mukhrij.
+            val bySubtopic = specializedPool.groupBy { it.subtopicAr }.values.map { it.toMutableList() }.shuffled(rng)
+            var addedSpecialized = 0
+            var round = 0
+            while (addedSpecialized < specializedQuota && round < 20) {
+                var progress = false
+                for (bucket in bySubtopic) {
+                    if (addedSpecialized >= specializedQuota) break
+                    if (bucket.isNotEmpty()) {
+                        val q = bucket.removeAt(0)
+                        if (picked.putIfAbsent(q.id, q) == null) {
+                            addedSpecialized++
+                            progress = true
+                        }
+                    }
+                }
+                if (!progress) break
+                round++
+            }
+        }
+
         for (q in prioritized) {
             if (picked.size >= targetCount) break
-            picked[q.id] = q
+            picked.putIfAbsent(q.id, q)
         }
         // Fallback fill from allQuestions if a category has fewer items than requested count
         if (picked.size < targetCount) {
