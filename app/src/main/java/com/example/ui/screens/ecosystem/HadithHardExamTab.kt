@@ -16,20 +16,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Favorite
@@ -39,16 +44,24 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,10 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -75,6 +88,8 @@ import com.example.domain.hadith.HardExamMistake
 import com.example.domain.hadith.HardExamQuestion
 import com.example.domain.hadith.HardExamSummary
 import com.example.domain.hadith.HardQuestionType
+import com.example.domain.hadith.MasterExamConfig
+import com.example.domain.hadith.MasterExamScope
 import com.example.domain.hadith.SahihHadithItem
 import com.example.domain.model.AppLanguage
 import com.example.ui.components.LiquidGlassCard
@@ -96,6 +111,7 @@ private enum class HardExamStage {
     RESULTS
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HadithHardExamTab(
     lang: AppLanguage,
@@ -108,8 +124,8 @@ fun HadithHardExamTab(
     val noorColors = LocalNoorColors.current
 
     var stage by remember { mutableStateOf(HardExamStage.LOBBY) }
-    var selectedTier by remember { mutableStateOf(ExamDifficultyTier.HARD_HAFIZ) }
-    var useMemorizedOnly by remember { mutableStateOf(false) }
+    var config by remember { mutableStateOf(MasterExamConfig()) }
+    var showHadithPickerDialog by remember { mutableStateOf(false) }
 
     val memorizedPool = remember(combinedPool, progress.memorizedIds) {
         combinedPool.filter { it.id in progress.memorizedIds }
@@ -170,9 +186,7 @@ fun HadithHardExamTab(
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (partial.isNotBlank()) {
-                    recallInput = partial
-                }
+                if (partial.isNotBlank()) recallInput = partial
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
@@ -202,24 +216,36 @@ fun HadithHardExamTab(
         runCatching { recognizer?.stopListening() }
         isListeningMic = false
         val summary = HadithHardExamEngine.evaluateSummary(
-            tier = selectedTier,
+            tier = config.tier,
             correctCount = correctCount,
             totalAnswered = totalAnsweredCount,
-            mistakes = mistakes
+            mistakes = mistakes,
+            passThresholdOverride = config.effectivePassThreshold
         )
         summaryResult = summary
         stage = HardExamStage.RESULTS
         onExamFinished(summary)
     }
 
-    fun startExam(tier: ExamDifficultyTier) {
-        val pool = if (useMemorizedOnly && memorizedPool.size >= 3) memorizedPool else combinedPool
-        val generated = HadithHardExamEngine.generateExam(pool = pool, tier = tier)
-        selectedTier = tier
+    fun startExam() {
+        if (config.scope == MasterExamScope.CUSTOM_PICKED && config.selectedHadithIds.isEmpty()) {
+            showHadithPickerDialog = true
+            Toast.makeText(
+                context,
+                L10n.pick(lang, "اختر حديثاً واحداً على الأقل من القائمة", "Pick at least one Hadith first"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val generated = HadithHardExamEngine.generateCustomExam(
+            allPool = combinedPool,
+            memorizedIds = progress.memorizedIds,
+            config = config
+        )
         questions = generated
         currentIdx = 0
-        heartsLeft = tier.maxHearts
-        secondsLeft = tier.secondsPerQuestion
+        heartsLeft = config.effectiveHearts
+        secondsLeft = config.tier.secondsPerQuestion
         correctCount = 0
         mistakes = emptyList()
         answeredCurrent = false
@@ -258,7 +284,8 @@ fun HadithHardExamTab(
         val eval = HadithMotivationEngine.evaluateRecitation(q.expectedRecallText, recallInput)
         recallScorePercent = eval.accuracyPercent
         answeredCurrent = true
-        val isCorrect = eval.accuracyPercent >= 75
+        val passThreshold = if (config.strictZeroMistakeMode) 85 else 75
+        val isCorrect = eval.accuracyPercent >= passThreshold
         lastAnswerCorrect = isCorrect
         if (isCorrect) {
             correctCount += 1
@@ -283,13 +310,13 @@ fun HadithHardExamTab(
             lastAnswerCorrect = false
             recallInput = ""
             recallScorePercent = -1
-            secondsLeft = selectedTier.secondsPerQuestion
+            secondsLeft = config.tier.secondsPerQuestion
         }
     }
 
-    // Live countdown timer per question
-    LaunchedEffect(stage, currentIdx, answeredCurrent) {
-        if (stage == HardExamStage.ACTIVE && !answeredCurrent && questions.isNotEmpty()) {
+    // Live countdown timer per question (honors config.timerEnabled)
+    LaunchedEffect(stage, currentIdx, answeredCurrent, config.timerEnabled) {
+        if (stage == HardExamStage.ACTIVE && config.timerEnabled && !answeredCurrent && questions.isNotEmpty()) {
             val q = questions.getOrNull(currentIdx) ?: return@LaunchedEffect
             while (secondsLeft > 0 && !answeredCurrent && stage == HardExamStage.ACTIVE) {
                 delay(1000L)
@@ -327,7 +354,7 @@ fun HadithHardExamTab(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = L10n.pick(lang, "اختبارات الحُفّاظ الصعبة والمتقدمة 🔥", "Hard Exams for Hadith Memorizers 🔥"),
+                                    text = L10n.pick(lang, "اختبارات الحُفّاظ المتقنين الصعبة 🔥", "Hard Exams for Master Memorizers 🔥"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = noorColors.goldAccent
@@ -335,8 +362,8 @@ fun HadithHardExamTab(
                                 Text(
                                     text = L10n.pick(
                                         lang,
-                                        "كشف التحريف الخفي · تحقيق الرواة · تخريج الصحيحين · استحضار من الذاكرة الصافية",
-                                        "Tamper detection · Companion narrators · Sahihain grading · Pure memory recall"
+                                        "اختر أحاديثك ونوع الأسئلة الصعبة وعددها ومستوى الصرامة بنفسك",
+                                        "Customize your exact Hadith syllabus, question types, count, and strictness"
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -370,49 +397,223 @@ fun HadithHardExamTab(
                     }
                 }
 
-                // Scope Selector (Memorized Hadiths vs Full Sahihain Pool)
+                // MASTER MEMORIZER FULL CHOICE CUSTOMIZER PANEL ("خيارات الحُفّاظ المتقنين")
                 item {
-                    LiquidGlassCard {
+                    LiquidGlassCard(goldBorder = true) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = L10n.pick(lang, "خيارات الحُفّاظ المتقنين (تخصيص كامل) 👑", "Master Memorizers' Custom Choices 👑"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = noorColors.goldAccent
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // 1. Hadith Syllabus Scope Selector
                         Text(
-                            text = L10n.pick(lang, "نطاق الاختبار:", "Exam Scope:"),
+                            text = L10n.pick(lang, "1) اختر نطاق الأحاديث:", "1) Choose Hadith Syllabus:"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(MasterExamScope.entries, key = { it.key }) { scope ->
+                                val label = when (scope) {
+                                    MasterExamScope.MY_MEMORIZED -> L10n.pick(lang, "محفوظاتي (${memorizedPool.size})", "Memorized (${memorizedPool.size})")
+                                    MasterExamScope.CUSTOM_PICKED -> L10n.pick(
+                                        lang,
+                                        "اختيار يدوي (${config.selectedHadithIds.size})",
+                                        "Manual Pick (${config.selectedHadithIds.size})"
+                                    )
+                                    else -> L10n.pick(lang, scope.labelAr, scope.labelEn)
+                                }
+                                LiquidGlassChip(
+                                    label = label,
+                                    selected = config.scope == scope,
+                                    onClick = {
+                                        when (scope) {
+                                            MasterExamScope.MY_MEMORIZED -> {
+                                                if (memorizedPool.isEmpty()) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        L10n.pick(lang, "احفظ حديثاً واحداً على الأقل أولاً لاختبار محفوظاتك", "Memorize at least 1 Hadith first"),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                } else {
+                                                    config = config.copy(scope = scope)
+                                                }
+                                            }
+                                            MasterExamScope.CUSTOM_PICKED -> {
+                                                config = config.copy(scope = scope)
+                                                showHadithPickerDialog = true
+                                            }
+                                            else -> config = config.copy(scope = scope)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("exam_scope_${scope.key}")
+                                )
+                            }
+                        }
+
+                        if (config.scope == MasterExamScope.CUSTOM_PICKED) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = { showHadithPickerDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_manual_hadith_picker_btn")
+                            ) {
+                                Icon(Icons.Rounded.Checklist, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "تعديل الأحاديث المختارة (${config.selectedHadithIds.size} حديث)",
+                                        "Edit Selected Hadiths (${config.selectedHadithIds.size})"
+                                    ),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 2. Question Types Multi-Select
+                        Text(
+                            text = L10n.pick(lang, "2) اختر أنواع الأسئلة الصعبة:", "2) Select Hard Question Types:"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            HardQuestionType.entries.forEach { qType ->
+                                val active = qType in config.allowedQuestionTypes
+                                LiquidGlassChip(
+                                    label = L10n.pick(lang, qType.badgeAr, qType.badgeEn),
+                                    selected = active,
+                                    onClick = {
+                                        val next = if (active) {
+                                            if (config.allowedQuestionTypes.size > 1) config.allowedQuestionTypes - qType
+                                            else config.allowedQuestionTypes
+                                        } else {
+                                            config.allowedQuestionTypes + qType
+                                        }
+                                        config = config.copy(allowedQuestionTypes = next)
+                                    },
+                                    modifier = Modifier.testTag("exam_qtype_${qType.name}")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 3. Question Count Chips
+                        Text(
+                            text = L10n.pick(lang, "3) عدد الأسئلة في الاختبار:", "3) Number of Questions:"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LiquidGlassChip(
-                                label = L10n.pick(lang, "الصحيحان (${combinedPool.size})", "Full Pool (${combinedPool.size})"),
-                                selected = !useMemorizedOnly,
-                                onClick = { useMemorizedOnly = false },
-                                modifier = Modifier.testTag("exam_scope_full")
+                            listOf(5, 10, 15, 20).forEach { countVal ->
+                                LiquidGlassChip(
+                                    label = L10n.pick(lang, "$countVal أسئلة", "$countVal Qs"),
+                                    selected = config.customQuestionCount == countVal,
+                                    onClick = { config = config.copy(customQuestionCount = countVal) },
+                                    modifier = Modifier.testTag("exam_count_$countVal")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // 4. Master Switches (Strict Timer + Zero-Mistake Master Hafiz Mode)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = L10n.pick(lang, "تفعيل المؤقّت الصارم ⏱️", "Strict Countdown Timer ⏱️"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = L10n.pick(lang, "أوقفه إذا أردت التأمّل والاستحضار دون ضغط وقت", "Turn off for untimed deep recall"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = config.timerEnabled,
+                                onCheckedChange = { config = config.copy(timerEnabled = it) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = EmeraldDeep, checkedTrackColor = GoldPrimary),
+                                modifier = Modifier.testTag("toggle_exam_timer")
                             )
-                            LiquidGlassChip(
-                                label = L10n.pick(lang, "محفوظاتي (${memorizedPool.size})", "My Memorized (${memorizedPool.size})"),
-                                selected = useMemorizedOnly,
-                                onClick = {
-                                    if (memorizedPool.size >= 3) {
-                                        useMemorizedOnly = true
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            L10n.pick(lang, "احفظ 3 أحاديث على الأقل لاختبار محفوظاتك فقط", "Memorize at least 3 Hadiths to test only memorized items"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                },
-                                modifier = Modifier.testTag("exam_scope_memorized")
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SemanticError.copy(alpha = 0.12f))
+                                .border(1.dp, SemanticError.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = L10n.pick(lang, "وضع الحافظ المتقن (قلب واحد · دقة 95%+) 👑", "Master Hafiz Mode (1 Heart · 95%+) 👑"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = SemanticError
+                                )
+                                Text(
+                                    text = L10n.pick(lang, "اختبار صارم بلا مجال للخطأ — للحُفّاظ المتقنين فقط!", "Zero-margin mastery challenge for advanced memorizers"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = config.strictZeroMistakeMode,
+                                onCheckedChange = { config = config.copy(strictZeroMistakeMode = it) },
+                                colors = SwitchDefaults.colors(checkedThumbColor = EmeraldDeep, checkedTrackColor = SemanticError),
+                                modifier = Modifier.testTag("toggle_zero_mistake_mode")
                             )
                         }
                     }
                 }
 
-                // 3 Difficulty Tier Cards
+                // 3 Difficulty Tier Preset Cards
                 items(ExamDifficultyTier.entries, key = { it.key }) { tier ->
-                    val isSelected = selectedTier == tier
+                    val isSelected = config.tier == tier
                     LiquidGlassCard(
                         strong = isSelected,
                         goldBorder = isSelected,
-                        onClick = { selectedTier = tier },
+                        onClick = {
+                            config = config.copy(
+                                tier = tier,
+                                customQuestionCount = tier.questionCount
+                            )
+                        },
                         modifier = Modifier.testTag("exam_tier_${tier.key}")
                     ) {
                         Row(
@@ -446,24 +647,13 @@ fun HadithHardExamTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                "درجة النجاح المطلوبة: ${tier.passThresholdPercent}% فأكثر",
-                                "Pass threshold: ${tier.passThresholdPercent}%+"
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EmeraldPrimary
-                        )
                     }
                 }
 
                 // Start CTA
                 item {
                     Button(
-                        onClick = { startExam(selectedTier) },
+                        onClick = { startExam() },
                         colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -474,7 +664,11 @@ fun HadithHardExamTab(
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = L10n.pick(lang, "ابدأ ${selectedTier.titleAr}", "Start ${selectedTier.titleEn}"),
+                            text = L10n.pick(
+                                lang,
+                                "ابدأ الاختبار (${config.customQuestionCount} أسئلة) 🔥",
+                                "Start Exam (${config.customQuestionCount} Qs) 🔥"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -487,6 +681,7 @@ fun HadithHardExamTab(
             val q = questions.getOrNull(currentIdx)
             if (q != null) {
                 val timerColor = when {
+                    !config.timerEnabled -> EmeraldPrimary
                     secondsLeft <= 5 -> SemanticError
                     secondsLeft <= 10 -> SemanticWarning
                     else -> GoldPrimary
@@ -498,7 +693,7 @@ fun HadithHardExamTab(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Top Exam HUD (Question progress, Hearts, Countdown Timer)
+                    // Top Exam HUD
                     item {
                         LiquidGlassCard(strong = true, goldBorder = true) {
                             Row(
@@ -516,7 +711,7 @@ fun HadithHardExamTab(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    repeat(selectedTier.maxHearts) { idx ->
+                                    repeat(config.effectiveHearts) { idx ->
                                         Icon(
                                             imageVector = if (idx < heartsLeft) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                             contentDescription = L10n.pick(lang, "محاولة متبقية", "Heart"),
@@ -536,7 +731,7 @@ fun HadithHardExamTab(
                                     Icon(Icons.Rounded.Timer, contentDescription = null, tint = timerColor, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "${secondsLeft}s",
+                                        text = if (config.timerEnabled) "${secondsLeft}s" else L10n.pick(lang, "∞ تأمّل", "∞ Untimed"),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = timerColor
@@ -664,8 +859,8 @@ fun HadithHardExamTab(
                                     Text(
                                         text = L10n.pick(
                                             lang,
-                                            "دقة استحضارك: $recallScorePercent% ${if (lastAnswerCorrect) "— إجابة متقنة ✅" else "— دون 75% ❌"}",
-                                            "Recall accuracy: $recallScorePercent% ${if (lastAnswerCorrect) "— Passed ✅" else "— Below 75% ❌"}"
+                                            "دقة استحضارك: $recallScorePercent% ${if (lastAnswerCorrect) "— إجابة متقنة ✅" else "— تحتاج تثبيتاً ❌"}",
+                                            "Recall accuracy: $recallScorePercent% ${if (lastAnswerCorrect) "— Passed ✅" else "— Needs review ❌"}"
                                         ),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
@@ -895,4 +1090,136 @@ fun HadithHardExamTab(
             }
         }
     }
+
+    if (showHadithPickerDialog) {
+        MasterHadithSyllabusPickerDialog(
+            lang = lang,
+            pool = combinedPool,
+            initialSelected = config.selectedHadithIds,
+            onDismiss = { showHadithPickerDialog = false },
+            onConfirm = { pickedIds ->
+                config = config.copy(
+                    scope = MasterExamScope.CUSTOM_PICKED,
+                    selectedHadithIds = pickedIds
+                )
+                showHadithPickerDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun MasterHadithSyllabusPickerDialog(
+    lang: AppLanguage,
+    pool: List<SahihHadithItem>,
+    initialSelected: Set<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (Set<String>) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(initialSelected) }
+    val filtered = remember(pool, query) {
+        val q = query.trim()
+        if (q.isEmpty()) pool else pool.filter {
+            it.titleAr.contains(q, ignoreCase = true) ||
+                it.titleEn.contains(q, ignoreCase = true) ||
+                it.arabicText.contains(q, ignoreCase = true)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = L10n.pick(lang, "اختيار أحاديث الاختبار (${selected.size})", "Select Exam Hadiths (${selected.size})"),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(L10n.pick(lang, "ابحث في الأحاديث...", "Search Hadiths...")) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { selected = pool.map { it.id }.toSet() }) {
+                        Text(L10n.pick(lang, "تحديد الكل", "Select All"))
+                    }
+                    TextButton(onClick = { selected = emptySet() }) {
+                        Text(L10n.pick(lang, "مسح التحديد", "Clear"))
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filtered, key = { "pick_${it.id}" }) { item ->
+                        val checked = item.id in selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (checked) GoldPrimary.copy(alpha = 0.14f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                                )
+                                .clickable {
+                                    selected = if (checked) selected - item.id else selected + item.id
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = {
+                                    selected = if (checked) selected - item.id else selected + item.id
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = GoldPrimary, checkmarkColor = EmeraldDeep)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = L10n.pick(lang, item.titleAr, item.titleEn),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.sourceCitation(lang),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(selected) },
+                enabled = selected.isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep)
+            ) {
+                Text(L10n.pick(lang, "اعتماد (${selected.size}) ✓", "Apply (${selected.size}) ✓"), fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(L10n.pick(lang, "إلغاء", "Cancel"))
+            }
+        }
+    )
 }

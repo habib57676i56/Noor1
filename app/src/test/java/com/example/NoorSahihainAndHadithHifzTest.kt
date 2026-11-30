@@ -247,4 +247,93 @@ class NoorSahihainAndHadithHifzTest {
         assertEquals(1, stored.hardExamsPassed)
         assertTrue(sampleMistake.question.hadith.id in stored.weakIds)
     }
+
+    @Test
+    fun masterMemorizerCustomExam_honorsManualHadithPicksTypesCountAndZeroMistakeMode() {
+        val pool = SahihainHadithCatalog.curatedMemorizationHadiths
+        val picked = setOf("bukhari_1", "muslim_223", "bukhari_6018")
+        val config = com.example.domain.hadith.MasterExamConfig(
+            tier = com.example.domain.hadith.ExamDifficultyTier.IJAZAH_EXTREME,
+            scope = com.example.domain.hadith.MasterExamScope.CUSTOM_PICKED,
+            selectedHadithIds = picked,
+            allowedQuestionTypes = setOf(
+                com.example.domain.hadith.HardQuestionType.SPOT_TAMPERED_WORD,
+                com.example.domain.hadith.HardQuestionType.STRICT_MEMORY_RECALL
+            ),
+            customQuestionCount = 6,
+            timerEnabled = false,
+            strictZeroMistakeMode = true
+        )
+
+        assertEquals(1, config.effectiveHearts)
+        assertEquals(95, config.effectivePassThreshold)
+
+        val generated = com.example.domain.hadith.HadithHardExamEngine.generateCustomExam(
+            allPool = pool,
+            memorizedIds = emptySet(),
+            config = config,
+            seed = 77L
+        )
+        assertEquals(6, generated.size)
+        generated.forEach { q ->
+            assertTrue("Question hadith ${q.hadith.id} must be in manual picks", q.hadith.id in picked)
+            assertTrue(
+                "Question type ${q.type} must be in allowed set",
+                q.type in config.allowedQuestionTypes
+            )
+        }
+
+        val bukhariOnly = com.example.domain.hadith.HadithHardExamEngine.generateCustomExam(
+            allPool = pool,
+            memorizedIds = emptySet(),
+            config = com.example.domain.hadith.MasterExamConfig(
+                scope = com.example.domain.hadith.MasterExamScope.BUKHARI_ONLY,
+                customQuestionCount = 5
+            ),
+            seed = 11L
+        )
+        assertEquals(5, bukhariOnly.size)
+        assertTrue(bukhariOnly.all { it.hadith.collection == HadithCollection.BUKHARI })
+    }
+
+    @Test
+    fun sheikhHumanAudioService_resolvesRealHumanMp3TracksWithoutTts() {
+        val metadataJson = """
+            {
+              "files": [
+                { "name": "01_الحديث_الأول.mp3" },
+                { "name": "03_بني_الإسلام.mp3" },
+                { "name": "16_لا_تغضب.mp3" },
+                { "name": "23_الطهور_شطر_الإيمان.mp3" },
+                { "name": "cover.jpg" },
+                { "name": "01_الحديث_الأول_64kb.mp3" }
+              ]
+            }
+        """.trimIndent()
+        val parsed = com.example.data.remote.SheikhHadithAudioService.parseMp3FilesFromArchiveMetadata(metadataJson)
+        assertEquals(4, parsed.size)
+        assertFalse(parsed.any { it.contains("_64kb") })
+
+        val bukhari1 = SahihainHadithCatalog.curatedMemorizationHadiths.first { it.id == "bukhari_1" }
+        assertEquals(
+            com.example.data.remote.SheikhHadithReciter.NAWAWI_PER_HADITH,
+            com.example.data.remote.SheikhHadithAudioService.recommendedReciterFor(bukhari1)
+        )
+        val track1 = com.example.data.remote.SheikhHadithAudioService.selectBestTrack(
+            hadith = bukhari1,
+            reciter = com.example.data.remote.SheikhHadithReciter.NAWAWI_PER_HADITH,
+            availableMp3Files = parsed
+        )
+        assertTrue(track1 != null && track1.isExactHadithMatch)
+        assertTrue(track1!!.fileName.startsWith("01_"))
+        assertTrue(track1.streamUrl.startsWith("https://archive.org/download/nawawi_Book-audio-mp3/"))
+
+        val muslim223 = SahihainHadithCatalog.curatedMemorizationHadiths.first { it.id == "muslim_223" }
+        val track23 = com.example.data.remote.SheikhHadithAudioService.selectBestTrack(
+            hadith = muslim223,
+            reciter = com.example.data.remote.SheikhHadithReciter.NAWAWI_PER_HADITH,
+            availableMp3Files = parsed
+        )
+        assertTrue(track23 != null && track23.fileName.startsWith("23_"))
+    }
 }

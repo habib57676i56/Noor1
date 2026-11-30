@@ -251,6 +251,34 @@ data class HardExamMistake(
     val correctAnswerLabel: String
 )
 
+enum class MasterExamScope(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String
+) {
+    ALL_SAHIHAIN("all", "الصحيحان + إضافاتي", "All Sahihain + Custom"),
+    MY_MEMORIZED("memorized", "محفوظاتي فقط", "My Memorized"),
+    BUKHARI_ONLY("bukhari", "صحيح البخاري فقط", "Bukhari Only"),
+    MUSLIM_ONLY("muslim", "صحيح مسلم فقط", "Muslim Only"),
+    CUSTOM_PICKED("custom_picked", "اختيار أحاديث محددة ✓", "Pick Specific Hadiths ✓")
+}
+
+data class MasterExamConfig(
+    val tier: ExamDifficultyTier = ExamDifficultyTier.HARD_HAFIZ,
+    val scope: MasterExamScope = MasterExamScope.ALL_SAHIHAIN,
+    val selectedHadithIds: Set<String> = emptySet(),
+    val allowedQuestionTypes: Set<HardQuestionType> = HardQuestionType.entries.toSet(),
+    val customQuestionCount: Int = 10,
+    val timerEnabled: Boolean = true,
+    val strictZeroMistakeMode: Boolean = false
+) {
+    val effectiveHearts: Int
+        get() = if (strictZeroMistakeMode) 1 else tier.maxHearts
+
+    val effectivePassThreshold: Int
+        get() = if (strictZeroMistakeMode) 95 else tier.passThresholdPercent
+}
+
 data class HardExamSummary(
     val tier: ExamDifficultyTier,
     val correctCount: Int,
@@ -324,6 +352,42 @@ object HadithHardExamEngine {
             val preferredType = typeCycle[i % typeCycle.size]
             val q = buildQuestion(item, preferredType, usablePool, rng, i)
             questions += q
+        }
+        return questions
+    }
+
+    /**
+     * Generates a fully customized exam for Master Memorizers (الحُفّاظ المتقنون), honoring
+     * selected Hadith scope/manual picks, chosen question types, and custom question count.
+     */
+    fun generateCustomExam(
+        allPool: List<SahihHadithItem>,
+        memorizedIds: Set<String>,
+        config: MasterExamConfig,
+        seed: Long = System.currentTimeMillis()
+    ): List<HardExamQuestion> {
+        val scopedPool = when (config.scope) {
+            MasterExamScope.ALL_SAHIHAIN -> allPool
+            MasterExamScope.MY_MEMORIZED -> allPool.filter { it.id in memorizedIds }
+            MasterExamScope.BUKHARI_ONLY -> allPool.filter { it.collection == HadithCollection.BUKHARI }
+            MasterExamScope.MUSLIM_ONLY -> allPool.filter { it.collection == HadithCollection.MUSLIM }
+            MasterExamScope.CUSTOM_PICKED -> allPool.filter { it.id in config.selectedHadithIds }
+        }
+        val usablePool = scopedPool.ifEmpty {
+            allPool.ifEmpty { SahihainHadithCatalog.curatedMemorizationHadiths }
+        }
+        val distractorPool = if (allPool.size >= 4) allPool else SahihainHadithCatalog.curatedMemorizationHadiths
+
+        val allowedTypes = config.allowedQuestionTypes.ifEmpty { HardQuestionType.entries.toSet() }.toList()
+        val count = config.customQuestionCount.coerceIn(3, 25)
+        val rng = Random(seed)
+        val shuffled = usablePool.shuffled(rng)
+        val questions = mutableListOf<HardExamQuestion>()
+
+        for (i in 0 until count) {
+            val item = shuffled[i % shuffled.size]
+            val preferredType = allowedTypes[i % allowedTypes.size]
+            questions += buildQuestion(item, preferredType, distractorPool, rng, i)
         }
         return questions
     }
@@ -532,15 +596,17 @@ object HadithHardExamEngine {
         tier: ExamDifficultyTier,
         correctCount: Int,
         totalAnswered: Int,
-        mistakes: List<HardExamMistake>
+        mistakes: List<HardExamMistake>,
+        passThresholdOverride: Int? = null
     ): HardExamSummary {
         val safeTotal = totalAnswered.coerceAtLeast(1)
         val pct = ((correctCount.toFloat() / safeTotal.toFloat()) * 100f).toInt().coerceIn(0, 100)
-        val passed = pct >= tier.passThresholdPercent
+        val threshold = passThresholdOverride ?: tier.passThresholdPercent
+        val passed = pct >= threshold
         val xp = if (passed) tier.xpBonus + correctCount * 10 else correctCount * 8
         val (verdictAr, verdictEn) = when {
             pct >= 95 -> "إتقان فائق — درجة حافظ الصحيحين الممتاز 🏆" to "Exceptional Mastery — Distinction Hafiz 🏆"
-            pct >= tier.passThresholdPercent -> "مبارك لك النجاح في الاختبار الصعب! حفظك متين وراسخ 🌟" to "Congratulations! You passed the Hard Hafiz Exam 🌟"
+            pct >= threshold -> "مبارك لك النجاح في الاختبار الصعب! حفظك متين وراسخ 🌟" to "Congratulations! You passed the Hard Hafiz Exam 🌟"
             pct >= 55 -> "أداء طيب وقريب من الاجتياز 🌿 أضفنا أخطاءك لمركز المراجعة العاجلة لتتقنها سريعاً" to "Solid effort 🌿 Missed Hadiths were added to your Urgent Review queue!"
             else -> "لا بأس أبداً 🤍 الاختبار الصعب يكشف المواضع التي تحتاج مراجعة؛ راجع الأخطاء وعاود التحدي!" to "Keep going 🤍 Hard exams reveal what to review; strengthen them and retry!"
         }

@@ -3,11 +3,13 @@ package com.example.ui.screens.ecosystem
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +41,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Stop
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,11 +63,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,11 +80,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import com.example.data.remote.SheikhAudioTrack
+import com.example.data.remote.SheikhHadithAudioService
+import com.example.data.remote.SheikhHadithReciter
 import com.example.domain.hadith.HadithMotivationEngine
 import com.example.domain.hadith.HadithRecitationEvaluation
 import com.example.domain.hadith.SahihHadithItem
@@ -86,7 +101,10 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.SemanticError
 import com.example.ui.theme.SemanticSuccess
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class TrainerMode {
@@ -125,19 +143,134 @@ fun HadithMemorizationTrainerDialog(
     val filledAnswers = remember(hadith.id) { mutableStateListOf<String>() }
     var clozeFeedback by remember(hadith.id) { mutableStateOf<String?>(null) }
 
-    // Arabic TextToSpeech for gentle audio reading & repetition
-    var ttsReady by remember { mutableStateOf(false) }
-    var isSpeaking by remember { mutableStateOf(false) }
-    val tts = remember(context) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale("ar")
-                engine?.setSpeechRate(0.88f)
-                ttsReady = true
+    // Real Human Sheikh Audio Playback (Zero AI / Zero robotic TTS)
+    val coroutineScope = rememberCoroutineScope()
+    var selectedReciter by remember(hadith.id) {
+        mutableStateOf(SheikhHadithAudioService.recommendedReciterFor(hadith))
+    }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var isAudioLoading by remember { mutableStateOf(false) }
+    var isAudioPlaying by remember { mutableStateOf(false) }
+    var isAudioPaused by remember { mutableStateOf(false) }
+    var remainingLoops by remember { mutableIntStateOf(0) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var activeTrack by remember(hadith.id) { mutableStateOf<SheikhAudioTrack?>(null) }
+    var audioErrorMsg by remember(hadith.id) { mutableStateOf<String?>(null) }
+    var audioPosMs by remember { mutableIntStateOf(0) }
+    var audioDurMs by remember { mutableIntStateOf(0) }
+
+    fun stopSheikhAudio() {
+        runCatching {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        }
+        mediaPlayer = null
+        isAudioPlaying = false
+        isAudioPaused = false
+        isAudioLoading = false
+        remainingLoops = 0
+        audioPosMs = 0
+    }
+
+    fun applySpeed(mp: MediaPlayer, speed: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val params = mp.playbackParams
+                params.speed = speed
+                mp.playbackParams = params
             }
         }
-        engine
+    }
+
+    fun playHumanSheikhAudio(repeatTimes: Int, reciterOverride: SheikhHadithReciter = selectedReciter) {
+        stopSheikhAudio()
+        audioErrorMsg = null
+        isAudioLoading = true
+        remainingLoops = (repeatTimes - 1).coerceAtLeast(0)
+
+        coroutineScope.launch {
+            val trackResult = SheikhHadithAudioService.resolveHumanSheikhTrack(
+                context = context,
+                hadith = hadith,
+                reciter = reciterOverride
+            )
+            val track = trackResult.getOrNull()
+            if (track == null) {
+                isAudioLoading = false
+                audioErrorMsg = L10n.pick(
+                    lang,
+                    "تعذّر تحميل صوت الشيخ — تأكد من الاتصال بالإنترنت أو اختر قارئاً آخر من القائمة",
+                    "Unable to load Sheikh audio — check internet or pick another reciter"
+                )
+                return@launch
+            }
+            activeTrack = track
+
+            val localFile = SheikhHadithAudioService.getOrDownloadLocalAudio(context, track).getOrNull()
+            val dataSource = localFile?.absolutePath ?: track.streamUrl
+
+            runCatching {
+                val mp = MediaPlayer().apply {
+                    setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .build()
+                    )
+                    setDataSource(dataSource)
+                    setOnPreparedListener { prepared ->
+                        isAudioLoading = false
+                        audioDurMs = prepared.duration.coerceAtLeast(1)
+                        applySpeed(prepared, playbackSpeed)
+                        prepared.start()
+                        isAudioPlaying = true
+                        isAudioPaused = false
+                    }
+                    setOnCompletionListener { completed ->
+                        if (remainingLoops > 0) {
+                            remainingLoops -= 1
+                            runCatching {
+                                completed.seekTo(0)
+                                completed.start()
+                            }
+                        } else {
+                            isAudioPlaying = false
+                            isAudioPaused = false
+                            audioPosMs = 0
+                        }
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        isAudioLoading = false
+                        isAudioPlaying = false
+                        audioErrorMsg = L10n.pick(
+                            lang,
+                            "تعذّر تشغيل هذا المقطع الصوتي — جرّب اختيار شيخ آخر أعلاه",
+                            "Playback error — please try another Sheikh reciter above"
+                        )
+                        true
+                    }
+                    prepareAsync()
+                }
+                mediaPlayer = mp
+            }.onFailure {
+                isAudioLoading = false
+                audioErrorMsg = L10n.pick(
+                    lang,
+                    "تعذّر الاتصال بخادم صوت المشايخ — تأكد من الإنترنت",
+                    "Could not connect to human Sheikh audio server — check internet"
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(isAudioPlaying, mediaPlayer) {
+        while (isAudioPlaying && mediaPlayer != null) {
+            runCatching {
+                audioPosMs = mediaPlayer?.currentPosition ?: 0
+                audioDurMs = (mediaPlayer?.duration ?: audioDurMs).coerceAtLeast(1)
+            }
+            delay(350L)
+        }
     }
 
     // Voice Recitation SpeechRecognizer state
@@ -163,8 +296,7 @@ fun HadithMemorizationTrainerDialog(
             return
         }
         stopVoiceListening()
-        runCatching { tts.stop() }
-        isSpeaking = false
+        stopSheikhAudio()
         spokenTranscript = ""
         voiceEvaluation = null
 
@@ -224,25 +356,7 @@ fun HadithMemorizationTrainerDialog(
     DisposableEffect(Unit) {
         onDispose {
             stopVoiceListening()
-            runCatching {
-                tts.stop()
-                tts.shutdown()
-            }
-        }
-    }
-
-    fun speakHadith(repeatTimes: Int) {
-        if (!ttsReady) return
-        runCatching {
-            tts.stop()
-            isSpeaking = true
-            repeat(repeatTimes) { idx ->
-                val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                tts.speak(hadith.arabicText, queueMode, null, "hadith_${hadith.id}_$idx")
-                if (idx < repeatTimes - 1) {
-                    tts.playSilentUtterance(900L, TextToSpeech.QUEUE_ADD, "pause_$idx")
-                }
-            }
+            stopSheikhAudio()
         }
     }
 
@@ -325,38 +439,187 @@ fun HadithMemorizationTrainerDialog(
                 ) {
                     when (mode) {
                         TrainerMode.LISTEN_REPEAT -> {
-                            // Audio + Chunking Controls
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            // Real Human Sheikh Audio Player (No AI / No Robotic TTS)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(GoldPrimary.copy(alpha = 0.08f))
+                                    .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .padding(12.dp)
+                                    .testTag("human_sheikh_audio_card"),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = { speakHadith(1) },
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(L10n.pick(lang, "استماع", "Listen"), maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Rounded.RecordVoiceOver,
+                                        contentDescription = null,
+                                        tint = GoldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "استماع بصوت مشايخ (قراءة بشرية صحيحة · بدون ذكاء اصطناعي)",
+                                            "Verified Human Sheikh Reading (Zero AI Voice)"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = noorColors.goldAccent
+                                    )
                                 }
-                                OutlinedButton(
-                                    onClick = { speakHadith(3) },
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(L10n.pick(lang, "تكرار 3×", "Repeat 3x"), maxLines = 1)
-                                }
-                                if (isSpeaking) {
-                                    IconButton(
-                                        onClick = {
-                                            runCatching { tts.stop() }
-                                            isSpeaking = false
-                                        }
-                                    ) {
-                                        Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = GoldPrimary)
+
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(SheikhHadithReciter.entries, key = { it.id }) { reciter ->
+                                        LiquidGlassChip(
+                                            label = L10n.pick(lang, reciter.nameAr, reciter.nameEn),
+                                            selected = selectedReciter == reciter,
+                                            onClick = {
+                                                selectedReciter = reciter
+                                                if (isAudioPlaying || isAudioPaused) {
+                                                    playHumanSheikhAudio(1, reciter)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("sheikh_reciter_${reciter.id}")
+                                        )
                                     }
+                                }
+
+                                Text(
+                                    text = L10n.pick(lang, selectedReciter.roleAr, selectedReciter.roleEn),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            when {
+                                                isAudioLoading -> Unit
+                                                isAudioPlaying -> {
+                                                    runCatching { mediaPlayer?.pause() }
+                                                    isAudioPlaying = false
+                                                    isAudioPaused = true
+                                                }
+                                                isAudioPaused && mediaPlayer != null -> {
+                                                    runCatching { mediaPlayer?.start() }
+                                                    isAudioPlaying = true
+                                                    isAudioPaused = false
+                                                }
+                                                else -> playHumanSheikhAudio(1)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("play_sheikh_hadith_btn"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        if (isAudioLoading) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = EmeraldDeep)
+                                        } else {
+                                            Icon(
+                                                imageVector = if (isAudioPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = if (isAudioPlaying) {
+                                                    L10n.pick(lang, "إيقاف مؤقت", "Pause")
+                                                } else {
+                                                    L10n.pick(lang, "استماع", "Listen")
+                                                },
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = { playHumanSheikhAudio(3) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("repeat_sheikh_hadith_3x_btn"),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Repeat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(L10n.pick(lang, "تكرار 3×", "Repeat 3x"), fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    if (isAudioPlaying || isAudioPaused) {
+                                        IconButton(
+                                            onClick = { stopSheikhAudio() },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Stop,
+                                                contentDescription = L10n.pick(lang, "إيقاف الصوت", "Stop"),
+                                                tint = SemanticError
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Speed pills (0.85x slow for memorization, 1.0x natural, 1.15x review)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = L10n.pick(lang, "السرعة:", "Speed:"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    listOf(0.85f to "0.85×", 1.0f to "1.0×", 1.15f to "1.15×").forEach { (spd, lbl) ->
+                                        LiquidGlassChip(
+                                            label = lbl,
+                                            selected = playbackSpeed == spd,
+                                            onClick = {
+                                                playbackSpeed = spd
+                                                mediaPlayer?.let { applySpeed(it, spd) }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (isAudioPlaying || isAudioPaused) {
+                                    val ratio = (audioPosMs.toFloat() / audioDurMs.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                                    LinearProgressIndicator(
+                                        progress = { ratio },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(5.dp)),
+                                        color = GoldPrimary
+                                    )
+                                    activeTrack?.let { tr ->
+                                        Text(
+                                            text = "🎧 ${tr.reciter.nameAr} · ${tr.displayTitleAr}" +
+                                                if (remainingLoops > 0) " (${L10n.pick(lang, "متبقي $remainingLoops تكرار", "$remainingLoops repeats left")})" else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                audioErrorMsg?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SemanticError
+                                    )
                                 }
                             }
 
