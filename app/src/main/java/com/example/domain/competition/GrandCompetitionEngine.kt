@@ -93,6 +93,8 @@ data class CompetitionTemplate(
     val passThresholdPercent: Int,
     val secondsPerQuestion: Int,
     val maxHearts: Int,
+    val winnersCount: Int = 3,
+    val rankRewards: List<String> = emptyList(),
     val isOfficialCloud: Boolean = false
 )
 
@@ -140,7 +142,13 @@ object GrandCompetitionEngine {
             questionCount = 12,
             passThresholdPercent = 80,
             secondsPerQuestion = 22,
-            maxHearts = 3
+            maxHearts = 3,
+            winnersCount = 3,
+            rankRewards = listOf(
+                "وسام نخبة نور الذهبي + شهادة تميّز معتمدة في صدارة لوحة الشرف",
+                "وسام النخبة الفضي + شهادة تقدير رفيعة",
+                "وسام النخبة البرونزي + إدراج رسمي في لوحة الشرف"
+            )
         ),
         CompetitionTemplate(
             id = "builtin_quran_mutashabihat",
@@ -1197,5 +1205,71 @@ object GrandCompetitionEngine {
             pointsEarned = pointsEarned.coerceIn(0, 50000),
             mistakes = mistakes
         )
+    }
+
+    /**
+     * Formats winner rank labels cleanly in Arabic (e.g. المركز الأول 🥇, المركز الرابع 🏅).
+     */
+    fun formatRankLabelAr(rank: Int): String = when (rank) {
+        1 -> "المركز الأول 🥇"
+        2 -> "المركز الثاني 🥈"
+        3 -> "المركز الثالث 🥉"
+        4 -> "المركز الرابع 🏅"
+        5 -> "المركز الخامس 🏅"
+        6 -> "المركز السادس 🏅"
+        7 -> "المركز السابع 🏅"
+        8 -> "المركز الثامن 🏅"
+        9 -> "المركز التاسع 🏅"
+        10 -> "المركز العاشر 🏅"
+        else -> "المركز $rank 🏅"
+    }
+
+    /**
+     * Resolves an ordered list of reward descriptions for ranks 1..winnersCount.
+     */
+    fun resolveRankRewards(
+        winnersCount: Int,
+        customRewards: List<String>,
+        fallbackPrize: String
+    ): List<String> {
+        val count = winnersCount.coerceIn(1, 20)
+        return (1..count).map { rank ->
+            val explicit = customRewards.getOrNull(rank - 1)?.trim().orEmpty()
+            if (explicit.isNotBlank()) explicit
+            else if (rank == 1 && fallbackPrize.isNotBlank()) fallbackPrize.trim()
+            else when (rank) {
+                1 -> "جائزة المركز الأول الذهبية + شهادة تميز معتمدة"
+                2 -> "جائزة المركز الثاني الفضية + شهادة تقدير"
+                3 -> "جائزة المركز الثالث البرونزية + إدراج في لوحة الشرف"
+                else -> "جائزة ومكافأة ${formatRankLabelAr(rank)}"
+            }
+        }
+    }
+
+    /**
+     * Validates mandatory contestant registration details (Full Name, Phone Number, Email)
+     * before allowing entry into a Grand Competition. Returns null when valid, or an Arabic error message.
+     */
+    fun validateContestantRegistration(
+        fullName: String,
+        phoneNumber: String,
+        email: String
+    ): String? {
+        val cleanName = fullName.trim()
+        if (cleanName.length < 2) {
+            return "يرجى كتابة الاسم الكامل للمتسابق (حرفان على الأقل)"
+        }
+        val cleanPhone = phoneNumber.trim()
+        val digitCount = cleanPhone.count { it.isDigit() || it in '٠'..'٩' || it in '۰'..'۹' }
+        if (digitCount < 7 || cleanPhone.length > 32) {
+            return "يرجى إدخال رقم هاتف صحيح مع رمز الدولة (٧ أرقام على الأقل)"
+        }
+        val cleanEmail = email.trim()
+        val atIdx = cleanEmail.indexOf('@')
+        val dotAfterAt = if (atIdx > 0) cleanEmail.indexOf('.', startIndex = atIdx + 2) else -1
+        if (cleanEmail.length < 5 || cleanEmail.length > 254 || atIdx <= 0 || dotAfterAt <= atIdx + 1 || dotAfterAt >= cleanEmail.length - 1 || cleanEmail.contains(" ")) {
+            return "يرجى إدخال بريد إلكتروني صحيح للتواصل مع الفائزين"
+        }
+        return null
     }
 }

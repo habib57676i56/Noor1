@@ -158,11 +158,9 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     private val progressiveTracker = ProgressiveRecitationTracker()
     private val videoRepository = app.islamicVideoRepository
 
-    // Grand Competitions Cloud Flows (reactive to Firebase Auth state)
+    // Grand Competitions Cloud Flows (reactive to Firebase Auth + 0ms local cache)
     val officialCompetitions: StateFlow<List<CompetitionDoc>> = FirebaseAuthHelper.observeAuthState()
-        .flatMapLatest { user ->
-            if (user != null) cloudRepo.observeActiveCompetitions() else flowOf(emptyList())
-        }
+        .flatMapLatest { cloudRepo.observeActiveCompetitions() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val competitionLeaderboard: StateFlow<List<CompetitionEntryDoc>> = FirebaseAuthHelper.observeAuthState()
@@ -1703,6 +1701,8 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         template: CompetitionTemplate,
         grade: CompetitionGradeResult,
         contestantName: String,
+        phoneNumber: String,
+        contestantEmail: String,
         city: String
     ) = viewModelScope.launch {
         // 1. Always save locally in Room for offline history
@@ -1721,7 +1721,8 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         val entry = CompetitionEntryDoc(
             userId = user.uid,
             contestantName = contestantName.trim().ifBlank { user.displayName ?: "متسابق نور" },
-            contestantEmail = user.email.orEmpty(),
+            phoneNumber = phoneNumber.trim(),
+            contestantEmail = contestantEmail.trim().ifBlank { user.email.orEmpty() },
             city = city.trim(),
             competitionId = template.id,
             competitionTitleAr = template.titleAr,

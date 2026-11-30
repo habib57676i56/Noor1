@@ -278,6 +278,8 @@
         "passThreshold": { "type": "number" },
         "secondsPerQuestion": { "type": "number" },
         "maxHearts": { "type": "number" },
+        "winnersCount": { "type": "number" },
+        "rankRewards": { "type": "array", "items": { "type": "string" } },
         "active": { "type": "boolean" },
         "createdBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -287,12 +289,13 @@
     },
     "CompetitionEntry": {
       "title": "CompetitionEntry",
-      "description": "Contestant attempt submitted upon finishing a competition with strict Pass/Fail verdict and Super Admin review status.",
+      "description": "Contestant attempt submitted upon finishing a competition with Phone, Email, strict Pass/Fail verdict, and Super Admin rank/reward review.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "contestantName": { "type": "string" },
         "contestantEmail": { "type": "string" },
+        "phoneNumber": { "type": "string" },
         "city": { "type": "string" },
         "competitionId": { "type": "string" },
         "competitionTitleAr": { "type": "string" },
@@ -307,11 +310,13 @@
         "durationSeconds": { "type": "number" },
         "pointsEarned": { "type": "number" },
         "adminAwardStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "WINNER", "DISQUALIFIED"] },
+        "awardRank": { "type": "number" },
+        "awardRewardText": { "type": "string" },
         "adminNote": { "type": "string" },
         "submittedAt": { "type": "string", "format": "date-time" },
         "reviewedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "contestantName", "competitionId", "competitionTitleAr", "category", "difficulty", "scorePercent", "correctCount", "totalQuestions", "passThreshold", "resultStatus", "gradeLabelAr", "durationSeconds", "adminAwardStatus", "submittedAt"]
+      "required": ["userId", "contestantName", "contestantEmail", "phoneNumber", "competitionId", "competitionTitleAr", "category", "difficulty", "scorePercent", "correctCount", "totalQuestions", "passThreshold", "resultStatus", "gradeLabelAr", "durationSeconds", "adminAwardStatus", "submittedAt"]
     }
   },
   "firestore": {

@@ -18,10 +18,14 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,6 +60,94 @@ class NoorCloudRepository(private val appContext: Context) {
     private val lastServerFetchMs = ConcurrentHashMap<String, Long>()
     private val messageTargetTypeCache = ConcurrentHashMap<String, String>()
     private val localConfigUpdates = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
+    private val competitionsPrefs by lazy {
+        appContext.getSharedPreferences("noor_official_competitions_cache", Context.MODE_PRIVATE)
+    }
+    private val localCompetitionsOverride = MutableStateFlow<Map<String, CompetitionDoc>>(emptyMap())
+    private val localDeletedCompetitionIds = MutableStateFlow<Set<String>>(emptySet())
+
+    init {
+        val cached = readCachedCompetitionsFromPrefs()
+        if (cached.isNotEmpty()) {
+            localCompetitionsOverride.value = cached.associateBy { it.id }
+        }
+    }
+
+    private fun readCachedCompetitionsFromPrefs(): List<CompetitionDoc> = runCatching {
+        val raw = competitionsPrefs.getString("items_json", null) ?: return emptyList()
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "").trim()
+                val titleAr = obj.optString("titleAr", "").trim()
+                if (id.isBlank() || titleAr.isBlank()) continue
+                val rewardsArr = obj.optJSONArray("rankRewards")
+                val rewards = buildList {
+                    if (rewardsArr != null) {
+                        for (j in 0 until rewardsArr.length()) {
+                            val r = rewardsArr.optString(j, "").trim()
+                            if (r.isNotBlank()) add(r)
+                        }
+                    }
+                }
+                add(
+                    CompetitionDoc(
+                        id = id,
+                        titleAr = titleAr,
+                        titleEn = obj.optString("titleEn", titleAr),
+                        subtitleAr = obj.optString("subtitleAr", ""),
+                        subtitleEn = obj.optString("subtitleEn", ""),
+                        prizeAr = obj.optString("prizeAr", ""),
+                        prizeEn = obj.optString("prizeEn", ""),
+                        winnersCount = obj.optInt("winnersCount", 3).coerceIn(1, 20),
+                        rankRewards = rewards,
+                        category = obj.optString("category", "MIXED_SCHOLARS"),
+                        difficulty = obj.optString("difficulty", "SCHOLAR"),
+                        questionCount = obj.optInt("questionCount", 12).coerceIn(5, 40),
+                        passThreshold = obj.optInt("passThreshold", 80).coerceIn(50, 100),
+                        secondsPerQuestion = obj.optInt("secondsPerQuestion", 22).coerceIn(10, 120),
+                        maxHearts = obj.optInt("maxHearts", 3).coerceIn(1, 5),
+                        active = obj.optBoolean("active", true),
+                        createdBy = obj.optString("createdBy", "")
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    private fun writeCachedCompetitionsToPrefs(items: Collection<CompetitionDoc>) {
+        runCatching {
+            val arr = JSONArray()
+            items.take(60).forEach { doc ->
+                if (doc.id.isBlank() || doc.titleAr.isBlank()) return@forEach
+                val rewardsArr = JSONArray()
+                doc.rankRewards.take(20).forEach { rewardsArr.put(it) }
+                arr.put(
+                    JSONObject().apply {
+                        put("id", doc.id)
+                        put("titleAr", doc.titleAr)
+                        put("titleEn", doc.titleEn)
+                        put("subtitleAr", doc.subtitleAr)
+                        put("subtitleEn", doc.subtitleEn)
+                        put("prizeAr", doc.prizeAr)
+                        put("prizeEn", doc.prizeEn)
+                        put("winnersCount", doc.winnersCount.coerceIn(1, 20))
+                        put("rankRewards", rewardsArr)
+                        put("category", doc.category)
+                        put("difficulty", doc.difficulty)
+                        put("questionCount", doc.questionCount)
+                        put("passThreshold", doc.passThreshold)
+                        put("secondsPerQuestion", doc.secondsPerQuestion)
+                        put("maxHearts", doc.maxHearts)
+                        put("active", doc.active)
+                        put("createdBy", doc.createdBy)
+                    }
+                )
+            }
+            competitionsPrefs.edit().putString("items_json", arr.toString()).apply()
+        }
+    }
 
     @Volatile
     private var lastProfileSyncAtMs: Long = 0L
@@ -1400,44 +1492,86 @@ class NoorCloudRepository(private val appContext: Context) {
     // Grand Islamic Competitions & Contestant Entries (Pass/Fail + Super Admin)
     // -------------------------------------------------------------------------
 
-    fun observeActiveCompetitions(): Flow<List<CompetitionDoc>> = callbackFlow {
-        if (currentUserOrNull() == null) {
-            trySend(emptyList())
-            close()
-            return@callbackFlow
-        }
-        val reg = db.collection("competitions")
-            .whereEqualTo("active", true)
-            .limit(40)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
-                    return@addSnapshotListener
-                }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
-                    ?.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
+    fun observeActiveCompetitions(): Flow<List<CompetitionDoc>> {
+        val cloudFlow: Flow<List<CompetitionDoc>> = callbackFlow {
+            if (currentUserOrNull() == null) {
+                trySend(emptyList())
+                awaitClose { }
+                return@callbackFlow
             }
-        awaitClose { reg.remove() }
+            // Share the exact unfiltered query path with Admin so Firestore cache & live snapshots match 1:1
+            val reg = db.collection("competitions")
+                .limit(80)
+                .addSnapshotListener { snap, error ->
+                    if (error != null) {
+                        FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
+                        return@addSnapshotListener
+                    }
+                    val allDocs = snap?.documents
+                        ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
+                        .orEmpty()
+                    if (allDocs.isNotEmpty()) {
+                        writeCachedCompetitionsToPrefs(allDocs)
+                    }
+                    trySend(allDocs)
+                }
+            awaitClose { reg.remove() }
+        }
+
+        return combine(
+            cloudFlow,
+            localCompetitionsOverride,
+            localDeletedCompetitionIds
+        ) { cloudList, localMap, deletedIds ->
+            val merged = LinkedHashMap<String, CompetitionDoc>()
+            // 1. Seed with locally published/cached items for 0ms visibility
+            localMap.values.forEach { doc ->
+                if (doc.id.isNotBlank() && doc.id !in deletedIds) {
+                    merged[doc.id] = doc
+                }
+            }
+            // 2. Overlay authoritative Firestore server docs (unless a fresher local write exists for same id)
+            cloudList.forEach { doc ->
+                if (doc.id.isNotBlank() && doc.id !in deletedIds) {
+                    val existingLocal = localMap[doc.id]
+                    merged[doc.id] = if (existingLocal != null && doc.updatedAt == null) existingLocal else doc
+                }
+            }
+            merged.values
+                .filter { it.active && it.titleAr.isNotBlank() }
+                .sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: Long.MAX_VALUE }
+        }
     }
 
-    fun observeAllCompetitionsAdmin(): Flow<List<CompetitionDoc>> = callbackFlow {
-        val reg = db.collection("competitions")
-            .limit(80)
-            .addSnapshotListener { snap, error ->
-                if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
-                    return@addSnapshotListener
+    fun observeAllCompetitionsAdmin(): Flow<List<CompetitionDoc>> {
+        val cloudFlow: Flow<List<CompetitionDoc>> = callbackFlow {
+            val reg = db.collection("competitions")
+                .limit(80)
+                .addSnapshotListener { snap, error ->
+                    if (error != null) {
+                        FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
+                        return@addSnapshotListener
+                    }
+                    val list = snap?.documents
+                        ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
+                        .orEmpty()
+                    if (list.isNotEmpty()) {
+                        writeCachedCompetitionsToPrefs(list)
+                    }
+                    trySend(list)
                 }
-                val list = snap?.documents
-                    ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
-                    ?.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
-                    .orEmpty()
-                trySend(list)
+            awaitClose { reg.remove() }
+        }
+        return combine(cloudFlow, localCompetitionsOverride, localDeletedCompetitionIds) { cloudList, localMap, deletedIds ->
+            val merged = LinkedHashMap<String, CompetitionDoc>()
+            localMap.values.forEach { doc ->
+                if (doc.id.isNotBlank() && doc.id !in deletedIds) merged[doc.id] = doc
             }
-        awaitClose { reg.remove() }
+            cloudList.forEach { doc ->
+                if (doc.id.isNotBlank() && doc.id !in deletedIds) merged[doc.id] = doc
+            }
+            merged.values.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: Long.MAX_VALUE }
+        }
     }
 
     suspend fun saveCompetitionAdmin(doc: CompetitionDoc): Result<String> {
@@ -1451,27 +1585,67 @@ class NoorCloudRepository(private val appContext: Context) {
         if (cleanTitleAr.length < 2) {
             return Result.failure(IllegalArgumentException("عنوان المسابقة مطلوب (حرفان على الأقل)"))
         }
+        val cleanWinnersCount = doc.winnersCount.coerceIn(1, 20)
+        val cleanRankRewards = doc.rankRewards
+            .take(cleanWinnersCount)
+            .map { it.trim().take(180) }
+            .filter { it.isNotBlank() }
+        val primaryPrizeAr = doc.prizeAr.trim().ifBlank {
+            cleanRankRewards.firstOrNull().orEmpty()
+        }.take(200)
+        val cleanDoc = doc.copy(
+            id = docId,
+            titleAr = cleanTitleAr,
+            titleEn = doc.titleEn.trim().ifBlank { cleanTitleAr }.take(180),
+            subtitleAr = doc.subtitleAr.trim().take(350),
+            subtitleEn = doc.subtitleEn.trim().take(350),
+            prizeAr = primaryPrizeAr,
+            prizeEn = doc.prizeEn.trim().ifBlank { primaryPrizeAr }.take(200),
+            winnersCount = cleanWinnersCount,
+            rankRewards = cleanRankRewards,
+            category = cleanCategory,
+            difficulty = cleanDifficulty,
+            questionCount = doc.questionCount.coerceIn(5, 40),
+            passThreshold = doc.passThreshold.coerceIn(50, 100),
+            secondsPerQuestion = doc.secondsPerQuestion.coerceIn(10, 120),
+            maxHearts = doc.maxHearts.coerceIn(1, 5),
+            createdBy = doc.createdBy.ifBlank { uid }
+        )
+
+        // Immediately broadcast locally so HomeScreen & QuizScreen show the published competition at 0ms
+        localDeletedCompetitionIds.value = localDeletedCompetitionIds.value - docId
+        val updatedLocal = localCompetitionsOverride.value.toMutableMap().apply { put(docId, cleanDoc) }
+        localCompetitionsOverride.value = updatedLocal
+        writeCachedCompetitionsToPrefs(updatedLocal.values)
+
         return try {
             val payload = mapOf(
-                "titleAr" to cleanTitleAr,
-                "titleEn" to doc.titleEn.trim().ifBlank { cleanTitleAr }.take(180),
-                "subtitleAr" to doc.subtitleAr.trim().take(350),
-                "subtitleEn" to doc.subtitleEn.trim().take(350),
-                "prizeAr" to doc.prizeAr.trim().take(200),
-                "prizeEn" to doc.prizeEn.trim().take(200),
-                "category" to cleanCategory,
-                "difficulty" to cleanDifficulty,
-                "questionCount" to doc.questionCount.coerceIn(5, 40),
-                "passThreshold" to doc.passThreshold.coerceIn(50, 100),
-                "secondsPerQuestion" to doc.secondsPerQuestion.coerceIn(10, 120),
-                "maxHearts" to doc.maxHearts.coerceIn(1, 5),
-                "active" to doc.active,
-                "createdBy" to (doc.createdBy.ifBlank { uid }),
+                "titleAr" to cleanDoc.titleAr,
+                "titleEn" to cleanDoc.titleEn,
+                "subtitleAr" to cleanDoc.subtitleAr,
+                "subtitleEn" to cleanDoc.subtitleEn,
+                "prizeAr" to cleanDoc.prizeAr,
+                "prizeEn" to cleanDoc.prizeEn,
+                "winnersCount" to cleanDoc.winnersCount,
+                "rankRewards" to cleanDoc.rankRewards,
+                "category" to cleanDoc.category,
+                "difficulty" to cleanDoc.difficulty,
+                "questionCount" to cleanDoc.questionCount,
+                "passThreshold" to cleanDoc.passThreshold,
+                "secondsPerQuestion" to cleanDoc.secondsPerQuestion,
+                "maxHearts" to cleanDoc.maxHearts,
+                "active" to cleanDoc.active,
+                "createdBy" to cleanDoc.createdBy,
                 "createdAt" to (doc.createdAt ?: FieldValue.serverTimestamp()),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("competitions").document(docId).set(payload).await()
-            recordAuditLog("COMPETITION_UPSERT", "COMPETITIONS", "INFO", "Saved competition $docId ($cleanTitleAr, pass=${doc.passThreshold}%)")
+            recordAuditLog(
+                "COMPETITION_UPSERT",
+                "COMPETITIONS",
+                "INFO",
+                "Saved competition $docId ($cleanTitleAr, pass=${cleanDoc.passThreshold}%, winners=${cleanDoc.winnersCount})"
+            )
             Result.success(docId)
         } catch (e: Exception) {
             FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, "competitions/$docId")
@@ -1479,13 +1653,19 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
-    suspend fun deleteCompetitionAdmin(competitionId: String): Result<Unit> = try {
-        db.collection("competitions").document(competitionId).delete().await()
-        recordAuditLog("COMPETITION_DELETE", "COMPETITIONS", "WARNING", "Deleted competition $competitionId")
-        Result.success(Unit)
-    } catch (e: Exception) {
-        FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "competitions/$competitionId")
-        Result.failure(e)
+    suspend fun deleteCompetitionAdmin(competitionId: String): Result<Unit> {
+        localDeletedCompetitionIds.value = localDeletedCompetitionIds.value + competitionId
+        val updatedLocal = localCompetitionsOverride.value.toMutableMap().apply { remove(competitionId) }
+        localCompetitionsOverride.value = updatedLocal
+        writeCachedCompetitionsToPrefs(updatedLocal.values)
+        return try {
+            db.collection("competitions").document(competitionId).delete().await()
+            recordAuditLog("COMPETITION_DELETE", "COMPETITIONS", "WARNING", "Deleted competition $competitionId")
+            Result.success(Unit)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "competitions/$competitionId")
+            Result.failure(e)
+        }
     }
 
     suspend fun submitCompetitionEntry(entry: CompetitionEntryDoc): Result<String> {
@@ -1500,11 +1680,20 @@ class NoorCloudRepository(private val appContext: Context) {
         val safeScore = entry.scorePercent.coerceIn(0, 100)
         val safeStatus = if (entry.resultStatus.equals("PASSED", ignoreCase = true)) "PASSED" else "FAILED"
         val safeName = entry.contestantName.trim().ifBlank { user.displayName ?: "متسابق نور" }.take(100)
+        val safePhone = entry.phoneNumber.trim().take(32)
+        val safeEmail = entry.contestantEmail.trim().ifBlank { user.email ?: "" }.take(254)
+        if (safePhone.length < 6) {
+            return Result.failure(IllegalArgumentException("رقم الهاتف مطلوب لتسجيل المشاركة في المسابقة"))
+        }
+        if (safeEmail.length < 5 || !safeEmail.contains("@")) {
+            return Result.failure(IllegalArgumentException("البريد الإلكتروني مطلوب لتسجيل المشاركة في المسابقة"))
+        }
         return try {
             val payload = mapOf(
                 "userId" to user.uid,
                 "contestantName" to safeName,
-                "contestantEmail" to (user.email ?: entry.contestantEmail).trim().take(254),
+                "phoneNumber" to safePhone,
+                "contestantEmail" to safeEmail,
                 "city" to entry.city.trim().take(100),
                 "competitionId" to entry.competitionId.trim().ifBlank { "builtin_scholars_grand" }.take(128),
                 "competitionTitleAr" to entry.competitionTitleAr.trim().ifBlank { "مسابقة نور الكبرى" }.take(180),
@@ -1519,6 +1708,8 @@ class NoorCloudRepository(private val appContext: Context) {
                 "durationSeconds" to entry.durationSeconds.coerceIn(0, 7200),
                 "pointsEarned" to entry.pointsEarned.coerceIn(0, 50000),
                 "adminAwardStatus" to "PENDING",
+                "awardRank" to 0,
+                "awardRewardText" to "",
                 "adminNote" to "",
                 "submittedAt" to FieldValue.serverTimestamp()
             )
@@ -1548,6 +1739,7 @@ class NoorCloudRepository(private val appContext: Context) {
                     ?.filter { it.resultStatus == "PASSED" && it.adminAwardStatus != "DISQUALIFIED" }
                     ?.sortedWith(
                         compareByDescending<CompetitionEntryDoc> { it.adminAwardStatus == "WINNER" }
+                            .thenBy { if (it.awardRank > 0) it.awardRank else 999 }
                             .thenByDescending { it.pointsEarned }
                             .thenByDescending { it.scorePercent }
                             .thenBy { it.durationSeconds }
@@ -1601,14 +1793,20 @@ class NoorCloudRepository(private val appContext: Context) {
     suspend fun reviewCompetitionEntryAdmin(
         entryId: String,
         awardStatus: String,
-        adminNote: String
+        adminNote: String,
+        awardRank: Int = 0,
+        awardRewardText: String = ""
     ): Result<Unit> {
         val allowedStatuses = setOf("PENDING", "APPROVED", "WINNER", "DISQUALIFIED")
         val cleanStatus = awardStatus.uppercase(Locale.US).let { if (it in allowedStatuses) it else "PENDING" }
+        val cleanRank = if (cleanStatus == "WINNER") awardRank.coerceIn(1, 20) else 0
+        val cleanReward = if (cleanStatus == "WINNER") awardRewardText.trim().take(300) else ""
         return try {
             db.collection("competition_entries").document(entryId).update(
                 mapOf(
                     "adminAwardStatus" to cleanStatus,
+                    "awardRank" to cleanRank,
+                    "awardRewardText" to cleanReward,
                     "adminNote" to adminNote.trim().take(500),
                     "reviewedAt" to FieldValue.serverTimestamp()
                 )
@@ -1617,7 +1815,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "COMPETITION_ENTRY_REVIEW",
                 "COMPETITIONS",
                 if (cleanStatus == "WINNER") "INFO" else "WARNING",
-                "Reviewed entry $entryId -> $cleanStatus"
+                "Reviewed entry $entryId -> $cleanStatus (rank=$cleanRank)"
             )
             Result.success(Unit)
         } catch (e: Exception) {

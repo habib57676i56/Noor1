@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.18"
-    const val APP_VERSION_TAG = "v4.2.18"
+    const val APP_VERSION_NAME = "4.2.19"
+    const val APP_VERSION_TAG = "v4.2.19"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -492,6 +492,8 @@ data class CompetitionDoc(
     val subtitleEn: String = "",
     val prizeAr: String = "",
     val prizeEn: String = "",
+    val winnersCount: Int = 3,
+    val rankRewards: List<String> = emptyList(),
     val category: String = "MIXED_SCHOLARS",
     val difficulty: String = "SCHOLAR",
     val questionCount: Int = 12,
@@ -510,6 +512,7 @@ data class CompetitionEntryDoc(
     @DocumentId val id: String = "",
     val userId: String = "",
     val contestantName: String = "",
+    val phoneNumber: String = "",
     val contestantEmail: String = "",
     val city: String = "",
     val competitionId: String = "",
@@ -525,6 +528,8 @@ data class CompetitionEntryDoc(
     val durationSeconds: Int = 0,
     val pointsEarned: Int = 0,
     val adminAwardStatus: String = "PENDING", // PENDING | APPROVED | WINNER | DISQUALIFIED
+    val awardRank: Int = 0, // 0 = unranked, 1..20 = crowned winner rank
+    val awardRewardText: String = "",
     val adminNote: String = "",
     @ServerTimestamp val submittedAt: Timestamp? = null,
     @ServerTimestamp val reviewedAt: Timestamp? = null

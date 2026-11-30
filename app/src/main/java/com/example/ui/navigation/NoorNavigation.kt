@@ -531,7 +531,8 @@ fun NoorAppShell(
                                     onOpenPropheticSundial = { navController.navigate(NoorRoutes.PROPHETIC_SUNDIAL) },
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
-                                    onOpenLunarObservatory = { navController.navigate(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) }
+                                    onOpenLunarObservatory = { navController.navigate(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) },
+                                    onOpenQuiz = { navController.navigate(NoorRoutes.QUIZ) }
                                 )
                             }
                             composable(NoorRoutes.PRAYERS) {

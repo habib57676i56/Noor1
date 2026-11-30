@@ -432,7 +432,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
         'titleAr', 'titleEn', 'subtitleAr', 'subtitleEn', 'prizeAr', 'prizeEn',
         'category', 'difficulty', 'questionCount', 'passThreshold',
-        'secondsPerQuestion', 'maxHearts', 'active', 'createdBy', 'createdAt', 'updatedAt'
+        'secondsPerQuestion', 'maxHearts', 'winnersCount', 'rankRewards',
+        'active', 'createdBy', 'createdAt', 'updatedAt'
       ])
       && data.titleAr is string && data.titleAr.size() >= 2 && data.titleAr.size() <= 180
       && (!('titleEn' in data) || (data.titleEn is string && data.titleEn.size() <= 180))
@@ -446,6 +447,8 @@ service cloud.firestore {
       && data.passThreshold is number && data.passThreshold >= 50 && data.passThreshold <= 100
       && data.secondsPerQuestion is number && data.secondsPerQuestion >= 10 && data.secondsPerQuestion <= 120
       && data.maxHearts is number && data.maxHearts >= 1 && data.maxHearts <= 5
+      && (!('winnersCount' in data) || (data.winnersCount is number && data.winnersCount >= 1 && data.winnersCount <= 20))
+      && (!('rankRewards' in data) || (data.rankRewards is list && data.rankRewards.size() <= 20))
       && data.active is bool
       && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
       && (!('createdAt' in data) || (data.createdAt is timestamp && data.createdAt <= request.time))
@@ -454,15 +457,16 @@ service cloud.firestore {
 
     function isValidCompetitionEntryCreate(data) {
       return data.keys().hasOnly([
-        'userId', 'contestantName', 'contestantEmail', 'city',
+        'userId', 'contestantName', 'contestantEmail', 'phoneNumber', 'city',
         'competitionId', 'competitionTitleAr', 'category', 'difficulty',
         'scorePercent', 'correctCount', 'totalQuestions', 'passThreshold',
         'resultStatus', 'gradeLabelAr', 'durationSeconds', 'pointsEarned',
-        'adminAwardStatus', 'adminNote', 'submittedAt', 'reviewedAt'
+        'adminAwardStatus', 'awardRank', 'awardRewardText', 'adminNote', 'submittedAt', 'reviewedAt'
       ])
       && data.userId == request.auth.uid
       && data.contestantName is string && data.contestantName.size() >= 1 && data.contestantName.size() <= 100
-      && (!('contestantEmail' in data) || (data.contestantEmail is string && data.contestantEmail.size() <= 254))
+      && data.contestantEmail is string && data.contestantEmail.size() >= 5 && data.contestantEmail.size() <= 254
+      && data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 32
       && (!('city' in data) || (data.city is string && data.city.size() <= 100))
       && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 128
       && data.competitionTitleAr is string && data.competitionTitleAr.size() >= 1 && data.competitionTitleAr.size() <= 180
@@ -478,19 +482,23 @@ service cloud.firestore {
       && data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 7200
       && (!('pointsEarned' in data) || (data.pointsEarned is number && data.pointsEarned >= 0 && data.pointsEarned <= 50000))
       && data.adminAwardStatus == 'PENDING'
+      && (!('awardRank' in data) || data.awardRank == 0)
+      && (!('awardRewardText' in data) || data.awardRewardText == '')
       && (!('adminNote' in data) || data.adminNote == '')
       && data.submittedAt is timestamp && data.submittedAt <= request.time
       && !('reviewedAt' in data);
     }
 
     function isValidCompetitionEntryAdminUpdate(newData, oldData) {
-      return newData.diff(oldData).affectedKeys().hasOnly(['adminAwardStatus', 'adminNote', 'reviewedAt'])
+      return newData.diff(oldData).affectedKeys().hasOnly(['adminAwardStatus', 'awardRank', 'awardRewardText', 'adminNote', 'reviewedAt'])
         && newData.userId == oldData.userId
         && newData.competitionId == oldData.competitionId
         && newData.scorePercent == oldData.scorePercent
         && newData.resultStatus == oldData.resultStatus
         && newData.submittedAt == oldData.submittedAt
         && newData.adminAwardStatus in ['PENDING', 'APPROVED', 'WINNER', 'DISQUALIFIED']
+        && (!('awardRank' in newData) || (newData.awardRank is number && newData.awardRank >= 0 && newData.awardRank <= 20))
+        && (!('awardRewardText' in newData) || (newData.awardRewardText is string && newData.awardRewardText.size() <= 300))
         && (!('adminNote' in newData) || (newData.adminNote is string && newData.adminNote.size() <= 500))
         && newData.reviewedAt is timestamp && newData.reviewedAt <= request.time;
     }

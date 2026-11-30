@@ -64,6 +64,7 @@ import com.example.data.cloud.CompetitionEntryDoc
 import com.example.domain.competition.AdminAwardStatus
 import com.example.domain.competition.CompetitionCategory
 import com.example.domain.competition.CompetitionDifficulty
+import com.example.domain.competition.GrandCompetitionEngine
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
@@ -112,6 +113,7 @@ fun AdminCompetitionsTab(
             }
             val searchOk = q.isEmpty() ||
                 e.contestantName.lowercase(Locale.ROOT).contains(q) ||
+                e.phoneNumber.lowercase(Locale.ROOT).contains(q) ||
                 e.contestantEmail.lowercase(Locale.ROOT).contains(q) ||
                 e.city.lowercase(Locale.ROOT).contains(q) ||
                 e.competitionTitleAr.lowercase(Locale.ROOT).contains(q)
@@ -223,7 +225,7 @@ fun AdminCompetitionsTab(
                         },
                         placeholder = {
                             Text(
-                                L10n.pick(lang, "ابحث باسم المتسابق، البريد، المدينة، أو المسابقة...", "Search by name, email, city, or contest..."),
+                                L10n.pick(lang, "ابحث بالاسم، رقم الهاتف، الإيميل، المدينة، أو المسابقة...", "Search by name, phone, email, city, or contest..."),
                                 color = AdminPalette.TextMuted,
                                 fontSize = 13.sp
                             )
@@ -271,10 +273,10 @@ fun AdminCompetitionsTab(
                     AdminApplicantCard(
                         entry = entry,
                         onCrownWinner = {
-                            adminViewModel.reviewCompetitionEntry(
-                                entryId = entry.id,
-                                awardStatus = "WINNER",
-                                adminNote = entry.adminNote.ifBlank { "مبارك التتويج والفوز في مسابقات نور الكبرى 👑" }
+                            // Open Review/Crown dialog pre-set to WINNER so Super Admin picks exact rank & reward
+                            reviewingEntry = entry.copy(
+                                adminAwardStatus = "WINNER",
+                                awardRank = if (entry.awardRank > 0) entry.awardRank else 1
                             )
                         },
                         onApprove = {
@@ -345,41 +347,120 @@ fun AdminCompetitionsTab(
         }
     }
 
-    // Review / Note / Disqualify Dialog
+    // Review / Crown Winner Rank / Reward / Disqualify Dialog
     reviewingEntry?.let { target ->
-        var statusChoice by remember(target.id) { mutableStateOf(target.adminAwardStatus) }
+        val matchedComp = remember(target.competitionId, competitions) {
+            competitions.firstOrNull { it.id == target.competitionId }
+        }
+        val maxRanks = (matchedComp?.winnersCount ?: 3).coerceIn(1, 20)
+        val compRewards = remember(matchedComp) {
+            GrandCompetitionEngine.resolveRankRewards(
+                winnersCount = maxRanks,
+                customRewards = matchedComp?.rankRewards.orEmpty(),
+                fallbackPrize = matchedComp?.prizeAr.orEmpty()
+            )
+        }
+        var statusChoice by remember(target.id, target.adminAwardStatus) { mutableStateOf(target.adminAwardStatus) }
+        var selectedRank by remember(target.id, target.awardRank) {
+            mutableIntStateOf((if (target.awardRank > 0) target.awardRank else 1).coerceIn(1, maxRanks))
+        }
+        var rewardText by remember(target.id, target.awardRewardText) {
+            mutableStateOf(
+                target.awardRewardText.ifBlank {
+                    compRewards.getOrNull(selectedRank - 1).orEmpty()
+                }
+            )
+        }
         var noteText by remember(target.id) { mutableStateOf(target.adminNote) }
         AlertDialog(
             onDismissRequest = { reviewingEntry = null },
-            title = { Text(L10n.pick(lang, "مراجعة واعتماد المتسابق", "Review Contestant Entry")) },
+            title = { Text(L10n.pick(lang, "مراجعة وتتويج المتسابق 👑", "Review & Crown Contestant 👑")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         "${target.contestantName} · ${target.scorePercent}% (${target.correctCount}/${target.totalQuestions})",
                         fontWeight = FontWeight.Bold,
                         color = AdminPalette.GoldLuxe
                     )
+                    if (target.phoneNumber.isNotBlank() || target.contestantEmail.isNotBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.05f))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            if (target.phoneNumber.isNotBlank()) {
+                                Text("📞 ${target.phoneNumber}", style = MaterialTheme.typography.labelMedium, color = AdminPalette.AccentCyan)
+                            }
+                            if (target.contestantEmail.isNotBlank()) {
+                                Text("✉️ ${target.contestantEmail}", style = MaterialTheme.typography.labelMedium, color = AdminPalette.TextSecondary)
+                            }
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(AdminAwardStatus.entries) { st ->
                             AdminFilterPill(
                                 label = L10n.pick(lang, st.labelAr, st.labelEn),
                                 selected = statusChoice == st.key,
-                                onClick = { statusChoice = st.key }
+                                onClick = {
+                                    statusChoice = st.key
+                                    if (st == AdminAwardStatus.WINNER && rewardText.isBlank()) {
+                                        rewardText = compRewards.getOrNull(selectedRank - 1).orEmpty()
+                                    }
+                                }
                             )
                         }
+                    }
+                    if (statusChoice == AdminAwardStatus.WINNER.key) {
+                        Text(
+                            text = L10n.pick(lang, "اختر رتبة الفائز (من ١ إلى $maxRanks):", "Select Winner Rank (1..$maxRanks):"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = AdminPalette.GoldLuxe
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items((1..maxRanks).toList()) { rank ->
+                                AdminFilterPill(
+                                    label = GrandCompetitionEngine.formatRankLabelAr(rank),
+                                    selected = selectedRank == rank,
+                                    onClick = {
+                                        selectedRank = rank
+                                        rewardText = compRewards.getOrNull(rank - 1).orEmpty()
+                                    }
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = rewardText,
+                            onValueChange = { rewardText = it.take(300) },
+                            label = { Text(L10n.pick(lang, "مكافأة / جائزة هذا المركز 🎁", "Reward for this rank 🎁")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            maxLines = 2
+                        )
                     }
                     OutlinedTextField(
                         value = noteText,
                         onValueChange = { noteText = it },
-                        label = { Text(L10n.pick(lang, "ملاحظة المشرف أو الجائزة (تظهر للمتسابق)", "Admin Note / Prize (visible to contestant)")) },
+                        label = { Text(L10n.pick(lang, "ملاحظة المشرف (تظهر للمتسابق)", "Admin Note (visible to contestant)")) },
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 4
+                        maxLines = 3
                     )
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    adminViewModel.reviewCompetitionEntry(target.id, statusChoice, noteText)
+                    adminViewModel.reviewCompetitionEntry(
+                        entryId = target.id,
+                        awardStatus = statusChoice,
+                        adminNote = noteText,
+                        awardRank = if (statusChoice == AdminAwardStatus.WINNER.key) selectedRank else 0,
+                        awardRewardText = if (statusChoice == AdminAwardStatus.WINNER.key) rewardText else ""
+                    )
                     reviewingEntry = null
                 }) {
                     Text(L10n.pick(lang, "حفظ الاعتماد", "Save Review"))
@@ -449,7 +530,7 @@ private fun AdminApplicantCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = listOf(entry.city, entry.contestantEmail).filter { it.isNotBlank() }.joinToString(" · "),
+                    text = entry.city.ifBlank { L10n.pick(lang, "متسابق مسجّل", "Registered Contestant") },
                     style = MaterialTheme.typography.labelSmall,
                     color = AdminPalette.TextSecondary,
                     maxLines = 1,
@@ -461,6 +542,36 @@ private fun AdminApplicantCard(
                 label = if (passed) L10n.pick(lang, "ناجح ✅", "PASSED ✅") else L10n.pick(lang, "راسب ❌", "FAILED ❌"),
                 color = if (passed) AdminPalette.AccentEmerald else AdminPalette.AccentRose
             )
+        }
+
+        // Contestant Contact Strip (Phone + Email) for Winner Communication
+        if (entry.phoneNumber.isNotBlank() || entry.contestantEmail.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AdminPalette.AccentCyan.copy(alpha = 0.08f))
+                    .border(1.dp, AdminPalette.AccentCyan.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (entry.phoneNumber.isNotBlank()) {
+                    Text(
+                        text = "📞 " + L10n.pick(lang, "الهاتف: ${entry.phoneNumber}", "Phone: ${entry.phoneNumber}"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AdminPalette.AccentCyan
+                    )
+                }
+                if (entry.contestantEmail.isNotBlank()) {
+                    Text(
+                        text = "✉️ " + L10n.pick(lang, "الإيميل: ${entry.contestantEmail}", "Email: ${entry.contestantEmail}"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AdminPalette.TextPrimary
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -508,7 +619,11 @@ private fun AdminApplicantCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AdminStatusBadge(
-                label = L10n.pick(lang, awardStatus.labelAr, awardStatus.labelEn),
+                label = if (awardStatus == AdminAwardStatus.WINNER && entry.awardRank > 0) {
+                    "👑 ${GrandCompetitionEngine.formatRankLabelAr(entry.awardRank)}"
+                } else {
+                    L10n.pick(lang, awardStatus.labelAr, awardStatus.labelEn)
+                },
                 color = when (awardStatus) {
                     AdminAwardStatus.WINNER -> AdminPalette.GoldLuxe
                     AdminAwardStatus.APPROVED -> AdminPalette.AccentEmerald
@@ -519,6 +634,16 @@ private fun AdminApplicantCard(
             if (submittedTime.isNotBlank()) {
                 Text(submittedTime, style = MaterialTheme.typography.labelSmall, color = AdminPalette.TextMuted)
             }
+        }
+
+        if (awardStatus == AdminAwardStatus.WINNER && entry.awardRewardText.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "🎁 " + L10n.pick(lang, "المكافأة المعتمدة: ${entry.awardRewardText}", "Awarded Reward: ${entry.awardRewardText}"),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
+                color = AdminPalette.GoldLuxe
+            )
         }
 
         if (entry.adminNote.isNotBlank()) {
@@ -613,10 +738,41 @@ private fun AdminCompetitionManageCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "${cat.titleAr} · ${diff.titleAr} · ${comp.questionCount} سؤال · شرط النجاح ${comp.passThreshold}٪ · ${comp.secondsPerQuestion}ث/سؤال",
+            text = "${cat.titleAr} · ${diff.titleAr} · ${comp.questionCount} سؤال · شرط النجاح ${comp.passThreshold}٪ · 🏅 ${comp.winnersCount} رتب فائزين",
             style = MaterialTheme.typography.labelSmall,
             color = AdminPalette.TextSecondary
         )
+        val previewRewards = remember(comp.id, comp.winnersCount, comp.rankRewards, comp.prizeAr) {
+            GrandCompetitionEngine.resolveRankRewards(comp.winnersCount, comp.rankRewards, comp.prizeAr)
+        }
+        if (previewRewards.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                previewRewards.take(4).forEachIndexed { idx, r ->
+                    Text(
+                        text = "${GrandCompetitionEngine.formatRankLabelAr(idx + 1)}: $r",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AdminPalette.GoldLuxe,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (previewRewards.size > 4) {
+                    Text(
+                        text = "+ ${previewRewards.size - 4} رتب إضافية",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AdminPalette.TextMuted
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -646,9 +802,18 @@ private fun OfficialCompetitionEditorDialog(
     onSave: (CompetitionDoc) -> Unit
 ) {
     val lang = LocalAppLanguage.current
-    var titleAr by remember { mutableStateOf(existing?.titleAr ?: "مسابقة نور الرمضانية الكبرى") }
-    var subtitleAr by remember { mutableStateOf(existing?.subtitleAr ?: "اختبار علمي قوي جداً مع نظام نجاح ورسوب صارم") }
-    var prizeAr by remember { mutableStateOf(existing?.prizeAr ?: "وسام التميز + شهادة معتمدة في لوحة الشرف") }
+    var titleAr by remember { mutableStateOf(existing?.titleAr ?: "مسابقة نور الكبرى") }
+    var subtitleAr by remember { mutableStateOf(existing?.subtitleAr ?: "اختبار علمي قوي جداً مع نظام نجاح ورسوب صارم ومكافآت للفائزين") }
+    var prizeAr by remember { mutableStateOf(existing?.prizeAr ?: "وسام التميز + جوائز نقدية وشهادات معتمدة") }
+    var winnersCount by remember { mutableIntStateOf((existing?.winnersCount ?: 3).coerceIn(1, 20)) }
+    var rankRewardsList by remember {
+        val initial = GrandCompetitionEngine.resolveRankRewards(
+            winnersCount = (existing?.winnersCount ?: 3).coerceIn(1, 20),
+            customRewards = existing?.rankRewards.orEmpty(),
+            fallbackPrize = existing?.prizeAr.orEmpty()
+        )
+        mutableStateOf(initial)
+    }
     var category by remember { mutableStateOf(existing?.category ?: CompetitionCategory.MIXED_SCHOLARS.key) }
     var difficulty by remember { mutableStateOf(existing?.difficulty ?: CompetitionDifficulty.SCHOLAR.key) }
     var questionCount by remember { mutableStateOf((existing?.questionCount ?: 12).toString()) }
@@ -656,6 +821,19 @@ private fun OfficialCompetitionEditorDialog(
     var secondsPerQ by remember { mutableStateOf((existing?.secondsPerQuestion ?: 20).toString()) }
     var maxHearts by remember { mutableStateOf((existing?.maxHearts ?: 3).toString()) }
     var active by remember { mutableStateOf(existing?.active ?: true) }
+
+    fun updateWinnersCount(nextCount: Int) {
+        val clamped = nextCount.coerceIn(1, 20)
+        winnersCount = clamped
+        rankRewardsList = (0 until clamped).map { idx ->
+            rankRewardsList.getOrNull(idx) ?: when (idx) {
+                0 -> "جائزة المركز الأول الذهبية"
+                1 -> "جائزة المركز الثاني الفضية"
+                2 -> "جائزة المركز الثالث البرونزية"
+                else -> "مكافأة ${GrandCompetitionEngine.formatRankLabelAr(idx + 1)}"
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -687,10 +865,78 @@ private fun OfficialCompetitionEditorDialog(
                 OutlinedTextField(
                     value = prizeAr,
                     onValueChange = { prizeAr = it },
-                    label = { Text(L10n.pick(lang, "الجائزة / الوسام", "Prize / Award")) },
+                    label = { Text(L10n.pick(lang, "ملخص الجوائز العام", "Overall Prize Summary")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                // Configurable Winner Ranks Count & Per-Rank Custom Rewards
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(AdminPalette.GoldLuxe.copy(alpha = 0.09f))
+                        .border(1.dp, AdminPalette.GoldLuxe.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "🏅 عدد رتب الفائزين:", "🏅 Winner Ranks Count:"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AdminPalette.GoldLuxe
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { updateWinnersCount(winnersCount - 1) },
+                                enabled = winnersCount > 1,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) { Text("-", fontWeight = FontWeight.Black) }
+                            Text(
+                                text = "$winnersCount",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
+                                color = AdminPalette.GoldLuxe
+                            )
+                            OutlinedButton(
+                                onClick = { updateWinnersCount(winnersCount + 1) },
+                                enabled = winnersCount < 20,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) { Text("+", fontWeight = FontWeight.Black) }
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(listOf(1, 3, 5, 10)) { preset ->
+                            AdminFilterPill(
+                                label = L10n.pick(lang, "$preset فائزين", "$preset Ranks"),
+                                selected = winnersCount == preset,
+                                onClick = { updateWinnersCount(preset) }
+                            )
+                        }
+                    }
+                    rankRewardsList.forEachIndexed { idx, rewardValue ->
+                        OutlinedTextField(
+                            value = rewardValue,
+                            onValueChange = { updated ->
+                                rankRewardsList = rankRewardsList.toMutableList().apply {
+                                    this[idx] = updated.take(180)
+                                }
+                            },
+                            label = { Text(GrandCompetitionEngine.formatRankLabelAr(idx + 1)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
                 Text(L10n.pick(lang, "المجال العلمي:", "Category:"), style = MaterialTheme.typography.labelMedium)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(CompetitionCategory.entries) { c ->
@@ -756,13 +1002,19 @@ private fun OfficialCompetitionEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val cleanRewards = rankRewardsList
+                        .take(winnersCount)
+                        .map { it.trim().take(180) }
+                        .filter { it.isNotBlank() }
                     val doc = (existing ?: CompetitionDoc()).copy(
                         titleAr = titleAr.trim().ifBlank { "مسابقة نور الرسمية" },
                         titleEn = titleAr.trim().ifBlank { "NOOR Official Contest" },
                         subtitleAr = subtitleAr.trim(),
                         subtitleEn = subtitleAr.trim(),
-                        prizeAr = prizeAr.trim(),
-                        prizeEn = prizeAr.trim(),
+                        prizeAr = prizeAr.trim().ifBlank { cleanRewards.firstOrNull().orEmpty() },
+                        prizeEn = prizeAr.trim().ifBlank { cleanRewards.firstOrNull().orEmpty() },
+                        winnersCount = winnersCount.coerceIn(1, 20),
+                        rankRewards = cleanRewards,
                         category = category,
                         difficulty = difficulty,
                         questionCount = (questionCount.toIntOrNull() ?: 12).coerceIn(5, 30),

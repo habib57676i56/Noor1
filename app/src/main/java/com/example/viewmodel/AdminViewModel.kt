@@ -1036,16 +1036,24 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
     fun reviewCompetitionEntry(
         entryId: String,
         awardStatus: String,
-        adminNote: String
+        adminNote: String,
+        awardRank: Int = 0,
+        awardRewardText: String = ""
     ) = viewModelScope.launch {
         if (!_currentRole.value.canManageUsers) {
             _adminFeedback.value = "صلاحية غير كافية لاعتماد نتائج المتسابقين."
             return@launch
         }
-        val res = cloudRepo.reviewCompetitionEntryAdmin(entryId, awardStatus, adminNote)
+        val res = cloudRepo.reviewCompetitionEntryAdmin(
+            entryId = entryId,
+            awardStatus = awardStatus,
+            adminNote = adminNote,
+            awardRank = awardRank,
+            awardRewardText = awardRewardText
+        )
         _adminFeedback.value = if (res.isSuccess) {
             when (awardStatus) {
-                "WINNER" -> "تم تتويج المتسابق كفائز رسمي 👑"
+                "WINNER" -> if (awardRank > 0) "تم تتويج المتسابق بالمركز #$awardRank بنجاح 👑" else "تم تتويج المتسابق كفائز رسمي 👑"
                 "APPROVED" -> "تم اعتماد نتيجة المتسابق بنجاح ✓"
                 "DISQUALIFIED" -> "تم استبعاد المشاركة"
                 else -> "تم تحديث حالة المتسابق"

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Gavel
@@ -108,6 +109,7 @@ import com.example.data.cloud.AdPlacement
 import com.example.data.local.catalog.AudioLibraryCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.calendar.HijriCalendarEngine
+import com.example.domain.competition.GrandCompetitionEngine
 import com.example.domain.model.HomeDashboardConfig
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeGate
@@ -191,7 +193,8 @@ fun HomeScreen(
     onOpenPropheticSundial: () -> Unit = {},
     onOpenYasserIraqiMaqam: () -> Unit = {},
     onOpenWaqfLab: () -> Unit = {},
-    onOpenLunarObservatory: () -> Unit = {}
+    onOpenLunarObservatory: () -> Unit = {},
+    onOpenQuiz: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
@@ -202,6 +205,7 @@ fun HomeScreen(
     val recentAudio by viewModel.recentAudioTracks.collectAsStateWithLifecycle()
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
     val announcements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
+    val activeOfficialCompetitions by viewModel.activeOfficialCompetitions.collectAsStateWithLifecycle()
     val activeAdCards by viewModel.activeAdCards.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadAdminMessagesCount.collectAsStateWithLifecycle()
     val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
@@ -477,6 +481,146 @@ fun HomeScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1E. Live Official Super Admin Competitions Banner (0ms sync from Super Admin -> Home)
+        if (activeOfficialCompetitions.isNotEmpty()) {
+            activeOfficialCompetitions.take(3).forEach { comp ->
+                item(key = "home_official_comp_${comp.id}") {
+                    val resolvedRewards = remember(comp.id, comp.winnersCount, comp.rankRewards, comp.prizeAr) {
+                        GrandCompetitionEngine.resolveRankRewards(
+                            winnersCount = comp.winnersCount,
+                            customRewards = comp.rankRewards,
+                            fallbackPrize = comp.prizeAr
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF173E2E),
+                                        Color(0xFF0E291F),
+                                        Color(0xFF28200D)
+                                    )
+                                )
+                            )
+                            .border(1.4.dp, GoldBright.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
+                            .clickable(onClick = onOpenQuiz)
+                            .padding(14.dp)
+                            .testTag("home_official_competition_banner_${comp.id}")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EmojiEvents,
+                                        contentDescription = null,
+                                        tint = GoldBright,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = L10n.pick(lang, "مسابقة رسمية جارية الآن 🏆", "Live Official Competition 🏆"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = GoldBright
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(GoldPrimary.copy(alpha = 0.22f))
+                                        .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(50))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = L10n.pick(lang, "${comp.winnersCount} فائزين · نجاح ${comp.passThreshold}٪", "${comp.winnersCount} Winners · ${comp.passThreshold}%"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldBright
+                                    )
+                                }
+                            }
+                            Text(
+                                text = L10n.pick(lang, comp.titleAr, comp.titleEn.ifBlank { comp.titleAr }),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (comp.subtitleAr.isNotBlank()) {
+                                Text(
+                                    text = L10n.pick(lang, comp.subtitleAr, comp.subtitleEn.ifBlank { comp.subtitleAr }),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.84f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (resolvedRewards.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = 0.24f))
+                                        .border(1.dp, GoldPrimary.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    resolvedRewards.take(2).forEachIndexed { idx, reward ->
+                                        Text(
+                                            text = "${GrandCompetitionEngine.formatRankLabelAr(idx + 1)}: $reward",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GoldBright,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (resolvedRewards.size > 2) {
+                                        Text(
+                                            text = L10n.pick(
+                                                lang,
+                                                "+ ${resolvedRewards.size - 2} رتب ومكافآت أخرى للفائزين",
+                                                "+ ${resolvedRewards.size - 2} more winner ranks & rewards"
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GoldPrimary)
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = EmeraldDeep, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = L10n.pick(lang, "سجّل وشارك في المسابقة الآن", "Register & Join Competition Now"),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldDeep
+                                )
+                            }
                         }
                     }
                 }

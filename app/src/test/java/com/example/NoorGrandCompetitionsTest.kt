@@ -126,4 +126,39 @@ class NoorGrandCompetitionsTest {
         assertEquals(AdminAwardStatus.WINNER, AdminAwardStatus.fromKey("WINNER"))
         assertEquals(AdminAwardStatus.PENDING, AdminAwardStatus.fromKey("unknown"))
     }
+
+    @Test
+    fun contestantRegistrationRequiresValidNamePhoneAndEmail() {
+        // Missing name
+        assertTrue(GrandCompetitionEngine.validateContestantRegistration("", "+963984215420", "user@example.com") != null)
+        // Missing or too-short phone
+        assertTrue(GrandCompetitionEngine.validateContestantRegistration("أحمد", "1234", "user@example.com") != null)
+        // Invalid email
+        assertTrue(GrandCompetitionEngine.validateContestantRegistration("أحمد", "+963984215420", "not-an-email") != null)
+        assertTrue(GrandCompetitionEngine.validateContestantRegistration("أحمد", "+963984215420", "user@domain") != null)
+        // Valid registration with international phone & email
+        assertEquals(
+            null,
+            GrandCompetitionEngine.validateContestantRegistration("أحمد محمد", "+963 984 215 420", "ahmad@noor.app")
+        )
+    }
+
+    @Test
+    fun winnerRanksAndCustomRewardsResolveCorrectly() {
+        assertEquals("المركز الأول 🥇", GrandCompetitionEngine.formatRankLabelAr(1))
+        assertEquals("المركز الثاني 🥈", GrandCompetitionEngine.formatRankLabelAr(2))
+        assertEquals("المركز الثالث 🥉", GrandCompetitionEngine.formatRankLabelAr(3))
+        assertEquals("المركز 12 🏅", GrandCompetitionEngine.formatRankLabelAr(12))
+
+        val resolved = GrandCompetitionEngine.resolveRankRewards(
+            winnersCount = 5,
+            customRewards = listOf("٥٠٠ دولار", "٣٠٠ دولار"),
+            fallbackPrize = "وسام التميز"
+        )
+        assertEquals(5, resolved.size)
+        assertEquals("٥٠٠ دولار", resolved[0])
+        assertEquals("٣٠٠ دولار", resolved[1])
+        assertTrue(resolved[2].isNotBlank())
+        assertTrue(resolved[4].contains("المركز الخامس"))
+    }
 }

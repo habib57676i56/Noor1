@@ -602,7 +602,7 @@ test("1M-user sampled ad_cards telemetry permits +20 sampled impression incremen
   );
 });
 
-test("competitions are admin-managed and competition_entries enforce contestant ownership, Pass/Fail bounds, and Super Admin award review", async () => {
+test("competitions are admin-managed and competition_entries enforce phone+email registration, winner ranks/rewards, and Super Admin award review", async () => {
   const ownerDb = dbFor(
     testEnv.authenticatedContext("owner-uid", { email: OWNER_EMAIL, email_verified: true })
   );
@@ -614,21 +614,27 @@ test("competitions are admin-managed and competition_entries enforce contestant 
   );
   const unauthDb = dbFor(testEnv.unauthenticatedContext());
 
-  // Super Admin publishes an official competition
+  // Super Admin publishes an official competition with winner ranks & custom rewards
   await assertSucceeds(
     ownerDb.collection("competitions").doc("comp_ramadan_2026").set({
       titleAr: "مسابقة نور الكبرى في القرآن والحديث",
       titleEn: "NOOR Grand Quran & Hadith Championship",
       subtitleAr: "أسئلة علمية دقيقة ونظام نجاح ورسوب صارم",
       subtitleEn: "Rigorous scholarly questions with Pass/Fail grading",
-      prizeAr: "شهادة تميز معتمدة + وسام الحافظ المتقن",
-      prizeEn: "Official Distinction Certificate + Master Badge",
+      prizeAr: "جوائز قيّمة للمراكز الثلاثة الأولى",
+      prizeEn: "Valuable awards for Top 3 winners",
       category: "MIXED_SCHOLARS",
       difficulty: "SCHOLAR",
       questionCount: 12,
       passThreshold: 80,
       secondsPerQuestion: 20,
       maxHearts: 2,
+      winnersCount: 3,
+      rankRewards: [
+        "مكافأة المركز الأول 100$ + شهادة شرف",
+        "مكافأة المركز الثاني 50$ + وسام التميز",
+        "مكافأة المركز الثالث 25$ + شهادة تقدير"
+      ],
       active: true,
       createdBy: "owner-uid",
       createdAt: serverTimestamp(),
@@ -646,6 +652,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
       passThreshold: 75,
       secondsPerQuestion: 20,
       maxHearts: 3,
+      winnersCount: 3,
+      rankRewards: [],
       active: true,
       createdBy: "user-1",
       createdAt: serverTimestamp(),
@@ -657,16 +665,15 @@ test("competitions are admin-managed and competition_entries enforce contestant 
   // Unauthenticated cannot read competitions or entries
   await assertFails(unauthDb.collection("competitions").doc("comp_ramadan_2026").get());
 
-  // Authenticated user can read official competition and submit valid PASSED entry
-  await assertSucceeds(user1Db.collection("competitions").doc("comp_ramadan_2026").get());
-  await assertSucceeds(
-    user1Db.collection("competition_entries").doc("entry_u1_1").set({
+  // Entry WITHOUT phoneNumber MUST be rejected
+  await assertFails(
+    user1Db.collection("competition_entries").doc("entry_no_phone").set({
       userId: "user-1",
       contestantName: "أحمد عبد الله",
       contestantEmail: "u1@example.com",
       city: "مكة المكرمة",
       competitionId: "comp_ramadan_2026",
-      competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+      competitionTitleAr: "مسابقة نور الكبرى",
       category: "MIXED_SCHOLARS",
       difficulty: "SCHOLAR",
       scorePercent: 92,
@@ -683,12 +690,42 @@ test("competitions are admin-managed and competition_entries enforce contestant 
     })
   );
 
-  // User CANNOT self-approve as WINNER on create
+  // Authenticated user submits valid PASSED entry with phoneNumber + contestantEmail
+  await assertSucceeds(user1Db.collection("competitions").doc("comp_ramadan_2026").get());
+  await assertSucceeds(
+    user1Db.collection("competition_entries").doc("entry_u1_1").set({
+      userId: "user-1",
+      contestantName: "أحمد عبد الله",
+      contestantEmail: "u1@example.com",
+      phoneNumber: "+963984215420",
+      city: "مكة المكرمة",
+      competitionId: "comp_ramadan_2026",
+      competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+      category: "MIXED_SCHOLARS",
+      difficulty: "SCHOLAR",
+      scorePercent: 92,
+      correctCount: 11,
+      totalQuestions: 12,
+      passThreshold: 80,
+      resultStatus: "PASSED",
+      gradeLabelAr: "ممتاز",
+      durationSeconds: 145,
+      pointsEarned: 1380,
+      adminAwardStatus: "PENDING",
+      awardRank: 0,
+      awardRewardText: "",
+      adminNote: "",
+      submittedAt: serverTimestamp(),
+    })
+  );
+
+  // User CANNOT self-approve as WINNER or self-assign awardRank on create
   await assertFails(
     user1Db.collection("competition_entries").doc("entry_cheat").set({
       userId: "user-1",
       contestantName: "أحمد",
       contestantEmail: "u1@example.com",
+      phoneNumber: "+963984215420",
       city: "المدينة",
       competitionId: "comp_ramadan_2026",
       competitionTitleAr: "مسابقة نور الكبرى",
@@ -703,6 +740,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
       durationSeconds: 90,
       pointsEarned: 1500,
       adminAwardStatus: "WINNER",
+      awardRank: 1,
+      awardRewardText: "100$",
       adminNote: "",
       submittedAt: serverTimestamp(),
     })
@@ -713,6 +752,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
     user2Db.collection("competition_entries").doc("entry_forged").set({
       userId: "user-1",
       contestantName: "محتال",
+      contestantEmail: "u2@example.com",
+      phoneNumber: "+966500000000",
       competitionId: "comp_ramadan_2026",
       competitionTitleAr: "مسابقة",
       category: "QURAN",
@@ -726,6 +767,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
       durationSeconds: 60,
       pointsEarned: 1000,
       adminAwardStatus: "PENDING",
+      awardRank: 0,
+      awardRewardText: "",
       adminNote: "",
       submittedAt: serverTimestamp(),
     })
@@ -733,6 +776,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
   await assertFails(
     user1Db.collection("competition_entries").doc("entry_u1_1").update({
       adminAwardStatus: "WINNER",
+      awardRank: 1,
+      awardRewardText: "Self-awarded",
       adminNote: "Self-approved",
       reviewedAt: serverTimestamp(),
     })
@@ -742,10 +787,12 @@ test("competitions are admin-managed and competition_entries enforce contestant 
   await assertSucceeds(user2Db.collection("competition_entries").doc("entry_u1_1").get());
   await assertFails(unauthDb.collection("competition_entries").doc("entry_u1_1").get());
 
-  // Super Admin crowns contestant as WINNER with an official note
+  // Super Admin crowns contestant as Rank #1 WINNER with rank reward + official note
   await assertSucceeds(
     ownerDb.collection("competition_entries").doc("entry_u1_1").update({
       adminAwardStatus: "WINNER",
+      awardRank: 1,
+      awardRewardText: "مكافأة المركز الأول 100$ + شهادة شرف",
       adminNote: "مبارك الفوز بالمركز الأول في مسابقة نور الكبرى!",
       reviewedAt: serverTimestamp(),
     })
@@ -756,6 +803,8 @@ test("competitions are admin-managed and competition_entries enforce contestant 
     ownerDb.collection("competition_entries").doc("entry_u1_1").update({
       scorePercent: 50,
       adminAwardStatus: "APPROVED",
+      awardRank: 0,
+      awardRewardText: "",
       reviewedAt: serverTimestamp(),
     })
   );
@@ -764,6 +813,7 @@ test("competitions are admin-managed and competition_entries enforce contestant 
   await assertFails(user1Db.collection("competition_entries").doc("entry_u1_1").delete());
   await assertSucceeds(ownerDb.collection("competition_entries").doc("entry_u1_1").delete());
 });
+
 
 
 

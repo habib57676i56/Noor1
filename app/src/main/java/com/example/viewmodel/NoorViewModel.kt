@@ -31,6 +31,7 @@ import com.example.data.cloud.AdminRole
 import com.example.data.cloud.AppAnnouncementDoc
 import com.example.data.cloud.CmsContentCategory
 import com.example.data.cloud.CmsContentDoc
+import com.example.data.cloud.CompetitionDoc
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.data.cloud.NoorCloudRepository
@@ -254,6 +255,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { user ->
             if (user != null) cloudRepo.observeActiveAnnouncements() else flowOf(emptyList())
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeOfficialCompetitions: StateFlow<List<CompetitionDoc>> = currentUser
+        .flatMapLatest { cloudRepo.observeActiveCompetitions() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val publishedCmsContent: StateFlow<List<CmsContentDoc>> = currentUser

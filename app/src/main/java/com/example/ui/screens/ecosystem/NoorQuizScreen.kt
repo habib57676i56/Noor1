@@ -18,8 +18,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -109,6 +113,8 @@ fun NoorQuizScreen(
     var activeTemplate by remember { mutableStateOf<CompetitionTemplate?>(null) }
     var activeQuestions by remember { mutableStateOf<List<GrandCompetitionQuestion>>(emptyList()) }
     var activeName by remember { mutableStateOf("") }
+    var activePhone by remember { mutableStateOf("") }
+    var activeEmail by remember { mutableStateOf("") }
     var activeCity by remember { mutableStateOf("") }
 
     // Pre-start Registration Dialog
@@ -116,6 +122,7 @@ fun NoorQuizScreen(
 
     val authUser = FirebaseAuth.getInstance().currentUser
     val prefillName = defaultContestantName.ifBlank { authUser?.displayName.orEmpty() }
+    val prefillEmail = authUser?.email.orEmpty()
     val prefillCity = defaultCity
 
     val officialTemplates = remember(officialCloudCompetitions) {
@@ -134,14 +141,24 @@ fun NoorQuizScreen(
                 passThresholdPercent = doc.passThreshold.coerceIn(50, 100),
                 secondsPerQuestion = doc.secondsPerQuestion.coerceIn(10, 120),
                 maxHearts = doc.maxHearts.coerceIn(1, 5),
+                winnersCount = doc.winnersCount.coerceIn(1, 20),
+                rankRewards = doc.rankRewards,
                 isOfficialCloud = true
             )
         }
     }
 
-    fun launchCompetition(template: CompetitionTemplate, name: String, city: String) {
+    fun launchCompetition(
+        template: CompetitionTemplate,
+        name: String,
+        phone: String,
+        email: String,
+        city: String
+    ) {
         viewModel.clearCompetitionSubmitStatus()
         activeName = name.trim().ifBlank { prefillName.ifBlank { "متسابق نور" } }
+        activePhone = phone.trim()
+        activeEmail = email.trim().ifBlank { prefillEmail }
         activeCity = city.trim()
         activeTemplate = template
         activeQuestions = GrandCompetitionEngine.buildQuestionSet(
@@ -183,10 +200,12 @@ fun NoorQuizScreen(
                         template = runningTemplate,
                         grade = grade,
                         contestantName = activeName,
+                        phoneNumber = activePhone,
+                        contestantEmail = activeEmail,
                         city = activeCity
                     )
                 },
-                onRetry = { launchCompetition(runningTemplate, activeName, activeCity) },
+                onRetry = { launchCompetition(runningTemplate, activeName, activePhone, activeEmail, activeCity) },
                 onExitArena = {
                     activeTemplate = null
                     activeQuestions = emptyList()
@@ -229,10 +248,20 @@ fun NoorQuizScreen(
         }
     }
 
-    // Contestant Registration Dialog before starting any Grand Competition
+    // Contestant Registration Dialog (Mandatory Name + Phone + Email) before starting any Grand Competition
     pendingRegistration?.let { tpl ->
         var nameInput by remember(tpl.id) { mutableStateOf(prefillName) }
+        var phoneInput by remember(tpl.id) { mutableStateOf(activePhone) }
+        var emailInput by remember(tpl.id) { mutableStateOf(activeEmail.ifBlank { prefillEmail }) }
         var cityInput by remember(tpl.id) { mutableStateOf(prefillCity) }
+        var validationError by remember(tpl.id) { mutableStateOf<String?>(null) }
+        val resolvedRewards = remember(tpl.id, tpl.winnersCount, tpl.rankRewards, tpl.prizeAr) {
+            GrandCompetitionEngine.resolveRankRewards(
+                winnersCount = tpl.winnersCount,
+                customRewards = tpl.rankRewards,
+                fallbackPrize = tpl.prizeAr
+            )
+        }
         AlertDialog(
             onDismissRequest = { pendingRegistration = null },
             title = {
@@ -242,7 +271,10 @@ fun NoorQuizScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
                         text = L10n.pick(lang, tpl.titleAr, tpl.titleEn),
                         style = MaterialTheme.typography.titleSmall,
@@ -275,14 +307,73 @@ fun NoorQuizScreen(
                             color = SemanticError
                         )
                     }
+
+                    // Winner Ranks & Rewards Preview Box
+                    if (resolvedRewards.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(EmeraldPrimary.copy(alpha = 0.12f))
+                                .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "🎁 مكافآت الفائزين (${tpl.winnersCount} رتب):", "🎁 Winner Rewards (${tpl.winnersCount} ranks):"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldPrimary
+                            )
+                            resolvedRewards.forEachIndexed { idx, rewardText ->
+                                Text(
+                                    text = "${GrandCompetitionEngine.formatRankLabelAr(idx + 1)}: $rewardText",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = nameInput,
-                        onValueChange = { nameInput = it },
+                        onValueChange = {
+                            nameInput = it
+                            validationError = null
+                        },
                         singleLine = true,
-                        label = { Text(L10n.pick(lang, "اسم المتسابق (يظهر في الشهادة والإدارة)", "Contestant Name (for Certificate & Admin)")) },
+                        label = { Text(L10n.pick(lang, "الاسم الكامل للمتسابق *", "Contestant Full Name *")) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("comp_reg_name_input")
+                    )
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = {
+                            phoneInput = it.take(32)
+                            validationError = null
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        label = { Text(L10n.pick(lang, "رقم الهاتف (مع رمز الدولة) *", "Phone Number (with country code) *")) },
+                        placeholder = { Text("+963 9XX XXX XXX") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comp_reg_phone_input")
+                    )
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = {
+                            emailInput = it.take(254)
+                            validationError = null
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        label = { Text(L10n.pick(lang, "البريد الإلكتروني للتواصل *", "Email Address *")) },
+                        placeholder = { Text("name@example.com") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comp_reg_email_input")
                     )
                     OutlinedTextField(
                         value = cityInput,
@@ -293,19 +384,37 @@ fun NoorQuizScreen(
                             .fillMaxWidth()
                             .testTag("comp_reg_city_input")
                     )
+                    validationError?.let { err ->
+                        Text(
+                            text = "⚠️ $err",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = SemanticError,
+                            modifier = Modifier.testTag("comp_reg_error_text")
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        val chosen = tpl
-                        pendingRegistration = null
-                        launchCompetition(chosen, nameInput, cityInput)
+                        val err = GrandCompetitionEngine.validateContestantRegistration(
+                            fullName = nameInput,
+                            phoneNumber = phoneInput,
+                            email = emailInput
+                        )
+                        if (err != null) {
+                            validationError = err
+                        } else {
+                            val chosen = tpl
+                            pendingRegistration = null
+                            launchCompetition(chosen, nameInput, phoneInput, emailInput, cityInput)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
                     modifier = Modifier.testTag("comp_reg_start_button")
                 ) {
-                    Text(L10n.pick(lang, "ابدأ المسابقة الآن 🏆", "Start Competition 🏆"), fontWeight = FontWeight.ExtraBold)
+                    Text(L10n.pick(lang, "تأكيد التسجيل والبدء 🏆", "Register & Start 🏆"), fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
@@ -435,25 +544,57 @@ private fun CompetitionCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (template.prizeAr.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "🎁 " + L10n.pick(lang, template.prizeAr, template.prizeEn),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = GoldPrimary
+        val resolvedRewards = remember(template.id, template.winnersCount, template.rankRewards, template.prizeAr) {
+            GrandCompetitionEngine.resolveRankRewards(
+                winnersCount = template.winnersCount,
+                customRewards = template.rankRewards,
+                fallbackPrize = template.prizeAr
             )
         }
+        if (resolvedRewards.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(GoldPrimary.copy(alpha = 0.10f))
+                    .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = L10n.pick(lang, "🏆 جوائز الفائزين (${template.winnersCount} رتب):", "🏆 Winner Rewards (${template.winnersCount} ranks):"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = GoldPrimary
+                )
+                resolvedRewards.take(3).forEachIndexed { idx, reward ->
+                    Text(
+                        text = "${GrandCompetitionEngine.formatRankLabelAr(idx + 1)}: $reward",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (resolvedRewards.size > 3) {
+                    Text(
+                        text = L10n.pick(lang, "+ ${resolvedRewards.size - 3} رتب أخرى (تظهر كاملة عند التسجيل)", "+ ${resolvedRewards.size - 3} more ranks shown at registration"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
-        Row(
+        LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RuleTag(L10n.pick(lang, "${template.questionCount} سؤال", "${template.questionCount} Qs"), EmeraldPrimary)
-            RuleTag(L10n.pick(lang, "النجاح ${template.passThresholdPercent}٪", "Pass ${template.passThresholdPercent}%"), SemanticSuccess)
-            RuleTag("${template.secondsPerQuestion}s", GoldPrimary)
-            RuleTag("❤ ${template.maxHearts}", SemanticError)
+            item { RuleTag(L10n.pick(lang, "${template.questionCount} سؤال", "${template.questionCount} Qs"), EmeraldPrimary) }
+            item { RuleTag(L10n.pick(lang, "النجاح ${template.passThresholdPercent}٪", "Pass ${template.passThresholdPercent}%"), SemanticSuccess) }
+            item { RuleTag(L10n.pick(lang, "🏅 ${template.winnersCount} فائزين", "🏅 ${template.winnersCount} Winners"), GoldPrimary) }
+            item { RuleTag("${template.secondsPerQuestion}s", GoldPrimary) }
+            item { RuleTag("❤ ${template.maxHearts}", SemanticError) }
         }
         Spacer(Modifier.height(12.dp))
         Button(
@@ -467,7 +608,7 @@ private fun CompetitionCard(
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
             Spacer(Modifier.width(6.dp))
-            Text(L10n.pick(lang, "دخول المسابقة والتحدي", "Enter Competition"), fontWeight = FontWeight.ExtraBold)
+            Text(L10n.pick(lang, "التسجيل ودخول المسابقة 🏆", "Register & Enter Competition 🏆"), fontWeight = FontWeight.ExtraBold)
         }
     }
 }
@@ -545,7 +686,12 @@ private fun CompetitionLeaderboardTab(entries: List<CompetitionEntryDoc>) {
                                 )
                                 if (isWinner) {
                                     Spacer(Modifier.width(6.dp))
-                                    Text("👑", fontSize = 14.sp)
+                                    Text(
+                                        text = if (entry.awardRank > 0) "👑 ${GrandCompetitionEngine.formatRankLabelAr(entry.awardRank)}" else "👑",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldPrimary
+                                    )
                                 }
                             }
                             Text(
@@ -553,6 +699,14 @@ private fun CompetitionLeaderboardTab(entries: List<CompetitionEntryDoc>) {
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (isWinner && entry.awardRewardText.isNotBlank()) {
+                                Text(
+                                    text = "🎁 ${entry.awardRewardText}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldPrimary
+                                )
+                            }
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
@@ -653,10 +807,23 @@ private fun MyCompetitionResultsTab(entries: List<CompetitionEntryDoc>, isSigned
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = L10n.pick(lang, award.labelAr, award.labelEn),
+                            text = if (award == AdminAwardStatus.WINNER && entry.awardRank > 0) {
+                                "👑 ${GrandCompetitionEngine.formatRankLabelAr(entry.awardRank)}"
+                            } else {
+                                L10n.pick(lang, award.labelAr, award.labelEn)
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = if (award == AdminAwardStatus.WINNER) GoldPrimary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (award == AdminAwardStatus.WINNER && entry.awardRewardText.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "🎁 " + L10n.pick(lang, "مكافأتك المعتمدة: ${entry.awardRewardText}", "Your Reward: ${entry.awardRewardText}"),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldPrimary
                         )
                     }
                     if (entry.adminNote.isNotBlank()) {
