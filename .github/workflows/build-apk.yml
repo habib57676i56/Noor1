@@ -39,6 +39,8 @@ jobs:
             printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
             STORE_PW="$RELEASE_STORE_PASSWORD"
             KEY_PW="${RELEASE_KEY_PASSWORD:-$RELEASE_STORE_PASSWORD}"
+            KEYSTORE_PERSISTENT="true"
+            echo "KEYSTORE_PERSISTENT=true" >> "$GITHUB_ENV"
             echo "Using persistent repository Release Keystore secret."
           else
             STORE_PW="$(openssl rand -hex 20)"
@@ -53,14 +55,13 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=NOOR Islamic App,OU=NOOR,O=NOOR Platform,C=US"
+            KEYSTORE_PERSISTENT="false"
             echo "KEYSTORE_PERSISTENT=false" >> "$GITHUB_ENV"
             echo "Generated ephemeral CI Release Keystore (no debuggable flag, signed Release APK)."
-          else
-            echo "KEYSTORE_PERSISTENT=true" >> "$GITHUB_ENV"
           fi
           FINGERPRINTS="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW")"
-          SIGNING_SHA1="$(printf '%s\n' "$FINGERPRINTS" | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
-          SIGNING_SHA256="$(printf '%s\n' "$FINGERPRINTS" | sed -n 's/.*SHA256:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
+          SIGNING_SHA1="$(printf '%s\n' "$FINGERPRINTS" | sed -nE 's/.*SHA-?1:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
+          SIGNING_SHA256="$(printf '%s\n' "$FINGERPRINTS" | sed -nE 's/.*SHA-?256:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
           echo "SIGNING_SHA1=$SIGNING_SHA1" >> "$GITHUB_ENV"
           echo "SIGNING_SHA256=$SIGNING_SHA256" >> "$GITHUB_ENV"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
