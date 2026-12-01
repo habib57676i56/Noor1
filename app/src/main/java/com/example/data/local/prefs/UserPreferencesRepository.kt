@@ -199,6 +199,7 @@ class UserPreferencesRepository(private val context: Context) {
 
         val DAILY_QURAN_GOAL = intPreferencesKey("daily_quran_goal")
         val DAILY_TASBIH_GOAL = intPreferencesKey("daily_tasbih_goal")
+        val HOME_SHOW_DISCOVERY_HUB = booleanPreferencesKey("home_show_discovery_hub")
         val HOME_SHOW_PRAYER_STRIP = booleanPreferencesKey("home_show_prayer_strip")
         val HOME_SHOW_AYAH = booleanPreferencesKey("home_show_ayah")
         val HOME_SHOW_HADITH = booleanPreferencesKey("home_show_hadith")
@@ -333,6 +334,7 @@ class UserPreferencesRepository(private val context: Context) {
             dailyQuranGoalVerses = p[Keys.DAILY_QURAN_GOAL] ?: 15,
             dailyTasbihGoal = p[Keys.DAILY_TASBIH_GOAL] ?: 100,
             homeConfig = HomeDashboardConfig(
+                showDiscoveryHub = p[Keys.HOME_SHOW_DISCOVERY_HUB] ?: true,
                 showPrayerStrip = p[Keys.HOME_SHOW_PRAYER_STRIP] ?: true,
                 showDailyAyah = p[Keys.HOME_SHOW_AYAH] ?: true,
                 showDailyHadith = p[Keys.HOME_SHOW_HADITH] ?: true,
@@ -603,6 +605,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setHomeDashboardConfig(config: HomeDashboardConfig) {
         context.noorDataStore.edit {
+            it[Keys.HOME_SHOW_DISCOVERY_HUB] = config.showDiscoveryHub
             it[Keys.HOME_SHOW_PRAYER_STRIP] = config.showPrayerStrip
             it[Keys.HOME_SHOW_AYAH] = config.showDailyAyah
             it[Keys.HOME_SHOW_HADITH] = config.showDailyHadith
@@ -772,6 +775,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.AUDIO_SPEED] = prefs.audioPlaybackSpeed
             it[Keys.DAILY_QURAN_GOAL] = prefs.dailyQuranGoalVerses
             it[Keys.DAILY_TASBIH_GOAL] = prefs.dailyTasbihGoal
+            it[Keys.HOME_SHOW_DISCOVERY_HUB] = prefs.homeConfig.showDiscoveryHub
             it[Keys.HOME_SHOW_PRAYER_STRIP] = prefs.homeConfig.showPrayerStrip
             it[Keys.HOME_SHOW_AYAH] = prefs.homeConfig.showDailyAyah
             it[Keys.HOME_SHOW_HADITH] = prefs.homeConfig.showDailyHadith

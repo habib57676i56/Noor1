@@ -762,7 +762,10 @@ fun NoorAppShell(
                                     onOpenAppGuide = { navController.navigate(NoorRoutes.APP_GUIDE) },
                                     onOpenCertificatesStudio = { navController.navigate(NoorRoutes.CERTIFICATES_STUDIO) },
                                     onOpenSunnahReminders = { navController.navigate(NoorRoutes.SUNNAH_REMINDERS) },
-                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) }
+                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) },
+                                    onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
+                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
+                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) }
                                 )
                             }
                             composable(NoorRoutes.ADHAN_SETTINGS) {

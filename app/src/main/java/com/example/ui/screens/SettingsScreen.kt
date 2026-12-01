@@ -29,7 +29,9 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -104,7 +107,10 @@ fun SettingsScreen(
     onOpenAppGuide: () -> Unit = {},
     onOpenCertificatesStudio: () -> Unit = {},
     onOpenSunnahReminders: () -> Unit = {},
-    onOpenShareInvite: () -> Unit = {}
+    onOpenShareInvite: () -> Unit = {},
+    onOpenSharedKhatm: () -> Unit = {},
+    onOpenSpiritualWrapped: () -> Unit = {},
+    onOpenLockScreenCalligraphy: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -315,7 +321,7 @@ fun SettingsScreen(
             }
         }
 
-        // Smart Launch & Growth Tools: Guide & Tour, Sunnah Reminders, Royal Certificates, Share Invite
+        // Smart Launch & Growth Tools (Always available in Settings even when hidden from Home Screen)
         item {
             LiquidGlassCard(
                 goldBorder = true,
@@ -324,13 +330,71 @@ fun SettingsScreen(
                     .testTag("settings_growth_tools_card")
             ) {
                 Text(
-                    text = L10n.pick(lang, "دليل نور، السنن، الشهادات والمشاركة ✨", "Guide, Sunnah Reminders, Certificates & Share ✨"),
+                    text = L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت ✨", "Guide, Khatm, Certificates & Widget ✨"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = noorColors.goldAccent
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_toggle_home_discovery_hub"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "إظهار هذه البطاقة في الشاشة الرئيسية", "Show this card on Home Screen"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "إخفاؤها من الشاشة الرئيسية لا يخفيها من هنا في قائمة الإعدادات",
+                                "Hiding from Home keeps all tools permanently available here"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.homeConfig.showDiscoveryHub,
+                        onCheckedChange = { enabled ->
+                            viewModel.setHomeDashboardConfig(prefs.homeConfig.copy(showDiscoveryHub = enabled))
+                        }
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenSharedKhatm,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_shared_khatm_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Groups, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "غرفة الختمة الجماعية للعائلة (٣٠ جزءاً حياً)", "Live Family & Friends 30-Juz Khatm Room"))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenSpiritualWrapped,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_spiritual_wrapped_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Insights, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "التقرير الإيماني الأسبوعي والشهري (مشاركة HD)", "Weekly & Monthly Spiritual Wrapped (HD)"))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenLockScreenCalligraphy,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_lockscreen_calligraphy_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Wallpaper, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "شاشة القفل والشاشة الدائمة (OLED) وودجت التسبيح", "Lock-Screen Calligraphy, Always-On & Widget"))
+                    }
                     OutlinedButton(
                         onClick = onOpenAppGuide,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_app_guide_btn"),

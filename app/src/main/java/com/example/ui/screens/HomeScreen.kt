@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -232,6 +233,7 @@ fun HomeScreen(
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var discoveryHubExpanded by rememberSaveable { mutableStateOf(false) }
     var ecosystemExpanded by rememberSaveable { mutableStateOf(false) }
 
     val upcomingEvent = remember(prefs.hijriAdjustmentDays) {
@@ -639,8 +641,14 @@ fun HomeScreen(
             }
         }
 
-        // 1F. Quick Discovery Hub: How to Use NOOR, Royal Certificates, Smart Sunnah Reminders, Share for Reward
+        // 1F. Quick Discovery Hub (Compact & Collapsible, 1-Tap Hideable from Home — Always Available in Settings)
+        if (homeCfg.showDiscoveryHub) {
         item {
+            val hubArrowRotation by animateFloatAsState(
+                targetValue = if (discoveryHubExpanded) 180f else 0f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                label = "discovery_hub_arrow_rotation"
+            )
             LiquidGlassCard(
                 goldBorder = true,
                 contentPadding = PaddingValues(12.dp),
@@ -651,96 +659,170 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = L10n.pick(lang, "دليل نور، الشهادات، السنن والمشاركة ✨", "Guide, Certificates, Sunnah & Share ✨"),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = noorColors.goldAccent
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { discoveryHubExpanded = !discoveryHubExpanded }
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت ✨", "Guide, Khatm, Certificates & Widget ✨"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = noorColors.goldAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                if (discoveryHubExpanded) "دائماً متاحة في الإعدادات حتى بعد الإخفاء" else "اضغط للعرض · أو أخفِها من الرئيسية (تبقى بالإعدادات)",
+                                if (discoveryHubExpanded) "Always stays available in Settings if hidden" else "Tap to expand · or hide from Home (stays in Settings)"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(50))
+                            .clickable {
+                                viewModel.setHomeDashboardConfig(homeCfg.copy(showDiscoveryHub = false))
+                            }
+                            .padding(horizontal = 9.dp, vertical = 7.dp)
+                            .testTag("home_growth_hub_hide_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = L10n.pick(lang, "إخفاء من الشاشة الرئيسية", "Hide from Home Screen"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = L10n.pick(lang, "إخفاء", "Hide"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(
+                        onClick = { discoveryHubExpanded = !discoveryHubExpanded },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(GoldPrimary.copy(alpha = 0.16f))
+                            .border(1.dp, GoldPrimary.copy(alpha = 0.42f), CircleShape)
+                            .testTag("home_growth_hub_expand_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = L10n.pick(lang, "توسيع أو طيّ البطاقة", "Expand or collapse card"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.rotate(hubArrowRotation)
+                        )
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                AnimatedVisibility(
+                    visible = discoveryHubExpanded,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "كيف تستخدم نور", "App Guide"),
-                        subtitle = L10n.pick(lang, "دليل وجولة ترحيبية", "Tour & Tips"),
-                        icon = Icons.Rounded.AutoStories,
-                        accent = GoldPrimary,
-                        testTag = "home_tile_app_guide",
-                        onClick = onOpenAppGuide,
-                        modifier = Modifier.weight(1f)
-                    )
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "شهاداتي المعتمدة", "My Certificates"),
-                        subtitle = L10n.pick(lang, "تصدر من إدارة نور", "Admin Issued"),
-                        icon = Icons.Rounded.WorkspacePremium,
-                        accent = Color(0xFFFBBF24),
-                        testTag = "home_tile_certificates",
-                        onClick = onOpenCertificatesStudio,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "كيف تستخدم نور", "App Guide"),
+                                subtitle = L10n.pick(lang, "دليل وجولة ترحيبية", "Tour & Tips"),
+                                icon = Icons.Rounded.AutoStories,
+                                accent = GoldPrimary,
+                                testTag = "home_tile_app_guide",
+                                onClick = onOpenAppGuide,
+                                modifier = Modifier.weight(1f)
+                            )
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "شهاداتي المعتمدة", "My Certificates"),
+                                subtitle = L10n.pick(lang, "تصدر من إدارة نور", "Admin Issued"),
+                                icon = Icons.Rounded.WorkspacePremium,
+                                accent = Color(0xFFFBBF24),
+                                testTag = "home_tile_certificates",
+                                onClick = onOpenCertificatesStudio,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "منبّهات السنن", "Sunnah Alerts"),
+                                subtitle = L10n.pick(lang, "الكهف والبيض والوتر", "6 Smart Alerts"),
+                                icon = Icons.Rounded.NotificationsActive,
+                                accent = Color(0xFF60A5FA),
+                                testTag = "home_tile_sunnah_reminders",
+                                onClick = onOpenSunnahReminders,
+                                modifier = Modifier.weight(1f)
+                            )
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "شارك نور للخير", "Share NOOR"),
+                                subtitle = L10n.pick(lang, "دعوة وبطاقة APK", "Sadaqah Card"),
+                                icon = Icons.Rounded.Share,
+                                accent = Color(0xFF4ADE80),
+                                testTag = "home_tile_share_invite",
+                                onClick = onOpenShareInvite,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "الختمة الجماعية", "Family Khatm"),
+                                subtitle = L10n.pick(lang, "٣٠ جزءاً حياً بالعائلة", "Live 30-Juz Room"),
+                                icon = Icons.Rounded.Groups,
+                                accent = EmeraldPrimary,
+                                testTag = "home_tile_shared_khatm",
+                                onClick = onOpenSharedKhatm,
+                                modifier = Modifier.weight(1f)
+                            )
+                            NoorHubMiniTile(
+                                title = L10n.pick(lang, "التقرير الإيماني", "Worship Wrapped"),
+                                subtitle = L10n.pick(lang, "ملخص أسبوعي/شهري", "Weekly & Monthly"),
+                                icon = Icons.Rounded.Insights,
+                                accent = GoldBright,
+                                testTag = "home_tile_spiritual_wrapped",
+                                onClick = onOpenSpiritualWrapped,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        NoorHubMiniTile(
+                            title = L10n.pick(lang, "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget"),
+                            subtitle = L10n.pick(lang, "آية بالخط العربي الجميل · OLED · ودجت التسبيح السريع", "Amiri Calligraphy · Always-On OLED · Quick Tasbih Widget"),
+                            icon = Icons.Rounded.Wallpaper,
+                            accent = Color(0xFF38BDF8),
+                            testTag = "home_tile_lockscreen_calligraphy",
+                            onClick = onOpenLockScreenCalligraphy,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "منبّهات السنن", "Sunnah Alerts"),
-                        subtitle = L10n.pick(lang, "الكهف والبيض والوتر", "6 Smart Alerts"),
-                        icon = Icons.Rounded.NotificationsActive,
-                        accent = Color(0xFF60A5FA),
-                        testTag = "home_tile_sunnah_reminders",
-                        onClick = onOpenSunnahReminders,
-                        modifier = Modifier.weight(1f)
-                    )
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "شارك نور للخير", "Share NOOR"),
-                        subtitle = L10n.pick(lang, "دعوة وبطاقة APK", "Sadaqah Card"),
-                        icon = Icons.Rounded.Share,
-                        accent = Color(0xFF4ADE80),
-                        testTag = "home_tile_share_invite",
-                        onClick = onOpenShareInvite,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "الختمة الجماعية", "Family Khatm"),
-                        subtitle = L10n.pick(lang, "٣٠ جزءاً حياً بالعائلة", "Live 30-Juz Room"),
-                        icon = Icons.Rounded.Groups,
-                        accent = EmeraldPrimary,
-                        testTag = "home_tile_shared_khatm",
-                        onClick = onOpenSharedKhatm,
-                        modifier = Modifier.weight(1f)
-                    )
-                    NoorHubMiniTile(
-                        title = L10n.pick(lang, "التقرير الإيماني", "Worship Wrapped"),
-                        subtitle = L10n.pick(lang, "ملخص أسبوعي/شهري", "Weekly & Monthly"),
-                        icon = Icons.Rounded.Insights,
-                        accent = GoldBright,
-                        testTag = "home_tile_spiritual_wrapped",
-                        onClick = onOpenSpiritualWrapped,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                NoorHubMiniTile(
-                    title = L10n.pick(lang, "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget"),
-                    subtitle = L10n.pick(lang, "آية بالخط العربي الجميل · OLED · ودجت التسبيح السريع", "Amiri Calligraphy · Always-On OLED · Quick Tasbih Widget"),
-                    icon = Icons.Rounded.Wallpaper,
-                    accent = Color(0xFF38BDF8),
-                    testTag = "home_tile_lockscreen_calligraphy",
-                    onClick = onOpenLockScreenCalligraphy,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
+        }
         }
 
         // 2. Date & City Strip
@@ -1545,6 +1627,9 @@ private fun CustomizeHomeDialog(
         title = { Text(L10n.pick(lang, "تخصيص بطاقات الرئيسية", "Customize Home Cards")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToggleRow(L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت", "Guide, Khatm, Certificates & Widget"), draft.showDiscoveryHub) {
+                    draft = draft.copy(showDiscoveryHub = it)
+                }
                 ToggleRow(L10n.pick(lang, "شريط الصلوات اليومي", "Daily Prayer Strip"), draft.showPrayerStrip) {
                     draft = draft.copy(showPrayerStrip = it)
                 }

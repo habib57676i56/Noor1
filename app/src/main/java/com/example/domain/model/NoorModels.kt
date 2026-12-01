@@ -512,6 +512,7 @@ data class NearbyMosque(
 )
 
 data class HomeDashboardConfig(
+    val showDiscoveryHub: Boolean = true,
     val showPrayerStrip: Boolean = true,
     val showAdhkarShortcut: Boolean = true,
     val showQuranProgress: Boolean = true,
