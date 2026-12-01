@@ -52,8 +52,10 @@ import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -148,6 +150,9 @@ fun EcosystemHubScreen(
     onOpenYasserIraqiMaqam: () -> Unit = {},
     onOpenWaqfLab: () -> Unit = {},
     onOpenLunarObservatory: () -> Unit = {},
+    onOpenSharedKhatm: () -> Unit = {},
+    onOpenSpiritualWrapped: () -> Unit = {},
+    onOpenLockScreenCalligraphy: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -278,6 +283,21 @@ fun EcosystemHubScreen(
     )
 
     val liveOnlineFeatures = listOf(
+        EcosystemModuleItem(
+            "غرفة الختمة الجماعية للعائلة", "Shared Family Khatm Room",
+            "تقاسم ٣٠ جزءاً مع الأهل والأصدقاء بتحديث حيّ وكود دعوة فوري", "Live 30-Juz Collaborative Quran Khatm with 6-Letter Invite Codes",
+            Icons.Rounded.Groups, EmeraldPrimary, "hub_shared_khatm", onOpenSharedKhatm
+        ),
+        EcosystemModuleItem(
+            "التقرير الإيماني (حصاد العبادة)", "Spiritual Wrapped Report",
+            "ملخص أسبوعي وشهري فاخر لصلواتك وتلاوتك وتسبيحك قابل للمشاركة PNG", "Weekly & Monthly Shareable Worship Summary Card (1080×1350 PNG)",
+            Icons.Rounded.Insights, GoldBright, "hub_spiritual_wrapped", onOpenSpiritualWrapped
+        ),
+        EcosystemModuleItem(
+            "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget",
+            "آية بالخط العربي على شاشة القفل + شاشة OLED دائمة + ودجت التسبيح", "Amiri Lock-Screen Wallpaper, OLED Always-On Mode & Home Widget",
+            Icons.Rounded.Wallpaper, Color(0xFF38BDF8), "hub_lockscreen_calligraphy", onOpenLockScreenCalligraphy
+        ),
         EcosystemModuleItem(
             "خاشعات ياسر الدوسري · مقام العراق", "Yasser Al-Dosari · Iraqi Maqam",
             "أشهر ١٠ تلاوات خاشعة منتشرة على يوتيوب والحرم المكي مع فتحها مباشرة في المصحف", "10 Viral YouTube & Haramain Iraqi-Maqam Recitations + Live Studio",

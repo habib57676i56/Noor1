@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -76,7 +77,8 @@ import com.example.viewmodel.NoorViewModel
 @Composable
 fun StatsScreen(
     viewModel: NoorViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSpiritualWrapped: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
@@ -112,6 +114,52 @@ fun StatsScreen(
                 subtitle = L10n.pick(lang, "أهدافك اليومية، روتينك، وإنجازاتك بخصوصية تامة", "Daily worship goals, custom routines & private milestones"),
                 onBack = onBack
             )
+        }
+
+        // 1-Tap Weekly & Monthly Shareable Spiritual Wrapped Card
+        item {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_open_wrapped_card"),
+                strong = true,
+                goldBorder = true,
+                onClick = onOpenSpiritualWrapped,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GoldPrimary.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = GoldBright)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.pick(lang, "التقرير الإيماني الأسبوعي والشهري ✨", "Weekly & Monthly Spiritual Wrapped ✨"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "اعرض حصاد عبادتك وشاركه كبطاقة PNG فاخرة",
+                                "Generate & share your HD PNG worship summary"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
         // Today's Worship Goals & 5 Daily Prayers Tracker

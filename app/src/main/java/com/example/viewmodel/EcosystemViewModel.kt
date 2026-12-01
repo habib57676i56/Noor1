@@ -16,6 +16,7 @@ import com.example.audio.RecordingPlaybackState
 import com.example.data.cloud.CompetitionDoc
 import com.example.data.cloud.CompetitionEntryDoc
 import com.example.data.cloud.FirebaseAuthHelper
+import com.example.data.cloud.SharedKhatmRoomDoc
 import com.google.firebase.auth.FirebaseAuth
 import com.example.data.local.catalog.IslamicVideoCatalog
 import com.example.data.local.catalog.IslamicVideoCategory
@@ -177,6 +178,37 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _competitionSubmitStatus = MutableStateFlow<String?>(null)
     val competitionSubmitStatus: StateFlow<String?> = _competitionSubmitStatus.asStateFlow()
+
+    // Shared Family & Friends Live Khatm Room Flows
+    private val khatmRoomPrefs by lazy {
+        application.getSharedPreferences("noor_shared_khatm_prefs", android.content.Context.MODE_PRIVATE)
+    }
+
+    private val _activeKhatmRoomCode = MutableStateFlow<String?>(null)
+    val activeKhatmRoomCode: StateFlow<String?> = _activeKhatmRoomCode.asStateFlow()
+
+    private val _savedKhatmInviteCodes = MutableStateFlow<List<String>>(
+        khatmRoomPrefs.getStringSet("joined_codes", emptySet()).orEmpty().sorted()
+    )
+    val savedKhatmInviteCodes: StateFlow<List<String>> = _savedKhatmInviteCodes.asStateFlow()
+
+    val myCreatedKhatmRooms: StateFlow<List<SharedKhatmRoomDoc>> = FirebaseAuthHelper.observeAuthState()
+        .flatMapLatest { user ->
+            if (user != null) cloudRepo.observeMyCreatedKhatmRooms(user.uid) else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeSharedKhatmRoom: StateFlow<SharedKhatmRoomDoc?> = _activeKhatmRoomCode
+        .flatMapLatest { code ->
+            if (code.isNullOrBlank()) flowOf(null) else cloudRepo.observeSharedKhatmRoom(code)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _khatmRoomBusy = MutableStateFlow(false)
+    val khatmRoomBusy: StateFlow<Boolean> = _khatmRoomBusy.asStateFlow()
+
+    private val _khatmRoomMessage = MutableStateFlow<String?>(null)
+    val khatmRoomMessage: StateFlow<String?> = _khatmRoomMessage.asStateFlow()
 
     // Halaqat flows
     val circles = repo.circles.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1742,6 +1774,80 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
             "SUBMITTED"
         } else {
             "ERROR:${res.exceptionOrNull()?.message ?: "تعذّر الإرسال للسحابة"}"
+        }
+    }
+
+    fun clearKhatmRoomMessage() {
+        _khatmRoomMessage.value = null
+    }
+
+    private fun rememberJoinedKhatmCode(code: String) {
+        val clean = SharedKhatmRoomDoc.normalizeInviteCode(code)
+        if (clean.length < 4) return
+        val updated = (_savedKhatmInviteCodes.value + clean).distinct().takeLast(12)
+        _savedKhatmInviteCodes.value = updated
+        khatmRoomPrefs.edit().putStringSet("joined_codes", updated.toSet()).apply()
+    }
+
+    fun openSharedKhatmRoom(inviteCode: String) = viewModelScope.launch {
+        val clean = SharedKhatmRoomDoc.normalizeInviteCode(inviteCode)
+        if (clean.length < 4) {
+            _khatmRoomMessage.value = "الرجاء إدخال كود غرفة صحيح (مثال: NR4829)"
+            return@launch
+        }
+        _khatmRoomBusy.value = true
+        val res = cloudRepo.fetchSharedKhatmRoomOnce(clean)
+        _khatmRoomBusy.value = false
+        res.onSuccess { found ->
+            if (found != null) {
+                rememberJoinedKhatmCode(clean)
+                _activeKhatmRoomCode.value = clean
+            } else {
+                _khatmRoomMessage.value = "لم يتم العثور على غرفة ختمة بالكود ($clean). تأكد من الكود وحاول مجدداً."
+            }
+        }.onFailure { err ->
+            _khatmRoomMessage.value = err.message ?: "تعذّر فتح غرفة الختمة"
+        }
+    }
+
+    fun createSharedKhatmRoom(titleAr: String, dedicationAr: String) = viewModelScope.launch {
+        _khatmRoomBusy.value = true
+        val res = cloudRepo.createSharedKhatmRoom(titleAr, dedicationAr)
+        _khatmRoomBusy.value = false
+        res.onSuccess { created ->
+            rememberJoinedKhatmCode(created.inviteCode)
+            _activeKhatmRoomCode.value = created.inviteCode
+            _khatmRoomMessage.value = "تم إنشاء غرفة الختمة بنجاح · كود الدعوة: ${created.inviteCode}"
+        }.onFailure { err ->
+            _khatmRoomMessage.value = err.message ?: "تعذّر إنشاء الغرفة"
+        }
+    }
+
+    fun closeActiveKhatmRoom() {
+        _activeKhatmRoomCode.value = null
+    }
+
+    fun updateSharedKhatmJuzStatus(room: SharedKhatmRoomDoc, juzNumber: Int, newStatus: String) = viewModelScope.launch {
+        val res = cloudRepo.updateSharedKhatmJuz(room, juzNumber, newStatus)
+        res.onFailure { err ->
+            _khatmRoomMessage.value = err.message ?: "تعذّر تحديث حالة الجزء $juzNumber"
+        }
+    }
+
+    fun deleteSharedKhatmRoom(roomId: String) = viewModelScope.launch {
+        _khatmRoomBusy.value = true
+        val res = cloudRepo.deleteSharedKhatmRoom(roomId)
+        _khatmRoomBusy.value = false
+        res.onSuccess {
+            if (_activeKhatmRoomCode.value == roomId) {
+                _activeKhatmRoomCode.value = null
+            }
+            val remaining = _savedKhatmInviteCodes.value.filterNot { it == roomId }
+            _savedKhatmInviteCodes.value = remaining
+            khatmRoomPrefs.edit().putStringSet("joined_codes", remaining.toSet()).apply()
+            _khatmRoomMessage.value = "تم حذف غرفة الختمة بنجاح"
+        }.onFailure { err ->
+            _khatmRoomMessage.value = err.message ?: "تعذّر حذف الغرفة"
         }
     }
 

@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -202,7 +203,10 @@ fun HomeScreen(
     onOpenAppGuide: () -> Unit = {},
     onOpenCertificatesStudio: () -> Unit = {},
     onOpenSunnahReminders: () -> Unit = {},
-    onOpenShareInvite: () -> Unit = {}
+    onOpenShareInvite: () -> Unit = {},
+    onOpenSharedKhatm: () -> Unit = {},
+    onOpenSpiritualWrapped: () -> Unit = {},
+    onOpenLockScreenCalligraphy: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
@@ -702,6 +706,40 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "الختمة الجماعية", "Family Khatm"),
+                        subtitle = L10n.pick(lang, "٣٠ جزءاً حياً بالعائلة", "Live 30-Juz Room"),
+                        icon = Icons.Rounded.Groups,
+                        accent = EmeraldPrimary,
+                        testTag = "home_tile_shared_khatm",
+                        onClick = onOpenSharedKhatm,
+                        modifier = Modifier.weight(1f)
+                    )
+                    NoorHubMiniTile(
+                        title = L10n.pick(lang, "التقرير الإيماني", "Worship Wrapped"),
+                        subtitle = L10n.pick(lang, "ملخص أسبوعي/شهري", "Weekly & Monthly"),
+                        icon = Icons.Rounded.Insights,
+                        accent = GoldBright,
+                        testTag = "home_tile_spiritual_wrapped",
+                        onClick = onOpenSpiritualWrapped,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                NoorHubMiniTile(
+                    title = L10n.pick(lang, "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget"),
+                    subtitle = L10n.pick(lang, "آية بالخط العربي الجميل · OLED · ودجت التسبيح السريع", "Amiri Calligraphy · Always-On OLED · Quick Tasbih Widget"),
+                    icon = Icons.Rounded.Wallpaper,
+                    accent = Color(0xFF38BDF8),
+                    testTag = "home_tile_lockscreen_calligraphy",
+                    onClick = onOpenLockScreenCalligraphy,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

@@ -317,6 +317,24 @@
         "reviewedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "contestantName", "contestantEmail", "phoneNumber", "competitionId", "competitionTitleAr", "category", "difficulty", "scorePercent", "correctCount", "totalQuestions", "passThreshold", "resultStatus", "gradeLabelAr", "durationSeconds", "adminAwardStatus", "submittedAt"]
+    },
+    "SharedKhatmRoom": {
+      "title": "SharedKhatmRoom",
+      "description": "Collaborative 30-Juz family & friends Quran Khatm room synced live across participants via 6-character invite codes.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "dedicationAr": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "juzStatus": { "type": "object" },
+        "juzHolderUid": { "type": "object" },
+        "juzHolderName": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "titleAr", "creatorUid", "creatorName", "juzStatus", "juzHolderUid", "juzHolderName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -375,6 +393,10 @@
     "/competition_entries/{entryId}": {
       "schema": "CompetitionEntry",
       "description": "Contestant results (Pass/Fail) reviewed and awarded by Super Admin"
+    },
+    "/khatm_rooms/{roomId}": {
+      "schema": "SharedKhatmRoom",
+      "description": "Live collaborative 30-Juz family and friends Quran Khatm rooms"
     }
   }
 }

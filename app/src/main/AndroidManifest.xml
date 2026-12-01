@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
     <uses-feature
         android:name="android.hardware.sensor.compass"
@@ -194,6 +195,20 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quran_player_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widgets.DailyNoorWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_daily_noor_desc">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widgets.ACTION_DAILY_WIDGET_TASBIH_PLUS" />
+                <action android:name="com.example.widgets.ACTION_DAILY_WIDGET_NEXT_WISDOM" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_noor_info" />
         </receiver>
 
         <provider

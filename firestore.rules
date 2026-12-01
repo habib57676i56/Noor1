@@ -503,6 +503,41 @@ service cloud.firestore {
         && newData.reviewedAt is timestamp && newData.reviewedAt <= request.time;
     }
 
+    function isValidKhatmRoomCreate(data, roomId) {
+      return data.keys().hasOnly([
+        'inviteCode', 'titleAr', 'dedicationAr', 'creatorUid', 'creatorName',
+        'juzStatus', 'juzHolderUid', 'juzHolderName', 'createdAt', 'updatedAt'
+      ])
+      && data.inviteCode is string && data.inviteCode == roomId && data.inviteCode.matches('^[A-Z0-9]{4,10}$')
+      && data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 120
+      && (!('dedicationAr' in data) || (data.dedicationAr is string && data.dedicationAr.size() <= 240))
+      && data.creatorUid == request.auth.uid
+      && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+      && data.juzStatus is map && data.juzStatus.size() <= 30
+      && data.juzHolderUid is map && data.juzHolderUid.size() <= 30
+      && data.juzHolderName is map && data.juzHolderName.size() <= 30
+      && data.createdAt is timestamp && data.createdAt <= request.time
+      && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidKhatmRoomUpdate(newData, oldData) {
+      return newData.keys().hasOnly([
+        'inviteCode', 'titleAr', 'dedicationAr', 'creatorUid', 'creatorName',
+        'juzStatus', 'juzHolderUid', 'juzHolderName', 'createdAt', 'updatedAt'
+      ])
+      && newData.inviteCode == oldData.inviteCode
+      && newData.creatorUid == oldData.creatorUid
+      && newData.creatorName == oldData.creatorName
+      && newData.createdAt == oldData.createdAt
+      && newData.titleAr == oldData.titleAr
+      && newData.dedicationAr == oldData.dedicationAr
+      && newData.diff(oldData).affectedKeys().hasOnly(['juzStatus', 'juzHolderUid', 'juzHolderName', 'updatedAt'])
+      && newData.juzStatus is map && newData.juzStatus.size() <= 30
+      && newData.juzHolderUid is map && newData.juzHolderUid.size() <= 30
+      && newData.juzHolderName is map && newData.juzHolderName.size() <= 30
+      && newData.updatedAt is timestamp && newData.updatedAt <= request.time;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Match Rules
     // -------------------------------------------------------------------------
@@ -608,6 +643,14 @@ service cloud.firestore {
       allow create: if isAuthenticated() && isValidId(entryId) && isValidCompetitionEntryCreate(request.resource.data);
       allow update: if isAdmin() && isValidCompetitionEntryAdminUpdate(request.resource.data, resource.data);
       allow delete: if isSuperAdmin();
+    }
+
+    match /khatm_rooms/{roomId} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && (resource.data.creatorUid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidId(roomId) && isValidKhatmRoomCreate(request.resource.data, roomId);
+      allow update: if isAuthenticated() && isValidKhatmRoomUpdate(request.resource.data, resource.data);
+      allow delete: if isAuthenticated() && (resource.data.creatorUid == request.auth.uid || isAdmin());
     }
 
     // Default deny catch-all

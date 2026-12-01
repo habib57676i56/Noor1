@@ -164,4 +164,56 @@ class NoorLaunchGrowthFeaturesTest {
         assertTrue(spec.scoreBadge.contains("96%"))
         assertTrue(spec.detailLine.contains("جائزة المركز الأول الذهبية"))
     }
+
+    @Test
+    fun dailyNoorCalligraphyCatalog_has18VerifiedNonBlankItems_andSafeIndexWrapping() {
+        val items = com.example.data.local.catalog.DailyNoorCalligraphyCatalog.items
+        assertEquals(18, items.size)
+        for (item in items) {
+            assertTrue("Blank id", item.id.isNotBlank())
+            assertTrue("Blank arabicText for ${item.id}", item.arabicText.isNotBlank())
+            assertTrue("Blank englishText for ${item.id}", item.englishText.isNotBlank())
+            assertTrue("Blank sourceAr for ${item.id}", item.sourceAr.isNotBlank())
+            assertTrue("Blank sourceEn for ${item.id}", item.sourceEn.isNotBlank())
+        }
+        assertEquals(items.first(), com.example.data.local.catalog.DailyNoorCalligraphyCatalog.byIndex(0))
+        assertEquals(items.first(), com.example.data.local.catalog.DailyNoorCalligraphyCatalog.byIndex(18))
+        assertEquals(items.last(), com.example.data.local.catalog.DailyNoorCalligraphyCatalog.byIndex(-1))
+        assertEquals(items.first(), com.example.data.local.catalog.DailyNoorCalligraphyCatalog.wisdomForDay(1))
+    }
+
+    @Test
+    fun sharedKhatmRoomDoc_progressAndInviteCodeHelpers_areAccurate() {
+        val normalized = com.example.data.cloud.SharedKhatmRoomDoc.normalizeInviteCode("  nr-48 29! ")
+        assertEquals("NR4829", normalized)
+
+        val generated = com.example.data.cloud.SharedKhatmRoomDoc.generateInviteCode()
+        assertEquals(6, generated.length)
+        assertTrue(generated.startsWith("NR"))
+
+        val room = com.example.data.cloud.SharedKhatmRoomDoc(
+            id = "NR4829",
+            inviteCode = "NR4829",
+            titleAr = "ختمة العائلة",
+            creatorUid = "uid_creator",
+            juzStatus = mapOf(
+                "1" to "COMPLETED",
+                "2" to "COMPLETED",
+                "3" to "COMPLETED",
+                "4" to "CLAIMED",
+                "5" to "CLAIMED"
+            ),
+            juzHolderUid = mapOf(
+                "1" to "uid_creator",
+                "2" to "uid_member_a",
+                "3" to "uid_member_b",
+                "4" to "uid_member_a",
+                "5" to "uid_member_c"
+            )
+        )
+        assertEquals(3, room.completedJuzCount)
+        assertEquals(2, room.claimedJuzCount)
+        assertEquals(10, room.progressPercent) // 3/30 = 10%
+        assertEquals(4, room.participantCount) // creator + a + b + c
+    }
 }

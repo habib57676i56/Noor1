@@ -168,6 +168,24 @@ data class NoorCertificateSpec(
     val isArabic: Boolean = true
 )
 
+data class SpiritualWrappedSpec(
+    val userName: String,
+    val periodTitleAr: String,
+    val periodTitleEn: String,
+    val prayersCompleted: Int,
+    val versesRead: Int,
+    val tasbihTotal: Int,
+    val adhkarDays: Int,
+    val hadithMemorized: Int,
+    val streakDays: Int,
+    val highlightQuoteAr: String,
+    val highlightQuoteEn: String,
+    val dateRangeLabel: String,
+    val channelUrl: String = "https://t.me/Noor_ui",
+    val theme: CertificateTheme = CertificateTheme.EMERALD_ROYAL,
+    val isArabic: Boolean = true
+)
+
 /**
  * Renders high-resolution luxury Islamic Achievement Certificates (1600x1120 PNG)
  * and NOOR Share-for-Reward Promotional Posters (1080x1350 PNG), with zero-permission
@@ -491,6 +509,368 @@ object NoorCertificateRenderer {
             h - outer - 32f,
             footerBrandPaint
         )
+
+        return bitmap
+    }
+
+    /**
+     * Renders a luxury 1080x1350 Spiritual Wrapped (Weekly/Monthly Islamic Worship Report) PNG Bitmap
+     * ready to share on WhatsApp Status, Instagram, and Telegram.
+     */
+    fun renderSpiritualWrappedBitmap(context: Context, spec: SpiritualWrappedSpec): Bitmap {
+        val w = 1080
+        val h = 1350
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val theme = spec.theme
+
+        val amiri = runCatching { ResourcesCompat.getFont(context, R.font.amiri) }.getOrNull() ?: Typeface.SERIF
+        val cairo = runCatching { ResourcesCompat.getFont(context, R.font.cairo) }.getOrNull() ?: Typeface.SANS_SERIF
+        val cairoBold = Typeface.create(cairo, Typeface.BOLD)
+        val amiriBold = Typeface.create(amiri, Typeface.BOLD)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(theme.bgTop, theme.bgMid, theme.bgBottom),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w / 2f, h * 0.28f, w * 0.62f,
+                intArrayOf(theme.glow, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
+
+        // Geometric watermark
+        val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 20
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+        }
+        drawEightPointStar(canvas, w / 2f, 270f, 220f, wmPaint)
+        canvas.drawCircle(w / 2f, 270f, 220f, wmPaint)
+
+        // Double luxury frame
+        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 215
+            style = Paint.Style.STROKE
+            strokeWidth = 4.5f
+        }
+        canvas.drawRoundRect(RectF(40f, 40f, w - 40f, h - 40f), 42f, 42f, framePaint)
+        framePaint.alpha = 110
+        framePaint.strokeWidth = 2f
+        canvas.drawRoundRect(RectF(60f, 60f, w - 60f, h - 60f), 32f, 32f, framePaint)
+
+        // Header badge & title
+        val bismillahPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = amiriBold
+        }
+        canvas.drawText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", w / 2f, 128f, bismillahPaint)
+
+        val periodTitle = if (spec.isArabic) spec.periodTitleAr else spec.periodTitleEn
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryText
+            textSize = 52f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        canvas.drawText(periodTitle, w / 2f, 204f, titlePaint)
+
+        val userLine = buildString {
+            if (spec.userName.isNotBlank()) {
+                append(spec.userName.trim())
+                append(" · ")
+            }
+            append(spec.dateRangeLabel.ifBlank { formatTodayDate(spec.isArabic) })
+        }
+        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        canvas.drawText(userLine.take(48), w / 2f, 256f, subPaint)
+
+        // 2x3 Metric Cards Grid
+        val metrics = if (spec.isArabic) {
+            listOf(
+                Triple("🕌 الصلوات المؤداة", spec.prayersCompleted.toString(), "صلاة مكتوبة"),
+                Triple("📖 آيات القرآن", spec.versesRead.toString(), "آية متلوة"),
+                Triple("📿 التسبيح والذكر", spec.tasbihTotal.toString(), "تسبيحة"),
+                Triple("☀️ أيام الأذكار", spec.adhkarDays.toString(), "يوم محافظ"),
+                Triple("📚 حفظ الصحيحين", spec.hadithMemorized.toString(), "حديث محفوظ"),
+                Triple("🔥 سلسلة الالتزام", "${spec.streakDays}", "يوم متواصل")
+            )
+        } else {
+            listOf(
+                Triple("🕌 Prayers Logged", spec.prayersCompleted.toString(), "Obligatory"),
+                Triple("📖 Quran Verses", spec.versesRead.toString(), "Ayahs Read"),
+                Triple("📿 Total Tasbih", spec.tasbihTotal.toString(), "Dhikr Taps"),
+                Triple("☀️ Adhkar Days", spec.adhkarDays.toString(), "Completed"),
+                Triple("📚 Sahihain Hifz", spec.hadithMemorized.toString(), "Hadiths"),
+                Triple("🔥 Worship Streak", "${spec.streakDays}", "Days")
+            )
+        }
+
+        val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 28
+        }
+        val cardStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 150
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.secondaryText
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        val numPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            textSize = 68f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        val unitPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryText
+            textSize = 23f
+            textAlign = Paint.Align.CENTER
+            typeface = cairo
+        }
+
+        val marginX = 96f
+        val gap = 26f
+        val cardW = (w - marginX * 2f - gap) / 2f
+        val cardH = 212f
+        val startY = 304f
+
+        metrics.forEachIndexed { idx, (label, number, unit) ->
+            val col = idx % 2
+            val row = idx / 2
+            val left = marginX + col * (cardW + gap)
+            val top = startY + row * (cardH + gap)
+            val rect = RectF(left, top, left + cardW, top + cardH)
+            canvas.drawRoundRect(rect, 28f, 28f, cardBg)
+            canvas.drawRoundRect(rect, 28f, 28f, cardStroke)
+            canvas.drawText(label, rect.centerX(), top + 52f, labelPaint)
+            canvas.drawText(number, rect.centerX(), top + 138f, numPaint)
+            canvas.drawText(unit, rect.centerX(), top + 184f, unitPaint)
+        }
+
+        // Motivational Hadith / Ayah Reflection Box
+        val quoteRect = RectF(96f, 1022f, w - 96f, 1188f)
+        canvas.drawRoundRect(quoteRect, 28f, 28f, cardBg)
+        canvas.drawRoundRect(quoteRect, 28f, 28f, cardStroke)
+
+        val quoteText = if (spec.isArabic) spec.highlightQuoteAr else spec.highlightQuoteEn
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryText
+            textSize = 34f
+            typeface = amiriBold
+        }
+        val quoteLayout = StaticLayout.Builder.obtain(quoteText, 0, quoteText.length, quotePaint, (quoteRect.width() - 64f).toInt())
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(8f, 1.15f)
+            .setMaxLines(3)
+            .build()
+        canvas.save()
+        val qTop = quoteRect.top + ((quoteRect.height() - quoteLayout.height) / 2f).coerceAtLeast(18f)
+        canvas.translate(quoteRect.left + 32f, qTop)
+        quoteLayout.draw(canvas)
+        canvas.restore()
+
+        // Footer Brand + Channel Link
+        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.secondaryText
+            textSize = 24f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        val safeUrl = spec.channelUrl.ifBlank { "https://t.me/Noor_ui" }
+        canvas.drawText(
+            if (spec.isArabic) "تقرير حصاد الإيمان من تطبيق نُور · $safeUrl" else "NOOR Spiritual Wrapped · $safeUrl",
+            w / 2f,
+            h - 86f,
+            footerPaint
+        )
+
+        return bitmap
+    }
+
+    /**
+     * Renders a crisp 1080x2400 (9:20 vertical) HD Islamic Calligraphy Lock-Screen Wallpaper PNG
+     * designed so the top 30% leaves spacious room for the Android lock-screen clock while
+     * showcasing the Ayah/Hadith in museum-grade Amiri Arabic calligraphy in the visual center.
+     */
+    fun renderLockScreenCalligraphyWallpaper(
+        context: Context,
+        wisdomText: String,
+        sourceText: String,
+        badgeText: String,
+        hijriDateLine: String = "",
+        theme: CertificateTheme = CertificateTheme.KAABA_OBSIDIAN,
+        isArabic: Boolean = true
+    ): Bitmap {
+        val w = 1080
+        val h = 2400
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        val amiri = runCatching { ResourcesCompat.getFont(context, R.font.amiri) }.getOrNull() ?: Typeface.SERIF
+        val cairo = runCatching { ResourcesCompat.getFont(context, R.font.cairo) }.getOrNull() ?: Typeface.SANS_SERIF
+        val amiriBold = Typeface.create(amiri, Typeface.BOLD)
+        val cairoBold = Typeface.create(cairo, Typeface.BOLD)
+
+        // 1. Deep OLED-friendly luxury gradient background
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(theme.bgBottom, theme.bgTop, theme.bgMid, theme.bgBottom),
+                floatArrayOf(0f, 0.42f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+
+        // 2. Soft centered calligraphic illumination halo (positioned below lockscreen clock zone)
+        val haloCy = h * 0.54f
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w / 2f, haloCy, w * 0.65f,
+                intArrayOf(theme.glow, Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
+
+        // 3. Subtle geometric Islamic rosette behind the Ayah
+        val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 26
+            style = Paint.Style.STROKE
+            strokeWidth = 2.6f
+        }
+        drawEightPointStar(canvas, w / 2f, haloCy, 340f, wmPaint)
+        drawEightPointStar(canvas, w / 2f, haloCy, 240f, wmPaint)
+        canvas.drawCircle(w / 2f, haloCy, 340f, wmPaint)
+
+        // 4. Minimalist fine golden border inset
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 115
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(44f, 64f, w - 44f, h - 64f), 64f, 64f, borderPaint)
+
+        // 5. Ornamental divider separating Android lock-screen clock zone (top ~33%) from calligraphy
+        val dividerY = h * 0.36f
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 150
+            strokeWidth = 2.5f
+        }
+        canvas.drawLine(w * 0.22f, dividerY, w * 0.44f, dividerY, linePaint)
+        canvas.drawLine(w * 0.56f, dividerY, w * 0.78f, dividerY, linePaint)
+        drawEightPointStar(canvas, w / 2f, dividerY, 16f, borderPaint)
+
+        // 6. Category Pill Badge
+        val safeBadge = badgeText.trim().ifBlank { if (isArabic) "آية اليوم" else "Daily Ayah" }
+        val pillW = 360f
+        val pillTop = dividerY + 62f
+        val pillRect = RectF((w - pillW) / 2f, pillTop, (w + pillW) / 2f, pillTop + 62f)
+        val pillBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 34
+        }
+        val pillStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            alpha = 175
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        canvas.drawRoundRect(pillRect, 31f, 31f, pillBg)
+        canvas.drawRoundRect(pillRect, 31f, 31f, pillStroke)
+
+        val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            textSize = 28f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        canvas.drawText(safeBadge, w / 2f, pillTop + 42f, badgePaint)
+
+        // 7. Hero Amiri Arabic Calligraphy Text
+        val cleanText = wisdomText.trim().ifBlank { "﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾" }
+        val textSizePx = when {
+            cleanText.length <= 48 -> 72f
+            cleanText.length <= 85 -> 60f
+            cleanText.length <= 135 -> 52f
+            else -> 44f
+        }
+        val heroPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryText
+            textSize = textSizePx
+            typeface = amiriBold
+        }
+        val textLayout = StaticLayout.Builder.obtain(cleanText, 0, cleanText.length, heroPaint, w - 180)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setLineSpacing(18f, 1.32f)
+            .build()
+
+        val textTop = (haloCy - textLayout.height / 2f).coerceAtLeast(pillRect.bottom + 72f)
+        canvas.save()
+        canvas.translate(90f, textTop)
+        textLayout.draw(canvas)
+        canvas.restore()
+
+        // 8. Source & Optional Hijri Date underneath
+        val sourceY = (textTop + textLayout.height + 76f).coerceAtMost(h - 320f)
+        val sourcePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.gold
+            textSize = 34f
+            textAlign = Paint.Align.CENTER
+            typeface = cairoBold
+        }
+        canvas.drawText(sourceText.trim(), w / 2f, sourceY, sourcePaint)
+
+        if (hijriDateLine.isNotBlank()) {
+            val hijriPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = theme.secondaryText
+                textSize = 28f
+                textAlign = Paint.Align.CENTER
+                typeface = cairo
+            }
+            canvas.drawText(hijriDateLine.trim(), w / 2f, sourceY + 60f, hijriPaint)
+        }
+
+        // 9. Bottom ornamental signature (above lock-screen shortcuts)
+        val footerY = h - 185f
+        canvas.drawLine(w * 0.34f, footerY - 36f, w * 0.66f, footerY - 36f, linePaint)
+        val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.goldSoft
+            textSize = 26f
+            textAlign = Paint.Align.CENTER
+            typeface = amiriBold
+        }
+        canvas.drawText(if (isArabic) "✦  مَنَصَّةُ نُور  ·  NOOR  ✦" else "✦  NOOR ISLAMIC COMPANION  ✦", w / 2f, footerY + 8f, brandPaint)
 
         return bitmap
     }

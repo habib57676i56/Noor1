@@ -1832,6 +1832,172 @@ class NoorCloudRepository(private val appContext: Context) {
         FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "competition_entries/$entryId")
         Result.failure(e)
     }
+
+    // -------------------------------------------------------------------------
+    // Shared Family & Friends Live Khatm Rooms (30-Juz Collaborative Quran Khatm)
+    // -------------------------------------------------------------------------
+
+    suspend fun createSharedKhatmRoom(
+        titleAr: String,
+        dedicationAr: String
+    ): Result<SharedKhatmRoomDoc> {
+        val user = currentUserOrNull()
+            ?: return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google لإنشاء غرفة ختمة جماعية"))
+        val cleanTitle = titleAr.trim().ifBlank { "ختمة العائلة المباركة" }.take(120)
+        val cleanDedication = dedicationAr.trim().take(240)
+        val creatorName = user.displayName?.trim()?.take(80)
+            ?.ifBlank { user.email?.substringBefore("@") ?: "منشئ الختمة" }
+            ?: "منشئ الختمة"
+        val inviteCode = SharedKhatmRoomDoc.generateInviteCode()
+        val docId = inviteCode
+        return try {
+            val payload = mapOf(
+                "inviteCode" to inviteCode,
+                "titleAr" to cleanTitle,
+                "dedicationAr" to cleanDedication,
+                "creatorUid" to user.uid,
+                "creatorName" to creatorName,
+                "juzStatus" to emptyMap<String, String>(),
+                "juzHolderUid" to emptyMap<String, String>(),
+                "juzHolderName" to emptyMap<String, String>(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("khatm_rooms").document(docId).set(payload).await()
+            Result.success(
+                SharedKhatmRoomDoc(
+                    id = docId,
+                    inviteCode = inviteCode,
+                    titleAr = cleanTitle,
+                    dedicationAr = cleanDedication,
+                    creatorUid = user.uid,
+                    creatorName = creatorName
+                )
+            )
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "khatm_rooms/$docId")
+            Result.failure(e)
+        }
+    }
+
+    fun observeSharedKhatmRoom(inviteCodeRaw: String): Flow<SharedKhatmRoomDoc?> = callbackFlow {
+        val code = SharedKhatmRoomDoc.normalizeInviteCode(inviteCodeRaw)
+        if (code.length < 4 || currentUserOrNull() == null) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val reg = db.collection("khatm_rooms").document(code)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.GET, "khatm_rooms/$code")
+                    trySend(null)
+                    return@addSnapshotListener
+                }
+                val doc = snap?.takeIf { it.exists() }?.toObject(SharedKhatmRoomDoc::class.java)
+                trySend(doc)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun observeMyCreatedKhatmRooms(uid: String): Flow<List<SharedKhatmRoomDoc>> = callbackFlow {
+        if (uid.isBlank() || currentUserOrNull() == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val reg = db.collection("khatm_rooms")
+            .whereEqualTo("creatorUid", uid)
+            .limit(20)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "khatm_rooms")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(SharedKhatmRoomDoc::class.java) }
+                    ?.sortedByDescending { it.updatedAt?.seconds ?: it.createdAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun fetchSharedKhatmRoomOnce(inviteCodeRaw: String): Result<SharedKhatmRoomDoc?> {
+        val code = SharedKhatmRoomDoc.normalizeInviteCode(inviteCodeRaw)
+        if (code.length < 4) return Result.failure(IllegalArgumentException("كود الغرفة غير صالح"))
+        if (currentUserOrNull() == null) {
+            return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google للانضمام لغرفة الختمة"))
+        }
+        return try {
+            val snap = db.collection("khatm_rooms").document(code).get().await()
+            Result.success(snap.takeIf { it.exists() }?.toObject(SharedKhatmRoomDoc::class.java))
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, "khatm_rooms/$code")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSharedKhatmJuz(
+        room: SharedKhatmRoomDoc,
+        juzNumber: Int,
+        newStatus: String
+    ): Result<Unit> {
+        val user = currentUserOrNull()
+            ?: return Result.failure(IllegalStateException("يرجى تسجيل الدخول بحساب Google لتحديث الجزء"))
+        if (juzNumber !in 1..30) return Result.failure(IllegalArgumentException("رقم الجزء غير صالح"))
+        val safeStatus = when (newStatus.uppercase(Locale.US)) {
+            "CLAIMED", "COMPLETED", "OPEN" -> newStatus.uppercase(Locale.US)
+            else -> "OPEN"
+        }
+        val key = juzNumber.toString()
+        val holderName = user.displayName?.trim()?.take(60)
+            ?.ifBlank { user.email?.substringBefore("@") ?: "مشارك" }
+            ?: "مشارك"
+
+        val nextStatus = room.juzStatus.toMutableMap()
+        val nextHolderUid = room.juzHolderUid.toMutableMap()
+        val nextHolderName = room.juzHolderName.toMutableMap()
+
+        if (safeStatus == "OPEN") {
+            nextStatus.remove(key)
+            nextHolderUid.remove(key)
+            nextHolderName.remove(key)
+        } else {
+            nextStatus[key] = safeStatus
+            nextHolderUid[key] = user.uid
+            nextHolderName[key] = holderName
+        }
+
+        val docId = room.id.ifBlank { room.inviteCode }
+        return try {
+            db.collection("khatm_rooms").document(docId).update(
+                mapOf(
+                    "juzStatus" to nextStatus,
+                    "juzHolderUid" to nextHolderUid,
+                    "juzHolderName" to nextHolderName,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "khatm_rooms/$docId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSharedKhatmRoom(roomId: String): Result<Unit> {
+        if (currentUserOrNull() == null) {
+            return Result.failure(IllegalStateException("يرجى تسجيل الدخول أولاً"))
+        }
+        return try {
+            db.collection("khatm_rooms").document(roomId).delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.DELETE, "khatm_rooms/$roomId")
+            Result.failure(e)
+        }
+    }
 }
 
 

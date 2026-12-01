@@ -163,6 +163,9 @@ import com.example.ui.screens.ecosystem.SeerahChronicleAtlasScreen
 import com.example.ui.screens.ecosystem.SpiritualMuhasabahScreen
 import com.example.ui.screens.ecosystem.TajweedMakharijLabScreen
 import com.example.ui.screens.ecosystem.TajweedScreen
+import com.example.ui.screens.ecosystem.LockScreenCalligraphyScreen
+import com.example.ui.screens.ecosystem.SharedKhatmRoomScreen
+import com.example.ui.screens.ecosystem.SpiritualWrappedScreen
 import com.example.ui.screens.ecosystem.WorshipGuidesScreen
 import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.ui.theme.EmeraldDeep
@@ -253,6 +256,9 @@ object NoorRoutes {
     const val CERTIFICATES_STUDIO = "certificates_studio"
     const val SUNNAH_REMINDERS = "sunnah_reminders"
     const val SHARE_INVITE = "share_invite"
+    const val SHARED_KHATM_ROOM = "shared_khatm_room"
+    const val SPIRITUAL_WRAPPED = "spiritual_wrapped"
+    const val LOCKSCREEN_CALLIGRAPHY = "lockscreen_calligraphy"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -549,7 +555,10 @@ fun NoorAppShell(
                                     onOpenAppGuide = { navController.navigate(NoorRoutes.APP_GUIDE) },
                                     onOpenCertificatesStudio = { navController.navigate(NoorRoutes.CERTIFICATES_STUDIO) },
                                     onOpenSunnahReminders = { navController.navigate(NoorRoutes.SUNNAH_REMINDERS) },
-                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) }
+                                    onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) },
+                                    onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
+                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
+                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) }
                                 )
                             }
                             composable(NoorRoutes.PRAYERS) {
@@ -705,7 +714,8 @@ fun NoorAppShell(
                             composable(NoorRoutes.STATS) {
                                 StatsScreen(
                                     viewModel = viewModel,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) }
                                 )
                             }
                             composable(NoorRoutes.FOUNDER_PROFILE) {
@@ -815,6 +825,9 @@ fun NoorAppShell(
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
                                     onOpenLunarObservatory = { navController.navigate(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) },
+                                    onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
+                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
+                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1222,6 +1235,27 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.SHARE_INVITE) {
                                 NoorShareInviteScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SHARED_KHATM_ROOM) {
+                                SharedKhatmRoomScreen(
+                                    noorViewModel = viewModel,
+                                    ecosystemViewModel = ecosystemViewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenSurah = { surah -> navController.navigate(NoorRoutes.quranReader(surah.coerceIn(1, 114))) },
+                                    onOpenSettingsForSignIn = { navController.navigate(NoorRoutes.SETTINGS) }
+                                )
+                            }
+                            composable(NoorRoutes.SPIRITUAL_WRAPPED) {
+                                SpiritualWrappedScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) {
+                                LockScreenCalligraphyScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
                                 )

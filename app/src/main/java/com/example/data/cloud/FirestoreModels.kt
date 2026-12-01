@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.23"
-    const val APP_VERSION_TAG = "v4.2.23"
+    const val APP_VERSION_NAME = "4.2.24"
+    const val APP_VERSION_TAG = "v4.2.24"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -534,6 +534,53 @@ data class CompetitionEntryDoc(
     @ServerTimestamp val submittedAt: Timestamp? = null,
     @ServerTimestamp val reviewedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class SharedKhatmRoomDoc(
+    @DocumentId val id: String = "",
+    val inviteCode: String = "",
+    val titleAr: String = "",
+    val dedicationAr: String = "",
+    val creatorUid: String = "",
+    val creatorName: String = "",
+    val juzStatus: Map<String, String> = emptyMap(), // "1".."30" -> "OPEN" | "CLAIMED" | "COMPLETED"
+    val juzHolderUid: Map<String, String> = emptyMap(),
+    val juzHolderName: Map<String, String> = emptyMap(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val completedJuzCount: Int
+        get() = (1..30).count { juzStatus[it.toString()] == "COMPLETED" }
+
+    val claimedJuzCount: Int
+        get() = (1..30).count { juzStatus[it.toString()] == "CLAIMED" }
+
+    val progressPercent: Int
+        get() = ((completedJuzCount * 100) / 30).coerceIn(0, 100)
+
+    val participantCount: Int
+        get() = (juzHolderUid.values.filter { it.isNotBlank() } + listOf(creatorUid).filter { it.isNotBlank() })
+            .distinct()
+            .size
+
+    companion object {
+        private val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+        fun normalizeInviteCode(raw: String): String =
+            raw.trim().uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(10)
+
+        fun generateInviteCode(): String {
+            val rnd = java.security.SecureRandom()
+            return buildString(6) {
+                append("NR")
+                repeat(4) {
+                    append(CODE_CHARS[rnd.nextInt(CODE_CHARS.length)])
+                }
+            }
+        }
+    }
+}
 
 /**
  * Semantic version gate enforcing mandatory updates from the official Telegram channel (https://t.me/Noor_ui).
