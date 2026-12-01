@@ -78,20 +78,37 @@ fun HijriCalendarScreen(
     }
 
     val firstCellDow = (monthCells.firstOrNull()?.dayOfWeek ?: Calendar.SUNDAY) - 1 // 0..6
-    val monthHeaderTitle = if (isAr) {
-        "${HijriCalendarEngine.gregorianMonthsAr[displayMonth - 1]} $displayYear"
-    } else {
-        "${HijriCalendarEngine.gregorianMonthsEn[displayMonth - 1]} $displayYear"
+    val gregMonths = when (lang) {
+        AppLanguage.ARABIC -> HijriCalendarEngine.gregorianMonthsAr
+        AppLanguage.UZBEK -> HijriCalendarEngine.gregorianMonthsUz
+        AppLanguage.RUSSIAN -> HijriCalendarEngine.gregorianMonthsRu
+        AppLanguage.ENGLISH -> HijriCalendarEngine.gregorianMonthsEn
     }
-    val hijriSpanTitle = remember(monthCells, isAr) {
+    val hijriMonths = when (lang) {
+        AppLanguage.ARABIC -> HijriCalendarEngine.hijriMonthsAr
+        AppLanguage.UZBEK -> HijriCalendarEngine.hijriMonthsUz
+        AppLanguage.RUSSIAN -> HijriCalendarEngine.hijriMonthsRu
+        AppLanguage.ENGLISH -> HijriCalendarEngine.hijriMonthsEn
+    }
+    val hijriSuffix = when (lang) {
+        AppLanguage.ARABIC -> "هـ"
+        AppLanguage.UZBEK -> "hijriy"
+        AppLanguage.RUSSIAN -> "х."
+        AppLanguage.ENGLISH -> "AH"
+    }
+    val monthHeaderTitle = "${gregMonths[(displayMonth - 1).coerceIn(0, 11)]} $displayYear"
+    val hijriSpanTitle = remember(monthCells, lang) {
         val first = monthCells.firstOrNull()?.hijri
         val last = monthCells.lastOrNull()?.hijri
         if (first == null || last == null) ""
-        else if (first.month == last.month) {
-            if (isAr) "${first.monthNameAr} ${first.year} هـ" else "${first.monthNameEn} ${first.year} AH"
-        } else {
-            if (isAr) "${first.monthNameAr} – ${last.monthNameAr} ${last.year} هـ"
-            else "${first.monthNameEn} – ${last.monthNameEn} ${last.year} AH"
+        else {
+            val firstName = hijriMonths[(first.month - 1).coerceIn(0, 11)]
+            val lastName = hijriMonths[(last.month - 1).coerceIn(0, 11)]
+            if (first.month == last.month) {
+                "$firstName ${first.year} $hijriSuffix"
+            } else {
+                "$firstName – $lastName ${last.year} $hijriSuffix"
+            }
         }
     }
 
@@ -202,8 +219,12 @@ fun HijriCalendarScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Weekday headers
-                val shortDays = if (isAr) listOf("أح", "إث", "ثل", "أر", "خم", "جم", "سب")
-                else listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
+                val shortDays = when (lang) {
+                    AppLanguage.ARABIC -> listOf("أح", "إث", "ثل", "أر", "خم", "جم", "سب")
+                    AppLanguage.UZBEK -> listOf("Ya", "Du", "Se", "Ch", "Pa", "Ju", "Sh")
+                    AppLanguage.RUSSIAN -> listOf("Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб")
+                    AppLanguage.ENGLISH -> listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
+                }
                 Row(modifier = Modifier.fillMaxWidth()) {
                     shortDays.forEach { d ->
                         Text(
@@ -325,8 +346,7 @@ fun HijriCalendarScreen(
         }
 
         items(upcomingOccasions) { occ ->
-            val hMonthName = if (isAr) HijriCalendarEngine.hijriMonthsAr[occ.hijriMonth - 1]
-            else HijriCalendarEngine.hijriMonthsEn[occ.hijriMonth - 1]
+            val hMonthName = hijriMonths[(occ.hijriMonth - 1).coerceIn(0, 11)]
             LiquidGlassCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 contentPadding = PaddingValues(14.dp)
@@ -349,7 +369,7 @@ fun HijriCalendarScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = if (isAr) occ.nameAr else occ.nameEn,
+                                text = L10n.pick(lang, occ.nameAr, occ.nameEn),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
@@ -359,7 +379,7 @@ fun HijriCalendarScreen(
                                 color = noorColors.goldAccent
                             )
                             Text(
-                                text = if (isAr) occ.descriptionAr else occ.descriptionEn,
+                                text = L10n.pick(lang, occ.descriptionAr, occ.descriptionEn),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -368,7 +388,7 @@ fun HijriCalendarScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (occ.daysUntil == 0) L10n.pick(lang, "اليوم", "Today")
-                        else L10n.pick(lang, "بعد ${occ.daysUntil} ي", "${occ.daysUntil}d"),
+                        else L10n.pick(lang, "بعد ${occ.daysUntil} ي", "${occ.daysUntil}d", "${occ.daysUntil} kun", "${occ.daysUntil} дн."),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold

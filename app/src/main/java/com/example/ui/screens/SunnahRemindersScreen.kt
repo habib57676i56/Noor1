@@ -163,8 +163,14 @@ fun SunnahRemindersScreen(
         )
     }
 
-    val dateFormatter = remember(isAr) {
-        SimpleDateFormat(if (isAr) "EEE d MMM · HH:mm" else "EEE, MMM d · HH:mm", if (isAr) Locale("ar") else Locale.ENGLISH)
+    val dateFormatter = remember(lang) {
+        val locale = when (lang) {
+            AppLanguage.ARABIC -> Locale("ar")
+            AppLanguage.UZBEK -> Locale("uz")
+            AppLanguage.RUSSIAN -> Locale("ru")
+            AppLanguage.ENGLISH -> Locale.ENGLISH
+        }
+        SimpleDateFormat(if (isAr) "EEE d MMM · HH:mm" else "EEE, d MMM · HH:mm", locale)
     }
 
     Column(

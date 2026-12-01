@@ -250,5 +250,26 @@ class NoorLaunchGrowthFeaturesTest {
             assertEquals(item.uzbekText, item.textFor(uz))
             assertEquals(item.russianText, item.textFor(ru))
         }
+
+        // Zero-English-leak multi-phrase & word-boundary fallback verification for dynamic/unlisted strings
+        val sampleDynamicPrompts = listOf(
+            "Download offline audio for daily prayer reminders",
+            "Save custom settings and sync your account",
+            "Search nearby mosques and check Qibla direction",
+            "Claimed (5)",
+            "Done (12)",
+            "Status: Completed ✓ by Ahmad"
+        )
+        val forbiddenEnglishWords = listOf("Download", "offline", "settings", "account", "nearby", "Search", "Claimed", "Completed")
+        for (prompt in sampleDynamicPrompts) {
+            val uzOut = com.example.ui.i18n.L10n.pick(uz, "نص عربي", prompt)
+            val ruOut = com.example.ui.i18n.L10n.pick(ru, "نص عربي", prompt)
+            assertNotEquals("Uzbek returned untranslated English for: $prompt", prompt, uzOut)
+            assertNotEquals("Russian returned untranslated English for: $prompt", prompt, ruOut)
+            for (bad in forbiddenEnglishWords) {
+                assertFalse("Leaked English word '$bad' in Uzbek: $uzOut", uzOut.contains(bad, ignoreCase = true))
+                assertFalse("Leaked English word '$bad' in Russian: $ruOut", ruOut.contains(bad, ignoreCase = true))
+            }
+        }
     }
 }

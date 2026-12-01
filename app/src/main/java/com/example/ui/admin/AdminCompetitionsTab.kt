@@ -827,15 +827,20 @@ private fun AdminWinnerCertificateDialog(
     val certSpec = remember(previewEntry, selectedTheme, channelUrl, isAr) {
         buildOfficialWinnerSpec(previewEntry, selectedTheme, channelUrl, isAr)
     }
-    val congratsCaption = remember(certSpec, channelUrl, isAr) {
-        if (isAr) {
-            "👑 تهنئة رسمية من إدارة تطبيق نور!\n" +
+    val congratsCaption = remember(certSpec, channelUrl, lang) {
+        when (lang) {
+            AppLanguage.ARABIC -> "👑 تهنئة رسمية من إدارة تطبيق نور!\n" +
                 "مبارك للفائز/ة «${certSpec.recipientName}» حصوله على ${certSpec.rankLabel} في «${certSpec.achievementTitle}» بنتيجة ${certSpec.scoreBadge} 🏆\n" +
                 (if (customDetail.isNotBlank()) "🎁 $customDetail\n" else "") +
                 "الرقم المرجعي المعتمد: ${certSpec.serialCode}\n" +
                 "حمّل تطبيق نور وشارك في المسابقات القادمة:\n$channelUrl"
-        } else {
-            "👑 Official Announcement from NOOR Admin!\n" +
+            AppLanguage.UZBEK -> "👑 NOOR ma'muriyatidan rasmiy tabrik!\n" +
+                "G'olib «${certSpec.recipientName}» — ${certSpec.rankLabel} («${certSpec.achievementTitle}», ${certSpec.scoreBadge}) 🏆\n" +
+                "Rasmiy seriya raqami: ${certSpec.serialCode}\n$channelUrl"
+            AppLanguage.RUSSIAN -> "👑 Официальное поздравление от администрации NOOR!\n" +
+                "Поздравляем победителя «${certSpec.recipientName}» — ${certSpec.rankLabel} в «${certSpec.achievementTitle}» (${certSpec.scoreBadge}) 🏆\n" +
+                "Официальный номер: ${certSpec.serialCode}\n$channelUrl"
+            AppLanguage.ENGLISH -> "👑 Official Announcement from NOOR Admin!\n" +
                 "Congratulations to '${certSpec.recipientName}' — ${certSpec.rankLabel} in '${certSpec.achievementTitle}' (${certSpec.scoreBadge}) 🏆\n" +
                 "Official Serial: ${certSpec.serialCode}\n$channelUrl"
         }

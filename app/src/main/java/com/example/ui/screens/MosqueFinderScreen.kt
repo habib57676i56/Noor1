@@ -444,13 +444,13 @@ fun MosqueFinderScreen(
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = formatDistance(mosque.distanceMeters, isAr),
+                                                text = formatDistance(mosque.distanceMeters, lang),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = EmeraldPrimary
                                             )
                                             Text(
-                                                text = " · ${cardinalDirection(mosque.bearingDegrees, isAr)} · ",
+                                                text = " · ${cardinalDirection(mosque.bearingDegrees, lang)} · ",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -462,7 +462,7 @@ fun MosqueFinderScreen(
                                             )
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
-                                                text = if (isAr) "$walkMinutes د" else "${walkMinutes}m",
+                                                text = L10n.pick(lang, "$walkMinutes د", "${walkMinutes}m", "$walkMinutes daq", "$walkMinutes мин"),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -560,7 +560,7 @@ private fun MosqueRadarCard(
             }
 
             Text(
-                text = if (isAr) "شمال" else "N",
+                text = L10n.pick(lang, "شمال", "N", "Sh", "С"),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = GoldBright,
@@ -581,7 +581,7 @@ private fun MosqueRadarCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(selectedMosque.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "${formatDistance(selectedMosque.distanceMeters, isAr)} · ${cardinalDirection(selectedMosque.bearingDegrees, isAr)}",
+                        text = "${formatDistance(selectedMosque.distanceMeters, lang)} · ${cardinalDirection(selectedMosque.bearingDegrees, lang)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -599,25 +599,26 @@ private fun MosqueRadarCard(
     }
 }
 
-private fun formatDistance(meters: Double, isArabic: Boolean): String {
+private fun formatDistance(meters: Double, lang: AppLanguage): String {
     return if (meters < 1000.0) {
-        if (isArabic) "${meters.toInt()} متر" else "${meters.toInt()} m"
+        val m = meters.toInt()
+        L10n.pick(lang, "$m متر", "$m m", "$m m", "$m м")
     } else {
         val km = String.format(Locale.US, "%.1f", meters / 1000.0)
-        if (isArabic) "$km كم" else "$km km"
+        L10n.pick(lang, "$km كم", "$km km", "$km km", "$km км")
     }
 }
 
-private fun cardinalDirection(deg: Double, isArabic: Boolean): String {
+private fun cardinalDirection(deg: Double, lang: AppLanguage): String {
     val norm = ((deg % 360.0) + 360.0) % 360.0
     return when {
-        norm < 22.5 || norm >= 337.5 -> if (isArabic) "شمال" else "N"
-        norm < 67.5 -> if (isArabic) "شمال شرق" else "NE"
-        norm < 112.5 -> if (isArabic) "شرق" else "E"
-        norm < 157.5 -> if (isArabic) "جنوب شرق" else "SE"
-        norm < 202.5 -> if (isArabic) "جنوب" else "S"
-        norm < 247.5 -> if (isArabic) "جنوب غرب" else "SW"
-        norm < 292.5 -> if (isArabic) "غرب" else "W"
-        else -> if (isArabic) "شمال غرب" else "NW"
+        norm < 22.5 || norm >= 337.5 -> L10n.pick(lang, "شمال", "N", "Sh", "С")
+        norm < 67.5 -> L10n.pick(lang, "شمال شرق", "NE", "ShSh", "СВ")
+        norm < 112.5 -> L10n.pick(lang, "شرق", "E", "Shq", "В")
+        norm < 157.5 -> L10n.pick(lang, "جنوب شرق", "SE", "JSh", "ЮВ")
+        norm < 202.5 -> L10n.pick(lang, "جنوب", "S", "J", "Ю")
+        norm < 247.5 -> L10n.pick(lang, "جنوب غرب", "SW", "JG'", "ЮЗ")
+        norm < 292.5 -> L10n.pick(lang, "غرب", "W", "G'", "З")
+        else -> L10n.pick(lang, "شمال غرب", "NW", "ShG'", "СЗ")
     }
 }

@@ -188,8 +188,13 @@ fun QiblaScreen(
         item {
             NoorScreenHeader(
                 title = L10n.pick(lang, "اتجاه القبلة", "Qibla Compass"),
-                subtitle = if (isAr) "${prefs.cityNameAr} · المسافة إلى الكعبة $distanceKm كم"
-                else "${prefs.cityNameEn} · $distanceKm km to Kaaba",
+                subtitle = L10n.pick(
+                    lang,
+                    "${prefs.cityNameAr} · المسافة إلى الكعبة $distanceKm كم",
+                    "${prefs.cityNameEn} · $distanceKm km to Kaaba",
+                    "${L10n.pick(lang, prefs.cityNameAr, prefs.cityNameEn)} · Ka'bagacha $distanceKm km",
+                    "${L10n.pick(lang, prefs.cityNameAr, prefs.cityNameEn)} · До Каабы $distanceKm км"
+                ),
                 onBack = onBack,
                 trailing = {
                     IconButton(

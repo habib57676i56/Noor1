@@ -219,23 +219,54 @@ fun SharedKhatmRoomScreen(
             ActiveKhatmRoomContent(
                 room = room,
                 currentUid = currentUser?.uid.orEmpty(),
-                isAr = isAr,
+                lang = lang,
                 channelUrl = globalConfig.updateChannelUrl.ifBlank { "https://t.me/Noor_ui" },
                 onCopyCode = {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("NOOR Khatm Code", room.inviteCode))
-                    localToast = if (isAr) "تم نسخ كود الغرفة: ${room.inviteCode}" else "Copied room code: ${room.inviteCode}"
+                    localToast = L10n.pick(
+                        lang,
+                        "تم نسخ كود الغرفة: ${room.inviteCode}",
+                        "Copied room code: ${room.inviteCode}",
+                        "Xona kodi nusxalandi: ${room.inviteCode}",
+                        "Код комнаты скопирован: ${room.inviteCode}"
+                    )
                 },
                 onShareInvite = {
-                    val shareText = buildString {
-                        append("📖 *${room.titleAr}*\n")
-                        if (room.dedicationAr.isNotBlank()) {
-                            append("🤲 ${room.dedicationAr}\n")
+                    val link = globalConfig.updateChannelUrl.ifBlank { "https://t.me/Noor_ui" }
+                    val shareText = when (lang) {
+                        AppLanguage.ARABIC -> buildString {
+                            append("📖 *${room.titleAr}*\n")
+                            if (room.dedicationAr.isNotBlank()) append("🤲 ${room.dedicationAr}\n")
+                            append("\nشاركونا أجر ختم القرآن الكريم معاً في تطبيق نُور (NOOR)!\n")
+                            append("🔑 كود الانضمام للغرفة: *${room.inviteCode}*\n")
+                            append("📊 الإنجاز الحالي: ${room.completedJuzCount} / 30 جزء\n")
+                            append("\n📲 حمّل تطبيق نور: $link")
                         }
-                        append("\nشاركونا أجر ختم القرآن الكريم معاً في تطبيق نُور (NOOR)!\n")
-                        append("🔑 كود الانضمام للغرفة: *${room.inviteCode}*\n")
-                        append("📊 الإنجاز الحالي: ${room.completedJuzCount} / 30 جزء\n")
-                        append("\n📲 حمّل تطبيق نور: ${globalConfig.updateChannelUrl.ifBlank { "https://t.me/Noor_ui" }}")
+                        AppLanguage.UZBEK -> buildString {
+                            append("📖 *${room.titleAr}*\n")
+                            if (room.dedicationAr.isNotBlank()) append("🤲 ${room.dedicationAr}\n")
+                            append("\nNOOR ilovasida Qur'oni Karim xatmida birga qatnashing!\n")
+                            append("🔑 Xona kodi: *${room.inviteCode}*\n")
+                            append("📊 Hozirgi natija: ${room.completedJuzCount} / 30 juz\n")
+                            append("\n📲 NOOR ilovasini yuklab oling: $link")
+                        }
+                        AppLanguage.RUSSIAN -> buildString {
+                            append("📖 *${room.titleAr}*\n")
+                            if (room.dedicationAr.isNotBlank()) append("🤲 ${room.dedicationAr}\n")
+                            append("\nПрисоединяйтесь к совместному хатму Священного Корана в приложении NOOR!\n")
+                            append("🔑 Код комнаты: *${room.inviteCode}*\n")
+                            append("📊 Текущий прогресс: ${room.completedJuzCount} / 30 джузов\n")
+                            append("\n📲 Скачать NOOR: $link")
+                        }
+                        AppLanguage.ENGLISH -> buildString {
+                            append("📖 *${room.titleAr}*\n")
+                            if (room.dedicationAr.isNotBlank()) append("🤲 ${room.dedicationAr}\n")
+                            append("\nJoin us in completing the Holy Quran Khatm together on NOOR App!\n")
+                            append("🔑 Room Invite Code: *${room.inviteCode}*\n")
+                            append("📊 Current Progress: ${room.completedJuzCount} / 30 Juz\n")
+                            append("\n📲 Download NOOR: $link")
+                        }
                     }
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -590,7 +621,7 @@ fun SharedKhatmRoomScreen(
 private fun ActiveKhatmRoomContent(
     room: SharedKhatmRoomDoc,
     currentUid: String,
-    isAr: Boolean,
+    lang: AppLanguage,
     channelUrl: String,
     onCopyCode: () -> Unit,
     onShareInvite: () -> Unit,
@@ -630,11 +661,13 @@ private fun ActiveKhatmRoomContent(
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = if (isAr) {
-                                "منشئ الغرفة: ${room.creatorName} · المشاركون: ${room.participantCount}"
-                            } else {
-                                "Host: ${room.creatorName} · Participants: ${room.participantCount}"
-                            },
+                            text = L10n.pick(
+                                lang,
+                                "منشئ الغرفة: ${room.creatorName} · المشاركون: ${room.participantCount}",
+                                "Host: ${room.creatorName} · Participants: ${room.participantCount}",
+                                "Xona egasi: ${room.creatorName} · Ishtirokchilar: ${room.participantCount}",
+                                "Организатор: ${room.creatorName} · Участники: ${room.participantCount}"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -643,7 +676,7 @@ private fun ActiveKhatmRoomContent(
                         IconButton(onClick = onRequestDelete) {
                             Icon(
                                 Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete room",
+                                contentDescription = L10n.pick(lang, "حذف الغرفة", "Delete room"),
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -656,7 +689,13 @@ private fun ActiveKhatmRoomContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (isAr) "إنجاز الختمة: ${room.completedJuzCount} / ٣٠ جزء" else "Progress: ${room.completedJuzCount} / 30 Juz",
+                        text = L10n.pick(
+                            lang,
+                            "إنجاز الختمة: ${room.completedJuzCount} / ٣٠ جزء",
+                            "Progress: ${room.completedJuzCount} / 30 Juz",
+                            "Xatm jarayoni: ${room.completedJuzCount} / 30 juz",
+                            "Прогресс хатма: ${room.completedJuzCount} / 30 джузов"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -679,7 +718,13 @@ private fun ActiveKhatmRoomContent(
                 if (room.completedJuzCount == 30) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = if (isAr) "✨ ما شاء الله! اكتملت الختمة المباركة ٣٠/٣٠ — تقبل الله من الجميع 🤲" else "✨ Alhamdulillah! Full 30/30 Khatm Completed!",
+                        text = L10n.pick(
+                            lang,
+                            "✨ ما شاء الله! اكتملت الختمة المباركة ٣٠/٣٠ — تقبل الله من الجميع 🤲",
+                            "✨ Alhamdulillah! Full 30/30 Khatm Completed!",
+                            "✨ Alhamdulillah! 30/30 Xatm to'liq yakunlandi — Alloh qabul qilsin 🤲",
+                            "✨ Альхамдулиллях! Полный хатм 30/30 завершён — да примет Аллах 🤲"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = GoldBright,
                         fontWeight = FontWeight.Bold
@@ -710,7 +755,7 @@ private fun ActiveKhatmRoomContent(
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isAr) "دعوة العائلة والأصدقاء" else "Share Invite", fontWeight = FontWeight.Bold)
+                        Text(L10n.pick(lang, "دعوة العائلة والأصدقاء", "Share Invite"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -718,21 +763,22 @@ private fun ActiveKhatmRoomContent(
 
         // Legend Row
         item {
+            val openCount = (30 - room.completedJuzCount - room.claimedJuzCount).coerceAtLeast(0)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 JuzLegendPill(
                     color = MaterialTheme.colorScheme.surfaceVariant,
-                    label = if (isAr) "متاح (${30 - room.completedJuzCount - room.claimedJuzCount})" else "Open"
+                    label = L10n.pick(lang, "متاح ($openCount)", "Open ($openCount)", "Bo'sh ($openCount)", "Свободно ($openCount)")
                 )
                 JuzLegendPill(
                     color = GoldPrimary,
-                    label = if (isAr) "محجوز (${room.claimedJuzCount})" else "Claimed (${room.claimedJuzCount})"
+                    label = L10n.pick(lang, "محجوز (${room.claimedJuzCount})", "Claimed (${room.claimedJuzCount})", "Band (${room.claimedJuzCount})", "Занято (${room.claimedJuzCount})")
                 )
                 JuzLegendPill(
                     color = EmeraldBright,
-                    label = if (isAr) "مكتمل (${room.completedJuzCount})" else "Done (${room.completedJuzCount})"
+                    label = L10n.pick(lang, "مكتمل (${room.completedJuzCount})", "Done (${room.completedJuzCount})", "Tugagan (${room.completedJuzCount})", "Готово (${room.completedJuzCount})")
                 )
             }
         }
@@ -783,7 +829,7 @@ private fun ActiveKhatmRoomContent(
                                     Icon(Icons.Rounded.Timer, contentDescription = null, tint = GoldBright, modifier = Modifier.size(15.dp))
                                 }
                                 Text(
-                                    text = if (isAr) "الجزء $juzNum" else "Juz $juzNum",
+                                    text = L10n.pick(lang, "الجزء $juzNum", "Juz $juzNum", "$juzNum-juz", "Джуз $juzNum"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = when (status) {
@@ -796,9 +842,9 @@ private fun ActiveKhatmRoomContent(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = when (status) {
-                                    "COMPLETED" -> holder.ifBlank { if (isAr) "مكتمل" else "Done" }
-                                    "CLAIMED" -> holder.ifBlank { if (isAr) "محجوز" else "Claimed" }
-                                    else -> if (isAr) "اضغط للحجز" else "Tap to claim"
+                                    "COMPLETED" -> holder.ifBlank { L10n.pick(lang, "مكتمل", "Done", "Tugagan", "Готово") }
+                                    "CLAIMED" -> holder.ifBlank { L10n.pick(lang, "محجوز", "Claimed", "Band", "Занят") }
+                                    else -> L10n.pick(lang, "اضغط للحجز", "Tap to claim", "Band qilish", "Занять")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

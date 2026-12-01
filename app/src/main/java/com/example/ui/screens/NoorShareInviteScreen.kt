@@ -195,9 +195,14 @@ fun NoorShareInviteScreen(
     var shareCount by remember { mutableIntStateOf(NoorShareRewardPrefs.loadCount(context)) }
     var isSharingApk by remember { mutableStateOf(false) }
 
-    val activeMessage = remember(selectedTemplateIndex, isAr, downloadUrl) {
+    val activeMessage = remember(selectedTemplateIndex, lang, downloadUrl) {
         val tmpl = inviteTemplates[selectedTemplateIndex]
-        if (isAr) tmpl.buildAr(downloadUrl) else tmpl.buildEn(downloadUrl)
+        when (lang) {
+            AppLanguage.ARABIC -> tmpl.buildAr(downloadUrl)
+            AppLanguage.ENGLISH -> tmpl.buildEn(downloadUrl)
+            AppLanguage.UZBEK -> "✨ NOOR — mukammal islomiy ilova:\n📖 Qur'oni Karim + tafsir va qorilar\n🕌 Aniq namoz vaqtlari va azon\n📿 Kunlik azkor va tasbeh\n📚 Sahih al-Buxoriy va Muslim\n\n📲 Yuklab olish: $downloadUrl"
+            AppLanguage.RUSSIAN -> "✨ NOOR — ваш надёжный исламский спутник:\n📖 Священный Коран, тафсир и чтецы\n🕌 Точное время намаза и азан\n📿 Ежедневные азкары и тасбих\n📚 Сахих аль-Бухари и Муслим\n\n📲 Скачать приложение: $downloadUrl"
+        }
     }
 
     fun copyToClipboard(label: String, text: String, toastMsg: String) {

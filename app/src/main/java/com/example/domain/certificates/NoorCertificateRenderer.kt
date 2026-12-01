@@ -22,6 +22,8 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.domain.model.AppLanguage
+import com.example.ui.i18n.L10n
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -183,7 +185,8 @@ data class SpiritualWrappedSpec(
     val dateRangeLabel: String,
     val channelUrl: String = "https://t.me/Noor_ui",
     val theme: CertificateTheme = CertificateTheme.EMERALD_ROYAL,
-    val isArabic: Boolean = true
+    val isArabic: Boolean = true,
+    val language: AppLanguage = if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH
 )
 
 /**
@@ -227,6 +230,16 @@ object NoorCertificateRenderer {
 
     fun formatTodayDate(isArabic: Boolean): String {
         val locale = if (isArabic) Locale("ar") else Locale.ENGLISH
+        return SimpleDateFormat("dd MMM yyyy", locale).format(Date())
+    }
+
+    fun formatTodayDate(lang: AppLanguage): String {
+        val locale = when (lang) {
+            AppLanguage.ARABIC -> Locale("ar")
+            AppLanguage.UZBEK -> Locale("uz")
+            AppLanguage.RUSSIAN -> Locale("ru")
+            AppLanguage.ENGLISH -> Locale.ENGLISH
+        }
         return SimpleDateFormat("dd MMM yyyy", locale).format(Date())
     }
 
@@ -580,7 +593,8 @@ object NoorCertificateRenderer {
         }
         canvas.drawText("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", w / 2f, 128f, bismillahPaint)
 
-        val periodTitle = if (spec.isArabic) spec.periodTitleAr else spec.periodTitleEn
+        val lang = spec.language
+        val periodTitle = L10n.pick(lang, spec.periodTitleAr, spec.periodTitleEn)
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryText
             textSize = 52f
@@ -594,7 +608,7 @@ object NoorCertificateRenderer {
                 append(spec.userName.trim())
                 append(" · ")
             }
-            append(spec.dateRangeLabel.ifBlank { formatTodayDate(spec.isArabic) })
+            append(spec.dateRangeLabel.ifBlank { formatTodayDate(lang) })
         }
         val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.gold
@@ -605,25 +619,38 @@ object NoorCertificateRenderer {
         canvas.drawText(userLine.take(48), w / 2f, 256f, subPaint)
 
         // 2x3 Metric Cards Grid
-        val metrics = if (spec.isArabic) {
-            listOf(
-                Triple("🕌 الصلوات المؤداة", spec.prayersCompleted.toString(), "صلاة مكتوبة"),
-                Triple("📖 آيات القرآن", spec.versesRead.toString(), "آية متلوة"),
-                Triple("📿 التسبيح والذكر", spec.tasbihTotal.toString(), "تسبيحة"),
-                Triple("☀️ أيام الأذكار", spec.adhkarDays.toString(), "يوم محافظ"),
-                Triple("📚 حفظ الصحيحين", spec.hadithMemorized.toString(), "حديث محفوظ"),
-                Triple("🔥 سلسلة الالتزام", "${spec.streakDays}", "يوم متواصل")
+        val metrics = listOf(
+            Triple(
+                "🕌 " + L10n.pick(lang, "الصلوات المؤداة", "Prayers Logged", "O'qilgan namozlar", "Выполненные намазы"),
+                spec.prayersCompleted.toString(),
+                L10n.pick(lang, "صلاة مكتوبة", "Obligatory", "Farz namoz", "Обязательных")
+            ),
+            Triple(
+                "📖 " + L10n.pick(lang, "آيات القرآن", "Quran Verses", "Qur'on oyatlari", "Аяты Корана"),
+                spec.versesRead.toString(),
+                L10n.pick(lang, "آية متلوة", "Ayahs Read", "O'qilgan oyat", "Прочитано аятов")
+            ),
+            Triple(
+                "📿 " + L10n.pick(lang, "التسبيح والذكر", "Total Tasbih", "Jami tasbeh", "Всего тасбихов"),
+                spec.tasbihTotal.toString(),
+                L10n.pick(lang, "تسبيحة", "Dhikr Taps", "Zikr", "Зикров")
+            ),
+            Triple(
+                "☀️ " + L10n.pick(lang, "أيام الأذكار", "Adhkar Days", "Azkor kunlari", "Дни азкаров"),
+                spec.adhkarDays.toString(),
+                L10n.pick(lang, "يوم محافظ", "Completed", "Bajarildi", "Выполнено")
+            ),
+            Triple(
+                "📚 " + L10n.pick(lang, "حفظ الصحيحين", "Sahihain Hifz", "Sahihayn hifzi", "Зауч. Сахихайн"),
+                spec.hadithMemorized.toString(),
+                L10n.pick(lang, "حديث محفوظ", "Hadiths", "Hadis", "Хадисов")
+            ),
+            Triple(
+                "🔥 " + L10n.pick(lang, "سلسلة الالتزام", "Worship Streak", "Ibodat zanjiri", "Серия поклонения"),
+                "${spec.streakDays}",
+                L10n.pick(lang, "يوم متواصل", "Days", "Kun", "Дней")
             )
-        } else {
-            listOf(
-                Triple("🕌 Prayers Logged", spec.prayersCompleted.toString(), "Obligatory"),
-                Triple("📖 Quran Verses", spec.versesRead.toString(), "Ayahs Read"),
-                Triple("📿 Total Tasbih", spec.tasbihTotal.toString(), "Dhikr Taps"),
-                Triple("☀️ Adhkar Days", spec.adhkarDays.toString(), "Completed"),
-                Triple("📚 Sahihain Hifz", spec.hadithMemorized.toString(), "Hadiths"),
-                Triple("🔥 Worship Streak", "${spec.streakDays}", "Days")
-            )
-        }
+        )
 
         val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.gold
@@ -678,7 +705,7 @@ object NoorCertificateRenderer {
         canvas.drawRoundRect(quoteRect, 28f, 28f, cardBg)
         canvas.drawRoundRect(quoteRect, 28f, 28f, cardStroke)
 
-        val quoteText = if (spec.isArabic) spec.highlightQuoteAr else spec.highlightQuoteEn
+        val quoteText = L10n.pick(lang, spec.highlightQuoteAr, spec.highlightQuoteEn)
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.primaryText
             textSize = 34f
@@ -704,7 +731,13 @@ object NoorCertificateRenderer {
         }
         val safeUrl = spec.channelUrl.ifBlank { "https://t.me/Noor_ui" }
         canvas.drawText(
-            if (spec.isArabic) "تقرير حصاد الإيمان من تطبيق نُور · $safeUrl" else "NOOR Spiritual Wrapped · $safeUrl",
+            L10n.pick(
+                lang,
+                "تقرير حصاد الإيمان من تطبيق نُور · $safeUrl",
+                "NOOR Spiritual Wrapped · $safeUrl",
+                "NOOR ma'naviy hisoboti · $safeUrl",
+                "Духовный отчёт NOOR · $safeUrl"
+            ),
             w / 2f,
             h - 86f,
             footerPaint

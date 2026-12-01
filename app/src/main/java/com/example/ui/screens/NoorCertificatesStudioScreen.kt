@@ -403,21 +403,21 @@ private fun SuperAdminCertificateStudioContent(
     var selectedCategory by remember { mutableStateOf(CertificateCategory.COMPETITION_PASS) }
     var selectedTheme by remember { mutableStateOf(CertificateTheme.EMERALD_ROYAL) }
     var recipientName by remember { mutableStateOf(crownedWinners.firstOrNull()?.contestantName ?: "") }
-    var achievementTitle by remember { mutableStateOf(if (isAr) selectedCategory.defaultTitleAr else selectedCategory.defaultTitleEn) }
-    var detailLine by remember { mutableStateOf(if (isAr) selectedCategory.defaultDetailAr else selectedCategory.defaultDetailEn) }
-    var scoreBadge by remember { mutableStateOf(if (isAr) "النتيجة: ٩٥٪ · ممتاز" else "Score: 95% · Distinction") }
-    var rankLabel by remember { mutableStateOf(if (isAr) "المركز الأول 🥇" else "1st Place 🥇") }
+    var achievementTitle by remember { mutableStateOf(L10n.pick(lang, selectedCategory.defaultTitleAr, selectedCategory.defaultTitleEn)) }
+    var detailLine by remember { mutableStateOf(L10n.pick(lang, selectedCategory.defaultDetailAr, selectedCategory.defaultDetailEn)) }
+    var scoreBadge by remember { mutableStateOf(L10n.pick(lang, "النتيجة: ٩٥٪ · ممتاز", "Score: 95% · Distinction", "Natija: 95% · A'lo", "Результат: 95% · Отлично")) }
+    var rankLabel by remember { mutableStateOf(L10n.pick(lang, "المركز الأول 🥇", "1st Place 🥇", "1-o'rin 🥇", "1-е место 🥇")) }
     var serialCode by remember { mutableStateOf(NoorCertificateRenderer.generateSerialCode()) }
 
-    val activeSpec = remember(recipientName, selectedCategory, achievementTitle, detailLine, scoreBadge, rankLabel, selectedTheme, serialCode, channelUrl, isAr) {
+    val activeSpec = remember(recipientName, selectedCategory, achievementTitle, detailLine, scoreBadge, rankLabel, selectedTheme, serialCode, channelUrl, lang) {
         NoorCertificateSpec(
-            recipientName = recipientName.ifBlank { if (isAr) "اسم الفائز" else "Winner Name" },
+            recipientName = recipientName.ifBlank { L10n.pick(lang, "اسم الفائز", "Winner Name", "G'olib ismi", "Имя победителя") },
             category = selectedCategory,
             achievementTitle = achievementTitle,
             detailLine = detailLine,
             scoreBadge = scoreBadge,
             rankLabel = rankLabel,
-            dateText = NoorCertificateRenderer.formatTodayDate(isAr),
+            dateText = NoorCertificateRenderer.formatTodayDate(lang),
             serialCode = serialCode,
             channelUrl = channelUrl,
             theme = selectedTheme,
@@ -600,8 +600,8 @@ private fun SuperAdminCertificateStudioContent(
                                 selected = selectedCategory == cat,
                                 onClick = {
                                     selectedCategory = cat
-                                    achievementTitle = if (isAr) cat.defaultTitleAr else cat.defaultTitleEn
-                                    detailLine = if (isAr) cat.defaultDetailAr else cat.defaultDetailEn
+                                    achievementTitle = L10n.pick(lang, cat.defaultTitleAr, cat.defaultTitleEn)
+                                    detailLine = L10n.pick(lang, cat.defaultDetailAr, cat.defaultDetailEn)
                                 }
                             )
                         }

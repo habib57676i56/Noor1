@@ -130,7 +130,7 @@ fun PrayerTimesScreen(
             NoorScreenHeader(
                 title = L10n.pick(lang, "مواقيت الصلاة", "Prayer Times"),
                 subtitle = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr}$syncSuffix"
-                else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn}$syncSuffix",
+                else "${L10n.pick(lang, prefs.cityNameAr, prefs.cityNameEn)} · ${L10n.pick(lang, prefs.calculationMethod.nameAr, prefs.calculationMethod.nameEn)}$syncSuffix",
                 trailing = {
                     IconButton(
                         onClick = onOpenQibla,
@@ -558,7 +558,7 @@ fun PrayerTimesScreen(
 
     if (showCityPicker) {
         CityPickerDialog(
-            isAr = isAr,
+            lang = lang,
             currentCityId = prefs.cityId,
             onSelect = {
                 viewModel.selectCity(it)
@@ -570,7 +570,7 @@ fun PrayerTimesScreen(
 
     if (showCalcDialog) {
         CalculationMethodDialog(
-            isAr = isAr,
+            lang = lang,
             currentMethod = prefs.calculationMethod,
             onSelectMethod = { viewModel.setCalculationMethod(it) },
             onDismiss = { showCalcDialog = false }
@@ -649,7 +649,7 @@ private fun ScheduleCompactCard(
 
 @Composable
 private fun CityPickerDialog(
-    isAr: Boolean,
+    lang: AppLanguage,
     currentCityId: String,
     onSelect: (com.example.domain.model.CityLocation) -> Unit,
     onDismiss: () -> Unit
@@ -667,13 +667,13 @@ private fun CityPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isAr) "اختر مدينتك" else "Select City") },
+        title = { Text(L10n.pick(lang, "اختر مدينتك", "Select City")) },
         text = {
             Column(modifier = Modifier.height(380.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text(if (isAr) "ابحث عن مدينة..." else "Search city...") },
+                    placeholder = { Text(L10n.pick(lang, "ابحث عن مدينة...", "Search city...")) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -697,12 +697,12 @@ private fun CityPickerDialog(
                         ) {
                             Column {
                                 Text(
-                                    text = if (isAr) city.nameAr else city.nameEn,
+                                    text = L10n.pick(lang, city.nameAr, city.nameEn),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (isAr) city.countryAr else city.countryEn,
+                                    text = L10n.pick(lang, city.countryAr, city.countryEn),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -714,7 +714,7 @@ private fun CityPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (isAr) "إغلاق" else "Close")
+                Text(L10n.pick(lang, "إغلاق", "Close"))
             }
         }
     )
@@ -722,14 +722,14 @@ private fun CityPickerDialog(
 
 @Composable
 private fun CalculationMethodDialog(
-    isAr: Boolean,
+    lang: AppLanguage,
     currentMethod: CalculationMethod,
     onSelectMethod: (CalculationMethod) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isAr) "طريقة حساب المواقيت" else "Calculation Method") },
+        title = { Text(L10n.pick(lang, "طريقة حساب المواقيت", "Calculation Method")) },
         text = {
             LazyColumn(
                 modifier = Modifier.height(400.dp),
@@ -746,7 +746,7 @@ private fun CalculationMethodDialog(
                             .padding(12.dp)
                     ) {
                         Text(
-                            text = if (isAr) method.nameAr else method.nameEn,
+                            text = L10n.pick(lang, method.nameAr, method.nameEn),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                         )
@@ -756,7 +756,7 @@ private fun CalculationMethodDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (isAr) "تم" else "Done")
+                Text(L10n.pick(lang, "تم", "Done"))
             }
         }
     )

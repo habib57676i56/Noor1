@@ -90,7 +90,7 @@ fun SpiritualWrappedScreen(
     val hadithMemorizedCount = remember { HadithMemorizationStore.load(context).memorizedIds.size }
     val widgetTasbihToday = remember { DailyNoorWidgetProvider.getTodayWidgetTasbihCount(context) }
 
-    val spec = remember(stats, periodIndex, selectedTheme, prefs, currentUser, globalConfig, isAr) {
+    val spec = remember(stats, periodIndex, selectedTheme, prefs, currentUser, globalConfig, lang) {
         val windowDays = if (periodIndex == 0) 7 else 30
         val slice = stats.recentActivities.take(windowDays)
         val prayers = slice.sumOf { it.prayersCompletedCount }
@@ -110,6 +110,7 @@ fun SpiritualWrappedScreen(
                 "\"The most beloved deeds to Allah are the most consistent, even if small.\""
         }
 
+        val todayFmt = NoorCertificateRenderer.formatTodayDate(lang)
         val displayName = prefs.userName.ifBlank { currentUser?.displayName.orEmpty() }
         SpiritualWrappedSpec(
             userName = displayName,
@@ -124,13 +125,14 @@ fun SpiritualWrappedScreen(
             highlightQuoteAr = quoteAr,
             highlightQuoteEn = quoteEn,
             dateRangeLabel = if (periodIndex == 0) {
-                L10n.pick(lang, "آخر ٧ أيام · ${NoorCertificateRenderer.formatTodayDate(true)}", "Last 7 Days · ${NoorCertificateRenderer.formatTodayDate(false)}")
+                L10n.pick(lang, "آخر ٧ أيام · $todayFmt", "Last 7 Days · $todayFmt", "So'nggi 7 kun · $todayFmt", "Последние 7 дней · $todayFmt")
             } else {
-                L10n.pick(lang, "آخر ٣٠ يوماً · ${NoorCertificateRenderer.formatTodayDate(true)}", "Last 30 Days · ${NoorCertificateRenderer.formatTodayDate(false)}")
+                L10n.pick(lang, "آخر ٣٠ يوماً · $todayFmt", "Last 30 Days · $todayFmt", "So'nggi 30 kun · $todayFmt", "Последние 30 дней · $todayFmt")
             },
             channelUrl = globalConfig.updateChannelUrl.ifBlank { "https://t.me/Noor_ui" },
             theme = selectedTheme,
-            isArabic = isAr
+            isArabic = isAr,
+            language = lang
         )
     }
 
@@ -197,7 +199,7 @@ fun SpiritualWrappedScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(CertificateTheme.entries) { theme ->
                         LiquidGlassChip(
-                            label = if (isAr) theme.titleAr else theme.titleEn,
+                            label = L10n.pick(lang, theme.titleAr, theme.titleEn),
                             selected = selectedTheme == theme,
                             onClick = { selectedTheme = theme }
                         )
@@ -235,7 +237,7 @@ fun SpiritualWrappedScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = if (isAr) spec.periodTitleAr else spec.periodTitleEn,
+                            text = L10n.pick(lang, spec.periodTitleAr, spec.periodTitleEn),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = primaryTextColor,
@@ -251,25 +253,38 @@ fun SpiritualWrappedScreen(
                         )
 
                         Spacer(Modifier.height(16.dp))
-                        val cards = if (isAr) {
-                            listOf(
-                                Triple("🕌 الصلوات", "${spec.prayersCompleted}", "صلاة مؤداة"),
-                                Triple("📖 القرآن", "${spec.versesRead}", "آية متلوة"),
-                                Triple("📿 التسبيح", "${spec.tasbihTotal}", "تسبيحة"),
-                                Triple("☀️ الأذكار", "${spec.adhkarDays}", "يوم محافظ"),
-                                Triple("📚 الصحيحين", "${spec.hadithMemorized}", "حديث محفوظ"),
-                                Triple("🔥 الالتزام", "${spec.streakDays}", "يوم متواصل")
+                        val cards = listOf(
+                            Triple(
+                                "🕌 " + L10n.pick(lang, "الصلوات", "Prayers", "Namozlar", "Намазы"),
+                                "${spec.prayersCompleted}",
+                                L10n.pick(lang, "صلاة مؤداة", "Logged", "O'qildi", "Выполнено")
+                            ),
+                            Triple(
+                                "📖 " + L10n.pick(lang, "القرآن", "Quran", "Qur'on", "Коран"),
+                                "${spec.versesRead}",
+                                L10n.pick(lang, "آية متلوة", "Verses", "Oyat", "Аятов")
+                            ),
+                            Triple(
+                                "📿 " + L10n.pick(lang, "التسبيح", "Tasbih", "Tasbeh", "Тасбих"),
+                                "${spec.tasbihTotal}",
+                                L10n.pick(lang, "تسبيحة", "Dhikr", "Zikr", "Зикров")
+                            ),
+                            Triple(
+                                "☀️ " + L10n.pick(lang, "الأذكار", "Adhkar", "Azkor", "Азкары"),
+                                "${spec.adhkarDays}",
+                                L10n.pick(lang, "يوم محافظ", "Days", "Kun", "Дней")
+                            ),
+                            Triple(
+                                "📚 " + L10n.pick(lang, "الصحيحين", "Sahihain", "Sahihayn", "Сахихайн"),
+                                "${spec.hadithMemorized}",
+                                L10n.pick(lang, "حديث محفوظ", "Hadiths", "Hadis", "Хадисов")
+                            ),
+                            Triple(
+                                "🔥 " + L10n.pick(lang, "الالتزام", "Streak", "Barqarorlik", "Серия"),
+                                "${spec.streakDays}",
+                                L10n.pick(lang, "يوم متواصل", "Days", "Kun ketma-ket", "Дней подряд")
                             )
-                        } else {
-                            listOf(
-                                Triple("🕌 Prayers", "${spec.prayersCompleted}", "Logged"),
-                                Triple("📖 Quran", "${spec.versesRead}", "Verses"),
-                                Triple("📿 Tasbih", "${spec.tasbihTotal}", "Dhikr"),
-                                Triple("☀️ Adhkar", "${spec.adhkarDays}", "Days"),
-                                Triple("📚 Sahihain", "${spec.hadithMemorized}", "Hadiths"),
-                                Triple("🔥 Streak", "${spec.streakDays}", "Days")
-                            )
-                        }
+                        )
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             cards.chunked(2).forEach { pair ->
@@ -308,7 +323,7 @@ fun SpiritualWrappedScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (isAr) spec.highlightQuoteAr else spec.highlightQuoteEn,
+                                text = L10n.pick(lang, spec.highlightQuoteAr, spec.highlightQuoteEn),
                                 fontFamily = AmiriFontFamily,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = primaryTextColor,
@@ -332,10 +347,11 @@ fun SpiritualWrappedScreen(
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
                                     val bmp = NoorCertificateRenderer.renderSpiritualWrappedBitmap(context, spec)
-                                    val caption = if (isAr) {
-                                        "✨ ${spec.periodTitleAr} من تطبيق نُور (NOOR) — نسأل الله القبول والثبات 🤲\n📲 ${spec.channelUrl}"
-                                    } else {
-                                        "✨ My ${spec.periodTitleEn} from NOOR App 🤲\n📲 ${spec.channelUrl}"
+                                    val caption = when (lang) {
+                                        AppLanguage.ARABIC -> "✨ ${spec.periodTitleAr} من تطبيق نُور (NOOR) — نسأل الله القبول والثبات 🤲\n📲 ${spec.channelUrl}"
+                                        AppLanguage.UZBEK -> "✨ ${L10n.pick(lang, spec.periodTitleAr, spec.periodTitleEn)} — NOOR ilovasi 🤲\n📲 ${spec.channelUrl}"
+                                        AppLanguage.RUSSIAN -> "✨ ${L10n.pick(lang, spec.periodTitleAr, spec.periodTitleEn)} из приложения NOOR 🤲\n📲 ${spec.channelUrl}"
+                                        AppLanguage.ENGLISH -> "✨ My ${spec.periodTitleEn} from NOOR App 🤲\n📲 ${spec.channelUrl}"
                                     }
                                     NoorCertificateRenderer.shareImageBitmap(context, bmp, "noor_wrapped", caption)
                                 }
@@ -369,9 +385,15 @@ fun SpiritualWrappedScreen(
                                 isExporting = false
                                 feedbackBanner = res.fold(
                                     onSuccess = {
-                                        if (isAr) "تم حفظ التقرير الإيماني بجودة فائقة في معرض الصور ✓" else "Saved HD Wrapped report to Gallery ✓"
+                                        L10n.pick(
+                                            lang,
+                                            "تم حفظ التقرير الإيماني بجودة فائقة في معرض الصور ✓",
+                                            "Saved HD Wrapped report to Gallery ✓",
+                                            "Yuqori sifatli hisobot galereyaga saqlandi ✓",
+                                            "Отчёт в HD сохранён в галерею ✓"
+                                        )
                                     },
-                                    onFailure = { it.message ?: "تعذّر الحفظ" }
+                                    onFailure = { it.message ?: L10n.pick(lang, "تعذّر الحفظ", "Save failed") }
                                 )
                             }
                         },

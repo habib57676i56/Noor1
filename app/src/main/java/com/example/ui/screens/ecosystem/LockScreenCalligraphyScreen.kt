@@ -191,7 +191,7 @@ fun LockScreenCalligraphyScreen(
             hijriLine = hijriLine,
             nextPrayerLabel = "${L10n.prayerName(nextInfo.nextPrayer, lang)} · $nextPrayerFormattedTime",
             countdownText = formattedCountdown,
-            isAr = isAr,
+            lang = lang,
             onExit = { alwaysOnModeActive = false }
         )
         return
@@ -377,7 +377,7 @@ fun LockScreenCalligraphyScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(CertificateTheme.entries) { theme ->
                             LiquidGlassChip(
-                                label = if (isAr) theme.titleAr else theme.titleEn,
+                                label = L10n.pick(lang, theme.titleAr, theme.titleEn),
                                 selected = selectedTheme == theme,
                                 onClick = { selectedTheme = theme }
                             )
@@ -395,12 +395,12 @@ fun LockScreenCalligraphyScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(DailyNoorCalligraphyCatalog.items) { idx, item ->
                             LiquidGlassChip(
-                                label = if (isAr) "${idx + 1}. ${item.sourceAr.substringBefore("·").trim()}" else "${idx + 1}. ${item.typeEn}",
+                                label = if (isAr) "${idx + 1}. ${item.sourceAr.substringBefore("·").trim()}" else "${idx + 1}. ${item.typeFor(lang)}",
                                 selected = customText.isBlank() && selectedIndex == idx,
                                 onClick = {
                                     customText = ""
                                     selectedIndex = idx
-                                    LockScreenAyahController.selectWisdomAndRefresh(context, idx, isAr)
+                                    LockScreenAyahController.selectWisdomAndRefresh(context, idx, lang)
                                 }
                             )
                         }
@@ -483,7 +483,7 @@ fun LockScreenCalligraphyScreen(
                                     isWorking = false
                                     statusBanner = result.fold(
                                         onSuccess = { L10n.pick(lang, "تم حفظ خلفية 1080×2400 HD في المعرض ✓", "Saved 1080×2400 HD wallpaper ✓") },
-                                        onFailure = { it.message ?: "تعذّر الحفظ" }
+                                        onFailure = { it.message ?: L10n.pick(lang, "تعذّر الحفظ", "Save failed") }
                                     )
                                 }
                             },
@@ -618,7 +618,7 @@ private fun AlwaysOnCalligraphySanctuaryOverlay(
     hijriLine: String,
     nextPrayerLabel: String,
     countdownText: String,
-    isAr: Boolean,
+    lang: AppLanguage,
     onExit: () -> Unit
 ) {
     BackHandler { onExit() }
@@ -678,9 +678,9 @@ private fun AlwaysOnCalligraphySanctuaryOverlay(
     val item = DailyNoorCalligraphyCatalog.byIndex(wisdomIndex)
     val textToShow = customOverrideText.ifBlank { item.arabicText }
     val sourceToShow = if (customOverrideText.isBlank()) {
-        if (isAr) item.sourceAr else item.sourceEn
+        item.sourceFor(lang)
     } else {
-        if (isAr) "ذكر مختار · نور" else "Custom Dhikr · NOOR"
+        L10n.pick(lang, "ذكر مختار · نور", "Custom Dhikr · NOOR", "Maxsus zikr · NOOR", "Свой зикр · NOOR")
     }
 
     Box(
@@ -792,7 +792,13 @@ private fun AlwaysOnCalligraphySanctuaryOverlay(
                     }
                 }
                 Text(
-                    text = if (isAr) "اضغط في أي مكان لإخفاء الأزرار · حماية OLED مفعّلة" else "Tap anywhere to hide controls · OLED burn-in protection active",
+                    text = L10n.pick(
+                        lang,
+                        "اضغط في أي مكان لإخفاء الأزرار · حماية OLED مفعّلة",
+                        "Tap anywhere to hide controls · OLED burn-in protection active",
+                        "Boshqaruvni yashirish uchun bosing · OLED himoyasi faol",
+                        "Нажмите в любом месте, чтобы скрыть кнопки · Защита OLED активна"
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.45f)
                 )

@@ -722,8 +722,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (isAr) "${prefs.cityNameAr} · ${prefs.calculationMethod.nameAr}"
-                    else "${prefs.cityNameEn} · ${prefs.calculationMethod.nameEn}",
+                    text = "${L10n.pick(lang, prefs.cityNameAr, prefs.cityNameEn)} · ${L10n.pick(lang, prefs.calculationMethod.nameAr, prefs.calculationMethod.nameEn)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

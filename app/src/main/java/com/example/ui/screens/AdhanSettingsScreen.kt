@@ -979,15 +979,16 @@ private fun AdhanVoiceCard(
             Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
+                val lang = LocalAppLanguage.current
                 Text(
-                    text = if (isAr) voice.nameAr else voice.nameEn,
+                    text = L10n.pick(lang, voice.nameAr, voice.nameEn),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isAr) voice.muezzinAr else voice.muezzinEn,
+                    text = L10n.pick(lang, voice.muezzinAr, voice.muezzinEn),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -995,7 +996,7 @@ private fun AdhanVoiceCard(
                 )
                 if (downloadState is AdhanDownloadState.VerifiedOffline && !voice.isCustomImported) {
                     Text(
-                        text = if (isAr) "محفوظ بدون إنترنت ✓" else "Offline Verified ✓",
+                        text = L10n.pick(lang, "محفوظ بدون إنترنت ✓", "Offline Verified ✓", "Oflayn saqlangan ✓", "Сохранено офлайн ✓"),
                         style = MaterialTheme.typography.labelSmall,
                         color = SemanticSuccess,
                         fontWeight = FontWeight.SemiBold
