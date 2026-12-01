@@ -637,10 +637,10 @@ class QuranWordTimingRepository(private val appContext: Context) {
             val fileObj = files.optJSONObject(0) ?: return null
             val rawUrl = fileObj.optString("audio_url", "").trim()
             if (rawUrl.isBlank()) return null
-            val resolvedUrl = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                rawUrl
-            } else {
-                "https://download.quranicaudio.com/qdc/$rawUrl"
+            val resolvedUrl = when {
+                rawUrl.startsWith("https://") -> rawUrl
+                rawUrl.startsWith("http://") -> "https://${rawUrl.removePrefix("http://")}"
+                else -> "https://download.quranicaudio.com/qdc/$rawUrl"
             }
             val timings = fileObj.optJSONArray("verse_timings") ?: return null
             val ranges = mutableListOf<AyahTimestampRange>()
@@ -700,10 +700,10 @@ class QuranWordTimingRepository(private val appContext: Context) {
             val audioFile = root.optJSONObject("audio_file") ?: return null
             val rawUrl = audioFile.optString("audio_url", "").trim()
             if (rawUrl.isBlank()) return null
-            val resolvedUrl = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
-                rawUrl
-            } else {
-                "https://download.quranicaudio.com/qdc/$rawUrl"
+            val resolvedUrl = when {
+                rawUrl.startsWith("https://") -> rawUrl
+                rawUrl.startsWith("http://") -> "https://${rawUrl.removePrefix("http://")}"
+                else -> "https://download.quranicaudio.com/qdc/$rawUrl"
             }
 
             val timestamps = audioFile.optJSONArray("timestamps") ?: return null

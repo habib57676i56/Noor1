@@ -27,24 +27,37 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Ensure debug keystore exists
+      - name: Prepare Release Signing Keystore
+        shell: bash
         env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ ! -f debug.keystore ] && [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
-          fi
-          if [ ! -f debug.keystore ]; then
+          KEYSTORE_FILE="$RUNNER_TEMP/noor-release.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+            STORE_PW="$RELEASE_STORE_PASSWORD"
+            KEY_PW="${RELEASE_KEY_PASSWORD:-$RELEASE_STORE_PASSWORD}"
+            echo "Using persistent repository Release Keystore secret."
+          else
+            STORE_PW="$(openssl rand -hex 20)"
+            KEY_PW="$STORE_PW"
+            echo "::add-mask::$STORE_PW"
             keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PW" \
+              -alias upload \
+              -keypass "$KEY_PW" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=NOOR Islamic App,OU=NOOR,O=NOOR Platform,C=US"
+            echo "Generated CI Release Keystore (no debuggable flag, signed Release APK)."
           fi
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
 
       - name: Restore Firebase config from secret (if provided)
         env:
@@ -64,25 +77,25 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Build Noor APK
-        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+      - name: Build Signed Noor Release APK
+        run: gradle :app:assembleRelease --no-daemon --no-configuration-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
 
-      - name: Prepare Noor.apk
-        run: cp app/build/outputs/apk/debug/app-debug.apk Noor.apk
+      - name: Prepare Signed Noor.apk
+        run: cp app/build/outputs/apk/release/app-release.apk Noor.apk
 
-      - name: Upload APK Artifact
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Noor-APK
+          name: Noor-Release-APK
           path: Noor.apk
 
-      - name: Publish Direct APK Download in Releases
+      - name: Publish Direct Release APK Download in Releases
         continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "NOOR - نور (Android APK)"
-          body: "اضغط على ملف Noor.apk بالأسفل لتحميل وتثبيت تطبيق نور مباشرة على هاتفك الأندرويد."
+          name: "NOOR - نور (Signed Release APK)"
+          body: "نسخة Release رسمية موقّعة وجاهزة للتثبيت المباشر على أندرويد (اضغط على ملف Noor.apk بالأسفل للتحميل)."
           files: Noor.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

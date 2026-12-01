@@ -559,6 +559,20 @@ fun NoorShareInviteScreen(
                             )
                         }
                     }
+                    if (AppApkShareHelper.isDebugBuild(context)) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تنبيه: هذه نسخة تجريبية (Debug)؛ مشاركتها مباشرة قد تُظهر تحذير «تطبيق غير معروف / خطير» من Play Protect. لتوزيع التطبيق للناس، صدّر نسخة Release موقّعة بمفتاح خاص أو انشره على Google Play.",
+                                "Note: This is a Debug build — direct APK sharing may trigger a Play Protect warning. Export a signed Release APK/AAB or publish on Google Play for public distribution.",
+                                "Eslatma: Bu Debug nusxasi — to'g'ridan-to'g'ri ulashilganda Play Protect ogohlantirishi chiqishi mumkin. Ommaviy tarqatish uchun imzolangan Release APK yarating.",
+                                "Примечание: это отладочная сборка (Debug) — при прямой установке Play Protect может показать предупреждение. Для распространения соберите подписанный Release APK."
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldPrimary
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Button(
                         enabled = !isSharingApk,
