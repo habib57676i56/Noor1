@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import androidx.core.content.FileProvider
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
@@ -24,9 +23,6 @@ object AppApkShareHelper {
     const val APK_MIME_TYPE = "application/vnd.android.package-archive"
     const val SHARED_APKS_DIR = "shared_apks"
     private const val COPY_BUFFER_BYTES = 64 * 1024
-
-    fun isDebugBuild(context: Context): Boolean =
-        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     fun fileProviderAuthority(packageName: String): String = "$packageName.fileprovider"
 
