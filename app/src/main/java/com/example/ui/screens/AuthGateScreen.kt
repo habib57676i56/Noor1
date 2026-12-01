@@ -179,14 +179,35 @@ fun NoorAuthGateScreen(
                                     is AuthResult.Success -> onSignedIn()
                                     is AuthResult.Cancelled -> Unit
                                     is AuthResult.NoCredential -> {
+                                        val detailSuffix = res.detail?.takeIf { it.isNotBlank() }?.let { "\n($it)" }.orEmpty()
                                         errorMessage = L10n.pick(
                                             lang,
-                                            "لم يتم العثور على حساب Google مضاف على الجهاز. أضف حساب Google من إعدادات الجهاز ثم أعد المحاولة.",
-                                            "No Google account found on device. Add a Google account in device settings and try again."
+                                            "تعذّر إتمام الدخول عبر Google: تأكد من إضافة حساب Google على الجهاز وتوفّر خدمات Google Play (وإن كنت تستخدم نسخة Release من GitHub فتأكد من إضافة بصمة SHA-1 في Firebase Console). يمكنك أيضاً المتابعة بالوضع المحلي بالأسفل.$detailSuffix",
+                                            "Could not sign in with Google: verify a Google account is added on this device and Play Services is reachable (for GitHub Release APKs, ensure its SHA-1 fingerprint is registered in Firebase Console). You can also continue in Offline Mode below.$detailSuffix",
+                                            "Google orqali kirib bo‘lmadi: qurilmada Google hisobi borligini va Play Services ishlashini tekshiring. Quyidagi oflayn rejimda ham davom etishingiz mumkin.$detailSuffix",
+                                            "Не удалось войти через Google: проверьте аккаунт Google и доступность Google Play Services. Вы также можете продолжить в офлайн-режиме ниже.$detailSuffix"
                                         )
                                     }
                                     is AuthResult.Error -> {
-                                        errorMessage = res.message
+                                        val lower = res.message.lowercase()
+                                        val isShaOrConfig = lower.contains("28444") ||
+                                            lower.contains("developer") ||
+                                            lower.contains("sha") ||
+                                            lower.contains("certificate") ||
+                                            lower.contains("calling package") ||
+                                            lower.contains("cannot find a matching credential") ||
+                                            lower.contains("16:")
+                                        errorMessage = if (isShaOrConfig) {
+                                            L10n.pick(
+                                                lang,
+                                                "تم رفض تسجيل الدخول لأن بصمة توقيع هذه النسخة (SHA-1) غير مسجّلة في Firebase Console، أو أن خدمات Google محجوبة على الشبكة. أضف بصمة SHA-1 في إعدادات مشروع Firebase أو استخدم الوضع المحلي بالأسفل.\n(${res.message})",
+                                                "Google Sign-In was rejected because this APK's signing SHA-1 fingerprint is not registered in Firebase Console yet, or Google Play Services is blocked. Register the Release SHA-1 in Firebase Console or use Offline Mode below.\n(${res.message})",
+                                                "Kirish rad etildi: ushbu APK SHA-1 imzosi Firebase Console'da ro‘yxatdan o‘tmagan. Firebase'ga SHA-1 qo‘shing yoki pastdagi oflayn rejimdan foydalaning.\n(${res.message})",
+                                                "Вход отклонён: SHA-1 отпечаток этой сборки не зарегистрирован в Firebase Console или сервисы Google недоступны. Добавьте SHA-1 в Firebase или используйте офлайн-режим ниже.\n(${res.message})"
+                                            )
+                                        } else {
+                                            res.message
+                                        }
                                     }
                                 }
                                 isSigningIn = false

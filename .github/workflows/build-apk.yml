@@ -53,11 +53,28 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=NOOR Islamic App,OU=NOOR,O=NOOR Platform,C=US"
-            echo "Generated CI Release Keystore (no debuggable flag, signed Release APK)."
+            echo "KEYSTORE_PERSISTENT=false" >> "$GITHUB_ENV"
+            echo "Generated ephemeral CI Release Keystore (no debuggable flag, signed Release APK)."
+          else
+            echo "KEYSTORE_PERSISTENT=true" >> "$GITHUB_ENV"
           fi
+          FINGERPRINTS="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PW" -keypass "$KEY_PW")"
+          SIGNING_SHA1="$(printf '%s\n' "$FINGERPRINTS" | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
+          SIGNING_SHA256="$(printf '%s\n' "$FINGERPRINTS" | sed -n 's/.*SHA256:[[:space:]]*//p' | head -n1 | tr -d '[:space:]')"
+          echo "SIGNING_SHA1=$SIGNING_SHA1" >> "$GITHUB_ENV"
+          echo "SIGNING_SHA256=$SIGNING_SHA256" >> "$GITHUB_ENV"
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$STORE_PW" >> "$GITHUB_ENV"
           echo "KEY_PASSWORD=$KEY_PW" >> "$GITHUB_ENV"
+
+          {
+            echo "### Release APK Signing Fingerprints"
+            echo "- Persistent secret keystore (\`RELEASE_KEYSTORE_BASE64\`): \`$KEYSTORE_PERSISTENT\`"
+            echo "- SHA-1: \`$SIGNING_SHA1\`"
+            echo "- SHA-256: \`$SIGNING_SHA256\`"
+            echo ""
+            echo "To enable **Google Sign-In** on this Release APK, add the SHA-1 above in **Firebase Console → Project Settings → Your apps (com.aistudio.noorislamic.slcwho) → Add fingerprint**, and keep a persistent keystore in GitHub Secrets (\`RELEASE_KEYSTORE_BASE64\`, \`RELEASE_STORE_PASSWORD\`, \`RELEASE_KEY_PASSWORD\`) so the SHA-1 never changes across updates."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Restore Firebase config from secret (if provided)
         env:
@@ -95,7 +112,12 @@ jobs:
         with:
           tag_name: latest
           name: "NOOR - نور (Signed Release APK)"
-          body: "نسخة Release رسمية موقّعة وجاهزة للتثبيت المباشر على أندرويد (اضغط على ملف Noor.apk بالأسفل للتحميل)."
+          body: |
+            نسخة Release رسمية موقّعة وجاهزة للتثبيت المباشر على أندرويد (اضغط على ملف Noor.apk بالأسفل للتحميل).
+
+            **بصمة التوقيع (لتفعيل تسجيل الدخول عبر Google في Firebase Console):**
+            - `SHA-1`: `${{ env.SIGNING_SHA1 }}`
+            - `SHA-256`: `${{ env.SIGNING_SHA256 }}`
           files: Noor.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

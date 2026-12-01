@@ -1,12 +1,15 @@
 package com.example.data.cloud
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -24,7 +27,7 @@ import kotlinx.coroutines.withContext
 sealed class AuthResult {
     data class Success(val user: FirebaseUser) : AuthResult()
     data object Cancelled : AuthResult()
-    data object NoCredential : AuthResult()
+    data class NoCredential(val detail: String? = null) : AuthResult()
     data class Error(val message: String) : AuthResult()
 }
 
@@ -73,7 +76,24 @@ class AdminSecurityRateLimiter(
  * Strictly follows single-option-per-request invariant and NonCancellable sign-out.
  */
 object FirebaseAuthHelper {
-    private const val TAG = "NoorAuthHelper"
+    private const val TAG = "Auth"
+
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
+    }
+
+    private fun isConfigurationRejection(message: String?): Boolean {
+        val m = message?.lowercase() ?: return false
+        return m.contains("28444") ||
+            m.contains("developer") ||
+            m.contains("certificate") ||
+            m.contains("sha") ||
+            m.contains("calling package") ||
+            m.contains("cannot find a matching credential") ||
+            m.contains("16:")
+    }
 
     fun observeAuthState(): Flow<FirebaseUser?> = callbackFlow {
         val auth = try {
@@ -115,8 +135,9 @@ object FirebaseAuthHelper {
 
     suspend fun attemptSilentAutoSignIn(activityContext: Context): AuthResult {
         val webClientId = resolveDefaultWebClientId(activityContext)
-            ?: return AuthResult.NoCredential
-        val credentialManager = CredentialManager.create(activityContext)
+            ?: return AuthResult.NoCredential()
+        val hostContext: Context = activityContext.findActivity() ?: activityContext
+        val credentialManager = CredentialManager.create(hostContext)
         return try {
             val option = GetGoogleIdOption.Builder()
                 .setServerClientId(webClientId)
@@ -126,37 +147,52 @@ object FirebaseAuthHelper {
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(option)
                 .build()
-            val response = credentialManager.getCredential(activityContext, request)
+            val response = credentialManager.getCredential(hostContext, request)
             completeFirebaseSignIn(response.credential)
-        } catch (_: NoCredentialException) {
-            AuthResult.NoCredential
-        } catch (_: GetCredentialCancellationException) {
+        } catch (e: NoCredentialException) {
+            AuthResult.NoCredential(e.message)
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Silent Google Sign-In cancelled or dismissed: ${e.message}", e)
             AuthResult.Cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Silent sign-in skipped: ${e.message}")
-            AuthResult.NoCredential
+            AuthResult.NoCredential(e.message)
         }
     }
 
     suspend fun signInWithGoogleInteractive(activityContext: Context): AuthResult {
         val webClientId = resolveDefaultWebClientId(activityContext)
             ?: return AuthResult.Error("Firebase configuration (google-services.json) is missing in this build.")
-        val credentialManager = CredentialManager.create(activityContext)
+        val hostContext: Context = activityContext.findActivity() ?: activityContext
+        val credentialManager = CredentialManager.create(hostContext)
         return try {
             val option = GetSignInWithGoogleOption.Builder(webClientId)
                 .build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(option)
                 .build()
-            val response = credentialManager.getCredential(activityContext, request)
+            val response = credentialManager.getCredential(hostContext, request)
             completeFirebaseSignIn(response.credential)
-        } catch (_: GetCredentialCancellationException) {
-            AuthResult.Cancelled
-        } catch (_: NoCredentialException) {
-            AuthResult.NoCredential
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            if (isConfigurationRejection(e.message)) {
+                AuthResult.Error(e.message ?: "Google Sign-In configuration mismatch (SHA-1)")
+            } else {
+                AuthResult.Cancelled
+            }
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "Google Sign-In NoCredentialException: ${e.message}", e)
+            if (isConfigurationRejection(e.message)) {
+                AuthResult.Error(e.message ?: "Google Sign-In configuration mismatch (SHA-1)")
+            } else {
+                AuthResult.NoCredential(e.message)
+            }
+        } catch (e: GetCredentialException) {
+            Log.e(TAG, "Interactive Google Sign-In GetCredentialException", e)
+            AuthResult.Error(e.message ?: e.localizedMessage ?: "Google Sign-In failed")
         } catch (e: Exception) {
             Log.e(TAG, "Interactive Google Sign-In failed", e)
-            AuthResult.Error(e.message ?: "Google Sign-In failed")
+            AuthResult.Error(e.message ?: e.localizedMessage ?: "Google Sign-In failed")
         }
     }
 
