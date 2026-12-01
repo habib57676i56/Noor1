@@ -125,8 +125,8 @@ fun LockScreenCalligraphyScreen(
     val scope = rememberCoroutineScope()
 
     val dashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
-    val hijriLine = remember(dashboard.hijriToday, isAr) {
-        HijriCalendarEngine.formatHijri(dashboard.hijriToday, isAr)
+    val hijriLine = remember(dashboard.hijriToday, lang) {
+        HijriCalendarEngine.formatHijri(dashboard.hijriToday, lang)
     }
 
     var selectedIndex by remember {
@@ -146,8 +146,8 @@ fun LockScreenCalligraphyScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            LockScreenAyahController.selectWisdomAndRefresh(context, selectedIndex, isAr)
-            val shown = LockScreenAyahController.setEnabled(context, true, isAr)
+            LockScreenAyahController.selectWisdomAndRefresh(context, selectedIndex, lang)
+            val shown = LockScreenAyahController.setEnabled(context, true, lang)
             lockBannerEnabled = shown
             statusBanner = if (shown) {
                 L10n.pick(lang, "تم تفعيل شريط آية اليوم الصامت على شاشة القفل ✓", "Silent Lock-Screen Ayah Banner enabled ✓")
@@ -163,14 +163,14 @@ fun LockScreenCalligraphyScreen(
     val currentWisdom = DailyNoorCalligraphyCatalog.byIndex(selectedIndex)
     val effectiveText = customText.trim().ifBlank { currentWisdom.arabicText }
     val effectiveSource = if (customText.isBlank()) {
-        if (isAr) currentWisdom.sourceAr else currentWisdom.sourceEn
+        currentWisdom.sourceFor(lang)
     } else {
-        if (isAr) "ذكر مختار · نور" else "Custom Dhikr · NOOR"
+        L10n.pick(lang, "ذكر مختار · نور", "Custom Dhikr · NOOR", "Maxsus zikr · NOOR", "Свой зикр · NOOR")
     }
     val effectiveBadge = if (customText.isBlank()) {
-        if (isAr) currentWisdom.typeAr else currentWisdom.typeEn
+        currentWisdom.typeFor(lang)
     } else {
-        if (isAr) "خط نور العربي" else "NOOR Calligraphy"
+        L10n.pick(lang, "خط نور العربي", "NOOR Calligraphy", "NOOR xattotligi", "Каллиграфия NOOR")
     }
 
     // Full-screen Pitch-Black OLED Always-On Calligraphy Sanctuary Mode
@@ -540,8 +540,8 @@ fun LockScreenCalligraphyScreen(
                                 ) {
                                     notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
-                                    LockScreenAyahController.selectWisdomAndRefresh(context, selectedIndex, isAr)
-                                    val ok = LockScreenAyahController.setEnabled(context, enable, isAr)
+                                    LockScreenAyahController.selectWisdomAndRefresh(context, selectedIndex, lang)
+                                    val ok = LockScreenAyahController.setEnabled(context, enable, lang)
                                     lockBannerEnabled = enable && ok
                                     statusBanner = if (enable && ok) {
                                         L10n.pick(lang, "تم تفعيل شريط آية اليوم على شاشة القفل ✓", "Lock-Screen Ayah banner enabled ✓")

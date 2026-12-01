@@ -84,6 +84,7 @@ data class AyahMultiTafsirBundle(
     val tafsirJalalaynAr: String,
     val englishSahih: String,
     val uzbekSodik: String,
+    val russianKuliev: String = "",
     val audioUrl: String
 )
 
@@ -294,7 +295,7 @@ object NoorLiveOnlineService {
         withContext(Dispatchers.IO) {
             runCatching {
                 val url =
-                    "https://api.alquran.cloud/v1/ayah/$surahNumber:$ayahNumber/editions/quran-uthmani,ar.muyassar,ar.jalalayn,en.sahih,uz.sodik,ar.alafasy"
+                    "https://api.alquran.cloud/v1/ayah/$surahNumber:$ayahNumber/editions/quran-uthmani,ar.muyassar,ar.jalalayn,en.sahih,uz.sodik,ru.kuliev,ar.alafasy"
                 val raw = getStringSync(url)
                 parseAyahMultiTafsir(raw)
             }
@@ -312,6 +313,7 @@ object NoorLiveOnlineService {
         var jalalayn = ""
         var english = ""
         var uzbek = ""
+        var russian = ""
         var audio = ""
 
         for (i in 0 until data.length()) {
@@ -330,6 +332,7 @@ object NoorLiveOnlineService {
                 "ar.jalalayn" -> jalalayn = item.optString("text", "")
                 "en.sahih" -> english = item.optString("text", "")
                 "uz.sodik" -> uzbek = item.optString("text", "")
+                "ru.kuliev" -> russian = item.optString("text", "")
                 "ar.alafasy" -> audio = item.optString("audio", "")
             }
         }
@@ -343,6 +346,7 @@ object NoorLiveOnlineService {
             tafsirJalalaynAr = jalalayn,
             englishSahih = english,
             uzbekSodik = uzbek,
+            russianKuliev = russian,
             audioUrl = audio
         )
     }
@@ -352,7 +356,7 @@ object NoorLiveOnlineService {
     suspend fun fetchHadithCategories(langCode: String): Result<List<LiveHadithCategory>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz") } ?: "ar"
+                val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz", "ru") } ?: "ar"
                 val raw = getStringSync("https://hadeethenc.com/api/v1/categories/roots/?language=$safeLang")
                 parseHadithCategories(raw)
             }
@@ -379,7 +383,7 @@ object NoorLiveOnlineService {
         perPage: Int = 25
     ): Result<List<LiveHadithSummary>> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz") } ?: "ar"
+            val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz", "ru") } ?: "ar"
             val raw = getStringSync(
                 "https://hadeethenc.com/api/v1/hadeeths/list/?language=$safeLang&category_id=$categoryId&page=$page&per_page=$perPage"
             )
@@ -403,7 +407,7 @@ object NoorLiveOnlineService {
     suspend fun fetchHadithDetail(langCode: String, hadithId: String): Result<LiveHadithDetail> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz") } ?: "ar"
+                val safeLang = langCode.takeIf { it in setOf("ar", "en", "uz", "ru") } ?: "ar"
                 val raw = getStringSync("https://hadeethenc.com/api/v1/hadeeths/one/?language=$safeLang&id=$hadithId")
                 parseHadithDetail(raw)
             }

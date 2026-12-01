@@ -61,7 +61,7 @@ object PrayerNotificationController {
 
         val now = System.currentTimeMillis()
         val tz = TimeZone.getTimeZone(prefs.timezoneId)
-        val isAr = prefs.language == AppLanguage.ARABIC
+        val lang = prefs.language
 
         val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
         val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
@@ -70,18 +70,19 @@ object PrayerNotificationController {
         val tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
         val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
 
-        val fajrStr = L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, prefs.language, compact = true)
-        val dhuhrStr = L10n.formatSystemTime(context, todaySchedule.dhuhrMillis, prefs.timezoneId, prefs.language, compact = true)
-        val asrStr = L10n.formatSystemTime(context, todaySchedule.asrMillis, prefs.timezoneId, prefs.language, compact = true)
-        val maghribStr = L10n.formatSystemTime(context, todaySchedule.maghribMillis, prefs.timezoneId, prefs.language, compact = true)
-        val ishaStr = L10n.formatSystemTime(context, todaySchedule.ishaMillis, prefs.timezoneId, prefs.language, compact = true)
+        val fajrStr = L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, lang, compact = true)
+        val dhuhrStr = L10n.formatSystemTime(context, todaySchedule.dhuhrMillis, prefs.timezoneId, lang, compact = true)
+        val asrStr = L10n.formatSystemTime(context, todaySchedule.asrMillis, prefs.timezoneId, lang, compact = true)
+        val maghribStr = L10n.formatSystemTime(context, todaySchedule.maghribMillis, prefs.timezoneId, lang, compact = true)
+        val ishaStr = L10n.formatSystemTime(context, todaySchedule.ishaMillis, prefs.timezoneId, lang, compact = true)
 
-        val nextName = prayerLabel(nextInfo.nextPrayer, isAr)
-        val cityLabel = if (isAr) prefs.cityNameAr else prefs.cityNameEn
-        val nextHeader = if (isAr) {
-            "الصلاة القادمة: $nextName · $cityLabel"
-        } else {
-            "Next: $nextName · $cityLabel"
+        val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
+        val cityLabel = if (lang == AppLanguage.ARABIC) prefs.cityNameAr else prefs.cityNameEn
+        val nextHeader = when (lang) {
+            AppLanguage.ARABIC -> "الصلاة القادمة: $nextName · $cityLabel"
+            AppLanguage.UZBEK -> "Keyingi namoz: $nextName · $cityLabel"
+            AppLanguage.RUSSIAN -> "Следующий намаз: $nextName · $cityLabel"
+            AppLanguage.ENGLISH -> "Next: $nextName · $cityLabel"
         }
 
         val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(1_000L)
@@ -90,7 +91,7 @@ object PrayerNotificationController {
         val compactView = buildRemoteView(
             context = context,
             layoutId = R.layout.notification_prayer_bar_compact,
-            isAr = isAr,
+            lang = lang,
             nextHeader = nextHeader,
             chronometerBase = chronometerBase,
             nextPrayer = nextInfo.nextPrayer,
@@ -104,7 +105,7 @@ object PrayerNotificationController {
         val expandedView = buildRemoteView(
             context = context,
             layoutId = R.layout.notification_prayer_bar_expanded,
-            isAr = isAr,
+            lang = lang,
             nextHeader = nextHeader,
             chronometerBase = chronometerBase,
             nextPrayer = nextInfo.nextPrayer,
@@ -126,11 +127,11 @@ object PrayerNotificationController {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val summaryFallback = if (isAr) {
-            "الفجر $fajrStr · الظهر $dhuhrStr · العصر $asrStr · المغرب $maghribStr · العشاء $ishaStr"
-        } else {
-            "Fajr $fajrStr · Dhuhr $dhuhrStr · Asr $asrStr · Maghrib $maghribStr · Isha $ishaStr"
-        }
+        val summaryFallback = "${L10n.prayerName(PrayerName.FAJR, lang)} $fajrStr · " +
+            "${L10n.prayerName(PrayerName.DHUHR, lang)} $dhuhrStr · " +
+            "${L10n.prayerName(PrayerName.ASR, lang)} $asrStr · " +
+            "${L10n.prayerName(PrayerName.MAGHRIB, lang)} $maghribStr · " +
+            "${L10n.prayerName(PrayerName.ISHA, lang)} $ishaStr"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_PERSISTENT_PRAYER)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -158,7 +159,7 @@ object PrayerNotificationController {
     private fun buildRemoteView(
         context: Context,
         layoutId: Int,
-        isAr: Boolean,
+        lang: AppLanguage,
         nextHeader: String,
         chronometerBase: Long,
         nextPrayer: PrayerName,
@@ -176,11 +177,11 @@ object PrayerNotificationController {
         }
 
         if (layoutId == R.layout.notification_prayer_bar_expanded) {
-            rv.setTextViewText(R.id.notif_lbl_fajr, prayerLabel(PrayerName.FAJR, isAr))
-            rv.setTextViewText(R.id.notif_lbl_dhuhr, prayerLabel(PrayerName.DHUHR, isAr))
-            rv.setTextViewText(R.id.notif_lbl_asr, prayerLabel(PrayerName.ASR, isAr))
-            rv.setTextViewText(R.id.notif_lbl_maghrib, prayerLabel(PrayerName.MAGHRIB, isAr))
-            rv.setTextViewText(R.id.notif_lbl_isha, prayerLabel(PrayerName.ISHA, isAr))
+            rv.setTextViewText(R.id.notif_lbl_fajr, L10n.prayerName(PrayerName.FAJR, lang))
+            rv.setTextViewText(R.id.notif_lbl_dhuhr, L10n.prayerName(PrayerName.DHUHR, lang))
+            rv.setTextViewText(R.id.notif_lbl_asr, L10n.prayerName(PrayerName.ASR, lang))
+            rv.setTextViewText(R.id.notif_lbl_maghrib, L10n.prayerName(PrayerName.MAGHRIB, lang))
+            rv.setTextViewText(R.id.notif_lbl_isha, L10n.prayerName(PrayerName.ISHA, lang))
 
             rv.setTextViewText(R.id.notif_time_fajr, fajrStr)
             rv.setTextViewText(R.id.notif_time_dhuhr, dhuhrStr)
@@ -202,11 +203,11 @@ object PrayerNotificationController {
             rv.setTextColor(R.id.notif_lbl_isha, if (nextPrayer == PrayerName.ISHA) highlightColor else normalColor)
             rv.setTextColor(R.id.notif_time_isha, if (nextPrayer == PrayerName.ISHA) highlightColor else normalColor)
         } else {
-            val line = if (isAr) {
-                "فجر $fajrStr · ظهر $dhuhrStr · عصر $asrStr · مغرب $maghribStr · عشاء $ishaStr"
-            } else {
-                "Fajr $fajrStr · Dhuhr $dhuhrStr · Asr $asrStr · Maghrib $maghribStr · Isha $ishaStr"
-            }
+            val line = "${L10n.prayerName(PrayerName.FAJR, lang)} $fajrStr · " +
+                "${L10n.prayerName(PrayerName.DHUHR, lang)} $dhuhrStr · " +
+                "${L10n.prayerName(PrayerName.ASR, lang)} $asrStr · " +
+                "${L10n.prayerName(PrayerName.MAGHRIB, lang)} $maghribStr · " +
+                "${L10n.prayerName(PrayerName.ISHA, lang)} $ishaStr"
             rv.setTextViewText(R.id.notif_compact_times, line)
         }
         return rv

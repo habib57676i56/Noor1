@@ -1,6 +1,7 @@
 package com.example.domain.calendar
 
 import android.os.Build
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.HijriDateModel
 import com.example.domain.model.IslamicOccasion
 import java.time.LocalDate
@@ -39,6 +40,18 @@ object HijriCalendarEngine {
         "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah"
     )
 
+    val hijriMonthsUz = listOf(
+        "Muharram", "Safar", "Rabiul-avval", "Rabiul-oxir",
+        "Jumodul-avval", "Jumodul-oxir", "Rajab", "Sha'bon",
+        "Ramazon", "Shavvol", "Zulqa'da", "Zulhijja"
+    )
+
+    val hijriMonthsRu = listOf(
+        "Мухаррам", "Сафар", "Раби аль-авваль", "Раби ас-сани",
+        "Джумада аль-уля", "Джумада ас-сания", "Раджаб", "Шаабан",
+        "Рамадан", "Шавваль", "Зуль-када", "Зуль-хиджа"
+    )
+
     val gregorianMonthsAr = listOf(
         "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
         "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
@@ -49,8 +62,20 @@ object HijriCalendarEngine {
         "July", "August", "September", "October", "November", "December"
     )
 
+    val gregorianMonthsUz = listOf(
+        "Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun",
+        "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"
+    )
+
+    val gregorianMonthsRu = listOf(
+        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+    )
+
     val weekDaysAr = listOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
     val weekDaysEn = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+    val weekDaysUz = listOf("Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba")
+    val weekDaysRu = listOf("Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота")
 
     private data class OccasionDef(
         val id: String,
@@ -281,19 +306,49 @@ object HijriCalendarEngine {
         }.sortedBy { it.daysUntil }
     }
 
-    fun formatHijri(hijri: HijriDateModel, isArabic: Boolean): String =
-        if (isArabic) "${hijri.day} ${hijri.monthNameAr} ${hijri.year} هـ"
-        else "${hijri.day} ${hijri.monthNameEn} ${hijri.year} AH"
-
-    fun formatGregorian(cal: Calendar, isArabic: Boolean): String {
-        val dow = cal.get(Calendar.DAY_OF_WEEK) - 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        val month = cal.get(Calendar.MONTH)
-        val year = cal.get(Calendar.YEAR)
-        return if (isArabic) {
-            "${weekDaysAr.getOrElse(dow) { "" }}، $day ${gregorianMonthsAr.getOrElse(month) { "" }} $year"
-        } else {
-            "${weekDaysEn.getOrElse(dow) { "" }}, ${gregorianMonthsEn.getOrElse(month) { "" }} $day, $year"
+    fun hijriMonthName(month: Int, lang: AppLanguage): String {
+        val idx = (month - 1).coerceIn(0, 11)
+        return when (lang) {
+            AppLanguage.ARABIC -> hijriMonthsAr[idx]
+            AppLanguage.ENGLISH -> hijriMonthsEn[idx]
+            AppLanguage.UZBEK -> hijriMonthsUz[idx]
+            AppLanguage.RUSSIAN -> hijriMonthsRu[idx]
         }
     }
+
+    fun gregorianMonthName(monthZeroBased: Int, lang: AppLanguage): String {
+        val idx = monthZeroBased.coerceIn(0, 11)
+        return when (lang) {
+            AppLanguage.ARABIC -> gregorianMonthsAr[idx]
+            AppLanguage.ENGLISH -> gregorianMonthsEn[idx]
+            AppLanguage.UZBEK -> gregorianMonthsUz[idx]
+            AppLanguage.RUSSIAN -> gregorianMonthsRu[idx]
+        }
+    }
+
+    fun formatHijri(hijri: HijriDateModel, lang: AppLanguage): String = when (lang) {
+        AppLanguage.ARABIC -> "${hijri.day} ${hijri.monthNameAr} ${hijri.year} هـ"
+        AppLanguage.ENGLISH -> "${hijri.day} ${hijri.monthNameEn} ${hijri.year} AH"
+        AppLanguage.UZBEK -> "${hijri.day} ${hijriMonthName(hijri.month, lang)}, ${hijri.year}-hijriy"
+        AppLanguage.RUSSIAN -> "${hijri.day} ${hijriMonthName(hijri.month, lang)} ${hijri.year} г.х."
+    }
+
+    fun formatHijri(hijri: HijriDateModel, isArabic: Boolean): String =
+        formatHijri(hijri, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
+
+    fun formatGregorian(cal: Calendar, lang: AppLanguage): String {
+        val dow = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
+        val day = cal.get(Calendar.DAY_OF_MONTH)
+        val month = cal.get(Calendar.MONTH).coerceIn(0, 11)
+        val year = cal.get(Calendar.YEAR)
+        return when (lang) {
+            AppLanguage.ARABIC -> "${weekDaysAr[dow]}، $day ${gregorianMonthsAr[month]} $year"
+            AppLanguage.ENGLISH -> "${weekDaysEn[dow]}, ${gregorianMonthsEn[month]} $day, $year"
+            AppLanguage.UZBEK -> "${weekDaysUz[dow]}, $day-${gregorianMonthsUz[month].lowercase()}, $year"
+            AppLanguage.RUSSIAN -> "${weekDaysRu[dow]}, $day ${gregorianMonthsRu[month]} $year"
+        }
+    }
+
+    fun formatGregorian(cal: Calendar, isArabic: Boolean): String =
+        formatGregorian(cal, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
 }

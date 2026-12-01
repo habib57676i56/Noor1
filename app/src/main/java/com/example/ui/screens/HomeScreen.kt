@@ -838,13 +838,13 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = HijriCalendarEngine.formatHijri(dashboard.hijriToday, lang == com.example.domain.model.AppLanguage.ARABIC),
+                            text = HijriCalendarEngine.formatHijri(dashboard.hijriToday, lang),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = noorColors.goldAccent
                         )
                         Text(
-                            text = HijriCalendarEngine.formatGregorian(dashboard.gregorianCal, lang == com.example.domain.model.AppLanguage.ARABIC),
+                            text = HijriCalendarEngine.formatGregorian(dashboard.gregorianCal, lang),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

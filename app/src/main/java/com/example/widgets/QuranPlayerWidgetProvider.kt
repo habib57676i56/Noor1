@@ -64,16 +64,22 @@ class QuranPlayerWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val prefs = UserPreferencesRepository(context).getPreferencesOnce()
-            val isAr = prefs.language == AppLanguage.ARABIC
+            val lang = prefs.language
+            val isAr = lang == AppLanguage.ARABIC
             val app = context.applicationContext as? NoorApplication
             val audioState = app?.quranAudioPlayer?.state?.value
 
             val lastSurah = SurahCatalog.findSurah(audioState?.playingSurah ?: prefs.lastReadSurah)
+            val fallbackSurahTitle = when (lang) {
+                AppLanguage.ARABIC -> "سورة ${lastSurah.nameAr}"
+                AppLanguage.UZBEK -> "${lastSurah.nameEn} surasi"
+                AppLanguage.RUSSIAN -> "Сура ${lastSurah.nameEn}"
+                AppLanguage.ENGLISH -> "Surah ${lastSurah.nameEn}"
+            }
             val title = if (audioState != null && audioState.hasActiveSession) {
-                (if (isAr) audioState.titleAr else audioState.titleEn)
-                    .ifBlank { if (isAr) "سورة ${lastSurah.nameAr}" else "Surah ${lastSurah.nameEn}" }
+                (if (isAr) audioState.titleAr else audioState.titleEn).ifBlank { fallbackSurahTitle }
             } else {
-                if (isAr) "سورة ${lastSurah.nameAr}" else "Surah ${lastSurah.nameEn}"
+                fallbackSurahTitle
             }
 
             val reciter = if (audioState != null && audioState.hasActiveSession) {
@@ -84,13 +90,29 @@ class QuranPlayerWidgetProvider : AppWidgetProvider() {
             }
 
             val statusLabel = when {
-                audioState?.isBuffering == true -> if (isAr) "جارٍ التحميل..." else "Buffering..."
-                audioState?.isPlaying == true -> if (isAr) "جارٍ التلاوة الآن" else "Playing Now"
-                audioState?.hasActiveSession == true -> if (isAr) "متوقف مؤقتاً" else "Paused"
-                else -> if (isAr) {
-                    "آخر قراءة: آية ${prefs.lastReadAyah}"
-                } else {
-                    "Last Read: Ayah ${prefs.lastReadAyah}"
+                audioState?.isBuffering == true -> when (lang) {
+                    AppLanguage.ARABIC -> "جارٍ التحميل..."
+                    AppLanguage.UZBEK -> "Yuklanmoqda..."
+                    AppLanguage.RUSSIAN -> "Загрузка..."
+                    AppLanguage.ENGLISH -> "Buffering..."
+                }
+                audioState?.isPlaying == true -> when (lang) {
+                    AppLanguage.ARABIC -> "جارٍ التلاوة الآن"
+                    AppLanguage.UZBEK -> "Tilovat ijro etilmoqda"
+                    AppLanguage.RUSSIAN -> "Сейчас играет"
+                    AppLanguage.ENGLISH -> "Playing Now"
+                }
+                audioState?.hasActiveSession == true -> when (lang) {
+                    AppLanguage.ARABIC -> "متوقف مؤقتاً"
+                    AppLanguage.UZBEK -> "Pauza"
+                    AppLanguage.RUSSIAN -> "Пауза"
+                    AppLanguage.ENGLISH -> "Paused"
+                }
+                else -> when (lang) {
+                    AppLanguage.ARABIC -> "آخر قراءة: آية ${prefs.lastReadAyah}"
+                    AppLanguage.UZBEK -> "Oxirgi o'qish: ${prefs.lastReadAyah}-oyat"
+                    AppLanguage.RUSSIAN -> "Последнее чтение: Аят ${prefs.lastReadAyah}"
+                    AppLanguage.ENGLISH -> "Last Read: Ayah ${prefs.lastReadAyah}"
                 }
             }
 

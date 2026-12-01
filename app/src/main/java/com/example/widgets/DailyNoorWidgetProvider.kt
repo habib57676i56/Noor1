@@ -114,7 +114,7 @@ class DailyNoorWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val prefs = UserPreferencesRepository(context).getPreferencesOnce()
-            val isAr = prefs.language == AppLanguage.ARABIC
+            val lang = prefs.language
             val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val offset = sp.getInt(KEY_WISDOM_OFFSET, 0)
             val dayOfYear = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
@@ -151,23 +151,31 @@ class DailyNoorWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val badgeBrand = if (lang == AppLanguage.ARABIC) "نور" else "NOOR"
+            val tasbihLabel = when (lang) {
+                AppLanguage.ARABIC -> "سبّح +١ ($tasbihCount)"
+                AppLanguage.UZBEK -> "Tasbeh +1 ($tasbihCount)"
+                AppLanguage.RUSSIAN -> "Тасбих +1 ($tasbihCount)"
+                AppLanguage.ENGLISH -> "Tasbih +1 ($tasbihCount)"
+            }
+
             appWidgetIds.forEach { appWidgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_daily_noor)
                 views.setTextViewText(
                     R.id.widget_daily_badge,
-                    if (isAr) "✨ نور · ${item.typeAr}" else "✨ NOOR · ${item.typeEn}"
+                    "✨ $badgeBrand · ${item.typeFor(lang)}"
                 )
                 views.setTextViewText(
                     R.id.widget_daily_text,
-                    if (isAr) item.arabicText else item.englishText
+                    item.textFor(lang)
                 )
                 views.setTextViewText(
                     R.id.widget_daily_source,
-                    if (isAr) item.sourceAr else item.sourceEn
+                    item.sourceFor(lang)
                 )
                 views.setTextViewText(
                     R.id.widget_daily_tasbih_btn,
-                    if (isAr) "سبّح +١ ($tasbihCount)" else "Tasbih +1 ($tasbihCount)"
+                    tasbihLabel
                 )
                 views.setOnClickPendingIntent(R.id.widget_daily_root, openAppPi)
                 views.setOnClickPendingIntent(R.id.widget_daily_tasbih_btn, tasbihPi)

@@ -216,4 +216,39 @@ class NoorLaunchGrowthFeaturesTest {
         assertEquals(10, room.progressPercent) // 3/30 = 10%
         assertEquals(4, room.participantCount) // creator + a + b + c
     }
+
+    @Test
+    fun uzbekAndRussianLocalization_coversCoreUiCalendarAndDailyWisdomCatalog() {
+        val uz = com.example.domain.model.AppLanguage.UZBEK
+        val ru = com.example.domain.model.AppLanguage.RUSSIAN
+
+        // Core & new features L10n.pick translations must not fall back to English
+        assertEquals("Oilaviy jamoaviy Xatm xonasi", com.example.ui.i18n.L10n.pick(uz, "غرفة الختمة الجماعية", "Shared Family Khatm Room"))
+        assertEquals("Семейная комната Хатма Корана", com.example.ui.i18n.L10n.pick(ru, "غرفة الختمة الجماعية", "Shared Family Khatm Room"))
+        assertEquals("Haftalik va oylik ibodat hisoboti", com.example.ui.i18n.L10n.pick(uz, "التقرير الإيماني", "Spiritual Wrapped Report"))
+        assertEquals("Духовный отчёт поклонений", com.example.ui.i18n.L10n.pick(ru, "التقرير الإيماني", "Spiritual Wrapped Report"))
+        assertEquals("Qulf ekrani, Doimiy ekran va Vidjet", com.example.ui.i18n.L10n.pick(uz, "شاشة القفل", "Lock-Screen, Always-On & Widget"))
+        assertEquals("Экран блокировки, Always-On и Виджет", com.example.ui.i18n.L10n.pick(ru, "شاشة القفل", "Lock-Screen, Always-On & Widget"))
+
+        // Dynamic templates in UZ and RU
+        assertEquals("12-juz", com.example.ui.i18n.L10n.pick(uz, "الجزء ١٢", "Juz 12"))
+        assertEquals("Джуз 12", com.example.ui.i18n.L10n.pick(ru, "الجزء ١٢", "Juz 12"))
+        assertEquals("604-sahifa / 604", com.example.ui.i18n.L10n.pick(uz, "صفحة ٦٠٤", "Page 604 / 604"))
+        assertEquals("Страница 604 / 604", com.example.ui.i18n.L10n.pick(ru, "صفحة ٦٠٤", "Page 604 / 604"))
+
+        // Hijri calendar in UZ and RU
+        val ramadanDate = com.example.domain.model.HijriDateModel(1448, 9, 15, "رمضان", "Ramadan")
+        assertTrue(com.example.domain.calendar.HijriCalendarEngine.formatHijri(ramadanDate, uz).contains("Ramazon"))
+        assertTrue(com.example.domain.calendar.HijriCalendarEngine.formatHijri(ramadanDate, ru).contains("Рамадан"))
+
+        // All 18 Daily Wisdom items have authentic non-blank Uzbek and Russian texts
+        for (item in com.example.data.local.catalog.DailyNoorCalligraphyCatalog.items) {
+            assertTrue("Blank uzbekText for ${item.id}", item.uzbekText.isNotBlank())
+            assertTrue("Blank russianText for ${item.id}", item.russianText.isNotBlank())
+            assertTrue("Blank sourceUz for ${item.id}", item.sourceUz.isNotBlank())
+            assertTrue("Blank sourceRu for ${item.id}", item.sourceRu.isNotBlank())
+            assertEquals(item.uzbekText, item.textFor(uz))
+            assertEquals(item.russianText, item.textFor(ru))
+        }
+    }
 }

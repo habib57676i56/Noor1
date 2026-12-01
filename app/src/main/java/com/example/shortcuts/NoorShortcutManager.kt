@@ -11,9 +11,10 @@ import com.example.data.local.prefs.UserPreferences
 import com.example.domain.model.AppLanguage
 
 /**
- * Manages NOOR Android Home Screen App Shortcuts (deduplicated stable IDs, localized Arabic/English):
- * 1. Open Quran
- * 2. Resume Last Reading (preserves exact last-read Surah & Ayah)
+ * Manages NOOR Android Home Screen App Shortcuts (deduplicated stable IDs,
+ * localized in Arabic, English, Uzbek, and Russian):
+ * 1. Resume Last Reading
+ * 2. Open Quran
  * 3. Start Quran Listening
  * 4. Open Prayer Times
  * 5. Open Qibla
@@ -36,10 +37,28 @@ object NoorShortcutManager {
         val targetRoute: String,
         val shortAr: String,
         val shortEn: String,
+        val shortUz: String,
+        val shortRu: String,
         val longAr: String,
         val longEn: String,
+        val longUz: String,
+        val longRu: String,
         val iconRes: Int
-    )
+    ) {
+        fun shortLabel(lang: AppLanguage): String = when (lang) {
+            AppLanguage.ARABIC -> shortAr
+            AppLanguage.ENGLISH -> shortEn
+            AppLanguage.UZBEK -> shortUz
+            AppLanguage.RUSSIAN -> shortRu
+        }
+
+        fun longLabel(lang: AppLanguage): String = when (lang) {
+            AppLanguage.ARABIC -> longAr
+            AppLanguage.ENGLISH -> longEn
+            AppLanguage.UZBEK -> longUz
+            AppLanguage.RUSSIAN -> longRu
+        }
+    }
 
     private val specs = listOf(
         ShortcutSpec(
@@ -47,8 +66,12 @@ object NoorShortcutManager {
             targetRoute = TARGET_RESUME_READING,
             shortAr = "متابعة القراءة",
             shortEn = "Resume Reading",
+            shortUz = "O'qishni davom ettirish",
+            shortRu = "Продолжить чтение",
             longAr = "متابعة آخر موضع قراءة في القرآن",
             longEn = "Resume Last Quran Reading",
+            longUz = "Qur'ondagi oxirgi sahifadan davom etish",
+            longRu = "Продолжить чтение Священного Корана",
             iconRes = R.drawable.ic_shortcut_resume
         ),
         ShortcutSpec(
@@ -56,8 +79,12 @@ object NoorShortcutManager {
             targetRoute = TARGET_QURAN,
             shortAr = "القرآن الكريم",
             shortEn = "Open Quran",
+            shortUz = "Qur'oni Karim",
+            shortRu = "Открыть Коран",
             longAr = "فتح المصحف الشريف",
             longEn = "Open the Holy Quran",
+            longUz = "Qur'oni Karim Mushafini ochish",
+            longRu = "Открыть Священный Коран",
             iconRes = R.drawable.ic_shortcut_quran
         ),
         ShortcutSpec(
@@ -65,8 +92,12 @@ object NoorShortcutManager {
             targetRoute = TARGET_START_LISTENING,
             shortAr = "الاستماع للقرآن",
             shortEn = "Listen Quran",
+            shortUz = "Qur'on tinglash",
+            shortRu = "Слушать Коран",
             longAr = "تشغيل الاستماع للقرآن الكريم",
             longEn = "Start Quran Listening",
+            longUz = "Qur'oni Karim tilovatini tinglash",
+            longRu = "Включить аудио Корана",
             iconRes = R.drawable.ic_shortcut_audio
         ),
         ShortcutSpec(
@@ -74,8 +105,12 @@ object NoorShortcutManager {
             targetRoute = TARGET_PRAYER_TIMES,
             shortAr = "مواقيت الصلاة",
             shortEn = "Prayer Times",
+            shortUz = "Namoz vaqtlari",
+            shortRu = "Время намаза",
             longAr = "عرض مواقيت الصلاة اليوم",
             longEn = "Open Daily Prayer Times",
+            longUz = "Bugungi namoz vaqtlarini ko'rish",
+            longRu = "Открыть расписание намазов на сегодня",
             iconRes = R.drawable.ic_shortcut_prayer
         ),
         ShortcutSpec(
@@ -83,8 +118,12 @@ object NoorShortcutManager {
             targetRoute = TARGET_QIBLA,
             shortAr = "اتجاه القبلة",
             shortEn = "Open Qibla",
+            shortUz = "Qibla yo'nalishi",
+            shortRu = "Компас Киблы",
             longAr = "بوصلة اتجاه القبلة",
             longEn = "Open Qibla Compass",
+            longUz = "Qibla kompasini ochish",
+            longRu = "Открыть компас направления Киблы",
             iconRes = R.drawable.ic_shortcut_qibla
         ),
         ShortcutSpec(
@@ -92,14 +131,18 @@ object NoorShortcutManager {
             targetRoute = TARGET_ADHAN_SETTINGS,
             shortAr = "إعدادات الأذان",
             shortEn = "Adhan Settings",
+            shortUz = "Azon sozlamalari",
+            shortRu = "Настройки Азана",
             longAr = "تخصيص أصوات الأذان والتنبيهات",
             longEn = "Open Adhan Sound Settings",
+            longUz = "Azon ovozlari va eslatmalarini sozlash",
+            longRu = "Настроить голос Азана и уведомления",
             iconRes = R.drawable.ic_shortcut_adhan
         )
     )
 
     fun publishShortcuts(context: Context, prefs: UserPreferences) {
-        val isAr = prefs.language == AppLanguage.ARABIC
+        val lang = prefs.language
         val maxCount = runCatching {
             ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
         }.getOrDefault(4).coerceAtLeast(4)
@@ -111,8 +154,8 @@ object NoorShortcutManager {
                 putExtra(EXTRA_SHORTCUT_ROUTE, spec.targetRoute)
             }
             ShortcutInfoCompat.Builder(context, spec.id)
-                .setShortLabel(if (isAr) spec.shortAr else spec.shortEn)
-                .setLongLabel(if (isAr) spec.longAr else spec.longEn)
+                .setShortLabel(spec.shortLabel(lang))
+                .setLongLabel(spec.longLabel(lang))
                 .setIcon(IconCompat.createWithResource(context, spec.iconRes))
                 .setIntent(intent)
                 .build()
@@ -124,7 +167,7 @@ object NoorShortcutManager {
         }
     }
 
-    fun requestPinShortcut(context: Context, targetRoute: String, isArabic: Boolean): Boolean {
+    fun requestPinShortcut(context: Context, targetRoute: String, lang: AppLanguage): Boolean {
         val spec = specs.firstOrNull { it.targetRoute == targetRoute } ?: return false
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -133,8 +176,8 @@ object NoorShortcutManager {
             putExtra(EXTRA_SHORTCUT_ROUTE, spec.targetRoute)
         }
         val info = ShortcutInfoCompat.Builder(context, spec.id)
-            .setShortLabel(if (isArabic) spec.shortAr else spec.shortEn)
-            .setLongLabel(if (isArabic) spec.longAr else spec.longEn)
+            .setShortLabel(spec.shortLabel(lang))
+            .setLongLabel(spec.longLabel(lang))
             .setIcon(IconCompat.createWithResource(context, spec.iconRes))
             .setIntent(intent)
             .build()
@@ -142,6 +185,9 @@ object NoorShortcutManager {
             ShortcutManagerCompat.requestPinShortcut(context, info, null)
         }.getOrDefault(false)
     }
+
+    fun requestPinShortcut(context: Context, targetRoute: String, isArabic: Boolean): Boolean =
+        requestPinShortcut(context, targetRoute, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
 
     fun allSupportedTargetRoutes(): List<String> = specs.map { it.targetRoute }
 }

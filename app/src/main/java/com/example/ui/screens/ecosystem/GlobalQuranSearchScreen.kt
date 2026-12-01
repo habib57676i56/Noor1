@@ -82,6 +82,7 @@ import kotlinx.coroutines.launch
 private val quickTopicsAr = listOf("الصبر", "الرزق", "الرحمة", "التوبة", "الوالدين", "الجنة", "الشفاء", "التوكل")
 private val quickTopicsEn = listOf("patience", "mercy", "forgiveness", "parents", "paradise", "gratitude")
 private val quickTopicsUz = listOf("sabr", "rahmat", "tavba", "jannat", "ota-ona", "shukr")
+private val quickTopicsRu = listOf("терпение", "милость", "покаяние", "родители", "рай", "благодарность")
 
 @Composable
 fun GlobalQuranSearchScreen(
@@ -219,7 +220,7 @@ fun GlobalQuranSearchScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LiquidGlassChip(
                     label = "العربية",
                     selected = searchEdition == "quran-simple-clean",
@@ -227,15 +228,21 @@ fun GlobalQuranSearchScreen(
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassChip(
-                    label = "English",
+                    label = "EN",
                     selected = searchEdition == "en.sahih",
                     onClick = { searchEdition = "en.sahih" },
+                    modifier = Modifier.weight(0.75f)
+                )
+                LiquidGlassChip(
+                    label = "O'zbek",
+                    selected = searchEdition == "uz.sodik",
+                    onClick = { searchEdition = "uz.sodik" },
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassChip(
-                    label = "O'zbekcha",
-                    selected = searchEdition == "uz.sodik",
-                    onClick = { searchEdition = "uz.sodik" },
+                    label = "Русский",
+                    selected = searchEdition == "ru.kuliev",
+                    onClick = { searchEdition = "ru.kuliev" },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -278,6 +285,7 @@ fun GlobalQuranSearchScreen(
             val chips = when (searchEdition) {
                 "en.sahih" -> quickTopicsEn
                 "uz.sodik" -> quickTopicsUz
+                "ru.kuliev" -> quickTopicsRu
                 else -> quickTopicsAr
             }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -457,6 +465,9 @@ fun GlobalQuranSearchScreen(
                     TafsirBlock(L10n.pick(lang, "تفسير الجلالين", "Tafsir Al-Jalalayn (AR)", "Tafsiri Jalolayn (AR)"), bundle.tafsirJalalaynAr)
                     if (bundle.uzbekSodik.isNotBlank()) {
                         TafsirBlock("O'zbekcha (Shayx Muhammad Sodiq)", bundle.uzbekSodik)
+                    }
+                    if (bundle.russianKuliev.isNotBlank()) {
+                        TafsirBlock("Русский (Эльмир Кулиев)", bundle.russianKuliev)
                     }
                     if (bundle.englishSahih.isNotBlank()) {
                         TafsirBlock("English (Sahih International)", bundle.englishSahih)

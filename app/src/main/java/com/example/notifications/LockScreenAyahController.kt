@@ -12,12 +12,11 @@ import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.catalog.DailyNoorCalligraphyCatalog
+import com.example.domain.model.AppLanguage
 
 /**
  * Manages the silent persistent Lock-Screen Ayah & Dhikr banner notification
- * (`VISIBILITY_PUBLIC` on an `IMPORTANCE_LOW` silent channel) so users who want
- * a daily Quranic Ayah or Sahih Hadith displayed directly on their lock screen
- * get a battery-friendly, distraction-free display.
+ * (`VISIBILITY_PUBLIC` on an `IMPORTANCE_LOW` silent channel) in Arabic, English, Uzbek, and Russian.
  */
 object LockScreenAyahController {
 
@@ -35,44 +34,53 @@ object LockScreenAyahController {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getInt(KEY_INDEX, -1)
 
-    fun setEnabled(context: Context, enabled: Boolean, isArabic: Boolean = true): Boolean {
+    fun setEnabled(context: Context, enabled: Boolean, lang: AppLanguage): Boolean {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_ENABLED, enabled)
             .apply()
         return if (enabled) {
-            showBanner(context, isArabic)
+            showBanner(context, lang)
         } else {
             cancelBanner(context)
             true
         }
     }
 
-    fun selectWisdomAndRefresh(context: Context, index: Int, isArabic: Boolean = true) {
+    fun setEnabled(context: Context, enabled: Boolean, isArabic: Boolean = true): Boolean =
+        setEnabled(context, enabled, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
+
+    fun selectWisdomAndRefresh(context: Context, index: Int, lang: AppLanguage) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_INDEX, index)
             .apply()
         if (isEnabled(context)) {
-            showBanner(context, isArabic)
+            showBanner(context, lang)
         }
     }
 
-    fun refreshIfEnabled(context: Context, isArabic: Boolean = true) {
+    fun selectWisdomAndRefresh(context: Context, index: Int, isArabic: Boolean = true) =
+        selectWisdomAndRefresh(context, index, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
+
+    fun refreshIfEnabled(context: Context, lang: AppLanguage) {
         if (isEnabled(context)) {
-            showBanner(context, isArabic)
+            showBanner(context, lang)
         }
     }
+
+    fun refreshIfEnabled(context: Context, isArabic: Boolean = true) =
+        refreshIfEnabled(context, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
                 CHANNEL_LOCKSCREEN_AYAH,
-                "آية اليوم على شاشة القفل",
+                "آية اليوم على شاشة القفل · Lock-Screen Ayah",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "يعرض آية وحديث اليوم بخط واضح على شاشة القفل بصمت ودون إزعاج"
+                description = "Displays today's Ayah/Hadith silently on the lock screen without sound or vibration"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -82,7 +90,7 @@ object LockScreenAyahController {
         }
     }
 
-    fun showBanner(context: Context, isArabic: Boolean = true): Boolean {
+    fun showBanner(context: Context, lang: AppLanguage): Boolean {
         ensureChannel(context)
         if (!NoorNotificationHelper.hasNotificationPermission(context)) return false
 
@@ -103,17 +111,17 @@ object LockScreenAyahController {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (isArabic) {
-            "✦ ${wisdom.typeAr} · ${wisdom.sourceAr}"
+        val title = "✦ ${wisdom.typeFor(lang)} · ${wisdom.sourceFor(lang)}"
+        val body = if (lang == AppLanguage.ARABIC) {
+            wisdom.arabicText
         } else {
-            "✦ ${wisdom.typeEn} · ${wisdom.sourceEn}"
+            "${wisdom.arabicText}\n${wisdom.textFor(lang)}"
         }
-        val body = if (isArabic) wisdom.arabicText else "${wisdom.arabicText}\n${wisdom.englishText}"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_LOCKSCREEN_AYAH)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
-            .setContentText(wisdom.arabicText)
+            .setContentText(if (lang == AppLanguage.ARABIC) wisdom.arabicText else wisdom.textFor(lang))
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -130,6 +138,9 @@ object LockScreenAyahController {
             false
         }
     }
+
+    fun showBanner(context: Context, isArabic: Boolean = true): Boolean =
+        showBanner(context, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
 
     fun cancelBanner(context: Context) {
         runCatching {

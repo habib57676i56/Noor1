@@ -86,8 +86,7 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val prefs = UserPreferencesRepository(context).getPreferencesOnce()
-            val isAr = prefs.language == AppLanguage.ARABIC
-            val locale = if (isAr) Locale("ar") else Locale.ENGLISH
+            val lang = prefs.language
             val tz = TimeZone.getTimeZone(prefs.timezoneId)
             val now = System.currentTimeMillis()
 
@@ -109,21 +108,13 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                 prefs.hijriAdjustmentDays
             )
 
-            val dateFmt = SimpleDateFormat("EEE, d MMM", locale).apply { timeZone = tz }
+            val cityLabel = if (lang == AppLanguage.ARABIC) prefs.cityNameAr else prefs.cityNameEn
+            val dateLine = "${HijriCalendarEngine.formatHijri(hijri, lang)} · $cityLabel"
 
-            val dateLine = if (isAr) {
-                "${hijri.day} ${hijri.monthNameAr} ${hijri.year} هـ · ${prefs.cityNameAr}"
-            } else {
-                "${hijri.day} ${hijri.monthNameEn} ${hijri.year} AH · ${dateFmt.format(Date(now))}"
-            }
-
-            val nextName = PrayerNotificationController.prayerLabel(nextInfo.nextPrayer, isAr)
-            val currentPeriod = resolveCurrentPrayerPeriod(now, todaySchedule, isAr)
-            val nextBanner = if (isAr) {
-                "القادمة: $nextName · $currentPeriod"
-            } else {
-                "Next: $nextName · $currentPeriod"
-            }
+            val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
+            val currentPeriod = resolveCurrentPrayerPeriod(now, todaySchedule, lang)
+            val nextPrefix = L10n.pick(lang, "القادمة:", "Next:", "Keyingi:", "Далее:")
+            val nextBanner = "$nextPrefix $nextName · $currentPeriod"
 
             val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(1_000L)
             val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
@@ -161,11 +152,11 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                     rv.setChronometerCountDown(R.id.widget_prayer_countdown, true)
                 }
 
-                rv.setTextViewText(R.id.widget_lbl_fajr, PrayerNotificationController.prayerLabel(PrayerName.FAJR, isAr))
-                rv.setTextViewText(R.id.widget_lbl_dhuhr, PrayerNotificationController.prayerLabel(PrayerName.DHUHR, isAr))
-                rv.setTextViewText(R.id.widget_lbl_asr, PrayerNotificationController.prayerLabel(PrayerName.ASR, isAr))
-                rv.setTextViewText(R.id.widget_lbl_maghrib, PrayerNotificationController.prayerLabel(PrayerName.MAGHRIB, isAr))
-                rv.setTextViewText(R.id.widget_lbl_isha, PrayerNotificationController.prayerLabel(PrayerName.ISHA, isAr))
+                rv.setTextViewText(R.id.widget_lbl_fajr, L10n.prayerName(PrayerName.FAJR, lang))
+                rv.setTextViewText(R.id.widget_lbl_dhuhr, L10n.prayerName(PrayerName.DHUHR, lang))
+                rv.setTextViewText(R.id.widget_lbl_asr, L10n.prayerName(PrayerName.ASR, lang))
+                rv.setTextViewText(R.id.widget_lbl_maghrib, L10n.prayerName(PrayerName.MAGHRIB, lang))
+                rv.setTextViewText(R.id.widget_lbl_isha, L10n.prayerName(PrayerName.ISHA, lang))
 
                 rv.setTextViewText(R.id.widget_time_fajr, L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, prefs.language, compact = true))
                 rv.setTextViewText(R.id.widget_time_dhuhr, L10n.formatSystemTime(context, todaySchedule.dhuhrMillis, prefs.timezoneId, prefs.language, compact = true))
@@ -193,16 +184,16 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
         private fun resolveCurrentPrayerPeriod(
             now: Long,
             schedule: com.example.domain.model.DailyPrayerSchedule,
-            isAr: Boolean
+            lang: AppLanguage
         ): String {
             return when {
-                now < schedule.fajrMillis -> if (isAr) "وقت قيام الليل" else "Qiyam Period"
-                now < schedule.sunriseMillis -> if (isAr) "وقت الفجر" else "Fajr Period"
-                now < schedule.dhuhrMillis -> if (isAr) "وقت الضحى" else "Duha Period"
-                now < schedule.asrMillis -> if (isAr) "وقت الظهر" else "Dhuhr Period"
-                now < schedule.maghribMillis -> if (isAr) "وقت العصر" else "Asr Period"
-                now < schedule.ishaMillis -> if (isAr) "وقت المغرب" else "Maghrib Period"
-                else -> if (isAr) "وقت العشاء" else "Isha Period"
+                now < schedule.fajrMillis -> L10n.pick(lang, "وقت قيام الليل", "Qiyam Period", "Tahajjud vaqti", "Время Кияма")
+                now < schedule.sunriseMillis -> L10n.pick(lang, "وقت الفجر", "Fajr Period", "Bomdod vaqti", "Время Фаджра")
+                now < schedule.dhuhrMillis -> L10n.pick(lang, "وقت الضحى", "Duha Period", "Zuho vaqti", "Время Духа")
+                now < schedule.asrMillis -> L10n.pick(lang, "وقت الظهر", "Dhuhr Period", "Peshin vaqti", "Время Зухра")
+                now < schedule.maghribMillis -> L10n.pick(lang, "وقت العصر", "Asr Period", "Asr vaqti", "Время Асра")
+                now < schedule.ishaMillis -> L10n.pick(lang, "وقت المغرب", "Maghrib Period", "Shom vaqti", "Время Магриба")
+                else -> L10n.pick(lang, "وقت العشاء", "Isha Period", "Xufton vaqti", "Время Иша")
             }
         }
     }

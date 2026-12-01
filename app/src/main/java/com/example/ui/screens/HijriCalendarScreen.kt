@@ -105,7 +105,7 @@ fun HijriCalendarScreen(
         item {
             NoorScreenHeader(
                 title = L10n.pick(lang, "التقويم الهجري", "Hijri Calendar"),
-                subtitle = HijriCalendarEngine.formatHijri(dashboard.hijriToday, isAr),
+                subtitle = HijriCalendarEngine.formatHijri(dashboard.hijriToday, lang),
                 onBack = onBack
             )
         }
@@ -455,7 +455,7 @@ private fun HijriDateConverterCard(
                 HijriCalendarEngine.hijriToGregorian(hYear, hMonth, hDay, dayAdjustment)
             }
             Text(
-                text = HijriCalendarEngine.formatGregorian(converted, isAr),
+                text = HijriCalendarEngine.formatGregorian(converted, lang),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = noorColors.goldAccent,
@@ -476,7 +476,7 @@ private fun HijriDateConverterCard(
                 HijriCalendarEngine.gregorianToHijri(gYear, gMonth, gDay, dayAdjustment)
             }
             Text(
-                text = HijriCalendarEngine.formatHijri(converted, isAr),
+                text = HijriCalendarEngine.formatHijri(converted, lang),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = noorColors.goldAccent,

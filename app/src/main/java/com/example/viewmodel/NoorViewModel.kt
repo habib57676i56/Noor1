@@ -944,6 +944,16 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLanguage(lang: AppLanguage) = viewModelScope.launch {
         repo.prefs.setLanguage(lang)
+        val appCtx = getApplication<Application>().applicationContext
+        val updatedPrefs = preferences.value.copy(language = lang)
+        runCatching {
+            com.example.widgets.DailyNoorWidgetProvider.requestUpdate(appCtx)
+            com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(appCtx)
+            com.example.widgets.QuranPlayerWidgetProvider.requestUpdate(appCtx)
+            com.example.notifications.PrayerNotificationController.updateOrCancel(appCtx, updatedPrefs)
+            com.example.notifications.LockScreenAyahController.refreshIfEnabled(appCtx, lang)
+            com.example.shortcuts.NoorShortcutManager.publishShortcuts(appCtx, updatedPrefs)
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch {
