@@ -11,6 +11,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -26,7 +27,7 @@ import kotlinx.coroutines.withContext
 
 sealed class AuthResult {
     data class Success(val user: FirebaseUser) : AuthResult()
-    data object Cancelled : AuthResult()
+    data class Cancelled(val detail: String? = null) : AuthResult()
     data class NoCredential(val detail: String? = null) : AuthResult()
     data class Error(val message: String) : AuthResult()
 }
@@ -117,18 +118,10 @@ object FirebaseAuthHelper {
             user.isEmailVerified
     }
 
-    @Suppress("DiscouragedApi")
-    private fun resolveDefaultWebClientId(context: Context): String? {
-        val packagesToCheck = listOf(context.packageName, "com.example").distinct()
-        for (pkg in packagesToCheck) {
-            val resId = context.resources.getIdentifier("default_web_client_id", "string", pkg)
-            if (resId != 0) {
-                val value = runCatching { context.getString(resId) }.getOrNull()
-                if (!value.isNullOrBlank()) return value
-            }
-        }
-        return null
-    }
+    private fun resolveDefaultWebClientId(context: Context): String? =
+        runCatching { context.getString(R.string.default_web_client_id) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
 
     fun isFirebaseConfigured(context: Context): Boolean =
         resolveDefaultWebClientId(context) != null
@@ -153,7 +146,7 @@ object FirebaseAuthHelper {
             AuthResult.NoCredential(e.message)
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Silent Google Sign-In cancelled or dismissed: ${e.message}", e)
-            AuthResult.Cancelled
+            AuthResult.Cancelled(e.message)
         } catch (e: Exception) {
             Log.w(TAG, "Silent sign-in skipped: ${e.message}")
             AuthResult.NoCredential(e.message)
@@ -174,11 +167,11 @@ object FirebaseAuthHelper {
             val response = credentialManager.getCredential(hostContext, request)
             completeFirebaseSignIn(response.credential)
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
             if (isConfigurationRejection(e.message)) {
                 AuthResult.Error(e.message ?: "Google Sign-In configuration mismatch (SHA-1)")
             } else {
-                AuthResult.Cancelled
+                AuthResult.Cancelled(e.message)
             }
         } catch (e: NoCredentialException) {
             Log.w(TAG, "Google Sign-In NoCredentialException: ${e.message}", e)

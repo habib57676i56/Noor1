@@ -177,7 +177,16 @@ fun NoorAuthGateScreen(
                                 isSigningIn = true
                                 when (val res = FirebaseAuthHelper.signInWithGoogleInteractive(context)) {
                                     is AuthResult.Success -> onSignedIn()
-                                    is AuthResult.Cancelled -> Unit
+                                    is AuthResult.Cancelled -> {
+                                        val detailSuffix = res.detail?.takeIf { it.isNotBlank() }?.let { "\n($it)" }.orEmpty()
+                                        errorMessage = L10n.pick(
+                                            lang,
+                                            "لم يكتمل تسجيل الدخول عبر Google (تم الإلغاء أو تعذّر التحقق من شهادة التطبيق/الإنترنت). يمكنك المحاولة مجدداً أو المتابعة بالوضع المحلي بالأسفل.$detailSuffix",
+                                            "Google Sign-In did not complete (cancelled or rejected by Play Services/network). Try again or continue in Offline Mode below.$detailSuffix",
+                                            "Google orqali kirish yakunlanmadi. Qayta urinib ko‘ring yoki oflayn rejimda davom eting.$detailSuffix",
+                                            "Вход через Google не завершён. Попробуйте снова или продолжите в офлайн-режиме ниже.$detailSuffix"
+                                        )
+                                    }
                                     is AuthResult.NoCredential -> {
                                         val detailSuffix = res.detail?.takeIf { it.isNotBlank() }?.let { "\n($it)" }.orEmpty()
                                         errorMessage = L10n.pick(
