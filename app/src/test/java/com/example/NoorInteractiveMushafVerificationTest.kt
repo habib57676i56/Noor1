@@ -1120,7 +1120,389 @@ class NoorInteractiveMushafVerificationTest {
         assertEquals(innerTops[0] / h.toFloat(), framed1_1.top, 0.02f)
         assertEquals(innerTops[6] / h.toFloat(), framed1_7.top, 0.02f)
         assertTrue("Inner horizontal bounds must stay inside vertical border pillars", framed1_1.left > 0.14f && framed1_1.right < 0.86f)
+
+        // Case C: Realistic King Fahd width_1024 Page 2 (hollow outlined Surah banner + centered Bismillah
+        // + lines 3..8 where two lines kiss lightly via tashkeel to form 7 runs): Ayah 2:2 MUST start BELOW
+        // Bismillah (never covering Bismillah!) and end cleanly on Line 4 including `(٢)`.
+        val p2Bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        fillRectPixels(p2Bmp, 0, 0, w - 1, h - 1, android.graphics.Color.WHITE)
+        // Hollow Surah Al-Baqarah banner (thin outer frame lines + short title -> low avgInkDensity < 0.35!)
+        fillRectPixels(p2Bmp, 36, 138, 476, 141, android.graphics.Color.BLACK)
+        fillRectPixels(p2Bmp, 36, 174, 476, 177, android.graphics.Color.BLACK)
+        fillRectPixels(p2Bmp, 36, 138, 40, 177, android.graphics.Color.BLACK)
+        fillRectPixels(p2Bmp, 472, 138, 476, 177, android.graphics.Color.BLACK)
+        fillRectPixels(p2Bmp, 220, 148, 292, 168, android.graphics.Color.BLACK)
+        // 7 text lines (`lines 2..8`): line 2 (Bismillah) narrower & centered [165..347]; lines 3..7 wider; line 8 centered
+        val p2Tops = IntArray(7)
+        for (i in 0 until 7) {
+            val topY = 192 + i * 32
+            p2Tops[i] = topY
+            val lx = when (i) {
+                0 -> 165
+                6 -> 195
+                else -> 115
+            }
+            val rx = when (i) {
+                0 -> 347
+                6 -> 317
+                else -> 397
+            }
+            var x = lx
+            while (x < rx - 12) {
+                fillRectPixels(p2Bmp, x, topY, x + 10, topY + 20, android.graphics.Color.BLACK)
+                x += 18
+            }
+        }
+        // Bridge lines 7 & 8 lightly via a single center tashkeel speck so total raw runs == 7!
+        fillRectPixels(p2Bmp, 250, p2Tops[5] + 20, 262, p2Tops[6], android.graphics.Color.BLACK)
+
+        val calP2 = com.example.data.quran.OpeningPageBitmapCalibrator.calibrateIfNeeded(rawPage2, p2Bmp)
+        val ay2_1 = calP2.findAyah(2, 1)!!
+        val ay2_2 = calP2.findAyah(2, 2)!!
+        val bismillahBottomNorm = (p2Tops[0] + 20) / h.toFloat()
+        assertTrue(
+            "Ayah 2:1 (الم) MUST sit below Bismillah (got top=${ay2_1.lineRegions.first().bounds.top}, bismillahBot=$bismillahBottomNorm)",
+            ay2_1.lineRegions.first().bounds.top > bismillahBottomNorm - 0.005f
+        )
+        assertTrue(
+            "Ayah 2:2 (ذلك) MUST NEVER spill up onto Bismillah (got top=${ay2_2.lineRegions.first().bounds.top}, bismillahBot=$bismillahBottomNorm)",
+            ay2_2.lineRegions.first().bounds.top > bismillahBottomNorm - 0.005f
+        )
+        assertEquals("2:2 spans lines 3 and 4", 2, ay2_2.lineRegions.size)
+        assertEquals("2:1 sits strictly to the right of 2:2 on line 3", true, ay2_1.lineRegions.first().bounds.left >= ay2_2.lineRegions.first().bounds.right - 0.01f)
+    }
+
+    @Test
+    fun exactGlyphDb_openingPageCalibratorPreservesSparseCalligraphyWithoutOverwriting() {
+        fun fillBandInk(bmp: android.graphics.Bitmap, rect: com.example.data.quran.NormalizedRect) {
+            val l = (rect.left * bmp.width).toInt().coerceIn(0, bmp.width - 1)
+            val r = (rect.right * bmp.width).toInt().coerceIn(l, bmp.width - 1)
+            val t = (rect.top * bmp.height).toInt().coerceIn(0, bmp.height - 1)
+            val b = (rect.bottom * bmp.height).toInt().coerceIn(t, bmp.height - 1)
+            // Draw sparse strokes (~3% ink density) simulating thin Uthmani calligraphy on Alif-Lam-Meem
+            var x = l + 2
+            while (x < r - 2) {
+                for (y in (t + 4)..(b - 4) step 3) {
+                    bmp.setPixel(x, y, android.graphics.Color.BLACK)
+                }
+                x += 22
+            }
+        }
+
+        val w = 512
+        val h = 828
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.WHITE)
+
+        val exactLayout = MushafCoordinateRepository.buildVerifiedBundledPageLayout(2)!!
+            .copy(precision = CoordinatePrecision.EXACT_GLYPH_DB, imageWidth = w, imageHeight = h)
+        // Paint sparse calligraphy ink inside every Ayah region of Page 2
+        exactLayout.ayahs.flatMap { it.lineRegions }.forEach { seg ->
+            fillBandInk(bmp, seg.bounds)
+        }
+
+        val result = com.example.data.quran.OpeningPageBitmapCalibrator.calibrateIfNeeded(exactLayout, bmp)
+        assertEquals(CoordinatePrecision.EXACT_GLYPH_DB, result.precision)
+        assertEquals(
+            "EXACT_GLYPH_DB sparse calligraphy on Page 2 must be preserved untouched",
+            exactLayout.findAyah(2, 1)!!.lineRegions.first().bounds,
+            result.findAyah(2, 1)!!.lineRegions.first().bounds
+        )
+        assertEquals(
+            exactLayout.findAyah(2, 2)!!.lineRegions,
+            result.findAyah(2, 2)!!.lineRegions
+        )
+    }
+
+    @Test
+    fun page2BundledWeights_keepAyah2_2CleanlyLeftOfMarker1AndKeepMarker2OutsideAyah2_3() {
+        val layout2 = MushafCoordinateRepository.buildVerifiedBundledPageLayout(2)!!
+        val ay1 = layout2.findAyah(2, 1)!!
+        val ay2 = layout2.findAyah(2, 2)!!
+        val ay3 = layout2.findAyah(2, 3)!!
+
+        val line3FullSpan = MushafCoordinateRepository.SPECIAL_P12_RIGHT - MushafCoordinateRepository.SPECIAL_P12_LEFT
+        val marker1 = ay1.endMarkerBounds!!
+        val ay1PlusMarkerShare = (ay1.lineRegions.first().bounds.right - marker1.left) / line3FullSpan
+        assertTrue(
+            "الم + (١) must reserve >= 20% of Line 3 width so ذَٰلِكَ starts cleanly left of (١) (got ${(ay1PlusMarkerShare * 100).toInt()}%)",
+            ay1PlusMarkerShare >= 0.20f
+        )
+        assertTrue(
+            "ذَٰلِكَ (2:2 seg 1) right edge must stop left of or at marker (١) left edge",
+            ay2.lineRegions.first().bounds.right <= marker1.left + 0.001f
+        )
+
+        val marker2 = ay2.endMarkerBounds!!
+        assertTrue(
+            "لِّلْمُتَّقِينَ (2:2 seg 2) left edge must stop right of marker (٢) right edge",
+            ay2.lineRegions.last().bounds.left >= marker2.right - 0.001f
+        )
+        assertTrue(
+            "ٱلَّذِينَ (2:3 seg 1) right edge must stop left of marker (٢) left edge",
+            ay3.lineRegions.first().bounds.right <= marker2.left + 0.001f
+        )
+    }
+
+    @Test
+    fun animatedSweepPath_producesUnifiedMultiLineSweepWithoutThrows() {
+        val rects = listOf(
+            com.example.data.quran.FittedImageRect(left = 100f, top = 200f, width = 260f, height = 42f),
+            com.example.data.quran.FittedImageRect(left = 240f, top = 240f, width = 120f, height = 42f)
+        )
+        assertTrue(com.example.ui.screens.buildAnimatedSweepPath(rects, 0f).isEmpty)
+        val midPath = com.example.ui.screens.buildAnimatedSweepPath(rects, 0.45f)
+        assertFalse(midPath.isEmpty)
+        val endPath = com.example.ui.screens.buildAnimatedSweepPath(rects, 1.0f)
+        assertFalse(endPath.isEmpty)
+        val bounds = endPath.getBounds()
+        assertEquals(100f, bounds.left, 0.5f)
+        assertEquals(360f, bounds.right, 0.5f)
+        assertEquals(200f, bounds.top, 0.5f)
+        assertEquals(282f, bounds.bottom, 0.5f)
+    }
+
+    @Test
+    fun bitmapHorizontalAyahSplit_snapsCircleAndNextFirstLetterToExactInkGutterWithoutExtraLetter() {
+        fun fillRect(bmp: android.graphics.Bitmap, l: Int, t: Int, r: Int, b: Int, color: Int) {
+            val x0 = l.coerceIn(0, bmp.width - 1)
+            val x1 = r.coerceIn(x0, bmp.width - 1)
+            val y0 = t.coerceIn(0, bmp.height - 1)
+            val y1 = b.coerceIn(y0, bmp.height - 1)
+            val rw = x1 - x0 + 1
+            val rh = y1 - y0 + 1
+            bmp.setPixels(IntArray(rw * rh) { color }, 0, rw, x0, y0, rw, rh)
+        }
+
+        // Standard 15-line Page 604 (Line 3 contains 112:1 (١) | 112:2 (٢) | 112:3):
+        // Deliberately offset the true rosette circle `(١)` & next Ayah `ٱللَّهُ` left of the
+        // proportional estimate so ONLY real bitmap blob/gutter detection can snap cleanly!
+        val w = 512
+        val h = 828
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.WHITE)
+
+        val lineH = ((MushafCoordinateRepository.STANDARD_BOTTOM - MushafCoordinateRepository.STANDARD_TOP) * h / 15f)
+        val line3Top = (MushafCoordinateRepository.STANDARD_TOP * h + 2f * lineH).toInt() + 4
+        val line3Bot = line3Top + (lineH * 0.72f).toInt()
+        val roHeight = line3Bot - line3Top
+        val roWidth = (roHeight * 0.90f).toInt()
+
+        // Line 3 ink layout (RTL, actual extents narrower than default margin!):
+        // Text 112:1 -> [345..455]
+        fillRect(bmp, 345, line3Top + 3, 455, line3Bot - 3, android.graphics.Color.BLACK)
+        // Rosette (١) for 112:1 -> [310..(310+roWidth-1)] (e.g. 310..338), separated by blank gutters!
+        val marker1L = 308
+        val marker1R = marker1L + roWidth - 1
+        fillRect(bmp, marker1L, line3Top + 1, marker1R, line3Bot - 1, android.graphics.Color.BLACK)
+        // First letter of 112:2 starts cleanly at x = 300 (8px blank gutter left of circle!)
+        val nextAyahFirstLetterR = 300
+        fillRect(bmp, 220, line3Top + 3, nextAyahFirstLetterR, line3Bot - 3, android.graphics.Color.BLACK)
+        // Rosette (٢) for 112:2 -> [176..204]
+        val marker2L = 176
+        val marker2R = marker2L + roWidth - 1
+        fillRect(bmp, marker2L, line3Top + 1, marker2R, line3Bot - 1, android.graphics.Color.BLACK)
+        // 112:3 text -> [72..166]
+        fillRect(bmp, 72, line3Top + 3, 166, line3Bot - 3, android.graphics.Color.BLACK)
+
+        val raw604 = MushafCoordinateRepository.buildVerifiedBundledPageLayout(604)!!
+        val snapped604 = com.example.data.quran.OpeningPageBitmapCalibrator.calibrateIfNeeded(raw604, bmp)
+
+        val ay112_1 = snapped604.findAyah(112, 1)!!
+        val ay112_2 = snapped604.findAyah(112, 2)!!
+        val ay112_3 = snapped604.findAyah(112, 3)!!
+
+        // 112:1 ends at exact left pixel of rosette (١)
+        assertEquals(marker1L / w.toFloat(), ay112_1.endMarkerBounds!!.left, 0.004f)
+        // 112:2 starts at exact rightmost pixel of its first letter (300), ZERO overlap on (١)!
+        assertEquals((nextAyahFirstLetterR + 1) / w.toFloat(), ay112_2.lineRegions.first().bounds.right, 0.004f)
+        assertTrue(ay112_2.lineRegions.first().bounds.right < ay112_1.endMarkerBounds!!.left)
+        // 112:2 ends at exact left pixel of rosette (٢), ZERO overlap on 112:3!
+        assertEquals(marker2L / w.toFloat(), ay112_2.endMarkerBounds!!.left, 0.004f)
+        assertTrue(ay112_3.lineRegions.first().bounds.right < ay112_2.endMarkerBounds!!.left)
+    }
+
+    @Test
+    fun buildSeamlessConnectedHighlightRects_keepsExactFlushBoundsWithoutHorizontalOvershoot() {
+        val fitted = com.example.data.quran.FittedImageRect(left = 0f, top = 0f, width = 1000f, height = 1600f)
+        val seg = com.example.data.quran.AyahLineRegion(
+            surahNumber = 2,
+            ayahNumber = 2,
+            lineNumber = 4,
+            bounds = com.example.data.quran.NormalizedRect(left = 0.720f, top = 0.310f, right = 0.860f, bottom = 0.350f)
+        )
+        val endCircle = com.example.data.quran.NormalizedRect(left = 0.675f, top = 0.310f, right = 0.718f, bottom = 0.350f)
+
+        val rects = com.example.ui.screens.buildSeamlessConnectedHighlightRects(
+            lineRegions = listOf(seg),
+            endMarkerBounds = endCircle,
+            fitted = fitted
+        )
+        val r = rects.single()
+        assertEquals("Highlight left must stop flush at end circle left without bleeding onto next letter", 675f, r.left, 0.01f)
+        assertEquals("Highlight right must start flush at first letter right without bleeding onto previous circle", 860f, r.right, 0.01f)
+    }
+
+    @Test
+    fun standardPages3to604_full15LineVerticalAndMultiRosetteCalibrationWithShortFinalLine() {
+        fun fillRect(bmp: android.graphics.Bitmap, l: Int, t: Int, r: Int, b: Int, color: Int) {
+            val x0 = l.coerceIn(0, bmp.width - 1)
+            val x1 = r.coerceIn(x0, bmp.width - 1)
+            val y0 = t.coerceIn(0, bmp.height - 1)
+            val y1 = b.coerceIn(y0, bmp.height - 1)
+            val rw = x1 - x0 + 1
+            val rh = y1 - y0 + 1
+            bmp.setPixels(IntArray(rw * rh) { color }, 0, rw, x0, y0, rw, rh)
+        }
+
+        // Full 15-line standard Page 604 bitmap (512x828) with SHIFTED vertical span [0.075..0.925]
+        // (distinct from static STANDARD_TOP=0.024..STANDARD_BOTTOM=0.976):
+        // - Lines 1..15 all contain ink bands
+        // - Line 3 has 2 kashida-shifted hollow rosettes (112:1 & 112:2) + decoy narrow Arabic word fragment
+        // - Line 9 (113:5 ends Surah Al-Falaq) has a SHORT centered line (< 11% width -> must NOT be skipped!)
+        val w = 512
+        val h = 828
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(android.graphics.Color.WHITE)
+
+        val gridTop = (h * 0.075f).toInt()
+        val gridBot = (h * 0.925f).toInt()
+        val slotH = (gridBot - gridTop) / 15f
+
+        val bandTops = IntArray(15)
+        val bandBots = IntArray(15)
+        for (lineIdx in 0 until 15) {
+            val bTop = (gridTop + lineIdx * slotH + slotH * 0.14f).toInt()
+            val bBot = (gridTop + (lineIdx + 1) * slotH - slotH * 0.14f).toInt()
+            bandTops[lineIdx] = bTop
+            bandBots[lineIdx] = bBot
+            if (lineIdx != 2 && lineIdx != 8) {
+                fillRect(bmp, 36, bTop, 476, bBot, android.graphics.Color.BLACK)
+            }
+        }
+
+        // Line 3 (index 2): 112:1 (١) | 112:2 (٢) | 112:3
+        // Place hollow rosette (١) far left of naive estimate (~28% of lineSpan away!) and a narrow solid
+        // Arabic letter blob near the naive estimate (~360) so only hollow/gutter scoring picks the true rosette!
+        val l3Top = bandTops[2]
+        val l3Bot = bandBots[2]
+        val roH = l3Bot - l3Top
+        val roW = (roH * 0.92f).toInt().coerceAtLeast(18)
+
+        // 112:1 text split into word + small narrow decoy blob near x=362
+        fillRect(bmp, 390, l3Top + 2, 472, l3Bot - 2, android.graphics.Color.BLACK)
+        fillRect(bmp, 360, l3Top + 6, 376, l3Bot - 4, android.graphics.Color.BLACK) // narrow short word
+        // Hollow ring rosette (١) at x=230..230+roW-1 (shifted ~26% left of naive estimate!)
+        val m1L = 230
+        val m1R = m1L + roW - 1
+        fillRect(bmp, m1L, l3Top, m1R, l3Top + 2, android.graphics.Color.BLACK) // top ring
+        fillRect(bmp, m1L, l3Bot - 2, m1R, l3Bot, android.graphics.Color.BLACK) // bottom ring
+        fillRect(bmp, m1L, l3Top, m1L + 2, l3Bot, android.graphics.Color.BLACK) // left ring
+        fillRect(bmp, m1R - 2, l3Top, m1R, l3Bot, android.graphics.Color.BLACK) // right ring
+        fillRect(bmp, (m1L + m1R) / 2 - 1, l3Top + 6, (m1L + m1R) / 2 + 1, l3Bot - 6, android.graphics.Color.BLACK) // digit
+
+        // First letter of 112:2 starts strictly at x=216
+        val first112_2R = 216
+        fillRect(bmp, 155, l3Top + 2, first112_2R, l3Bot - 2, android.graphics.Color.BLACK)
+        // Hollow ring rosette (٢) at x=112..112+roW-1
+        val m2L = 112
+        val m2R = m2L + roW - 1
+        fillRect(bmp, m2L, l3Top, m2R, l3Top + 2, android.graphics.Color.BLACK)
+        fillRect(bmp, m2L, l3Bot - 2, m2R, l3Bot, android.graphics.Color.BLACK)
+        fillRect(bmp, m2L, l3Top, m2L + 2, l3Bot, android.graphics.Color.BLACK)
+        fillRect(bmp, m2R - 2, l3Top, m2R, l3Bot, android.graphics.Color.BLACK)
+        // First letter of 112:3 starts strictly at x=98
+        val first112_3R = 98
+        fillRect(bmp, 40, l3Top + 2, first112_3R, l3Bot - 2, android.graphics.Color.BLACK)
+
+        // Line 9 (index 8): short final segment of 113:4 + 113:5 spanning ONLY ~10% of width ([230..280])
+        val l9Top = bandTops[8]
+        val l9Bot = bandBots[8]
+        fillRect(bmp, 232, l9Top + 2, 280, l9Bot - 2, android.graphics.Color.BLACK)
+
+        val raw604 = MushafCoordinateRepository.buildVerifiedBundledPageLayout(604)!!
+        val calibrated = com.example.data.quran.OpeningPageBitmapCalibrator.calibrateIfNeeded(raw604, bmp)
+
+        // Verify shifted vertical alignment on Line 3 and Line 15
+        val seg112_1 = calibrated.findAyah(112, 1)!!.lineRegions.first().bounds
+        assertEquals(l3Top / h.toFloat(), seg112_1.top, 0.015f)
+        assertEquals(l3Bot / h.toFloat(), seg112_1.bottom, 0.015f)
+        val seg114_6 = calibrated.findAyah(114, 6)!!.lineRegions.single().bounds
+        assertEquals(bandTops[14] / h.toFloat(), seg114_6.top, 0.015f)
+
+        // Verify wide kashida rosette (١) & (٢) matched accurately (NOT stolen by narrow decoy word!)
+        val ay1 = calibrated.findAyah(112, 1)!!
+        val ay2 = calibrated.findAyah(112, 2)!!
+        val ay3 = calibrated.findAyah(112, 3)!!
+        assertEquals(m1L / w.toFloat(), ay1.endMarkerBounds!!.left, 0.005f)
+        assertEquals((first112_2R + 1) / w.toFloat(), ay2.lineRegions.first().bounds.right, 0.005f)
+        assertTrue(ay2.lineRegions.first().bounds.right < ay1.endMarkerBounds!!.left)
+        assertEquals(m2L / w.toFloat(), ay2.endMarkerBounds!!.left, 0.005f)
+        assertEquals((first112_3R + 1) / w.toFloat(), ay3.lineRegions.first().bounds.right, 0.005f)
+
+        // Verify short Line 9 (< 11% page width) was trimmed cleanly instead of spanning 90% width!
+        val ay113_5 = calibrated.findAyah(113, 5)!!.lineRegions.single().bounds
+        assertTrue("Short Line 9 must trim left >= 225px", ay113_5.left >= 225f / w.toFloat())
+    }
+
+    @Test
+    fun exactGlyphDb_clampAdjacentSameLineAyahsPreventsPaddingOverlapAcrossAllPages() = runBlocking {
+        val tempDbFile = File(context.cacheDir, "test_overlap_clamp_1024.db")
+        if (tempDbFile.exists()) tempDbFile.delete()
+
+        val db = SQLiteDatabase.openOrCreateDatabase(tempDbFile, null)
+        db.execSQL(
+            """
+            CREATE TABLE glyphs (
+                glyph_id INTEGER PRIMARY KEY,
+                page_number INTEGER,
+                line_number INTEGER,
+                sura_number INTEGER,
+                ayah_number INTEGER,
+                position INTEGER,
+                min_x INTEGER,
+                max_x INTEGER,
+                min_y INTEGER,
+                max_y INTEGER
+            )
+            """.trimIndent()
+        )
+        // Page 511, Line 14: 48:8 rosette at [520..570], 48:9 first word padded to [400..526] (6px overlap!)
+        db.execSQL("INSERT INTO glyphs VALUES (1, 511, 14, 48, 8, 1, 580, 950, 1400, 1490)")
+        db.execSQL("INSERT INTO glyphs VALUES (2, 511, 14, 48, 8, 2, 520, 570, 1400, 1490)")
+        db.execSQL("INSERT INTO glyphs VALUES (3, 511, 14, 48, 9, 1, 400, 526, 1400, 1490)")
+        db.beginTransaction()
+        try {
+            val stmt = db.compileStatement("INSERT INTO glyphs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            for (i in 4..4500) {
+                stmt.clearBindings()
+                stmt.bindLong(1, i.toLong())
+                stmt.bindLong(2, 15L)
+                stmt.bindLong(3, ((i % 15) + 1).toLong())
+                stmt.bindLong(4, 2L)
+                stmt.bindLong(5, (i % 50 + 1).toLong())
+                stmt.bindLong(6, (i % 10 + 1).toLong())
+                stmt.bindLong(7, 100L)
+                stmt.bindLong(8, 200L)
+                stmt.bindLong(9, 100L)
+                stmt.bindLong(10, 180L)
+                stmt.executeInsert()
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        db.close()
+
+        val repo = MushafCoordinateRepository(context)
+        assertTrue(repo.importGlyphDatabaseFromUri(Uri.fromFile(tempDbFile)))
+        val layout511 = repo.getPageLayout(pageNumber = 511)
+        val ay8 = layout511.findAyah(48, 8)!!
+        val ay9 = layout511.findAyah(48, 9)!!
+        assertTrue(
+            "48:9 right edge (${ay9.lineRegions.single().bounds.right}) must clamp cleanly <= 48:8 circle left (${ay8.endMarkerBounds!!.left})",
+            ay9.lineRegions.single().bounds.right <= ay8.endMarkerBounds!!.left + 0.0001f
+        )
     }
 }
-
 

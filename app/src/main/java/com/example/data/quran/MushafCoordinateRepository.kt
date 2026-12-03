@@ -113,9 +113,11 @@ class MushafCoordinateRepository(private val appContext: Context) {
         loadedBitmap: android.graphics.Bitmap? = null
     ): MushafPageLayout = withContext(Dispatchers.IO) {
         val page = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
-        val isOpeningPage = (page == 1 || page == 2)
-        val useBitmapCalib = isOpeningPage && loadedBitmap != null && !loadedBitmap.isRecycled
-        val cacheKey = "${page}_${actualImageWidth}x${actualImageHeight}" + if (useBitmapCalib) "_bmp" else ""
+        val validBitmap = loadedBitmap?.takeIf { !it.isRecycled }
+        val resolvedWidth = if (actualImageWidth > 0) actualImageWidth else (validBitmap?.width ?: 0)
+        val resolvedHeight = if (actualImageHeight > 0) actualImageHeight else (validBitmap?.height ?: 0)
+        val useBitmapCalib = validBitmap != null
+        val cacheKey = "${page}_${resolvedWidth}x${resolvedHeight}" + if (useBitmapCalib) "_bmp" else ""
 
         layoutCache.get(cacheKey)?.let { cached ->
             // Upgrade from lower-precision cache if exact glyph DB was newly installed
@@ -125,8 +127,9 @@ class MushafCoordinateRepository(private val appContext: Context) {
         }
 
         fun finalizeOpeningLayout(raw: MushafPageLayout): MushafPageLayout {
-            val calibrated = if (useBitmapCalib && loadedBitmap != null) {
-                OpeningPageBitmapCalibrator.calibrateIfNeeded(raw, loadedBitmap)
+            val calibrated = if (useBitmapCalib && validBitmap != null && !validBitmap.isRecycled) {
+                runCatching { OpeningPageBitmapCalibrator.calibrateIfNeeded(raw, validBitmap) }
+                    .getOrDefault(raw)
             } else {
                 raw
             }
@@ -136,7 +139,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
 
         // Tier 1: Exact SQLite Glyph Coordinates (ayahinfo_1024.db) normalized to actual PNG dimensions
         if (hasExactGlyphDb()) {
-            queryGlyphDatabaseForPage(page, actualImageWidth, actualImageHeight)?.let { exactLayout ->
+            queryGlyphDatabaseForPage(page, resolvedWidth, resolvedHeight)?.let { exactLayout ->
                 return@withContext finalizeOpeningLayout(exactLayout)
             }
         }
@@ -375,7 +378,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
                         val gw = (lastGlyph.maxX - lastGlyph.minX).coerceAtLeast(1)
                         val gh = (lastGlyph.maxY - lastGlyph.minY).coerceAtLeast(1)
                         val maxLine = sortedGlyphs.maxOf { it.line }
-                        lastGlyph.line == maxLine && gw.toFloat() <= gh.toFloat() * 1.30f
+                        lastGlyph.line == maxLine && gw.toFloat() <= gh.toFloat() * 1.45f
                     }
                     val endMarkerRect = if (isEndMarkerGlyph && lastGlyph != null) {
                         NormalizedRect(
@@ -435,6 +438,10 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     )
                 }
 
+                // Defensive RTL non-overlap clamp per line: ensures SQLite glyph box padding never
+                // bleeds onto an adjacent Ayah's first letter or decorative end rosette on any page.
+                val clampedRegions = clampAdjacentSameLineAyahs(ayahRegions)
+
                 MushafPageLayout(
                     pageNumber = pageNumber,
                     imageWidth = imgW.toInt(),
@@ -442,7 +449,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     precision = CoordinatePrecision.EXACT_GLYPH_DB,
                     sourceLabelAr = "قاعدة إحداثيات حروف مصحف المدينة الدقيقة (ayahinfo_1024.db)",
                     sourceLabelEn = "Exact Madinah Mushaf Glyph DB (ayahinfo_1024.db)",
-                    ayahs = ayahRegions
+                    ayahs = clampedRegions
                 )
             }
         }.getOrNull()
@@ -634,12 +641,25 @@ class MushafCoordinateRepository(private val appContext: Context) {
             val lineSegmentsByAyah = linkedMapOf<Pair<Int, Int>, MutableList<AyahLineRegion>>()
             val endMarkerByAyah = linkedMapOf<Pair<Int, Int>, NormalizedRect>()
 
+            fun tokenVisualWeight(w: LineWordInput): Float {
+                if (w.isEndMarker) return 3.6f
+                val trimmed = w.textUthmani.trim()
+                // Pure Quranic pause/stop marks (ۛ ۖ ۗ ۘ ۙ ۚ ۜ) occupy very little horizontal width
+                val isWaqfOnly = trimmed.isNotEmpty() && trimmed.all { ch ->
+                    val code = ch.code
+                    (code in 0x06D6..0x06ED) || ch.isWhitespace()
+                }
+                if (isWaqfOnly) return 0.55f
+                val baseLen = stripDiacriticsLength(trimmed).coerceAtLeast(2)
+                // Opening Muqatta'at (e.g., الٓمٓ) carry wide stretched maddah ligatures in King Fahd calligraphy
+                val hasMaddahLigature = trimmed.any { it.code == 0x0653 } && baseLen <= 5
+                return baseLen + 1.2f + (if (hasMaddahLigature) 1.5f else 0f)
+            }
+
             val wordsByLine = lineWords.groupBy { it.lineNumber }
             val maxOpeningLineWeight = if (isOpening) {
                 wordsByLine.values.maxOfOrNull { lineList ->
-                    lineList.sumOf { w ->
-                        (if (w.isEndMarker) 2.2 else (stripDiacriticsLength(w.textUthmani).coerceAtLeast(2) + 1.2))
-                    }.toFloat()
+                    lineList.sumOf { w -> tokenVisualWeight(w).toDouble() }.toFloat()
                 }?.coerceAtLeast(20f) ?: 28f
             } else {
                 1f
@@ -650,10 +670,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 val lineTop = topBound + slotIndex * lineHeight + lineInsetY
                 val lineBottom = topBound + (slotIndex + 1) * lineHeight - lineInsetY
 
-                val weights = wordsOnLine.map { w ->
-                    if (w.isEndMarker) 2.2f
-                    else (stripDiacriticsLength(w.textUthmani).coerceAtLeast(2) + 1.2f)
-                }
+                val weights = wordsOnLine.map { w -> tokenVisualWeight(w) }
                 val totalWeight = weights.sum().coerceAtLeast(1f)
                 val fullWidth = rightBound - leftBound
 
@@ -760,17 +777,17 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     Triple(1, 7, 7) to "صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ",
                     Triple(1, 7, 8) to "عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ"
                 )
-                // Page 2: Al-Baqarah 2:1-5 (lines 3..8 in King Fahd framed layout)
+                // Page 2: Al-Baqarah 2:1-5 (exact 6 calligraphy lines 3..8 below Bismillah on line 2)
                 2 -> listOf(
                     Triple(2, 1, 3) to "الٓمٓ",
-                    Triple(2, 2, 3) to "ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ",
-                    Triple(2, 2, 4) to "هُدًى لِّلْمُتَّقِينَ",
-                    Triple(2, 3, 4) to "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ",
-                    Triple(2, 3, 5) to "وَيُقِيمُونَ ٱلصَّلَوٰةَ وَمِمَّا رَزَقْنَـٰهُمْ يُنفِقُونَ",
-                    Triple(2, 4, 6) to "وَٱلَّذِينَ يُؤْمِنُونَ بِمَآ أُنزِلَ إِلَيْكَ وَمَآ أُنزِلَ مِن قَبْلِكَ",
-                    Triple(2, 4, 7) to "وَبِٱلْـَٔاخِرَةِ هُمْ يُوقِنُونَ",
-                    Triple(2, 5, 7) to "أُو۟لَـٰٓئِكَ عَلَىٰ هُدًى مِّن رَّبِّهِمْ ۖ",
-                    Triple(2, 5, 8) to "وَأُو۟لَـٰٓئِكَ هُمُ ٱلْمُفْلِحُونَ"
+                    Triple(2, 2, 3) to "ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى",
+                    Triple(2, 2, 4) to "لِّلْمُتَّقِينَ",
+                    Triple(2, 3, 4) to "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ",
+                    Triple(2, 3, 5) to "وَمِمَّا رَزَقْنَـٰهُمْ يُنفِقُونَ",
+                    Triple(2, 4, 5) to "وَٱلَّذِينَ يُؤْمِنُونَ بِمَآ أُنزِلَ",
+                    Triple(2, 4, 6) to "إِلَيْكَ وَمَآ أُنزِلَ مِن قَبْلِكَ وَبِٱلْـَٔاخِرَةِ هُمْ يُوقِنُونَ",
+                    Triple(2, 5, 7) to "أُو۟لَـٰٓئِكَ عَلَىٰ هُدًى مِّن رَّبِّهِمْ ۖ وَأُو۟لَـٰٓئِكَ",
+                    Triple(2, 5, 8) to "هُمُ ٱلْمُفْلِحُونَ"
                 )
                 // Page 604: Multi-Surah final Madinah Mushaf page (Al-Ikhlas + Al-Falaq + An-Nas)
                 // Lines 1=Header(112), 2=Bismillah, 3-4=Al-Ikhlas, 5=Header(113), 6=Bismillah,
@@ -944,6 +961,77 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 if (!isMark && !ch.isWhitespace()) count++
             }
             return count
+        }
+
+        /**
+         * Clamps tiny glyph bounding-box padding overlaps between RTL-adjacent Ayahs on the same
+         * line (`EXACT_GLYPH_DB`), ensuring highlight boxes never spill onto an adjacent Ayah's
+         * first letter or decorative end circle across all 604 pages.
+         */
+        internal fun clampAdjacentSameLineAyahs(regions: List<AyahPageRegion>): List<AyahPageRegion> {
+            if (regions.size <= 1) return regions
+            val segsByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.lineRegions.toMutableList() }
+            val wordsByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.words.toMutableList() }
+            val markerByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.endMarkerBounds }
+
+            val allLines = regions.flatMap { it.lineRegions }.map { it.lineNumber }.distinct().sorted()
+            for (lineNum in allLines) {
+                data class SegEntry(
+                    val key: Pair<Int, Int>,
+                    val segIdx: Int,
+                    val isFinalLine: Boolean
+                )
+                val onLine = mutableListOf<SegEntry>()
+                for (r in regions) {
+                    val key = r.surahNumber to r.ayahNumber
+                    val segs = segsByKey[key] ?: continue
+                    val maxLine = segs.maxOfOrNull { it.lineNumber } ?: -1
+                    segs.forEachIndexed { idx, s ->
+                        if (s.lineNumber == lineNum) {
+                            onLine += SegEntry(key, idx, lineNum == maxLine)
+                        }
+                    }
+                }
+                if (onLine.size <= 1) continue
+                onLine.sortWith(compareBy({ it.key.first }, { it.key.second }))
+
+                for (i in 0 until onLine.lastIndex) {
+                    val prevEntry = onLine[i]
+                    val nextEntry = onLine[i + 1]
+                    val prevSeg = segsByKey[prevEntry.key]?.get(prevEntry.segIdx) ?: continue
+                    val nextSeg = segsByKey[nextEntry.key]?.get(nextEntry.segIdx) ?: continue
+                    val prevMarker = if (prevEntry.isFinalLine) markerByKey[prevEntry.key] else null
+                    val prevLeftEdge = if (prevMarker != null) {
+                        minOf(prevSeg.bounds.left, prevMarker.left)
+                    } else {
+                        prevSeg.bounds.left
+                    }
+                    val overlap = nextSeg.bounds.right - prevLeftEdge
+                    if (overlap > 0f && overlap <= 0.030f && prevLeftEdge > nextSeg.bounds.left + 0.004f) {
+                        segsByKey[nextEntry.key]?.set(
+                            nextEntry.segIdx,
+                            nextSeg.copy(bounds = nextSeg.bounds.copy(right = prevLeftEdge))
+                        )
+                        val nextWords = wordsByKey[nextEntry.key]
+                        if (nextWords != null) {
+                            for (wIdx in nextWords.indices) {
+                                val w = nextWords[wIdx]
+                                if (w.lineNumber == lineNum && w.bounds.right > prevLeftEdge && w.bounds.left < prevLeftEdge - 0.002f) {
+                                    nextWords[wIdx] = w.copy(bounds = w.bounds.copy(right = prevLeftEdge))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            return regions.map { r ->
+                val key = r.surahNumber to r.ayahNumber
+                r.copy(
+                    lineRegions = segsByKey[key]?.toList() ?: r.lineRegions,
+                    words = wordsByKey[key]?.toList() ?: r.words
+                )
+            }
         }
     }
 }

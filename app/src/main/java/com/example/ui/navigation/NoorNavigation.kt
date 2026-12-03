@@ -323,38 +323,41 @@ fun NoorAppShell(
     }
 
     var isMushafFullScreen by remember { mutableStateOf(false) }
+    var hideSystemBarsInReader by remember { mutableStateOf(false) }
     val isReaderRoute = currentRoute.startsWith("quran_reader")
     LaunchedEffect(currentRoute) {
         if (!isReaderRoute) {
             isMushafFullScreen = false
+            hideSystemBarsInReader = false
         }
     }
 
     val topLevelRoutes = remember { bottomTabs.map { it.route }.toSet() }
     val isAdminCenter = currentRoute == NoorRoutes.ADMIN_CENTER
     val isReaderFullScreen = isMushafFullScreen && isReaderRoute
+    val shouldHideSystemBars = hideSystemBarsInReader && isReaderRoute
     val showNavBar = currentRoute in topLevelRoutes && !isAdminCenter && !isReaderFullScreen
     val showMiniPlayer = audioState.hasActiveSession &&
         currentRoute != NoorRoutes.AUDIO_LIBRARY &&
         !isAdminCenter &&
         !isReaderFullScreen
 
-    // Pure Immersive Full-Screen for Madinah Mushaf: hides Android status + navigation bars on 1st tap,
-    // restores them immediately on 2nd tap or when navigating away!
+    // Sync Android system bars with the Mushaf 1-tap overlay state:
+    // hidden in distraction-free reading, visible behind dark translucent bars when overlay is open!
     val currentView = LocalView.current
-    DisposableEffect(isReaderFullScreen, currentView) {
+    DisposableEffect(shouldHideSystemBars, currentView) {
         val window = currentView.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, currentView) }
         if (controller != null) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (isReaderFullScreen) {
+            if (shouldHideSystemBars) {
                 controller.hide(WindowInsetsCompat.Type.systemBars())
             } else {
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
         onDispose {
-            if (isReaderFullScreen && controller != null) {
+            if (shouldHideSystemBars && controller != null) {
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
@@ -621,7 +624,11 @@ fun NoorAppShell(
                                 QuranReaderScreen(
                                     surahNumber = surahNum,
                                     viewModel = viewModel,
-                                    onBack = { navController.popBackStack() },
+                                    onBack = {
+                                        if (!navController.popBackStack()) {
+                                            navigateToTab(NoorRoutes.QURAN)
+                                        }
+                                    },
                                     onNavigateToSurah = { nextSurah ->
                                         navController.navigate(NoorRoutes.quranReader(nextSurah.coerceIn(1, 114))) {
                                             popUpTo(NoorRoutes.QURAN_READER) { inclusive = true }
@@ -633,9 +640,14 @@ fun NoorAppShell(
                                     },
                                     ecosystemViewModel = ecosystemViewModel,
                                     onFullScreenChanged = { isMushafFullScreen = it },
+                                    onSystemBarsHiddenChanged = { hideSystemBarsInReader = it },
                                     openAtLastReadPage = openLastRead,
                                     showBackButton = true,
-                                    onOpenSurahIndex = { navController.popBackStack() }
+                                    onOpenSurahIndex = {
+                                        if (!navController.popBackStack()) {
+                                            navigateToTab(NoorRoutes.QURAN)
+                                        }
+                                    }
                                 )
                             }
                             composable(NoorRoutes.ADHKAR) {

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -94,6 +95,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -149,13 +151,14 @@ internal fun buildSeamlessConnectedHighlightRects(
 
     for ((idx, seg) in sorted.withIndex()) {
         // Encompass the Ayah's ornamental end-rosette circle (﴿١﴾) cleanly when it sits on the
-        // Ayah's final line, matching Quran-for-Android's even end-to-end highlight block.
+        // Ayah's final line, matching Quran-for-Android's even end-to-end highlight block while
+        // keeping vertical top/bottom uniform with the line's text bounds (no jagged steps).
         var effectiveBounds = seg.bounds
         if (idx == sorted.lastIndex && endMarkerBounds != null && endMarkerBounds.width > 0f && endMarkerBounds.height > 0f) {
-            val sameLineBand = endMarkerBounds.bottom >= seg.bounds.top - 0.015f &&
-                endMarkerBounds.top <= seg.bounds.bottom + 0.015f
-            val adjacentOnLeft = endMarkerBounds.left >= seg.bounds.left - 0.065f &&
-                endMarkerBounds.right <= seg.bounds.right + 0.02f
+            val sameLineBand = endMarkerBounds.bottom >= seg.bounds.top - 0.025f &&
+                endMarkerBounds.top <= seg.bounds.bottom + 0.025f
+            val adjacentOnLeft = endMarkerBounds.left >= seg.bounds.left - 0.18f &&
+                endMarkerBounds.right <= seg.bounds.right + 0.06f
             if (sameLineBand && adjacentOnLeft) {
                 effectiveBounds = NormalizedRect(
                     left = minOf(seg.bounds.left, endMarkerBounds.left),
@@ -173,23 +176,22 @@ internal fun buildSeamlessConnectedHighlightRects(
     if (rawRects.isEmpty()) return emptyList()
 
     val avgLineH = rawRects.map { it.height }.average().toFloat().coerceAtLeast(8f)
-    val outerPadY = (avgLineH * 0.06f).coerceIn(1.5f, 6f)
-    val padX = (fitted.width * 0.0045f).coerceIn(1.5f, 5.5f)
+    val outerPadY = (avgLineH * 0.015f).coerceIn(0.5f, 1.5f)
 
-    // First expand horizontal edges gently and outer top/bottom edges
+    // Keep horizontal bounds strictly flush with first letter & Ayah circle (zero horizontal spillover onto neighbors)
     val tops = FloatArray(rawRects.size) { i -> (rawRects[i].top - outerPadY).coerceAtLeast(fitted.top) }
     val bottoms = FloatArray(rawRects.size) { i -> (rawRects[i].bottom + outerPadY).coerceAtMost(fitted.bottom) }
-    val lefts = FloatArray(rawRects.size) { i -> (rawRects[i].left - padX).coerceAtLeast(fitted.left) }
-    val rights = FloatArray(rawRects.size) { i -> (rawRects[i].right + padX).coerceAtMost(fitted.right) }
+    val lefts = FloatArray(rawRects.size) { i -> rawRects[i].left.coerceAtLeast(fitted.left) }
+    val rights = FloatArray(rawRects.size) { i -> rawRects[i].right.coerceAtMost(fitted.right) }
 
     // Bridge EVERY consecutive pair of lines in the same Ayah seamlessly at their exact vertical midpoint
-    // with a 1px overlap so PathOperation.Union produces ONE solid connected shape with ZERO gaps!
+    // so multi-line Ayahs form one clean solid block with ZERO white slit between lines.
     for (i in 0 until rawRects.lastIndex) {
         val consecutiveLine = (lineNumbers[i + 1] - lineNumbers[i]) <= 1
         if (consecutiveLine) {
             val midY = (rawRects[i].bottom + rawRects[i + 1].top) * 0.5f
-            bottoms[i] = maxOf(bottoms[i], midY + 1.0f)
-            tops[i + 1] = minOf(tops[i + 1], midY - 1.0f)
+            bottoms[i] = maxOf(bottoms[i], midY + 0.8f)
+            tops[i + 1] = minOf(tops[i + 1], midY - 0.8f)
         }
     }
 
@@ -216,6 +218,44 @@ private fun buildUnifiedHighlightPath(rects: List<FittedImageRect>): Path {
         }
     }
     return combined
+}
+
+/**
+ * Builds a single unified RTL sweep [Path] across all connected line rects of an Ayah.
+ * Using a single unioned path ensures translucent fills render with uniform alpha and
+ * zero dark horizontal overlap stripes between adjacent lines while animating.
+ */
+internal fun buildAnimatedSweepPath(
+    rects: List<FittedImageRect>,
+    progress: Float
+): Path {
+    if (rects.isEmpty()) return Path()
+    val p = progress.coerceIn(0f, 1f)
+    if (p >= 0.995f) return buildUnifiedHighlightPath(rects)
+
+    val lineCount = rects.size
+    val overlap = if (lineCount > 1) 0.30f else 0f
+    val segDur = (1f + overlap * (lineCount - 1)) / lineCount.toFloat()
+    val stepStart = (segDur - overlap).coerceAtLeast(0.05f)
+    val sweptPath = Path()
+
+    for (i in rects.indices) {
+        val r = rects[i]
+        val sStart = (i * stepStart).coerceIn(0f, 0.95f)
+        val localP = ((p - sStart) / segDur).coerceIn(0f, 1f)
+        if (localP <= 0.005f) continue
+        val easedLocal = localP * localP * (3f - 2f * localP)
+        val sweepLeft = r.right - (r.right - r.left) * easedLocal
+        val segPath = Path().apply {
+            addRect(Rect(sweepLeft, r.top, r.right, r.bottom))
+        }
+        if (sweptPath.isEmpty) {
+            sweptPath.addPath(segPath)
+        } else {
+            sweptPath.op(sweptPath, segPath, PathOperation.Union)
+        }
+    }
+    return sweptPath
 }
 
 /**
@@ -249,7 +289,7 @@ fun MushafAyahHighlightOverlay(
         label = "pulse_alpha"
     )
     val effectivePulse = if (highlightStyle.pulseAnimated && activeRecitedAyah != null) pulseFactor else 1f
-    val baseAlpha = highlightStyle.alpha.coerceIn(0.16f, 0.55f)
+    val baseAlpha = highlightStyle.alpha.coerceIn(0.16f, 0.50f)
     val preset = highlightStyle.colorPreset
 
     val activeRegion = remember(layout, activeRecitedAyah) {
@@ -267,45 +307,62 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Graceful, continuous Ayah-to-Ayah transition state (no abrupt disappear/reappear blink!)
+    // Smooth silky RTL ink-glide + crossfade transition between Ayahs (zero harsh snapping)
+    val silkyEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
     var displayedRegion by remember(layout.pageNumber) { mutableStateOf(activeRegion) }
     var outgoingRegion by remember(layout.pageNumber) { mutableStateOf<AyahPageRegion?>(null) }
     val transitionProgress = remember(layout.pageNumber) { Animatable(1f) }
 
-    LaunchedEffect(activeRegion?.key, layout.pageNumber) {
+    LaunchedEffect(activeRegion, layout.pageNumber) {
         val nextKey = activeRegion?.key
         val currKey = displayedRegion?.key
-        if (nextKey != currKey) {
-            val previous = displayedRegion
-            outgoingRegion = previous
-            displayedRegion = activeRegion
-            when {
-                previous != null && activeRegion != null -> {
-                    // Silky liquid crossfade + flowing glide between consecutive Ayahs (420ms)
-                    transitionProgress.snapTo(0f)
-                    transitionProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-                    )
-                    outgoingRegion = null
-                }
-                activeRegion != null -> {
-                    transitionProgress.snapTo(0f)
-                    transitionProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                    )
-                    outgoingRegion = null
-                }
-                else -> {
-                    transitionProgress.snapTo(0f)
-                    transitionProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                    )
-                    outgoingRegion = null
-                }
+        if (nextKey == currKey) {
+            // Sync upgraded coordinates (e.g. bitmap calibration / EXACT_GLYPH_DB) without replaying animation
+            if (activeRegion != displayedRegion) {
+                displayedRegion = activeRegion
             }
+            return@LaunchedEffect
+        }
+        val previous = displayedRegion
+        outgoingRegion = previous
+        displayedRegion = activeRegion
+        when {
+            previous != null && activeRegion != null -> {
+                transitionProgress.snapTo(0f)
+                transitionProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 380, easing = silkyEase)
+                )
+                outgoingRegion = null
+            }
+            activeRegion != null -> {
+                transitionProgress.snapTo(0f)
+                transitionProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, easing = silkyEase)
+                )
+                outgoingRegion = null
+            }
+            else -> {
+                transitionProgress.snapTo(0f)
+                transitionProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                )
+                outgoingRegion = null
+            }
+        }
+    }
+
+    // Gentle animated appearance when user taps / selects an Ayah manually
+    val selectionAlphaProgress = remember(layout.pageNumber) { Animatable(1f) }
+    LaunchedEffect(selectedAyah?.key, layout.pageNumber) {
+        if (selectedAyah != null) {
+            selectionAlphaProgress.snapTo(0f)
+            selectionAlphaProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 260, easing = silkyEase)
+            )
         }
     }
 
@@ -320,16 +377,16 @@ fun MushafAyahHighlightOverlay(
             imageWidth = imageWidth.toFloat(),
             imageHeight = imageHeight.toFloat()
         )
-        val cornerPx = (fitted.width * 0.005f).coerceIn(2f, 6f)
-        val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.15f else 0.96f)).coerceIn(0.16f, 0.44f)
+        val cornerPx = (fitted.width * 0.004f).coerceIn(2f, 5f)
+        val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.12f else 0.96f)).coerceIn(0.16f, 0.42f)
         val p = transitionProgress.value.coerceIn(0f, 1f)
-        // Smoothstep easing curve for overlapping glow handoff
-        val easeIn = p * p * (3f - 2f * p)
-        val easeOut = 1f - easeIn
+        val outProgress = (p / 0.78f).coerceIn(0f, 1f)
+        val easeOutFade = 1f - (outProgress * outProgress * (3f - 2f * outProgress))
+        val inAlphaScale = (0.30f + 0.70f * p).coerceIn(0f, 1f)
 
-        // 1A. Outgoing Ayah — softly fades out while handing off light to the next Ayah
+        // 1A. Outgoing Ayah — softly dissolves as the new Ayah glides in
         val outReg = outgoingRegion
-        val outRects = if (outReg != null && easeOut > 0.01f) {
+        if (outReg != null && easeOutFade > 0.01f) {
             val rects = buildSeamlessConnectedHighlightRects(
                 lineRegions = outReg.lineRegions,
                 endMarkerBounds = outReg.endMarkerBounds,
@@ -337,55 +394,28 @@ fun MushafAyahHighlightOverlay(
             )
             if (rects.isNotEmpty()) {
                 val unifiedOut = buildUnifiedHighlightPath(rects)
-                drawPath(path = unifiedOut, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOut))
+                drawPath(path = unifiedOut, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
             }
-            rects
-        } else {
-            emptyList()
         }
 
-        // 1B. Incoming / Current Recited Ayah — glides in smoothly as ONE unified connected block
+        // 1B. Incoming / Current Recited Ayah — smooth single-pass RTL sweep from first letter through end circle
         val inReg = displayedRegion
-        val inRects = if (inReg != null && easeIn > 0.01f) {
+        if (inReg != null) {
             val rects = buildSeamlessConnectedHighlightRects(
                 lineRegions = inReg.lineRegions,
                 endMarkerBounds = inReg.endMarkerBounds,
                 fitted = fitted
             )
             if (rects.isNotEmpty()) {
-                val unifiedIn = buildUnifiedHighlightPath(rects)
-                drawPath(path = unifiedIn, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeIn))
-            }
-            rects
-        } else {
-            emptyList()
-        }
-
-        // 1C. Soft flowing light bridge gliding from end of outgoing Ayah to start of incoming Ayah
-        if (outRects.isNotEmpty() && inRects.isNotEmpty() && p in 0.02f..0.98f) {
-            val fromRect = outRects.last()
-            val toRect = inRects.first()
-            val fromAnchor = Offset(fromRect.left + fromRect.width * 0.15f, fromRect.top + fromRect.height * 0.5f)
-            val toAnchor = Offset(toRect.right - toRect.width * 0.15f, toRect.top + toRect.height * 0.5f)
-            val flowCenter = Offset(
-                x = fromAnchor.x + (toAnchor.x - fromAnchor.x) * easeIn,
-                y = fromAnchor.y + (toAnchor.y - fromAnchor.y) * easeIn
-            )
-            val glowRadius = (maxOf(fromRect.height, toRect.height) * 1.15f).coerceIn(18f, 68f)
-            val bridgeAlpha = (targetAlpha * 0.65f * sin(p * PI).toFloat()).coerceIn(0f, 0.30f)
-            if (bridgeAlpha > 0.01f) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            preset.ayahFillColor.copy(alpha = bridgeAlpha),
-                            preset.ayahFillColor.copy(alpha = 0f)
-                        ),
-                        center = flowCenter,
-                        radius = glowRadius
-                    ),
-                    radius = glowRadius,
-                    center = flowCenter
-                )
+                val sweptPath = buildAnimatedSweepPath(rects = rects, progress = p)
+                if (!sweptPath.isEmpty) {
+                    val effectiveColor = if (p >= 0.995f) {
+                        preset.ayahFillColor.copy(alpha = targetAlpha)
+                    } else {
+                        preset.ayahFillColor.copy(alpha = targetAlpha * inAlphaScale)
+                    }
+                    drawPath(path = sweptPath, color = effectiveColor)
+                }
             }
         }
 
@@ -399,7 +429,7 @@ fun MushafAyahHighlightOverlay(
                 val wRect = MushafCoordinateTransform.normalizedRectToFittedRect(safeWordBounds, fitted)
                 if (wRect.width > 1f && wRect.height > 1f) {
                     drawRoundRect(
-                        color = preset.wordFillColor.copy(alpha = ((baseAlpha + 0.14f).coerceAtMost(0.48f)) * easeIn),
+                        color = preset.wordFillColor.copy(alpha = ((baseAlpha + 0.10f).coerceAtMost(0.42f)) * inAlphaScale),
                         topLeft = Offset(wRect.left, wRect.top),
                         size = Size(wRect.width, wRect.height),
                         cornerRadius = CornerRadius(cornerPx, cornerPx)
@@ -408,12 +438,13 @@ fun MushafAyahHighlightOverlay(
             }
         }
 
-        // 3. User-Selected Ayah Highlight — unified seamless connected block (zero gaps between lines!)
+        // 3. User-Selected Ayah Highlight — unified seamless connected block with smooth fade-in
         if (selectedAyah != null) {
             val isSameAsActive = activeRegion != null &&
                 activeRegion.surahNumber == selectedAyah.surahNumber &&
                 activeRegion.ayahNumber == selectedAyah.ayahNumber
-            val selectionFill = preset.ayahFillColor.copy(alpha = if (nightMode) 0.30f else 0.24f)
+            val selP = selectionAlphaProgress.value.coerceIn(0f, 1f)
+            val selectionFill = preset.ayahFillColor.copy(alpha = (if (nightMode) 0.30f else 0.25f) * selP)
             val connectedRects = buildSeamlessConnectedHighlightRects(
                 lineRegions = selectedAyah.lineRegions,
                 endMarkerBounds = selectedAyah.endMarkerBounds,

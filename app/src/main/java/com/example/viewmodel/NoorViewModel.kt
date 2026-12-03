@@ -199,9 +199,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _mushafHighlightStyle = MutableStateFlow(
         MushafHighlightStyle(
-            colorPreset = MushafHighlightColor.fromKey(mushafPrefs.getString("highlight_color", "gold")),
+            colorPreset = MushafHighlightColor.fromKey(mushafPrefs.getString("highlight_color", "emerald")),
             alpha = mushafPrefs.getFloat("highlight_alpha", 0.28f).coerceIn(0.15f, 0.50f),
-            pulseAnimated = mushafPrefs.getBoolean("highlight_pulse", true)
+            pulseAnimated = mushafPrefs.getBoolean("highlight_pulse", false)
         )
     )
     val mushafHighlightStyle: StateFlow<MushafHighlightStyle> = _mushafHighlightStyle.asStateFlow()
