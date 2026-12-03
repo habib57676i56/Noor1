@@ -167,7 +167,7 @@ fun SeerahChronicleAtlasScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Explore, contentDescription = null, tint = GoldBright)
+                                        Icon(Icons.Rounded.Explore, contentDescription = null, tint = noorColors.goldAccent)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = L10n.pick(lang, "مسار الهجرة النبوية المباركة", "Blessed Hijrah Route Map", "Muborak Hijrat yo'li"),
@@ -180,7 +180,7 @@ fun SeerahChronicleAtlasScreen(
                                         text = String.format(Locale.US, "~%.0f km", totalHijrahKm),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                 }
 
@@ -207,7 +207,7 @@ fun SeerahChronicleAtlasScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.50f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.50f) else EmeraldPrimary.copy(alpha = 0.10f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                         .padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -216,12 +216,12 @@ fun SeerahChronicleAtlasScreen(
                                         text = "${activeStop.stepNumber}. ${L10n.pick(lang, activeStop.nameAr, activeStop.nameEn, activeStop.nameUz)}",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     Text(
                                         text = L10n.pick(lang, activeStop.noteAr, activeStop.noteEn),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.92f)
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -235,7 +235,7 @@ fun SeerahChronicleAtlasScreen(
                                                 "$userCityLabel dan masofa: ${String.format(Locale.US, "%,.0f", distanceToStopKm)} km"
                                             ),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = GoldBright.copy(alpha = 0.9f)
+                                            color = noorColors.goldAccent
                                         )
                                     }
                                 }
@@ -278,7 +278,7 @@ fun SeerahChronicleAtlasScreen(
                                             text = L10n.pick(lang, event.yearLabelAr, event.yearLabelEn),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,7 +309,7 @@ fun SeerahChronicleAtlasScreen(
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.Timeline, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Timeline, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = L10n.pick(lang, "العِبرة: ${event.lessonAr}", "Lesson: ${event.lessonEn}"),
@@ -334,7 +334,7 @@ fun SeerahChronicleAtlasScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright)
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = L10n.pick(lang, "إحياء سنن الشمائل اليومية", "Daily Prophetic Sunnah Revival", "Kundalik sunnatlarni tiriltirish"),
@@ -353,7 +353,7 @@ fun SeerahChronicleAtlasScreen(
                                 LinearProgressIndicator(
                                     progress = { if (allSunnahs.isEmpty()) 0f else doneCount.toFloat() / allSunnahs.size },
                                     modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(50)),
-                                    color = GoldBright,
+                                    color = noorColors.goldAccent,
                                     trackColor = EmeraldPrimary.copy(alpha = 0.2f)
                                 )
                             }
@@ -373,7 +373,7 @@ fun SeerahChronicleAtlasScreen(
                                 Icon(
                                     imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                     contentDescription = null,
-                                    tint = if (isDone) Color(0xFF4ADE80) else noorColors.goldAccent,
+                                    tint = if (isDone) noorColors.emeraldAccent else noorColors.goldAccent,
                                     modifier = Modifier.size(26.dp).padding(top = 2.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -382,7 +382,7 @@ fun SeerahChronicleAtlasScreen(
                                         text = L10n.pick(lang, sunnah.titleAr, sunnah.titleEn, sunnah.titleUz),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDone) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurface
+                                        color = if (isDone) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = L10n.pick(lang, sunnah.narrationAr, sunnah.narrationEn),

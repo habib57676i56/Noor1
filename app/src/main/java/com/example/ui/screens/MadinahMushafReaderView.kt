@@ -223,6 +223,7 @@ fun MadinahMushafReaderView(
     onNextAudio: () -> Unit = {},
     onCycleRepeat: () -> Unit = {},
     onCycleSpeed: () -> Unit = {},
+    onSelectSpeed: (Float) -> Unit = { _ -> onCycleSpeed() },
     onOpenReciterPicker: () -> Unit = {},
     isLiveMicActive: Boolean = false,
     onToggleLiveMic: () -> Unit = {},
@@ -1030,18 +1031,56 @@ fun MadinahMushafReaderView(
                                         )
                                     }
 
-                                    IconButton(
-                                        onClick = onCycleSpeed,
-                                        modifier = Modifier
-                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                            .testTag("mushaf_overlay_speed_btn")
-                                    ) {
-                                        val speedActive = kotlin.math.abs(audioState.playbackSpeed - 1.0f) > 0.05f
-                                        Icon(
-                                            imageVector = Icons.Rounded.Speed,
-                                            contentDescription = L10n.pick(lang, "سرعة التلاوة", "Playback Speed"),
-                                            tint = if (speedActive) GoldBright else Color.White
-                                        )
+                                    var showSpeedMenu by remember { mutableStateOf(false) }
+                                    Box {
+                                        IconButton(
+                                            onClick = { showSpeedMenu = true },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("mushaf_overlay_speed_btn")
+                                        ) {
+                                            val speedActive = kotlin.math.abs(audioState.playbackSpeed - 1.0f) > 0.05f
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Speed,
+                                                    contentDescription = L10n.pick(lang, "سرعة التلاوة", "Playback Speed"),
+                                                    tint = if (speedActive) GoldBright else Color.White,
+                                                    modifier = Modifier.size(if (speedActive) 18.dp else 24.dp)
+                                                )
+                                                if (speedActive) {
+                                                    Text(
+                                                        text = com.example.audio.QuranAudioPlayer.formatSpeedLabel(audioState.playbackSpeed),
+                                                        color = GoldBright,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        lineHeight = 10.sp
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSpeedMenu,
+                                            onDismissRequest = { showSpeedMenu = false }
+                                        ) {
+                                            com.example.audio.QuranAudioPlayer.SUPPORTED_PLAYBACK_SPEEDS.forEach { spd ->
+                                                val isCurr = kotlin.math.abs(audioState.playbackSpeed - spd) < 0.03f
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = com.example.audio.QuranAudioPlayer.formatSpeedLabel(spd) +
+                                                                if (kotlin.math.abs(spd - 1.0f) < 0.03f) "  (${L10n.pick(lang, "عادي", "Normal")})" else "",
+                                                            fontWeight = if (isCurr) FontWeight.ExtraBold else FontWeight.Medium,
+                                                            color = if (isCurr) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showSpeedMenu = false
+                                                        onSelectSpeed(spd)
+                                                    },
+                                                    modifier = Modifier.testTag("mushaf_speed_opt_${spd}")
+                                                )
+                                            }
+                                        }
                                     }
 
                                     IconButton(

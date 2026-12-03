@@ -243,7 +243,7 @@ fun PrayerTimesScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
                                 contentDescription = null,
-                                tint = if (dashboard.isOfficialPrayerSyncActive) Color(0xFF4ADE80) else noorColors.goldAccent,
+                                tint = if (dashboard.isOfficialPrayerSyncActive) noorColors.emeraldAccent else noorColors.goldAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -268,7 +268,7 @@ fun PrayerTimesScreen(
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (dashboard.isOfficialPrayerSyncActive) Color(0xFF4ADE80) else noorColors.goldAccent
+                                    color = if (dashboard.isOfficialPrayerSyncActive) noorColors.emeraldAccent else noorColors.goldAccent
                                 )
                                 Text(
                                     text = "$coordsLabel · ${prefs.timezoneId}",
@@ -404,7 +404,7 @@ fun PrayerTimesScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         when {
-                                            isPrayed -> Color(0xFF4ADE80).copy(alpha = 0.22f)
+                                            isPrayed -> noorColors.emeraldAccent.copy(alpha = 0.22f)
                                             isNext -> MaterialTheme.colorScheme.primary
                                             hasEntered -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
@@ -416,7 +416,7 @@ fun PrayerTimesScreen(
                                     imageVector = if (isPrayed) Icons.Rounded.CheckCircle else prayerIcon(prayer),
                                     contentDescription = null,
                                     tint = when {
-                                        isPrayed -> Color(0xFF4ADE80)
+                                        isPrayed -> noorColors.emeraldAccent
                                         isNext -> MaterialTheme.colorScheme.onPrimary
                                         hasEntered -> noorColors.goldAccent
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -430,7 +430,7 @@ fun PrayerTimesScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = when {
-                                        isPrayed -> Color(0xFF4ADE80)
+                                        isPrayed -> noorColors.emeraldAccent
                                         isNext -> noorColors.goldAccent
                                         else -> MaterialTheme.colorScheme.onSurface
                                     }
@@ -441,7 +441,7 @@ fun PrayerTimesScreen(
                                             text = L10n.pick(lang, "تمت الصلاة ✓", "Prayed ✓", "O'qildi ✓"),
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF4ADE80)
+                                            color = noorColors.emeraldAccent
                                         )
                                     }
                                     hasEntered -> {
@@ -523,7 +523,7 @@ fun PrayerTimesScreen(
                                         },
                                         contentDescription = L10n.pick(lang, "تحديد الصلاة كـ مُصلّاة", "Mark prayer as prayed", "Namozni o'qilgan deb belgilash"),
                                         tint = when {
-                                            isPrayed -> Color(0xFF4ADE80)
+                                            isPrayed -> noorColors.emeraldAccent
                                             hasEntered -> noorColors.goldAccent
                                             else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                         }

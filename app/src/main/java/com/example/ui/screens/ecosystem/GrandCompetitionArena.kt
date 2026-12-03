@@ -315,10 +315,10 @@ fun GrandCompetitionPlayArena(
                 else -> noorColors.glassBorderTop.copy(alpha = 0.4f)
             }
             val bgColor = when {
-                !isAnswered -> Color.White.copy(alpha = 0.05f)
+                !isAnswered -> if (noorColors.isDark) Color.White.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                 isCorrectOpt -> SemanticSuccess.copy(alpha = 0.22f)
                 isPicked -> SemanticError.copy(alpha = 0.22f)
-                else -> Color.White.copy(alpha = 0.02f)
+                else -> if (noorColors.isDark) Color.White.copy(alpha = 0.02f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
             }
 
             Row(

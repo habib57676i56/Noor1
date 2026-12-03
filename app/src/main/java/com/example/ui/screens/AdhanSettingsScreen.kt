@@ -954,7 +954,7 @@ private fun AdhanVoiceCard(
                     )
                     .border(
                         1.dp,
-                        if (isPlaying) GoldBright else GoldPrimary.copy(alpha = 0.35f),
+                        if (isPlaying) LocalNoorColors.current.goldAccent else GoldPrimary.copy(alpha = 0.45f),
                         CircleShape
                     )
                     .clickable(onClick = onPreviewToggle)
@@ -965,13 +965,13 @@ private fun AdhanVoiceCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = GoldBright
+                        color = LocalNoorColors.current.goldAccent
                     )
                 } else {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Stop preview" else "Preview Adhan",
-                        tint = GoldBright
+                        tint = LocalNoorColors.current.goldAccent
                     )
                 }
             }

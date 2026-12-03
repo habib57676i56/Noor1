@@ -284,7 +284,7 @@ fun GlobalUmmahPulseScreen(
                                     .background(EmeraldPrimary.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Public, contentDescription = null, tint = GoldBright)
+                                Icon(Icons.Rounded.Public, contentDescription = null, tint = noorColors.goldAccent)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -358,8 +358,8 @@ fun GlobalUmmahPulseScreen(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(50))
-                                                .background(EmeraldPrimary.copy(alpha = 0.25f))
-                                                .border(1.dp, GoldBright, RoundedCornerShape(50))
+                                                .background(EmeraldPrimary.copy(alpha = 0.20f))
+                                                .border(1.dp, noorColors.goldAccent, RoundedCornerShape(50))
                                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                                         ) {
                                             Text(
@@ -371,7 +371,7 @@ fun GlobalUmmahPulseScreen(
                                                 ),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
-                                                color = GoldBright
+                                                color = noorColors.goldAccent
                                             )
                                         }
                                     }
@@ -449,7 +449,7 @@ fun GlobalUmmahPulseScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 when {
-                                    isBuffering -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = GoldBright)
+                                    isBuffering -> CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = noorColors.goldAccent)
                                     isPlaying -> Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = Color.White)
                                     else -> Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = noorColors.goldAccent)
                                 }
@@ -468,7 +468,7 @@ fun GlobalUmmahPulseScreen(
                                 )
                             }
                             if (isPlaying) {
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = GoldBright)
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = noorColors.goldAccent)
                             }
                         }
                     }

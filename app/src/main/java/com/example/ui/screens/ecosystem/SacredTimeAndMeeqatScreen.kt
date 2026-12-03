@@ -252,49 +252,49 @@ fun SacredTimeAndMeeqatScreen(
         secs / 86400f
     }
 
-    val windows = remember(snapshot) {
+    val windows = remember(snapshot, noorColors.isDark) {
         listOf(
             MeeqatWindowItem(
                 "بداية الثلث الأخير من الليل (التهجد)",
                 "Last Third of Night Begins",
                 snapshot.lastThirdStartMillis,
                 "ينزل ربنا إلى السماء الدنيا كل ليلة حين يبقى ثلث الليل الآخر",
-                GoldBright
+                noorColors.goldAccent
             ),
             MeeqatWindowItem(
                 "نصف الليل الشرعي",
                 "Islamic Midnight (Half-Night)",
                 snapshot.islamicMidnightMillis,
                 "آخر الوقت الاختياري لصلاة العشاء ومنتصف المسافة بين المغرب والفجر",
-                Color(0xFFA78BFA)
+                if (noorColors.isDark) Color(0xFFA78BFA) else Color(0xFF6D28D9)
             ),
             MeeqatWindowItem(
                 "بداية وقت صلاة الضحى (الإشراق)",
                 "Duha / Ishraq Start",
                 snapshot.duhaStartMillis,
                 "بعد ارتفاع الشمس قيد رمح (١٥ دقيقة بعد الشروق)",
-                Color(0xFF34D399)
+                noorColors.emeraldAccent
             ),
             MeeqatWindowItem(
                 "أفضل وقت للضحى (حين ترمض الفصال)",
                 "Peak Duha (Al-Awwabin)",
                 snapshot.duhaPeakMillis,
                 "أفضل أوقات صلاة الضحى عند اشتداد حرارة الضحى",
-                Color(0xFFF59E0B)
+                if (noorColors.isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
             ),
             MeeqatWindowItem(
                 "وقت الزوال (قبل الظهر بـ ١٠ دقائق)",
                 "Zawal (Forbidden Window)",
                 snapshot.zawalStartMillis,
                 "استواء الشمس في كبد السماء — يُنهى فيه عن النافلة المطلقة",
-                Color(0xFFF87171)
+                if (noorColors.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
             ),
             MeeqatWindowItem(
                 "الساعة الأخيرة قبل المغرب (ساعة إجابة الجمعة)",
                 "Pre-Maghrib Golden Hour",
                 snapshot.fridayGoldenHourStartMillis,
                 "أرجى أوقات ساعة الإجابة يوم الجمعة ووقت أذكار المساء",
-                Color(0xFF38BDF8)
+                if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
             )
         )
     }
@@ -379,7 +379,7 @@ fun SacredTimeAndMeeqatScreen(
                                 Icon(
                                     imageVector = if (snapshot.isInLastThirdNow) Icons.Rounded.NightsStay else Icons.Rounded.Schedule,
                                     contentDescription = null,
-                                    tint = GoldBright,
+                                    tint = noorColors.goldAccent,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -396,7 +396,7 @@ fun SacredTimeAndMeeqatScreen(
                                     text = SacredMeeqatCalculator.formatCountdownHms(snapshot.secondsUntilLastThird),
                                     fontSize = 28.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                                 Text(
                                     text = L10n.pick(
@@ -405,7 +405,7 @@ fun SacredTimeAndMeeqatScreen(
                                         "Starts: ${timeFmt.format(Date(snapshot.lastThirdStartMillis))}"
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF7DD3FC),
+                                    color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -416,19 +416,19 @@ fun SacredTimeAndMeeqatScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(EmeraldPrimary.copy(alpha = 0.18f))
+                                .background(EmeraldPrimary.copy(alpha = 0.14f))
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                                 .padding(12.dp)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = L10n.pick(lang, snapshot.activeWorshipLabelAr, snapshot.activeWorshipLabelEn),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = GoldBright,
+                                        color = noorColors.goldAccent,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -470,7 +470,7 @@ fun SacredTimeAndMeeqatScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (item.color == GoldBright || item.color == Color(0xFFA78BFA)) Icons.Rounded.NightsStay else Icons.Rounded.WbSunny,
+                                imageVector = if (item.color == noorColors.goldAccent || item.color == Color(0xFFA78BFA) || item.color == Color(0xFF6D28D9)) Icons.Rounded.NightsStay else Icons.Rounded.WbSunny,
                                 contentDescription = null,
                                 tint = item.color,
                                 modifier = Modifier.size(20.dp)
@@ -506,7 +506,7 @@ fun SacredTimeAndMeeqatScreen(
                         fontFamily = AmiriFontFamily,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = GoldBright,
+                        color = noorColors.goldAccent,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )

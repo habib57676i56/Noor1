@@ -138,7 +138,7 @@ fun StatsScreen(
                             .background(GoldPrimary.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = GoldBright)
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = noorColors.goldAccent)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -289,7 +289,7 @@ fun StatsScreen(
                         Icon(
                             imageVector = if (doneToday) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                             contentDescription = null,
-                            tint = if (doneToday) Color(0xFF4ADE80) else noorColors.goldAccent
+                            tint = if (doneToday) noorColors.emeraldAccent else noorColors.goldAccent
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
@@ -440,7 +440,7 @@ fun StatsScreen(
                         val y = size.height - barH
                         drawRoundRect(
                             brush = Brush.verticalGradient(
-                                listOf(if (value > 0) GoldBright else EmeraldBright.copy(alpha = 0.25f), EmeraldBright)
+                                listOf(if (value > 0) noorColors.goldAccent else noorColors.emeraldAccent.copy(alpha = 0.25f), noorColors.emeraldAccent)
                             ),
                             topLeft = Offset(x, y),
                             size = Size(barW, barH),
@@ -481,7 +481,7 @@ fun StatsScreen(
                         Icon(
                             imageVector = if (ach.unlocked) Icons.Rounded.CheckCircle else Icons.Rounded.WorkspacePremium,
                             contentDescription = null,
-                            tint = if (ach.unlocked) GoldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (ach.unlocked) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -503,7 +503,7 @@ fun StatsScreen(
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(50)),
-                            color = if (ach.unlocked) GoldPrimary else MaterialTheme.colorScheme.primary
+                            color = if (ach.unlocked) noorColors.goldAccent else MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -562,7 +562,7 @@ private fun GoalProgressRow(label: String, progress: Float) {
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(50)),
-            color = GoldPrimary
+            color = LocalNoorColors.current.goldAccent
         )
     }
 }

@@ -603,7 +603,7 @@ fun YasserDosariIraqiMaqamScreen(
                             text = activeItem.iconicAyahAr,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             textAlign = TextAlign.Center,
                             lineHeight = 28.sp,
                             modifier = Modifier.fillMaxWidth()
@@ -643,8 +643,8 @@ fun YasserDosariIraqiMaqamScreen(
                             runCatching { playerRef?.seekTo(targetMs.toInt()) }
                         },
                         colors = SliderDefaults.colors(
-                            thumbColor = GoldBright,
-                            activeTrackColor = GoldBright,
+                            thumbColor = noorColors.goldAccent,
+                            activeTrackColor = noorColors.goldAccent,
                             inactiveTrackColor = GoldPrimary.copy(alpha = 0.25f)
                         )
                     )
@@ -676,7 +676,7 @@ fun YasserDosariIraqiMaqamScreen(
                                 startPlayback(prev, fullSurahMode)
                             }
                         ) {
-                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = GoldBright)
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = noorColors.goldAccent)
                         }
 
                         LiquidGlassChip(
@@ -708,7 +708,7 @@ fun YasserDosariIraqiMaqamScreen(
                                 startPlayback(next, fullSurahMode)
                             }
                         ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = GoldBright)
+                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = noorColors.goldAccent)
                         }
                     }
 
@@ -772,7 +772,7 @@ fun YasserDosariIraqiMaqamScreen(
                             Text(
                                 text = L10n.pick(lang, "شاهد على يوتيوب", "Watch YouTube"),
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright,
+                                color = noorColors.goldAccent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -787,7 +787,7 @@ fun YasserDosariIraqiMaqamScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
-                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = L10n.pick(
@@ -821,11 +821,15 @@ fun YasserDosariIraqiMaqamScreen(
                                 .size(46.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isSelected) GoldPrimary.copy(alpha = 0.28f) else EmeraldDeep.copy(alpha = 0.55f)
+                                    when {
+                                        isSelected -> GoldPrimary.copy(alpha = 0.28f)
+                                        noorColors.isDark -> EmeraldDeep.copy(alpha = 0.55f)
+                                        else -> EmeraldPrimary.copy(alpha = 0.14f)
+                                    }
                                 )
                                 .border(
                                     1.2.dp,
-                                    if (isSelected) GoldBright else GoldPrimary.copy(alpha = 0.35f),
+                                    if (isSelected) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.35f),
                                     CircleShape
                                 ),
                             contentAlignment = Alignment.Center
@@ -833,7 +837,7 @@ fun YasserDosariIraqiMaqamScreen(
                             Icon(
                                 imageVector = if (isSelected && isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
-                                tint = GoldBright,
+                                tint = noorColors.goldAccent,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -843,7 +847,7 @@ fun YasserDosariIraqiMaqamScreen(
                                 text = L10n.pick(lang, item.titleAr, item.titleEn),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected) GoldBright else MaterialTheme.colorScheme.onSurface
+                                color = if (isSelected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = L10n.pick(lang, item.maqamTagAr, item.maqamTagEn),

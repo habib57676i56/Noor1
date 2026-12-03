@@ -223,7 +223,7 @@ fun LockScreenCalligraphyScreen(
                         Text(
                             text = statusBanner.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             fontWeight = FontWeight.SemiBold
                         )
                     }

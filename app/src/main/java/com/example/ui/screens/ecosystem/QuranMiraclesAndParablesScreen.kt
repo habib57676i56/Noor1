@@ -207,7 +207,7 @@ fun QuranMiraclesAndParablesScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Rounded.Science, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                                        Icon(Icons.Rounded.Science, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Column {
                                             Text(
@@ -229,8 +229,8 @@ fun QuranMiraclesAndParablesScreen(
                                             modifier = Modifier.size(40.dp)
                                         ) {
                                             when {
-                                                isBuffering -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = GoldBright)
-                                                isPlaying -> Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = GoldBright)
+                                                isBuffering -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = noorColors.goldAccent)
+                                                isPlaying -> Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = noorColors.goldAccent)
                                                 else -> Icon(Icons.Rounded.PlayArrow, contentDescription = "Listen", tint = EmeraldPrimary)
                                             }
                                         }
@@ -247,7 +247,7 @@ fun QuranMiraclesAndParablesScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.45f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.45f) else EmeraldPrimary.copy(alpha = 0.10f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                                         .padding(14.dp)
                                 ) {
@@ -257,7 +257,7 @@ fun QuranMiraclesAndParablesScreen(
                                         fontSize = 21.sp,
                                         lineHeight = 36.sp,
                                         textAlign = TextAlign.Center,
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -308,7 +308,7 @@ fun QuranMiraclesAndParablesScreen(
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = L10n.pick(lang, p.imageryBreakdownAr, p.imageryBreakdownEn),
@@ -342,14 +342,14 @@ fun QuranMiraclesAndParablesScreen(
                                         .size(40.dp)
                                         .clip(CircleShape)
                                         .background(GoldPrimary.copy(alpha = 0.22f))
-                                        .border(1.dp, GoldBright, CircleShape),
+                                        .border(1.dp, noorColors.goldAccent, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = "${prophet.order}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -368,7 +368,7 @@ fun QuranMiraclesAndParablesScreen(
                                             text = L10n.pick(lang, "ذُكر ${prophet.mentionCountInQuran} مرة", "${prophet.mentionCountInQuran}x", "${prophet.mentionCountInQuran} marta"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                     }
                                     Text(

@@ -615,7 +615,7 @@ fun TajweedVoiceAnalyzerScreen(
                             text = L10n.pick(lang, lastStatusAr, lastStatusEn),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
-                            color = if (targetHit) Color(0xFF34D399) else MaterialTheme.colorScheme.onSurface,
+                            color = if (targetHit) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center
                         )
 
@@ -628,7 +628,7 @@ fun TajweedVoiceAnalyzerScreen(
                                     "Please grant microphone permission to enable real voice analysis."
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFF87171),
+                                color = MaterialTheme.colorScheme.error,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -637,7 +637,7 @@ fun TajweedVoiceAnalyzerScreen(
                             Text(
                                 text = micError.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFF87171),
+                                color = MaterialTheme.colorScheme.error,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -688,7 +688,7 @@ fun TajweedVoiceAnalyzerScreen(
                                 modifier = Modifier
                                     .size(50.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(EmeraldDeep.copy(alpha = 0.7f))
+                                    .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
                                     .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                                     .clickable {
                                         peakHarakaat = 0.0
@@ -701,7 +701,7 @@ fun TajweedVoiceAnalyzerScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = L10n.pick(lang, "تصفير القياس", "Reset"),
-                                    tint = GoldBright
+                                    tint = noorColors.goldAccent
                                 )
                             }
                         }
@@ -716,19 +716,19 @@ fun TajweedVoiceAnalyzerScreen(
                             VoiceStatMiniTile(
                                 label = L10n.pick(lang, "أعلى مدّ", "Peak Madd"),
                                 value = "${String.format("%.1f", peakHarakaat)}",
-                                color = GoldBright,
+                                color = noorColors.goldAccent,
                                 modifier = Modifier.weight(1f)
                             )
                             VoiceStatMiniTile(
                                 label = L10n.pick(lang, "أطول نَفَس", "Best Breath"),
                                 value = "${String.format("%.1f", longestBreathMs / 1000.0)}s",
-                                color = Color(0xFF38BDF8),
+                                color = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                                 modifier = Modifier.weight(1f)
                             )
                             VoiceStatMiniTile(
                                 label = L10n.pick(lang, "محاولات متقنة", "Accurate Hits"),
                                 value = "$matchedCount",
-                                color = Color(0xFF34D399),
+                                color = noorColors.emeraldAccent,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -741,7 +741,7 @@ fun TajweedVoiceAnalyzerScreen(
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = GoldBright)
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = noorColors.goldAccent)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "اختر تمرين المدّ للتدريب العملي المباشر", "Select Live Practice Drill"),
@@ -780,7 +780,7 @@ fun TajweedVoiceAnalyzerScreen(
                                     fontFamily = AmiriFontFamily,
                                     fontSize = 23.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldBright,
+                                    color = noorColors.goldAccent,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -792,7 +792,7 @@ fun TajweedVoiceAnalyzerScreen(
                                     ),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = selectedDrill.accentColor,
+                                    color = if (noorColors.isDark) selectedDrill.accentColor else MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -812,13 +812,13 @@ fun TajweedVoiceAnalyzerScreen(
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = L10n.pick(lang, "افتح السورة في المصحف", "Open Surah in Mushaf"),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                 }
                             }
@@ -832,7 +832,7 @@ fun TajweedVoiceAnalyzerScreen(
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = L10n.pick(lang, "دليل مقادير المدود الصوتية", "Madd Harakaat Reference"),
@@ -841,9 +841,9 @@ fun TajweedVoiceAnalyzerScreen(
                                 color = noorColors.goldAccent
                             )
                         }
-                        MaddGuideRow("٢ حركة", "المد الطبيعي، مد البدل، الغنّة المشددة", Color(0xFF34D399))
-                        MaddGuideRow("٤–٥ حركات", "المد الواجب المتصل والمد الجائز المنفصل", Color(0xFF38BDF8))
-                        MaddGuideRow("٦ حركات", "المد اللازم الكلمي والحرفي المثقّل والمخفّف", Color(0xFFF59E0B))
+                        MaddGuideRow("٢ حركة", "المد الطبيعي، مد البدل، الغنّة المشددة", noorColors.emeraldAccent)
+                        MaddGuideRow("٤–٥ حركات", "المد الواجب المتصل والمد الجائز المنفصل", if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7))
+                        MaddGuideRow("٦ حركات", "المد اللازم الكلمي والحرفي المثقّل والمخفّف", if (noorColors.isDark) Color(0xFFF59E0B) else Color(0xFFB45309))
                     }
                 }
             }

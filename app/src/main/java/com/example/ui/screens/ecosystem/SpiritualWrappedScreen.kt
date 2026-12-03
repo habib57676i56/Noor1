@@ -61,6 +61,7 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
 import com.example.widgets.DailyNoorWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +75,7 @@ fun SpiritualWrappedScreen(
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     val isAr = lang == AppLanguage.ARABIC
     val scope = rememberCoroutineScope()
 
@@ -162,7 +164,7 @@ fun SpiritualWrappedScreen(
                         Text(
                             text = feedbackBanner.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -414,7 +416,7 @@ fun SpiritualWrappedScreen(
             item {
                 LiquidGlassCard(contentPadding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = L10n.pick(

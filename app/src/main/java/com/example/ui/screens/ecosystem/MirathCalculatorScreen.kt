@@ -172,7 +172,7 @@ fun MirathCalculatorScreen(
                                         .background(GoldPrimary.copy(alpha = 0.22f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Gavel, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.Gavel, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {

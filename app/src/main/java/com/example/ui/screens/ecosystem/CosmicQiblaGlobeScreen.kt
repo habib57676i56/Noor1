@@ -519,7 +519,7 @@ fun CosmicQiblaGlobeScreen(
                                 text = L10n.pick(lang, "الخط الذهبي الجيوديسي نحو الكعبة المشرفة", "Golden Geodesic Arc to the Kaaba"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -555,7 +555,7 @@ fun CosmicQiblaGlobeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 4.dp)
                 ) {
-                    Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.FlightTakeoff, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = L10n.pick(lang, "أطلس الأماكن المقدسة بالتقريب الفضائي المباشر (١٠ معالم)", "Sacred Landmarks Live Satellite Fly-To (10 Sites)"),
@@ -601,7 +601,7 @@ fun CosmicQiblaGlobeScreen(
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Mosque, contentDescription = null, tint = GoldBright, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Mosque, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -630,14 +630,14 @@ fun CosmicQiblaGlobeScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(GoldPrimary.copy(alpha = 0.2f))
-                                .border(1.dp, GoldBright.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .border(1.dp, noorColors.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = L10n.pick(lang, "تقريب", "Zoom"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                     }
@@ -1348,11 +1348,12 @@ private fun QuickFlyPill(
     highlight: Boolean,
     onClick: () -> Unit
 ) {
+    val noorColors = LocalNoorColors.current
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(if (highlight) GoldPrimary.copy(alpha = 0.28f) else EmeraldPrimary.copy(alpha = 0.18f))
-            .border(1.dp, if (highlight) GoldBright else GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .background(if (highlight) GoldPrimary.copy(alpha = 0.24f) else EmeraldPrimary.copy(alpha = 0.14f))
+            .border(1.dp, if (highlight) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -1360,7 +1361,7 @@ private fun QuickFlyPill(
             text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = if (highlight) GoldBright else MaterialTheme.colorScheme.onSurface
+            color = if (highlight) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
         )
     }
 }

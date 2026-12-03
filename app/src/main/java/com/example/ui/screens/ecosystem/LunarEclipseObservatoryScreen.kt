@@ -79,6 +79,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -289,6 +290,7 @@ fun LunarEclipseObservatoryScreen(
     onBack: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     val context = LocalContext.current
 
     val baseNowMillis = remember { System.currentTimeMillis() }
@@ -829,7 +831,7 @@ fun LunarEclipseObservatoryScreen(
                                 Text(
                                     text = L10n.pick(lang, "حرّك ظل الأرض الأحمر عبر سطح القمر الحقيقي:", "Slide Earth's Red Umbra Shadow across the real Moon:"),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFF87171),
+                                    color = if (noorColors.isDark) Color(0xFFF87171) else Color(0xFFB91C1C),
                                     fontWeight = FontWeight.Bold
                                 )
                                 Slider(
@@ -884,7 +886,7 @@ fun LunarEclipseObservatoryScreen(
                                 text = L10n.pick(lang, "محاكي الشهر القمري الحقيقي (٣٠ يوماً)", "30-Day Real Lunar Cycle Scrubber"),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                             Text(
                                 text = if (abs(dayOffsetSlider) < 0.25f) {
@@ -908,8 +910,8 @@ fun LunarEclipseObservatoryScreen(
                             },
                             valueRange = -15f..15f,
                             colors = SliderDefaults.colors(
-                                thumbColor = GoldBright,
-                                activeTrackColor = GoldBright,
+                                thumbColor = noorColors.goldAccent,
+                                activeTrackColor = noorColors.goldAccent,
                                 inactiveTrackColor = GoldPrimary.copy(alpha = 0.25f)
                             )
                         )
@@ -931,7 +933,7 @@ fun LunarEclipseObservatoryScreen(
                                 .padding(12.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = GoldBright, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = if (moon.isAyyamAlBidNow) {
@@ -951,13 +953,13 @@ fun LunarEclipseObservatoryScreen(
                 // Real Lunar Surface Landmarks Fly-To (Tap any crater/sea to zoom right into REAL NASA satellite imagery!)
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Icon(Icons.Rounded.Public, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Public, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = L10n.pick(lang, "استكشف فوهات القمر الحقيقية بالقمر الصناعي (اضغط للتقريب)", "Fly to Real Lunar Craters via NASA Satellite (Tap)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                 }
@@ -1009,7 +1011,7 @@ fun LunarEclipseObservatoryScreen(
                                     text = L10n.pick(lang, "تقريب ناسا", "NASA Zoom"),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             }
                         }
@@ -1018,7 +1020,7 @@ fun LunarEclipseObservatoryScreen(
             } else if (activeTab == 1) {
                 items(LunarAstronomyEngine.upcomingEclipses, key = { it.id }) { ev ->
                     val daysLeft = remember(ev.id) { LunarAstronomyEngine.daysUntil(ev, baseNowMillis) }
-                    val accent = if (ev.isSolar) GoldBright else Color(0xFFF87171)
+                    val accent = if (ev.isSolar) noorColors.goldAccent else if (noorColors.isDark) Color(0xFFF87171) else Color(0xFFB91C1C)
                     LiquidGlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1097,13 +1099,13 @@ fun LunarEclipseObservatoryScreen(
                 item {
                     LiquidGlassCard(contentPadding = PaddingValues(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Mosque, contentDescription = null, tint = GoldBright, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Mosque, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "صفة صلاة الكسوف والخسوف النبوية", "Prophetic Guide to Salat al-Kusuf & Khusuf"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -1122,7 +1124,7 @@ fun LunarEclipseObservatoryScreen(
                                         text = stepTitle,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(

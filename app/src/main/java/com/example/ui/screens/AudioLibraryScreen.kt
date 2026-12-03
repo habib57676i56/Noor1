@@ -46,6 +46,8 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -208,11 +210,11 @@ fun AudioLibraryScreen(
                     onPrevious = { viewModel.playPreviousAudio() },
                     onSeek = { viewModel.seekAudioTo(it) },
                     onCycleSpeed = {
-                        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f)
-                        val idx = speeds.indexOfFirst { kotlin.math.abs(it - audioState.playbackSpeed) < 0.05f }
-                        val next = speeds[(idx + 1) % speeds.size]
-                        viewModel.setAudioPlaybackSpeed(next)
+                        viewModel.setAudioPlaybackSpeed(
+                            com.example.audio.QuranAudioPlayer.nextPlaybackSpeed(audioState.playbackSpeed)
+                        )
                     },
+                    onSelectSpeed = { spd -> viewModel.setAudioPlaybackSpeed(spd) },
                     onCycleRepeat = { viewModel.cycleAudioRepeatMode() },
                     onOpenSleepTimer = { showSleepDialog = true },
                     onToggleFavorite = {
@@ -676,6 +678,7 @@ private fun FeaturedAudioPlayerCard(
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
+    onSelectSpeed: (Float) -> Unit = { _ -> onCycleSpeed() },
     onCycleRepeat: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onToggleFavorite: () -> Unit
@@ -909,12 +912,37 @@ private fun FeaturedAudioPlayerCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LiquidGlassChip(
-                    label = "${audioState.playbackSpeed}x",
-                    selected = audioState.playbackSpeed != 1.0f,
-                    icon = Icons.Rounded.Speed,
-                    onClick = onCycleSpeed
-                )
+                var showSpeedMenu by remember { mutableStateOf(false) }
+                Box {
+                    LiquidGlassChip(
+                        label = com.example.audio.QuranAudioPlayer.formatSpeedLabel(audioState.playbackSpeed),
+                        selected = kotlin.math.abs(audioState.playbackSpeed - 1.0f) > 0.03f,
+                        icon = Icons.Rounded.Speed,
+                        onClick = { showSpeedMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showSpeedMenu,
+                        onDismissRequest = { showSpeedMenu = false }
+                    ) {
+                        com.example.audio.QuranAudioPlayer.SUPPORTED_PLAYBACK_SPEEDS.forEach { spd ->
+                            val isCurr = kotlin.math.abs(audioState.playbackSpeed - spd) < 0.03f
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = com.example.audio.QuranAudioPlayer.formatSpeedLabel(spd) +
+                                            if (kotlin.math.abs(spd - 1.0f) < 0.03f) "  (${L10n.pick(lang, "عادي", "Normal")})" else "",
+                                        fontWeight = if (isCurr) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = if (isCurr) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    showSpeedMenu = false
+                                    onSelectSpeed(spd)
+                                }
+                            )
+                        }
+                    }
+                }
                 val sleepLabel = audioState.sleepTimerRemainingSec?.let { sec ->
                     "${sec / 60}:${String.format(Locale.US, "%02d", sec % 60)}"
                 } ?: L10n.pick(lang, "مؤقت النوم", "Sleep Timer")
@@ -1026,7 +1054,7 @@ private fun AudioTrackRowCard(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = "Play",
-                    tint = if (isCurrent) EmeraldDeep else GoldBright,
+                    tint = if (isCurrent) EmeraldDeep else GoldPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }

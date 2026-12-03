@@ -379,6 +379,34 @@ class NoorInteractiveMushafVerificationTest {
     }
 
     @Test
+    fun quranAudioPlayer_playbackSpeedPresetsAndClampingCoverFullRange() {
+        val player = QuranAudioPlayer(context)
+        assertEquals(
+            listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f),
+            QuranAudioPlayer.SUPPORTED_PLAYBACK_SPEEDS
+        )
+
+        player.setPlaybackSpeed(0.10f)
+        assertEquals(0.25f, player.state.value.playbackSpeed, 0.001f)
+
+        player.setPlaybackSpeed(0.75f)
+        assertEquals(0.75f, player.state.value.playbackSpeed, 0.001f)
+
+        player.setPlaybackSpeed(1.5f)
+        assertEquals(1.5f, player.state.value.playbackSpeed, 0.001f)
+
+        player.setPlaybackSpeed(5.0f)
+        assertEquals(3.0f, player.state.value.playbackSpeed, 0.001f)
+
+        assertEquals(1.0f, QuranAudioPlayer.nextPlaybackSpeed(0.75f), 0.001f)
+        assertEquals(0.25f, QuranAudioPlayer.nextPlaybackSpeed(3.0f), 0.001f)
+        assertEquals("0.25x", QuranAudioPlayer.formatSpeedLabel(0.25f))
+        assertEquals("0.75x", QuranAudioPlayer.formatSpeedLabel(0.75f))
+        assertEquals("1.5x", QuranAudioPlayer.formatSpeedLabel(1.5f))
+        assertEquals("3.0x", QuranAudioPlayer.formatSpeedLabel(3.0f))
+    }
+
+    @Test
     fun wordTimingRepository_parsesVerifiedSegmentsAndRefusesUnsupportedRecitersHonestly() {
         // Supported reciters with verified Quran.com v4 word timestamps
         assertTrue(QuranWordTimingRepository.quranComReciterIdFor(QuranReciter.ALAFASY) == 7)

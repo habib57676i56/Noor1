@@ -129,12 +129,17 @@ fun QadaTrackerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             val progress = state.progressFraction
+                            val trackColor = if (noorColors.isDark) {
+                                Color.White.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                            }
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val stroke = 10.dp.toPx()
                                 val inset = stroke / 2f
                                 val arcSize = Size(size.width - stroke, size.height - stroke)
                                 drawArc(
-                                    color = Color.White.copy(alpha = 0.12f),
+                                    color = trackColor,
                                     startAngle = -90f,
                                     sweepAngle = 360f,
                                     useCenter = false,
@@ -143,7 +148,7 @@ fun QadaTrackerScreen(
                                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                                 )
                                 drawArc(
-                                    brush = Brush.sweepGradient(listOf(EmeraldBright, GoldPrimary, GoldBright, EmeraldBright)),
+                                    brush = Brush.sweepGradient(listOf(noorColors.emeraldAccent, GoldPrimary, noorColors.goldAccent, noorColors.emeraldAccent)),
                                     startAngle = -90f,
                                     sweepAngle = (progress * 360f).coerceAtLeast(if (state.totalCompleted > 0) 6f else 0f),
                                     useCenter = false,

@@ -93,6 +93,19 @@ enum class MakhrajZone(
     AL_KHAYSHUM("khayshum", "الخيشوم (الأنف)", "Nasal Cavity (Al-Khayshum)", Color(0xFFA78BFA), 0.41f, 0.28f)
 }
 
+private fun Color.readableOnTheme(isDark: Boolean): Color {
+    if (isDark) return this
+    return when (this) {
+        Color(0xFF38BDF8) -> Color(0xFF0369A1)
+        Color(0xFFF59E0B) -> Color(0xFFB45309)
+        Color(0xFF34D399) -> Color(0xFF047857)
+        Color(0xFFF472B6) -> Color(0xFFBE185D)
+        Color(0xFFA78BFA) -> Color(0xFF6D28D9)
+        Color(0xFFFBBF24) -> Color(0xFFB45309)
+        else -> this
+    }
+}
+
 data class ArabicLetterMakhraj(
     val letter: String,
     val nameAr: String,
@@ -331,7 +344,7 @@ fun TajweedMakharijLabScreen(
                                         modifier = Modifier
                                             .size(40.dp)
                                             .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f))
+                                            .background(if (noorColors.isDark) Color.White.copy(alpha = 0.08f) else EmeraldPrimary.copy(alpha = 0.10f))
                                             .border(1.dp, GoldPrimary.copy(alpha = 0.5f), CircleShape)
                                             .clickable { zoomedIn = !zoomedIn },
                                         contentAlignment = Alignment.Center
@@ -339,7 +352,7 @@ fun TajweedMakharijLabScreen(
                                         Icon(
                                             imageVector = if (zoomedIn) Icons.Rounded.ZoomOut else Icons.Rounded.ZoomIn,
                                             contentDescription = L10n.pick(lang, "تكبير الصورة التشريحية", "Zoom Anatomy"),
-                                            tint = GoldBright,
+                                            tint = noorColors.goldAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -356,7 +369,7 @@ fun TajweedMakharijLabScreen(
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 28.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -442,11 +455,14 @@ fun TajweedMakharijLabScreen(
                                                     .clip(RoundedCornerShape(12.dp))
                                                     .background(
                                                         if (isSelected) item.zone.color.copy(alpha = 0.34f)
-                                                        else Color.White.copy(alpha = 0.06f)
+                                                        else if (noorColors.isDark) Color.White.copy(alpha = 0.06f)
+                                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                                     )
                                                     .border(
                                                         width = if (isSelected) 1.6.dp else 1.dp,
-                                                        color = if (isSelected) item.zone.color else Color.White.copy(alpha = 0.14f),
+                                                        color = if (isSelected) item.zone.color
+                                                        else if (noorColors.isDark) Color.White.copy(alpha = 0.14f)
+                                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                                                         shape = RoundedCornerShape(12.dp)
                                                     )
                                                     .clickable { selectedLetter = item },
@@ -457,7 +473,7 @@ fun TajweedMakharijLabScreen(
                                                     fontFamily = AmiriFontFamily,
                                                     fontSize = 20.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                         }
@@ -472,12 +488,13 @@ fun TajweedMakharijLabScreen(
 
                     // Detailed Scholarly Breakdown Card for Selected Letter
                     item {
+                        val zoneAccent = selectedLetter.zone.color.readableOnTheme(noorColors.isDark)
                         LiquidGlassCard(goldBorder = true) {
                             Text(
                                 text = L10n.pick(lang, "المخرج الخاص: ${selectedLetter.subMakhrajAr}", "Exact Point: ${selectedLetter.subMakhrajEn}"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = selectedLetter.zone.color
+                                color = zoneAccent
                             )
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -488,15 +505,15 @@ fun TajweedMakharijLabScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
-                                            .background(selectedLetter.zone.color.copy(alpha = 0.16f))
-                                            .border(1.dp, selectedLetter.zone.color.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                            .background(zoneAccent.copy(alpha = 0.14f))
+                                            .border(1.dp, zoneAccent.copy(alpha = 0.45f), RoundedCornerShape(50))
                                             .padding(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
                                         Text(
                                             text = attr,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = selectedLetter.zone.color
+                                            color = zoneAccent
                                         )
                                     }
                                 }
@@ -523,7 +540,7 @@ fun TajweedMakharijLabScreen(
                                         text = selectedLetter.exampleAyah,
                                         fontFamily = AmiriFontFamily,
                                         fontSize = 22.sp,
-                                        color = GoldBright,
+                                        color = noorColors.goldAccent,
                                         textAlign = TextAlign.Center
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -541,7 +558,7 @@ fun TajweedMakharijLabScreen(
                                             text = L10n.pick(lang, "افتح في المصحف ←", "Open in Mushaf →"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright,
+                                            color = noorColors.goldAccent,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable { onOpenSurah(selectedLetter.surahNumber) }
@@ -562,6 +579,7 @@ fun TajweedMakharijLabScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(TajweedMakharijCatalog.rules, key = { it.id }) { rule ->
+                        val ruleAccent = rule.color.readableOnTheme(noorColors.isDark)
                         LiquidGlassCard(goldBorder = true) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -572,7 +590,7 @@ fun TajweedMakharijLabScreen(
                                     Text(
                                         text = L10n.pick(lang, rule.categoryAr, rule.categoryEn),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = rule.color,
+                                        color = ruleAccent,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
@@ -584,8 +602,8 @@ fun TajweedMakharijLabScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(rule.color.copy(alpha = 0.18f))
-                                        .border(1.dp, rule.color.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                        .background(ruleAccent.copy(alpha = 0.16f))
+                                        .border(1.dp, ruleAccent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Text(
@@ -593,7 +611,7 @@ fun TajweedMakharijLabScreen(
                                         fontFamily = AmiriFontFamily,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = rule.color
+                                        color = ruleAccent
                                     )
                                 }
                             }
@@ -608,8 +626,8 @@ fun TajweedMakharijLabScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(rule.color.copy(alpha = 0.10f))
-                                    .border(1.dp, rule.color.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                    .background(ruleAccent.copy(alpha = 0.10f))
+                                    .border(1.dp, ruleAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
                                     .padding(10.dp)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -617,7 +635,7 @@ fun TajweedMakharijLabScreen(
                                         text = rule.exampleAyah,
                                         fontFamily = AmiriFontFamily,
                                         fontSize = 21.sp,
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         textAlign = TextAlign.Center
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -629,17 +647,17 @@ fun TajweedMakharijLabScreen(
                                             text = L10n.pick(lang, "موضع الحكم: ${rule.highlightedToken}", "Focus: ${rule.highlightedToken}"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = rule.color
+                                            color = ruleAccent
                                         )
                                         Text(
                                             text = "·",
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                         Text(
                                             text = L10n.pick(lang, "افتح السورة", "Open Surah"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright,
+                                            color = noorColors.goldAccent,
                                             modifier = Modifier.clickable { onOpenSurah(rule.surahNumber) }
                                         )
                                     }
@@ -665,18 +683,18 @@ fun TajweedMakharijLabScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(44.dp))
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(44.dp))
                                     Text(
                                         text = L10n.pick(lang, "نتيجتك في اختبار المخارج والتجويد", "Tajweed Mastery Score"),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     Text(
                                         text = "$quizScore / ${questions.size}",
                                         fontSize = 36.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF34D399)
+                                        color = noorColors.emeraldAccent
                                     )
                                     Button(
                                         onClick = {
@@ -708,7 +726,7 @@ fun TajweedMakharijLabScreen(
                                     Text(
                                         text = L10n.pick(lang, "النقاط: $quizScore", "Score: $quizScore"),
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFF34D399),
+                                        color = noorColors.emeraldAccent,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -724,17 +742,19 @@ fun TajweedMakharijLabScreen(
                                     options.forEachIndexed { idx, optText ->
                                         val isPicked = selectedOption == idx
                                         val isCorrect = idx == q.correctIndex
+                                        val neutralBg = if (noorColors.isDark) Color.White.copy(alpha = 0.06f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        val neutralBorder = if (noorColors.isDark) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                                         val bg = when {
-                                            selectedOption == null -> Color.White.copy(alpha = 0.06f)
+                                            selectedOption == null -> neutralBg
                                             isCorrect -> Color(0xFF10B981).copy(alpha = 0.28f)
                                             isPicked -> Color(0xFFEF4444).copy(alpha = 0.28f)
-                                            else -> Color.White.copy(alpha = 0.04f)
+                                            else -> neutralBg
                                         }
                                         val border = when {
-                                            selectedOption == null -> Color.White.copy(alpha = 0.16f)
-                                            isCorrect -> Color(0xFF34D399)
+                                            selectedOption == null -> neutralBorder
+                                            isCorrect -> noorColors.emeraldAccent
                                             isPicked -> Color(0xFFF87171)
-                                            else -> Color.White.copy(alpha = 0.10f)
+                                            else -> neutralBorder
                                         }
                                         Row(
                                             modifier = Modifier
@@ -752,7 +772,7 @@ fun TajweedMakharijLabScreen(
                                         ) {
                                             Text(text = optText, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                             if (selectedOption != null && isCorrect) {
-                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent)
                                             }
                                         }
                                     }
@@ -762,7 +782,7 @@ fun TajweedMakharijLabScreen(
                                     Text(
                                         text = L10n.pick(lang, q.explanationAr, q.explanationEn),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Button(
@@ -805,7 +825,7 @@ private fun OrganLegendDot(label: String, color: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = Color.White.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
             fontSize = 10.sp
         )
     }

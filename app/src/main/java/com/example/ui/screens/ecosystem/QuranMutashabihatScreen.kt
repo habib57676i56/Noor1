@@ -319,7 +319,7 @@ fun QuranMutashabihatScreen(
                                                     fontFamily = AmiriFontFamily,
                                                     fontSize = 19.sp,
                                                     fontWeight = if (dw.isDistinctive) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (dw.isDistinctive) GoldBright else MaterialTheme.colorScheme.onSurface
+                                                    color = if (dw.isDistinctive) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                         }
@@ -346,7 +346,7 @@ fun QuranMutashabihatScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Quiz, contentDescription = null, tint = GoldBright)
+                                        Icon(Icons.Rounded.Quiz, contentDescription = null, tint = noorColors.goldAccent)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = L10n.pick(lang, "تحدي إتقان المتشابهات", "Mutashabihat Mastery Challenge", "Mutashobihot sinovi"),
@@ -378,7 +378,7 @@ fun QuranMutashabihatScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.45f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.45f) else EmeraldPrimary.copy(alpha = 0.08f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
                                         .padding(16.dp)
                                 ) {
@@ -388,7 +388,7 @@ fun QuranMutashabihatScreen(
                                         fontSize = 22.sp,
                                         lineHeight = 38.sp,
                                         textAlign = TextAlign.Center,
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -410,7 +410,7 @@ fun QuranMutashabihatScreen(
                                                 .background(bg)
                                                 .border(
                                                     1.dp,
-                                                    if (quizSelectedSurah != null && isRight) Color(0xFF4ADE80) else noorColors.glassBorderBottom,
+                                                    if (quizSelectedSurah != null && isRight) noorColors.emeraldAccent else noorColors.glassBorderBottom,
                                                     RoundedCornerShape(14.dp)
                                                 )
                                                 .clickable(enabled = quizSelectedSurah == null) {
@@ -433,7 +433,7 @@ fun QuranMutashabihatScreen(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             if (quizSelectedSurah != null && isRight) {
-                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80))
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent)
                                             }
                                         }
                                     }
@@ -449,7 +449,7 @@ fun QuranMutashabihatScreen(
                                             .padding(12.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.Top) {
-                                            Icon(Icons.Rounded.TipsAndUpdates, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Rounded.TipsAndUpdates, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Text(
                                                 text = L10n.pick(lang, currentGroup.mnemonicRuleAr, currentGroup.mnemonicRuleEn, currentGroup.mnemonicRuleUz),
@@ -507,7 +507,7 @@ private fun MutashabihGroupCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
             }
 
             group.ayahs.forEach { item ->
@@ -562,7 +562,7 @@ private fun MutashabihGroupCard(
                                     fontFamily = AmiriFontFamily,
                                     fontSize = 19.sp,
                                     fontWeight = if (isUnique) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isUnique) GoldBright else MaterialTheme.colorScheme.onSurface
+                                    color = if (isUnique) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -580,7 +580,7 @@ private fun MutashabihGroupCard(
                     .padding(10.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Icon(Icons.Rounded.TipsAndUpdates, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.TipsAndUpdates, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = L10n.pick(lang, group.mnemonicRuleAr, group.mnemonicRuleEn, group.mnemonicRuleUz),

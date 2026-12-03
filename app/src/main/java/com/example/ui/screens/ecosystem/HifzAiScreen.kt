@@ -786,7 +786,7 @@ fun HifzAiScreen(
                                     LinearProgressIndicator(
                                         progress = { liveState.rmsLevel.coerceIn(0.12f, 1f) },
                                         modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     if (globalConfig.featureVoiceClarityMeterEnabled) {
                                         Spacer(Modifier.height(8.dp))
@@ -1272,7 +1272,7 @@ fun HifzAiScreen(
                                     if (isPlaying) viewModel.stopSavedRecording()
                                     else viewModel.playSavedRecording(rec.filePath)
                                 }) {
-                                    Icon(if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Play Recording", tint = GoldBright)
+                                    Icon(if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Play Recording", tint = noorColors.goldAccent)
                                 }
                                 IconButton(onClick = {
                                     val nextStatus = if (rec.teacherReviewStatus == "APPROVED") "NEEDS_REVISION" else "APPROVED"

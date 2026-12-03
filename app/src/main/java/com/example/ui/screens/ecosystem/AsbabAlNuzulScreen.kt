@@ -446,7 +446,7 @@ fun AsbabAlNuzulScreen(
                                 text = L10n.pick(lang, "${entry.surahNameAr} · ${entry.ayahRefAr}", "${entry.surahNameEn} · ${entry.ayahRefEn}"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                             Text(
                                 text = L10n.pick(lang, entry.themeAr, entry.themeEn),
@@ -463,7 +463,7 @@ fun AsbabAlNuzulScreen(
                                 )
                                 .border(
                                     1.dp,
-                                    if (entry.isMakki) GoldPrimary else Color(0xFF34D399),
+                                    if (entry.isMakki) GoldPrimary else noorColors.emeraldAccent,
                                     RoundedCornerShape(50)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -472,7 +472,7 @@ fun AsbabAlNuzulScreen(
                                 text = if (entry.isMakki) L10n.pick(lang, "مكي", "Makki") else L10n.pick(lang, "مدني", "Madani"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (entry.isMakki) GoldBright else Color(0xFF6EE7B7)
+                                color = if (entry.isMakki) noorColors.goldAccent else noorColors.emeraldAccent
                             )
                         }
                     }
@@ -492,7 +492,7 @@ fun AsbabAlNuzulScreen(
                             fontFamily = AmiriFontFamily,
                             fontSize = 21.sp,
                             lineHeight = 34.sp,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -524,11 +524,11 @@ fun AsbabAlNuzulScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Top
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                         Text(
                             text = L10n.pick(lang, "الهداية المستنبطة: ${entry.lessonAr}", "Life Lesson: ${entry.lessonEn}"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             lineHeight = 19.sp
                         )
                     }
@@ -541,7 +541,7 @@ fun AsbabAlNuzulScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = noorColors.emeraldAccent, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = L10n.pick(lang, entry.sourceAr, entry.sourceEn),
@@ -560,12 +560,12 @@ fun AsbabAlNuzulScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = GoldBright, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(15.dp))
                             Text(
                                 text = L10n.pick(lang, "المصحف", "Mushaf"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                     }

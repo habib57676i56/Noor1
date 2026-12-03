@@ -156,7 +156,7 @@ fun SharedKhatmRoomScreen(
                 Text(
                     text = localToast.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = GoldBright,
+                    color = noorColors.goldAccent,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -703,7 +703,7 @@ private fun ActiveKhatmRoomContent(
                         text = "${room.progressPercent}%",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = EmeraldBright
+                        color = noorColors.emeraldAccent
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -713,7 +713,7 @@ private fun ActiveKhatmRoomContent(
                         .fillMaxWidth()
                         .height(10.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = EmeraldBright
+                    color = noorColors.emeraldAccent
                 )
                 if (room.completedJuzCount == 30) {
                     Spacer(Modifier.height(8.dp))
@@ -726,7 +726,7 @@ private fun ActiveKhatmRoomContent(
                             "✨ Альхамдулиллях! Полный хатм 30/30 завершён — да примет Аллах 🤲"
                         ),
                         style = MaterialTheme.typography.labelMedium,
-                        color = GoldBright,
+                        color = noorColors.goldAccent,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -777,7 +777,7 @@ private fun ActiveKhatmRoomContent(
                     label = L10n.pick(lang, "محجوز (${room.claimedJuzCount})", "Claimed (${room.claimedJuzCount})", "Band (${room.claimedJuzCount})", "Занято (${room.claimedJuzCount})")
                 )
                 JuzLegendPill(
-                    color = EmeraldBright,
+                    color = noorColors.emeraldAccent,
                     label = L10n.pick(lang, "مكتمل (${room.completedJuzCount})", "Done (${room.completedJuzCount})", "Tugagan (${room.completedJuzCount})", "Готово (${room.completedJuzCount})")
                 )
             }
@@ -795,12 +795,12 @@ private fun ActiveKhatmRoomContent(
                     val status = room.juzStatus[key] ?: "OPEN"
                     val holder = room.juzHolderName[key].orEmpty()
                     val borderColor = when (status) {
-                        "COMPLETED" -> EmeraldBright
+                        "COMPLETED" -> noorColors.emeraldAccent
                         "CLAIMED" -> GoldPrimary
                         else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                     }
                     val bgColor = when (status) {
-                        "COMPLETED" -> EmeraldPrimary.copy(alpha = 0.28f)
+                        "COMPLETED" -> EmeraldPrimary.copy(alpha = 0.22f)
                         "CLAIMED" -> GoldPrimary.copy(alpha = 0.20f)
                         else -> noorColors.glassSurface
                     }
@@ -824,17 +824,17 @@ private fun ActiveKhatmRoomContent(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (status == "COMPLETED") {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldBright, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent, modifier = Modifier.size(15.dp))
                                 } else if (status == "CLAIMED") {
-                                    Icon(Icons.Rounded.Timer, contentDescription = null, tint = GoldBright, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.Timer, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(15.dp))
                                 }
                                 Text(
                                     text = L10n.pick(lang, "الجزء $juzNum", "Juz $juzNum", "$juzNum-juz", "Джуз $juzNum"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = when (status) {
-                                        "COMPLETED" -> EmeraldBright
-                                        "CLAIMED" -> GoldBright
+                                        "COMPLETED" -> noorColors.emeraldAccent
+                                        "CLAIMED" -> noorColors.goldAccent
                                         else -> MaterialTheme.colorScheme.onSurface
                                     }
                                 )

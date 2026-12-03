@@ -180,7 +180,7 @@ fun LazyListScope.adminHalaqatAndRecordingsTabItems(
                 }
                 if (role.canViewRecordings()) {
                     IconButton(onClick = { if (isPlaying) onStopRecording() else onPlayRecording(rec.filePath) }) {
-                        Icon(if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Play Student Recording", tint = GoldBright)
+                        Icon(if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "Play Student Recording", tint = LocalNoorColors.current.goldAccent)
                     }
                     IconButton(onClick = {
                         val next = if (rec.teacherReviewStatus == "APPROVED") "NEEDS_REVISION" else "APPROVED"

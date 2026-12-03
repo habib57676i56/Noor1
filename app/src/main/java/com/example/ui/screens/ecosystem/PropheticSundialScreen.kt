@@ -548,7 +548,7 @@ fun PropheticSundialScreen(
                             text = L10n.pick(lang, reading.fiqhPhaseAr, reading.fiqhPhaseEn),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -577,7 +577,7 @@ fun PropheticSundialScreen(
                                 text = timeString,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF7DD3FC)
+                                color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
                             )
                         }
                         Slider(
@@ -588,9 +588,9 @@ fun PropheticSundialScreen(
                             },
                             valueRange = 300f..1200f, // 05:00 to 20:00
                             colors = SliderDefaults.colors(
-                                thumbColor = GoldBright,
+                                thumbColor = noorColors.goldAccent,
                                 activeTrackColor = GoldPrimary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+                                inactiveTrackColor = if (noorColors.isDark) Color.White.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
                             ),
                             modifier = Modifier.testTag("sundial_time_slider")
                         )
@@ -628,19 +628,19 @@ fun PropheticSundialScreen(
                     SundialMetricCard(
                         label = L10n.pick(lang, "طول الظل الحي", "Live Shadow"),
                         value = reading.shadowLengthMeters?.let { String.format(Locale.US, "%.2f م", it) } ?: "—",
-                        color = GoldBright,
+                        color = noorColors.goldAccent,
                         modifier = Modifier.weight(1f)
                     )
                     SundialMetricCard(
                         label = L10n.pick(lang, "ارتفاع الشمس", "Sun Altitude"),
                         value = String.format(Locale.US, "%.1f°", reading.solarAltitudeDeg),
-                        color = Color(0xFF38BDF8),
+                        color = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                         modifier = Modifier.weight(1f)
                     )
                     SundialMetricCard(
                         label = L10n.pick(lang, "فيء الزوال", "Noon Shadow"),
                         value = String.format(Locale.US, "%.2f م", reading.meridianShadowMeters),
-                        color = Color(0xFF34D399),
+                        color = noorColors.emeraldAccent,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -651,13 +651,13 @@ fun PropheticSundialScreen(
                 LiquidGlassCard(goldBorder = true, modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "مرصد تعامد الشمس على الكعبة المشرفة", "Holy Kaaba Solar Zenith Observatory"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                         Text(
@@ -668,7 +668,7 @@ fun PropheticSundialScreen(
                             ),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7DD3FC)
+                            color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
                         )
                         Text(
                             text = L10n.pick(
@@ -688,7 +688,7 @@ fun PropheticSundialScreen(
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = L10n.pick(lang, "الأساس النبوي لقياس أوقات الصلاة بالظل", "Prophetic Basis of Shadow Prayer Timing"),
@@ -702,7 +702,7 @@ fun PropheticSundialScreen(
                             fontFamily = AmiriFontFamily,
                             fontSize = 19.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )

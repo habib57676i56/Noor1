@@ -301,7 +301,7 @@ fun HomeScreen(
                             text = com.example.data.cloud.NoorPlatformConstants.APP_VERSION_TAG,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF7DD3FC),
+                            color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF38BDF8).copy(alpha = 0.16f))
@@ -323,10 +323,11 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (isVerified) {
+                            val verifiedTint = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
                             Icon(
                                 imageVector = Icons.Rounded.Verified,
                                 contentDescription = L10n.pick(lang, "حساب موثّق", "Verified Account"),
-                                tint = Color(0xFF38BDF8),
+                                tint = verifiedTint,
                                 modifier = Modifier
                                     .size(20.dp)
                                     .testTag("home_user_verified_badge")
@@ -336,7 +337,7 @@ fun HomeScreen(
                                     text = verifiedLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8),
+                                    color = verifiedTint,
                                     maxLines = 1,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -361,7 +362,7 @@ fun HomeScreen(
                         Icon(
                             Icons.Rounded.AdminPanelSettings,
                             contentDescription = "Super Admin Dashboard",
-                            tint = GoldBright
+                            tint = noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
@@ -435,7 +436,7 @@ fun HomeScreen(
                                 .background(GoldPrimary.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = GoldBright)
+                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = noorColors.goldAccent)
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -746,7 +747,7 @@ fun HomeScreen(
                                 title = L10n.pick(lang, "كيف تستخدم نور", "App Guide"),
                                 subtitle = L10n.pick(lang, "دليل وجولة ترحيبية", "Tour & Tips"),
                                 icon = Icons.Rounded.AutoStories,
-                                accent = GoldPrimary,
+                                accent = noorColors.goldAccent,
                                 testTag = "home_tile_app_guide",
                                 onClick = onOpenAppGuide,
                                 modifier = Modifier.weight(1f)
@@ -755,7 +756,7 @@ fun HomeScreen(
                                 title = L10n.pick(lang, "شهاداتي المعتمدة", "My Certificates"),
                                 subtitle = L10n.pick(lang, "تصدر من إدارة نور", "Admin Issued"),
                                 icon = Icons.Rounded.WorkspacePremium,
-                                accent = Color(0xFFFBBF24),
+                                accent = if (noorColors.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
                                 testTag = "home_tile_certificates",
                                 onClick = onOpenCertificatesStudio,
                                 modifier = Modifier.weight(1f)
@@ -770,7 +771,7 @@ fun HomeScreen(
                                 title = L10n.pick(lang, "منبّهات السنن", "Sunnah Alerts"),
                                 subtitle = L10n.pick(lang, "الكهف والبيض والوتر", "6 Smart Alerts"),
                                 icon = Icons.Rounded.NotificationsActive,
-                                accent = Color(0xFF60A5FA),
+                                accent = if (noorColors.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
                                 testTag = "home_tile_sunnah_reminders",
                                 onClick = onOpenSunnahReminders,
                                 modifier = Modifier.weight(1f)
@@ -779,7 +780,7 @@ fun HomeScreen(
                                 title = L10n.pick(lang, "شارك نور للخير", "Share NOOR"),
                                 subtitle = L10n.pick(lang, "دعوة وبطاقة APK", "Sadaqah Card"),
                                 icon = Icons.Rounded.Share,
-                                accent = Color(0xFF4ADE80),
+                                accent = noorColors.emeraldAccent,
                                 testTag = "home_tile_share_invite",
                                 onClick = onOpenShareInvite,
                                 modifier = Modifier.weight(1f)
@@ -803,7 +804,7 @@ fun HomeScreen(
                                 title = L10n.pick(lang, "التقرير الإيماني", "Worship Wrapped"),
                                 subtitle = L10n.pick(lang, "ملخص أسبوعي/شهري", "Weekly & Monthly"),
                                 icon = Icons.Rounded.Insights,
-                                accent = GoldBright,
+                                accent = noorColors.goldAccent,
                                 testTag = "home_tile_spiritual_wrapped",
                                 onClick = onOpenSpiritualWrapped,
                                 modifier = Modifier.weight(1f)
@@ -814,7 +815,7 @@ fun HomeScreen(
                             title = L10n.pick(lang, "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget"),
                             subtitle = L10n.pick(lang, "آية بالخط العربي الجميل · OLED · ودجت التسبيح السريع", "Amiri Calligraphy · Always-On OLED · Quick Tasbih Widget"),
                             icon = Icons.Rounded.Wallpaper,
-                            accent = Color(0xFF38BDF8),
+                            accent = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                             testTag = "home_tile_lockscreen_calligraphy",
                             onClick = onOpenLockScreenCalligraphy,
                             modifier = Modifier.fillMaxWidth()
@@ -1130,8 +1131,8 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         when {
-                                            isLogged -> Color(0xFF4ADE80).copy(alpha = 0.14f)
-                                            isNext -> EmeraldPrimary.copy(alpha = 0.26f)
+                                            isLogged -> noorColors.emeraldAccent.copy(alpha = 0.16f)
+                                            isNext -> EmeraldPrimary.copy(alpha = 0.22f)
                                             else -> Color.Transparent
                                         }
                                     )
@@ -1150,8 +1151,8 @@ fun HomeScreen(
                                     imageVector = if (isLogged) Icons.Rounded.CheckCircle else prayerIcon(prayer),
                                     contentDescription = null,
                                     tint = when {
-                                        isLogged -> Color(0xFF4ADE80)
-                                        isNext -> GoldBright
+                                        isLogged -> noorColors.emeraldAccent
+                                        isNext -> noorColors.goldAccent
                                         hasEntered -> noorColors.goldAccent.copy(alpha = 0.9f)
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                                     },
@@ -1176,7 +1177,7 @@ fun HomeScreen(
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = when {
-                                        isLogged -> Color(0xFF4ADE80)
+                                        isLogged -> noorColors.emeraldAccent
                                         isNext -> noorColors.goldAccent
                                         hasEntered -> MaterialTheme.colorScheme.onSurfaceVariant
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
@@ -1289,7 +1290,7 @@ fun HomeScreen(
                             .testTag("home_morning_adhkar_card")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = GoldBright, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = L10n.pick(lang, "أذكار الصباح", "Morning"),
@@ -1309,7 +1310,7 @@ fun HomeScreen(
                         LinearProgressIndicator(
                             progress = { if (morningItems.isEmpty()) 0f else (morningCompleted.toFloat() / morningItems.size).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)),
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             trackColor = EmeraldPrimary.copy(alpha = 0.2f)
                         )
                     }

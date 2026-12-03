@@ -231,13 +231,13 @@ fun MosqueFinderScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             } else {
                                 Icon(
                                     Icons.Rounded.MyLocation,
                                     contentDescription = null,
-                                    tint = if (prefs.isAutoLocation) EmeraldPrimary else GoldBright,
+                                    tint = if (prefs.isAutoLocation) noorColors.emeraldAccent else noorColors.goldAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }

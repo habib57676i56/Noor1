@@ -283,7 +283,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Hub, contentDescription = null, tint = GoldBright)
+                                        Icon(Icons.Rounded.Hub, contentDescription = null, tint = noorColors.goldAccent)
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "${selectedRoot.rootAr} — ${L10n.pick(lang, selectedRoot.titleAr, selectedRoot.titleEn, selectedRoot.titleUz)}",
@@ -330,7 +330,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.50f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.50f) else EmeraldPrimary.copy(alpha = 0.10f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -342,16 +342,16 @@ fun QuranRootAndQiraatUniverseScreen(
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 22.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                         Text(
                                             text = L10n.pick(lang, selectedDerivative.meaningAr, selectedDerivative.meaningEn, selectedDerivative.meaningUz),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = Color.White.copy(alpha = 0.9f)
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
                                         )
                                     }
                                     if (isFetchingLive) {
-                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = GoldBright)
+                                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = noorColors.goldAccent)
                                     }
                                 }
                             }
@@ -409,7 +409,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                             text = L10n.pick(lang, "مكي: ${stats.meccanCount} (${(meccanRatio * 100).toInt()}%)", "Meccan: ${stats.meccanCount}", "Makkiy: ${stats.meccanCount}"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                         Text(
                                             text = L10n.pick(lang, "مدني: ${stats.madinanCount} (${100 - (meccanRatio * 100).toInt()}%)", "Madinan: ${stats.madinanCount}", "Madaniy: ${stats.madinanCount}"),
@@ -421,7 +421,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                     LinearProgressIndicator(
                                         progress = { meccanRatio.coerceIn(0f, 1f) },
                                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                                        color = GoldBright,
+                                        color = noorColors.goldAccent,
                                         trackColor = EmeraldPrimary
                                     )
 
@@ -489,8 +489,8 @@ fun QuranRootAndQiraatUniverseScreen(
                                                 modifier = Modifier.size(40.dp)
                                             ) {
                                                 when {
-                                                    isBuffering -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = GoldBright)
-                                                    isPlaying -> Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = GoldBright)
+                                                    isBuffering -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = noorColors.goldAccent)
+                                                    isPlaying -> Icon(Icons.Rounded.Stop, contentDescription = "Stop", tint = noorColors.goldAccent)
                                                     else -> Icon(Icons.Rounded.PlayArrow, contentDescription = "Listen Ayah", tint = EmeraldPrimary)
                                                 }
                                             }
@@ -527,7 +527,7 @@ fun QuranRootAndQiraatUniverseScreen(
                     item {
                         LiquidGlassCard(strong = true, goldBorder = true, contentPadding = PaddingValues(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = GoldBright, modifier = Modifier.size(24.dp))
+                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(24.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = L10n.pick(
@@ -584,7 +584,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
-                                            .background(EmeraldDeep.copy(alpha = 0.45f))
+                                            .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.45f) else EmeraldPrimary.copy(alpha = 0.10f))
                                             .border(1.dp, EmeraldPrimary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
                                             .padding(10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
@@ -592,7 +592,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                         Text(
                                             text = L10n.pick(lang, "رواية حفص عن عاصم", "Hafs 'an Asim", "Hafs rivoyati"),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = Color(0xFF7BE8B4),
+                                            color = noorColors.emeraldAccent,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
@@ -601,14 +601,14 @@ fun QuranRootAndQiraatUniverseScreen(
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 23.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center
                                         )
                                         Text(
                                             text = cmp.hafsSnippetAr,
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 15.sp,
-                                            color = Color.White.copy(alpha = 0.8f),
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -618,14 +618,14 @@ fun QuranRootAndQiraatUniverseScreen(
                                             .weight(1f)
                                             .clip(RoundedCornerShape(14.dp))
                                             .background(GoldPrimary.copy(alpha = 0.16f))
-                                            .border(1.dp, GoldBright.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                                            .border(1.dp, noorColors.goldAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                                             .padding(10.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
                                             text = L10n.pick(lang, cmp.altQiraahNameAr, cmp.altQiraahNameEn),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = GoldBright,
+                                            color = noorColors.goldAccent,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1
                                         )
@@ -635,7 +635,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 23.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright,
+                                            color = noorColors.goldAccent,
                                             textAlign = TextAlign.Center
                                         )
                                         Text(
@@ -657,7 +657,7 @@ fun QuranRootAndQiraatUniverseScreen(
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.Top
                                 ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
                                         text = L10n.pick(lang, cmp.miracleNoteAr, cmp.miracleNoteEn, cmp.miracleNoteUz),
@@ -701,7 +701,7 @@ fun QuranRootAndQiraatUniverseScreen(
                     item {
                         LiquidGlassCard(strong = true, goldBorder = true, contentPadding = PaddingValues(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = GoldBright, modifier = Modifier.size(24.dp))
+                                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(24.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = L10n.pick(
@@ -734,10 +734,10 @@ fun QuranRootAndQiraatUniverseScreen(
                                                 .size(28.dp)
                                                 .clip(CircleShape)
                                                 .background(if (node.tier == 0) GoldPrimary.copy(alpha = 0.3f) else EmeraldPrimary.copy(alpha = 0.25f))
-                                                .border(1.dp, GoldBright, CircleShape),
+                                                .border(1.dp, noorColors.goldAccent, CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(

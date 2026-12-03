@@ -76,6 +76,7 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 
 /**
  * Mandatory Telegram Update Gate.
@@ -93,6 +94,7 @@ fun ForceUpdateGateScreen(
     BackHandler(enabled = true) {}
 
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val safeTelegramUrl = AppVersionGate.resolveSafeUpdateUrl(config.updateChannelUrl)
@@ -198,7 +200,7 @@ fun ForceUpdateGateScreen(
                             fontFamily = AmiriFontFamily,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             textAlign = TextAlign.Center
                         )
 
@@ -206,7 +208,10 @@ fun ForceUpdateGateScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color.White.copy(alpha = 0.08f))
+                                .background(
+                                    if (noorColors.isDark) Color.White.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                )
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(50))
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -215,14 +220,14 @@ fun ForceUpdateGateScreen(
                             Text(
                                 text = L10n.pick(lang, "نسختك: v$currentVersion", "Installed: v$currentVersion"),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFFCA5A5),
+                                color = if (noorColors.isDark) Color(0xFFFCA5A5) else MaterialTheme.colorScheme.error,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("•", color = GoldBright)
+                            Text("•", color = noorColors.goldAccent)
                             Text(
                                 text = L10n.pick(lang, "المطلوب: v$requiredVersion+", "Required: v$requiredVersion+"),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFF6EE7B7),
+                                color = noorColors.emeraldAccent,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
@@ -230,7 +235,7 @@ fun ForceUpdateGateScreen(
                         Text(
                             text = messageText,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.92f),
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f),
                             textAlign = TextAlign.Center,
                             lineHeight = 24.sp
                         )
@@ -324,16 +329,17 @@ fun ForceUpdateGateScreen(
                                 .testTag("force_update_copy_link_button"),
                             shape = RoundedCornerShape(16.dp)
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "نسخ رابط قناة تيليجرام", "Copy Telegram Channel Link"),
-                                color = GoldBright,
+                                color = noorColors.goldAccent,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
 
                         if (onCheckVersionNow != null) {
+                            val checkColor = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
                             TextButton(
                                 onClick = {
                                     if (!isCheckingVersion) {
@@ -361,20 +367,20 @@ fun ForceUpdateGateScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
-                                        tint = Color(0xFF7DD3FC),
+                                        tint = checkColor,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = L10n.pick(lang, "التحقق من الإصدار الآن", "Re-check Version Now"),
-                                    color = Color(0xFF7DD3FC),
+                                    color = checkColor,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -389,13 +395,13 @@ fun ForceUpdateGateScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.AdminPanelSettings,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.72f),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = L10n.pick(lang, "دخول لوحة المالك (Super Admin)", "Owner Super Admin Access"),
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }

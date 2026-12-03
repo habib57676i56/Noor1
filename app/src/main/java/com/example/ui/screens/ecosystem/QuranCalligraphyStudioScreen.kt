@@ -92,6 +92,7 @@ import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileOutputStream
@@ -121,6 +122,7 @@ fun QuranCalligraphyStudioScreen(
     onOpenSurah: (Int) -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     val context = LocalContext.current
 
     var selectedPiece by remember { mutableStateOf(QuranCalligraphyEngine.masterpieces.first()) }
@@ -498,9 +500,9 @@ fun QuranCalligraphyStudioScreen(
                                 .weight(1f)
                                 .testTag("calligraphy_share_button")
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(L10n.pick(lang, "حفظ ومشاركة HD", "Share HD Art"), color = GoldBright, fontWeight = FontWeight.Bold)
+                            Text(L10n.pick(lang, "حفظ ومشاركة HD", "Share HD Art"), color = noorColors.goldAccent, fontWeight = FontWeight.Bold)
                         }
                     }
                     audioStatus?.let { status ->
@@ -508,7 +510,7 @@ fun QuranCalligraphyStudioScreen(
                         Text(
                             text = status,
                             style = MaterialTheme.typography.labelSmall,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             modifier = Modifier.fillMaxWidth(),
                             textAlign = TextAlign.Center
                         )
@@ -529,13 +531,13 @@ fun QuranCalligraphyStudioScreen(
             item {
                 LiquidGlassCard(contentPadding = PaddingValues(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Brush, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Brush, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = L10n.pick(lang, "مدارس التذهيب الإسلامي (٥ لوحات)", "Islamic Illumination Palettes (5)", "Zarhal palitralar (5)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -561,7 +563,7 @@ fun QuranCalligraphyStudioScreen(
                                         .background(Brush.radialGradient(listOf(theme.bgMid, theme.bgBottom)))
                                         .border(
                                             width = if (selected) 3.dp else 1.2.dp,
-                                            color = if (selected) GoldBright else theme.goldAccent.copy(alpha = 0.45f),
+                                            color = if (selected) noorColors.goldAccent else theme.goldAccent.copy(alpha = 0.45f),
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -577,7 +579,7 @@ fun QuranCalligraphyStudioScreen(
                                 Text(
                                     text = L10n.pick(lang, theme.nameAr.substringBefore(" "), theme.nameEn.substringBefore(" "), theme.nameUz.substringBefore(" ")),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (selected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                                 )
                             }
@@ -593,7 +595,7 @@ fun QuranCalligraphyStudioScreen(
                         text = L10n.pick(lang, "مختارات اللوحات القرآنية المذهّبة", "Illuminated Quranic Masterpieces", "Tanlangan Qur'on lavhalari"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = GoldBright
+                        color = noorColors.goldAccent
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -614,7 +616,7 @@ fun QuranCalligraphyStudioScreen(
                                             )
                                             .border(
                                                 1.dp,
-                                                if (active) GoldBright else GoldPrimary.copy(alpha = 0.25f),
+                                                if (active) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.25f),
                                                 RoundedCornerShape(14.dp)
                                             )
                                             .clickable {
@@ -628,7 +630,7 @@ fun QuranCalligraphyStudioScreen(
                                                 text = L10n.pick(lang, piece.titleAr, piece.titleEn, piece.titleUz),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (active) GoldBright else MaterialTheme.colorScheme.onSurface
+                                                color = if (active) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
                                                 text = L10n.pick(lang, piece.surahRefAr, piece.surahRefEn),
@@ -651,7 +653,7 @@ fun QuranCalligraphyStudioScreen(
                         text = L10n.pick(lang, "اكتب آية أو دعاء لتذهيبه فوراً", "Write Any Ayah or Dua to Illuminate", "Zarhal qilish uchun oyat yoki duo yozing"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = GoldBright
+                        color = noorColors.goldAccent
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(

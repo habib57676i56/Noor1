@@ -282,6 +282,14 @@ fun EcosystemHubScreen(
         )
     )
 
+    val hubGold = noorColors.goldAccent
+    val hubEmerald = noorColors.emeraldAccent
+    val hubSky = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val hubSkySoft = if (noorColors.isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+    val hubAmber = if (noorColors.isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
+    val hubTeal = if (noorColors.isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+    val hubRose = if (noorColors.isDark) Color(0xFFF472B6) else Color(0xFFBE185D)
+
     val liveOnlineFeatures = listOf(
         EcosystemModuleItem(
             "غرفة الختمة الجماعية للعائلة", "Shared Family Khatm Room",
@@ -291,107 +299,107 @@ fun EcosystemHubScreen(
         EcosystemModuleItem(
             "التقرير الإيماني (حصاد العبادة)", "Spiritual Wrapped Report",
             "ملخص أسبوعي وشهري فاخر لصلواتك وتلاوتك وتسبيحك قابل للمشاركة PNG", "Weekly & Monthly Shareable Worship Summary Card (1080×1350 PNG)",
-            Icons.Rounded.Insights, GoldBright, "hub_spiritual_wrapped", onOpenSpiritualWrapped
+            Icons.Rounded.Insights, hubGold, "hub_spiritual_wrapped", onOpenSpiritualWrapped
         ),
         EcosystemModuleItem(
             "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget",
             "آية بالخط العربي على شاشة القفل + شاشة OLED دائمة + ودجت التسبيح", "Amiri Lock-Screen Wallpaper, OLED Always-On Mode & Home Widget",
-            Icons.Rounded.Wallpaper, Color(0xFF38BDF8), "hub_lockscreen_calligraphy", onOpenLockScreenCalligraphy
+            Icons.Rounded.Wallpaper, hubSky, "hub_lockscreen_calligraphy", onOpenLockScreenCalligraphy
         ),
         EcosystemModuleItem(
             "خاشعات ياسر الدوسري · مقام العراق", "Yasser Al-Dosari · Iraqi Maqam",
             "أشهر ١٠ تلاوات خاشعة منتشرة على يوتيوب والحرم المكي مع فتحها مباشرة في المصحف", "10 Viral YouTube & Haramain Iraqi-Maqam Recitations + Live Studio",
-            Icons.Rounded.GraphicEq, GoldBright, "hub_yasser_iraqi_maqam", onOpenYasserIraqiMaqam
+            Icons.Rounded.GraphicEq, hubGold, "hub_yasser_iraqi_maqam", onOpenYasserIraqiMaqam
         ),
         EcosystemModuleItem(
             "معمل الوقف والابتداء ومدرب النَّفَس", "Quranic Waqf, Ibtida & Breath Lab",
             "علامات الوقف الـ٧ في المصحف مع تلاوة الحصري + قياس طول النَّفَس واختبار المعاني", "7 Mushaf Waqf Signs, Husary Audio, Breath-Span Trainer & Quiz",
-            Icons.Rounded.RecordVoiceOver, Color(0xFF34D399), "hub_quran_waqf_lab", onOpenWaqfLab
+            Icons.Rounded.RecordVoiceOver, hubEmerald, "hub_quran_waqf_lab", onOpenWaqfLab
         ),
         EcosystemModuleItem(
             "مرصد القمر والكسوف وصلاة الكسوف", "Moon Phase & Eclipse Observatory",
             "أطوار القمر الحية + محاكي ٣٠ يوماً + الأيام البيض ومواعيد الكسوف (كسوف مكة ٢٠٢٧)", "Real-Time 3D-Shaded Moon, 30-Day Scrubber & Verified 2026–2028 Eclipses",
-            Icons.Rounded.NightsStay, Color(0xFF93C5FD), "hub_lunar_eclipse_observatory", onOpenLunarObservatory
+            Icons.Rounded.NightsStay, hubSkySoft, "hub_lunar_eclipse_observatory", onOpenLunarObservatory
         ),
         EcosystemModuleItem(
             "المِزْولة الشمسية النبوية والظل الحي", "Live Prophetic Sundial & Shadow Lab",
             "حساب فلكي حي لطول الظل وفيء الزوال ودخول العصر + مرصد تعامد الشمس على الكعبة", "Real Solar Altitude, Live Gnomon Shadow, Compass Align & Kaaba Zenith",
-            Icons.Rounded.Explore, GoldBright, "hub_prophetic_sundial", onOpenPropheticSundial
+            Icons.Rounded.Explore, hubGold, "hub_prophetic_sundial", onOpenPropheticSundial
         ),
         EcosystemModuleItem(
             "شجرة الإسناد الذهبية والقرّاء العشرة", "Golden Sanad Tree & 10 Qira'at",
             "السند المتصل إلى النبي ﷺ · الأئمة العشرة ورواتهم العشرون + مقارنة صوتية حية", "Unbroken Chain to Prophet ﷺ · 10 Imams, 20 Rawis & Live Audio",
-            Icons.Rounded.Hub, GoldBright, "hub_quran_sanad_chain", onOpenSanadChain
+            Icons.Rounded.Hub, hubGold, "hub_quran_sanad_chain", onOpenSanadChain
         ),
         EcosystemModuleItem(
             "مقياس الثلث الأخير والمواقيت الفلكية", "Last Third of Night & Sacred Meeqat",
             "ساعة فلكية حية بالثانية لوقت النزول الإلهي والتهجد والضحى والزوال والجمعة", "Live 24h Astronomical Dial for Tahajjud, Duha, Zawal & Friday Hour",
-            Icons.Rounded.NightsStay, Color(0xFF38BDF8), "hub_sacred_time_meeqat", onOpenSacredMeeqat
+            Icons.Rounded.NightsStay, hubSky, "hub_sacred_time_meeqat", onOpenSacredMeeqat
         ),
         EcosystemModuleItem(
             "المراجعة المتباعدة الذكية للحفظ (SM-2)", "SM-2 Spaced Repetition Hifz",
             "خوارزمية الذاكرة العلمية لترسيخ الآيات والمتشابهات مع التلاوة الصوتية", "Scientific SM-2 Memory Engine + Custom Cards & Live Ayah Audio",
-            Icons.Rounded.Psychology, Color(0xFF34D399), "hub_hifz_sm2_flashcards", onOpenHifzSm2
+            Icons.Rounded.Psychology, hubEmerald, "hub_hifz_sm2_flashcards", onOpenHifzSm2
         ),
         EcosystemModuleItem(
             "ميزان المدود والتجويد الصوتي الحي", "Live Mic Tajweed & Madd",
             "تحليل حقيقي بالميكروفون لحركات المدّ (٢، ٤–٥، ٦) والطيف الصوتي والنَّفَس", "Real Hardware Mic DSP for Madd Harakaat, Live Spectrum & Breath",
-            Icons.Rounded.Mic, Color(0xFF38BDF8), "hub_tajweed_voice_analyzer", onOpenVoiceAnalyzer
+            Icons.Rounded.Mic, hubSky, "hub_tajweed_voice_analyzer", onOpenVoiceAnalyzer
         ),
         EcosystemModuleItem(
             "أكاديمية المقامات القرآنية الـ٧", "7 Quranic Maqamat Academy",
             "سلم صوتي ميكروتوني حقيقي بربع التون + تلاوات قرآنية حية + اختبار الأذن", "Real Microtonal Scale Synth (Quarter-Tone), Live Recitations & Quiz",
-            Icons.Rounded.GraphicEq, GoldBright, "hub_quran_maqamat_academy", onOpenMaqamatAcademy
+            Icons.Rounded.GraphicEq, hubGold, "hub_quran_maqamat_academy", onOpenMaqamatAcademy
         ),
         EcosystemModuleItem(
             "مختبر مخارج الحروف الحقيقي", "Real Anatomy Makharij Lab",
             "صورة تشريحية حقيقية واضحة للأنف والفم واللسان والحلق لـ ٢٨ حرفاً + تجويد", "Real Anatomical Vocal Tract Photo (28 Letters), Color Tajweed & Quiz",
-            Icons.Rounded.RecordVoiceOver, Color(0xFF34D399), "hub_tajweed_makharij_lab", onOpenMakharijLab
+            Icons.Rounded.RecordVoiceOver, hubEmerald, "hub_tajweed_makharij_lab", onOpenMakharijLab
         ),
         EcosystemModuleItem(
             "محاسبة النفس ومؤشر نور القلب", "Heart Noor Muhasabah Radar",
             "رادار إيماني سداسي الأبعاد + سجل ٧ أيام ووصفة قرآنية يومية", "6-Axis Golden Spiritual Radar, 7-Day Trend & Quranic Remedy",
-            Icons.Rounded.Favorite, Color(0xFFF472B6), "hub_spiritual_muhasabah", onOpenMuhasabah
+            Icons.Rounded.Favorite, hubRose, "hub_spiritual_muhasabah", onOpenMuhasabah
         ),
         EcosystemModuleItem(
             "أطلس أسباب النزول الصحيحة", "Authentic Asbab al-Nuzul",
             "قصص نزول الآيات من الصحيحين مع العِبر والفتح الفوري للمصحف", "Verified Revelation Occasions from Bukhari & Muslim + Mushaf",
-            Icons.Rounded.MenuBook, GoldBright, "hub_asbab_al_nuzul", onOpenAsbabAlNuzul
+            Icons.Rounded.MenuBook, hubGold, "hub_asbab_al_nuzul", onOpenAsbabAlNuzul
         ),
         EcosystemModuleItem(
             "مرسم التذهيب والخط العربي ٣D", "Golden Calligraphy Studio",
             "تأثيرات شرارات النور باللمس + ٥ لوحات تذهيب + تلاوة وحفظ HD", "Touch Noor Sparks, 5 Gold-Leaf Themes, Live Audio & HD Art",
-            Icons.Rounded.Brush, GoldBright, "hub_quran_calligraphy_studio", onOpenCalligraphyStudio
+            Icons.Rounded.Brush, hubGold, "hub_quran_calligraphy_studio", onOpenCalligraphyStudio
         ),
         EcosystemModuleItem(
             "واحة السكينة والصوتيات الحية", "Islamic Acoustic Sanctuary",
             "مازج مطر الحرم ونسيم الفجر والماء + تلاوات السكينة ومؤقت النوم", "4-Layer Live Rain/Breeze/Stream Mixer + Sakinah Quran & Timer",
-            Icons.Rounded.GraphicEq, Color(0xFF2DD4BF), "hub_islamic_sanctuary_audio", onOpenSanctuaryAudio
+            Icons.Rounded.GraphicEq, hubTeal, "hub_islamic_sanctuary_audio", onOpenSanctuaryAudio
         ),
         EcosystemModuleItem(
             "الأسطرلاب الإسلامي الذهبي", "Golden Islamic Astrolabe",
             "خريطة السماء الحية و١٥ نجماً عربياً أصيلاً بحساب الزمن النجمي", "Interactive Brass Astrolabe & 15 Historic Arabic Stars Live",
-            Icons.Rounded.Explore, Color(0xFFF59E0B), "hub_islamic_astrolabe", onOpenAstrolabe
+            Icons.Rounded.Explore, hubAmber, "hub_islamic_astrolabe", onOpenAstrolabe
         ),
         EcosystemModuleItem(
             "الكرة الأرضية ٣D والقبلة بالأقمار الصناعية", "Real 3D Satellite Earth & Qibla",
             "كرة أرضية زرقاء حقيقية مع تقريب فائق للأماكن والكعبة وقوس القبلة الذهبي", "Real Blue Satellite 3D Earth, Deep Street Zoom & Golden Qibla Arc",
-            Icons.Rounded.Language, Color(0xFF38BDF8), "hub_cosmic_qibla_globe", onOpenCosmicGlobe
+            Icons.Rounded.Language, hubSky, "hub_cosmic_qibla_globe", onOpenCosmicGlobe
         ),
         EcosystemModuleItem(
             "دواء القلوب من القرآن", "Quranic Soul Remedy",
             "وصفات إيمانية بالصوت الحي وجلسة السكينة والتنفس بالتسبيح", "Emotional Quranic Prescriptions, Live Audio & Dhikr Halo",
-            Icons.Rounded.Favorite, Color(0xFFF472B6), "hub_quran_soul_remedy", onOpenSoulRemedy
+            Icons.Rounded.Favorite, hubRose, "hub_quran_soul_remedy", onOpenSoulRemedy
         ),
         EcosystemModuleItem(
             "الآيات الكونية والأنبياء ٢٥", "Cosmic Signs & 25 Prophets",
             "الإعجاز الكوني والأمثال القرآنية وأطلس الأنبياء الـ٢٥ بالصوت", "Cosmic Signs, Parables & Complete 25 Prophets Atlas",
-            Icons.Rounded.Science, GoldBright, "hub_quran_miracles_prophets", onOpenMiraclesProphets
+            Icons.Rounded.Science, hubGold, "hub_quran_miracles_prophets", onOpenMiraclesProphets
         ),
         EcosystemModuleItem(
             "مجرة القرآن والقراءات العشر", "Quran Root & Qira'at Universe",
             "مجرة الجذور الحية (٦٢٣٦ آية) + القراءات المتواترة صوتاً + السند الذهبي", "Living Root Galaxy (6,236 Ayahs) + 10 Qira'at + Sanad",
-            Icons.Rounded.Hub, GoldBright, "hub_quran_universe", onOpenQuranUniverse
+            Icons.Rounded.Hub, hubGold, "hub_quran_universe", onOpenQuranUniverse
         ),
         EcosystemModuleItem(
             "البث المباشر للحرمين ٢٤/٧", "Live Makkah & Madinah",
@@ -411,17 +419,17 @@ fun EcosystemHubScreen(
         EcosystemModuleItem(
             "إعراب وصرف القرآن", "Quran I'rab & Sarf",
             "تحليل إعرابي وصرفي كلمة بكلمة لـ ١١٤ سورة", "Word-by-Word Grammatical I'rab & Morphology",
-            Icons.Rounded.Spellcheck, GoldBright, "hub_quran_irab_sarf", onOpenQuranIrabSarf
+            Icons.Rounded.Spellcheck, hubGold, "hub_quran_irab_sarf", onOpenQuranIrabSarf
         ),
         EcosystemModuleItem(
             "مرصد الهلال والقمر الحي", "Crescent Observatory",
             "عمر الهلال والمنازل الـ٢٨ ورؤية السماء وصلاة الكسوف", "Live 3D Moon, 28 Lunar Mansions & Sighting",
-            Icons.Rounded.NightsStay, Color(0xFF38BDF8), "hub_crescent_observatory", onOpenCrescentObservatory
+            Icons.Rounded.NightsStay, hubSky, "hub_crescent_observatory", onOpenCrescentObservatory
         ),
         EcosystemModuleItem(
             "نبض الأذان والقراءات النادرة", "Global Adhan & Qira'at",
             "مواقيت ١٢ عاصمة إسلامية حية + ورش وقالون والدوري والمجوّد", "12 Islamic Cities Live Adhan + Rare Qira'at Vault",
-            Icons.Rounded.Public, Color(0xFF2FC291), "hub_global_ummah_pulse", onOpenGlobalUmmahPulse
+            Icons.Rounded.Public, hubEmerald, "hub_global_ummah_pulse", onOpenGlobalUmmahPulse
         ),
         EcosystemModuleItem(
             "متشابهات القرآن والضوابط", "Quran Mutashabihat Lab",

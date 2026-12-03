@@ -305,7 +305,7 @@ fun SpiritualMuhasabahScreen(
                                 text = "${animatedIndex.roundToInt()}%",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                     }
@@ -315,6 +315,7 @@ fun SpiritualMuhasabahScreen(
                     HeartNoorRadarCanvas(
                         values = SpiritualMuhasabahEngine.axes.map { (scores[it.id] ?: 5) / 10f },
                         colors = SpiritualMuhasabahEngine.axes.map { it.color },
+                        spokeColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(220.dp)
@@ -350,7 +351,7 @@ fun SpiritualMuhasabahScreen(
                                             text = "$sc/10",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }
@@ -373,7 +374,7 @@ fun SpiritualMuhasabahScreen(
                             ),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -381,14 +382,14 @@ fun SpiritualMuhasabahScreen(
                         text = weakestAxis.remedyAyahAr,
                         fontFamily = AmiriFontFamily,
                         fontSize = 21.sp,
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
                         text = weakestAxis.remedyRefAr,
                         style = MaterialTheme.typography.labelSmall,
-                        color = GoldPrimary,
+                        color = noorColors.goldAccent,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -403,7 +404,7 @@ fun SpiritualMuhasabahScreen(
                         text = L10n.pick(lang, "افتح السورة في المصحف ←", "Open Surah in Mushaf →"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = GoldBright,
+                        color = noorColors.goldAccent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onOpenSurah(weakestAxis.surahNumber) }
@@ -436,8 +437,8 @@ fun SpiritualMuhasabahScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = GoldBright, modifier = Modifier.size(16.dp))
-                            Text(L10n.pick(lang, "تصفير", "Reset"), style = MaterialTheme.typography.labelSmall, color = GoldBright)
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
+                            Text(L10n.pick(lang, "تصفير", "Reset"), style = MaterialTheme.typography.labelSmall, color = noorColors.goldAccent)
                         }
                     }
 
@@ -514,18 +515,19 @@ fun SpiritualMuhasabahScreen(
                                 Text(
                                     text = if (pct > 0) "$pct%" else "—",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (pct > 0) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (pct > 0) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 val barHeight = (pct.coerceIn(6, 100) * 0.65f).dp
+                                val emptyTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(barHeight)
                                         .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                                         .background(
-                                            if (pct > 0) Brush.verticalGradient(listOf(GoldBright, EmeraldPrimary))
-                                            else Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.05f)))
+                                            if (pct > 0) Brush.verticalGradient(listOf(noorColors.goldAccent, EmeraldPrimary))
+                                            else Brush.verticalGradient(listOf(emptyTrackColor, emptyTrackColor.copy(alpha = 0.4f)))
                                         )
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -547,6 +549,7 @@ fun SpiritualMuhasabahScreen(
 private fun HeartNoorRadarCanvas(
     values: List<Float>,
     colors: List<Color>,
+    spokeColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -568,7 +571,7 @@ private fun HeartNoorRadarCanvas(
             ringPath.close()
             drawPath(
                 path = ringPath,
-                color = GoldPrimary.copy(alpha = if (ring == 1f) 0.38f else 0.16f),
+                color = GoldPrimary.copy(alpha = if (ring == 1f) 0.48f else 0.22f),
                 style = Stroke(width = if (ring == 1f) 2f else 1.2f)
             )
         }
@@ -579,7 +582,7 @@ private fun HeartNoorRadarCanvas(
             val x = cx + (maxRadius * cos(angle)).toFloat()
             val y = cy + (maxRadius * sin(angle)).toFloat()
             drawLine(
-                color = Color.White.copy(alpha = 0.14f),
+                color = spokeColor,
                 start = Offset(cx, cy),
                 end = Offset(x, y),
                 strokeWidth = 1.2f

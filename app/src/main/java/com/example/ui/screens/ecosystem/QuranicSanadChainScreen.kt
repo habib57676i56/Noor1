@@ -349,18 +349,18 @@ fun QuranicSanadChainScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.AccountTree, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = L10n.pick(lang, "سلسلة الإسناد المتواتر إلى ربّ العزّة", "Unbroken Mutawatir Chain of Revelation"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             }
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            SanadLineageNodePill("الله جلّ جلاله ← جبريل عليه السلام ← النبي محمد ﷺ", GoldBright)
+                            SanadLineageNodePill("الله جلّ جلاله ← جبريل عليه السلام ← النبي محمد ﷺ", GoldPrimary)
                             GoldenConnectorLine()
                             SanadLineageNodePill(selectedImam.companionChainAr, Color(0xFF38BDF8))
                             GoldenConnectorLine()
@@ -384,13 +384,13 @@ fun QuranicSanadChainScreen(
                                         Text(
                                             text = L10n.pick(lang, "الراوي الأول", "1st Rawi"),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                         Text(
                                             text = selectedImam.rawiOneAr,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -408,13 +408,13 @@ fun QuranicSanadChainScreen(
                                         Text(
                                             text = L10n.pick(lang, "الراوي الثاني", "2nd Rawi"),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                         Text(
                                             text = selectedImam.rawiTwoAr,
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center
                                         )
                                     }
@@ -483,7 +483,7 @@ fun QuranicSanadChainScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = if (isSelected) GoldBright else imam.accentColor.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = if (isSelected) noorColors.goldAccent else imam.accentColor.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -522,7 +522,7 @@ fun QuranicSanadChainScreen(
                                         text = L10n.pick(lang, sample.titleAr, sample.titleEn),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = GoldBright
+                                        color = noorColors.goldAccent
                                     )
                                     Text(
                                         text = sample.reciterAr,
@@ -530,7 +530,7 @@ fun QuranicSanadChainScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = if (isPlaying) Color(0xFF34D399) else GoldPrimary)
+                                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = if (isPlaying) noorColors.emeraldAccent else noorColors.goldAccent)
                             }
 
                             Text(
@@ -538,7 +538,7 @@ fun QuranicSanadChainScreen(
                                 fontFamily = AmiriFontFamily,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -584,13 +584,13 @@ fun QuranicSanadChainScreen(
                                     modifier = Modifier
                                         .height(46.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.7f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.7f) else EmeraldPrimary.copy(alpha = 0.12f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                         .clickable { onOpenSurah(sample.surahNumber) }
                                         .padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -616,7 +616,7 @@ private fun SanadLineageNodePill(text: String, accent: Color) {
             text = text,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
     }

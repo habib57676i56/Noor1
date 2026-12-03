@@ -72,6 +72,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.SemanticSuccess
 import com.example.viewmodel.NoorViewModel
 import java.text.SimpleDateFormat
@@ -93,6 +94,7 @@ fun SunnahRemindersScreen(
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
+    val noorColors = LocalNoorColors.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
 
     var config by remember { mutableStateOf(SunnahRemindersManager.load(context)) }
@@ -310,7 +312,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "kahf",
                     icon = Icons.Rounded.MenuBook,
-                    accentColor = GoldPrimary,
+                    accentColor = noorColors.goldAccent,
                     title = L10n.pick(lang, "سورة الكهف يوم الجمعة ✨", "Friday Surah Al-Kahf ✨"),
                     subtitle = L10n.pick(
                         lang,
@@ -349,7 +351,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "mon_thu",
                     icon = Icons.Rounded.Brightness3,
-                    accentColor = Color(0xFF4ADE80),
+                    accentColor = noorColors.emeraldAccent,
                     title = L10n.pick(lang, "صيام الاثنين والخميس (تذكير الليلة السابقة) 🌙", "Mon & Thu Fasting Eve 🌙"),
                     subtitle = L10n.pick(
                         lang,
@@ -388,7 +390,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "white_days",
                     icon = Icons.Rounded.CalendarMonth,
-                    accentColor = Color(0xFF60A5FA),
+                    accentColor = if (noorColors.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
                     title = L10n.pick(lang, "صيام الأيام البيض (١٣–١٤–١٥ هجري) 🌕", "Hijri White Days (13–15) 🌕"),
                     subtitle = L10n.pick(
                         lang,
@@ -418,7 +420,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "duha",
                     icon = Icons.Rounded.WbSunny,
-                    accentColor = Color(0xFFFBBF24),
+                    accentColor = if (noorColors.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
                     title = L10n.pick(lang, "صلاة الضحى (صلاة الأوابين) ☀️", "Duha Prayer (Salat al-Awwabin) ☀️"),
                     subtitle = L10n.pick(
                         lang,
@@ -448,7 +450,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "witr",
                     icon = Icons.Rounded.Bedtime,
-                    accentColor = Color(0xFFA78BFA),
+                    accentColor = if (noorColors.isDark) Color(0xFFA78BFA) else Color(0xFF6D28D9),
                     title = L10n.pick(lang, "صلاة الوتر قبل النوم 🌌", "Witr Prayer Before Sleep 🌌"),
                     subtitle = L10n.pick(
                         lang,
@@ -478,7 +480,7 @@ fun SunnahRemindersScreen(
                 SunnahReminderCard(
                     testTagKey = "salawat",
                     icon = Icons.Rounded.Favorite,
-                    accentColor = Color(0xFFF472B6),
+                    accentColor = if (noorColors.isDark) Color(0xFFF472B6) else Color(0xFFBE185D),
                     title = L10n.pick(lang, "الصلاة على النبي ﷺ يومياً 🕌", "Daily Salawat Upon the Prophet ﷺ 🕌"),
                     subtitle = L10n.pick(
                         lang,
@@ -521,6 +523,7 @@ private fun SunnahReminderCard(
     onTest: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     LiquidGlassCard(
         goldBorder = enabled,
         modifier = Modifier.testTag("sunnah_card_$testTagKey")
@@ -572,7 +575,7 @@ private fun SunnahReminderCard(
                 Icon(
                     Icons.Rounded.Schedule,
                     contentDescription = null,
-                    tint = if (enabled) SemanticSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (enabled) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
@@ -584,7 +587,7 @@ private fun SunnahReminderCard(
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = if (enabled) SemanticSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (enabled) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

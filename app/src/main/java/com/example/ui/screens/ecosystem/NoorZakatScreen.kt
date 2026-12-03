@@ -226,12 +226,12 @@ fun NoorZakatScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
                                     .background(
-                                        if (result.isZakatDue) EmeraldBright.copy(alpha = 0.22f)
+                                        if (result.isZakatDue) noorColors.emeraldAccent.copy(alpha = 0.18f)
                                         else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                     )
                                     .border(
                                         1.dp,
-                                        if (result.isZakatDue) EmeraldSoft else noorColors.glassBorderBottom,
+                                        if (result.isZakatDue) noorColors.emeraldAccent else noorColors.glassBorderBottom,
                                         RoundedCornerShape(50)
                                     )
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -239,7 +239,7 @@ fun NoorZakatScreen(
                                 Icon(
                                     imageVector = if (result.isZakatDue) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
                                     contentDescription = null,
-                                    tint = if (result.isZakatDue) EmeraldSoft else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (result.isZakatDue) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -261,7 +261,7 @@ fun NoorZakatScreen(
                             text = "${formatMoney(result.zakatDueAmount)} ${selectedCurrency.symbol}",
                             fontSize = 32.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (result.isZakatDue) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (result.isZakatDue) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.testTag("zakat_due_amount_text")
                         )
 
@@ -531,7 +531,7 @@ fun NoorZakatScreen(
                             text = "${formatMoney(fitrResult.totalAmount)} ${selectedCurrency.symbol}",
                             fontSize = 34.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(

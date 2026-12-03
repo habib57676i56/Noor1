@@ -230,7 +230,7 @@ fun ReciterSelectionDialog(
                                     text = L10n.pick(lang, reciter.styleAr, reciter.styleEn),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (reciter == QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM) {
-                                        GoldBright
+                                        noorColors.goldAccent
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }

@@ -69,6 +69,7 @@ import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -88,6 +89,7 @@ fun IslamicAstrolabeScreen(
     onBack: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var manualOffsetHours by remember { mutableFloatStateOf(0f) }
 
@@ -329,7 +331,7 @@ fun IslamicAstrolabeScreen(
                                 text = L10n.pick(lang, snapshot.skyPhaseAr, snapshot.skyPhaseEn, snapshot.skyPhaseUz),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                             Text(
                                 text = L10n.pick(
@@ -349,7 +351,7 @@ fun IslamicAstrolabeScreen(
                                     "Quyosh balandligi: ${snapshot.sunAltitudeDeg.roundToInt()}° · Vaqtni burish uchun aylantiring"
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldBright
+                                color = noorColors.emeraldAccent
                             )
                         }
                         if (manualOffsetHours != 0f) {
@@ -379,7 +381,7 @@ fun IslamicAstrolabeScreen(
                                     .background(GoldPrimary.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = GoldBright)
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = noorColors.goldAccent)
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
@@ -387,7 +389,7 @@ fun IslamicAstrolabeScreen(
                                     text = L10n.pick(lang, selectedPos.star.nameAr, selectedPos.star.nameEn, selectedPos.star.nameUz),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                                 Text(
                                     text = L10n.pick(
@@ -404,7 +406,7 @@ fun IslamicAstrolabeScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (selectedPos.isVisibleNow) EmeraldBright.copy(alpha = 0.22f)
+                                    if (selectedPos.isVisibleNow) noorColors.emeraldAccent.copy(alpha = 0.18f)
                                     else Color(0xFF64748B).copy(alpha = 0.25f)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
@@ -414,7 +416,7 @@ fun IslamicAstrolabeScreen(
                                 else L10n.pick(lang, "تحت الأفق", "Below Horizon"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (selectedPos.isVisibleNow) EmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (selectedPos.isVisibleNow) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -466,7 +468,7 @@ fun IslamicAstrolabeScreen(
                                 text = L10n.pick(lang, pos.star.nameAr, pos.star.nameEn, pos.star.nameUz),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isSelected) GoldBright else MaterialTheme.colorScheme.onSurface
+                                color = if (isSelected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = L10n.pick(lang, pos.star.constellationAr, pos.star.constellationEn),
@@ -479,12 +481,12 @@ fun IslamicAstrolabeScreen(
                                 text = "${pos.altitudeDeg.roundToInt()}° / ${pos.azimuthDeg.roundToInt()}°",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = if (pos.isVisibleNow) EmeraldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (pos.isVisibleNow) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
                                 text = if (pos.isVisibleNow) L10n.pick(lang, "مرئي الآن", "Visible") else L10n.pick(lang, "غارب", "Set"),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (pos.isVisibleNow) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (pos.isVisibleNow) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -500,6 +502,7 @@ private fun TelemetryChip(
     label: String,
     modifier: Modifier = Modifier
 ) {
+    val noorColors = LocalNoorColors.current
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -508,8 +511,8 @@ private fun TelemetryChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = null, tint = GoldBright, modifier = Modifier.size(14.dp))
+        Icon(icon, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(14.dp))
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = GoldBright)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = noorColors.goldAccent)
     }
 }

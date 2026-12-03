@@ -268,7 +268,7 @@ fun IslamicCardDesignerScreen(
                                             )
                                             .border(
                                                 width = if (isSelected) 3.dp else 1.2.dp,
-                                                color = if (isSelected) GoldBright else Color(theme.accentGoldColor).copy(alpha = 0.5f),
+                                                color = if (isSelected) noorColors.goldAccent else Color(theme.accentGoldColor).copy(alpha = 0.5f),
                                                 shape = CircleShape
                                             ),
                                         contentAlignment = Alignment.Center

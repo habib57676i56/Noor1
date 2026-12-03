@@ -589,7 +589,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setAudioPlaybackSpeed(speed: Float) {
-        context.noorDataStore.edit { it[Keys.AUDIO_SPEED] = speed.coerceIn(0.75f, 1.5f) }
+        context.noorDataStore.edit { it[Keys.AUDIO_SPEED] = speed.coerceIn(0.25f, 3.0f) }
     }
 
     suspend fun setAudioQualityLabel(quality: String) {

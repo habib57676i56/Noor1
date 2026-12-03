@@ -80,6 +80,7 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -98,6 +99,7 @@ fun IslamicSanctuaryAudioScreen(
     onBack: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
     var selectedPreset by remember { mutableStateOf(IslamicSanctuaryAudioEngine.presets.first()) }
     var rainLevel by remember { mutableFloatStateOf(selectedPreset.rainLevel) }
     var breezeLevel by remember { mutableFloatStateOf(selectedPreset.breezeLevel) }
@@ -392,7 +394,7 @@ fun IslamicSanctuaryAudioScreen(
                                     if (active) GoldPrimary.copy(alpha = 0.24f)
                                     else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.26f)
                                 )
-                                .border(1.dp, if (active) GoldBright else GoldPrimary.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                .border(1.dp, if (active) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                                 .clickable {
                                     selectedPreset = preset
                                     rainLevel = preset.rainLevel
@@ -407,7 +409,7 @@ fun IslamicSanctuaryAudioScreen(
                                 text = L10n.pick(lang, preset.titleAr, preset.titleEn, preset.titleUz),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (active) GoldBright else MaterialTheme.colorScheme.onSurface
+                                color = if (active) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }
@@ -418,41 +420,41 @@ fun IslamicSanctuaryAudioScreen(
             item {
                 LiquidGlassCard(strong = true, goldBorder = true, contentPadding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = L10n.pick(lang, "مازج الطبقات الصوتية الحيّ", "Real-Time 4-Layer Acoustic Mixer", "4 qatlamli jonli ovoz mikseri"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     SoundLayerSlider(
                         label = L10n.pick(lang, "مطر الحرم الهادئ", "Gentle Haramain Rain", "Makka yomg'iri"),
                         icon = Icons.Rounded.WaterDrop,
-                        accent = Color(0xFF38BDF8),
+                        accent = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
                         value = rainLevel,
                         onValueChange = { rainLevel = it }
                     )
                     SoundLayerSlider(
                         label = L10n.pick(lang, "نسيم الفجر والصحراء", "Fajr Dawn Breeze", "Bomdod shabadasi"),
                         icon = Icons.Rounded.Air,
-                        accent = EmeraldBright,
+                        accent = noorColors.emeraldAccent,
                         value = breezeLevel,
                         onValueChange = { breezeLevel = it }
                     )
                     SoundLayerSlider(
                         label = L10n.pick(lang, "جدول ماء السكينة", "Flowing Sanctuary Stream", "Sokin suv oqimi"),
                         icon = Icons.Rounded.Waves,
-                        accent = Color(0xFF2DD4BF),
+                        accent = if (noorColors.isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E),
                         value = streamLevel,
                         onValueChange = { streamLevel = it }
                     )
                     SoundLayerSlider(
                         label = L10n.pick(lang, "رنين التهجد الساكن", "Tahajjud Warm Resonance", "Tahajjud sokin ohangi"),
                         icon = Icons.Rounded.Spa,
-                        accent = GoldBright,
+                        accent = noorColors.goldAccent,
                         value = droneLevel,
                         onValueChange = { droneLevel = it }
                     )
@@ -463,13 +465,13 @@ fun IslamicSanctuaryAudioScreen(
             item {
                 LiquidGlassCard(contentPadding = PaddingValues(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = L10n.pick(lang, "تلاوات السكينة المصاحبة (بث مباشر)", "Paired Sakinah Quran Streams", "Hamroh Qur'on tilovatlari"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
@@ -517,13 +519,13 @@ fun IslamicSanctuaryAudioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "مؤقت الإيقاف التلقائي (نوم / حفظ)", "Sleep & Focus Auto-Stop Timer", "Avto-to'xtash taymeri"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                         }
                         if (timerRemainingSeconds > 0) {
@@ -533,7 +535,7 @@ fun IslamicSanctuaryAudioScreen(
                                 text = String.format(java.util.Locale.US, "%02d:%02d", mm, ss),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldBright
+                                color = noorColors.emeraldAccent
                             )
                         }
                     }
@@ -550,7 +552,7 @@ fun IslamicSanctuaryAudioScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (selected) GoldPrimary.copy(alpha = 0.28f) else EmeraldPrimary.copy(alpha = 0.14f))
-                                    .border(1.dp, if (selected) GoldBright else GoldPrimary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                    .border(1.dp, if (selected) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                                     .clickable { timerRemainingSeconds = mins * 60 }
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
@@ -559,7 +561,7 @@ fun IslamicSanctuaryAudioScreen(
                                     text = if (mins == 0) L10n.pick(lang, "إيقاف", "Off") else "${mins}m",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) GoldBright else MaterialTheme.colorScheme.onSurface
+                                    color = if (selected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }

@@ -71,6 +71,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.SemanticSuccess
 import com.example.viewmodel.EcosystemViewModel
 import com.example.viewmodel.NoorViewModel
@@ -119,6 +120,7 @@ private fun UserOfficialCertificatesVault(
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
+    val noorColors = LocalNoorColors.current
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
     val myCompetitionEntries by ecosystemViewModel.myCompetitionEntries.collectAsStateWithLifecycle()
 
@@ -186,7 +188,7 @@ private fun UserOfficialCertificatesVault(
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
                                     contentDescription = null,
-                                    tint = GoldPrimary,
+                                    tint = noorColors.goldAccent,
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
@@ -199,7 +201,7 @@ private fun UserOfficialCertificatesVault(
                                 ),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldPrimary,
+                                color = noorColors.goldAccent,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(8.dp))
@@ -219,8 +221,8 @@ private fun UserOfficialCertificatesVault(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(SemanticSuccess.copy(alpha = 0.14f))
-                                        .border(1.dp, SemanticSuccess.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                        .background(noorColors.emeraldAccent.copy(alpha = 0.14f))
+                                        .border(1.dp, noorColors.emeraldAccent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                                         .padding(12.dp)
                                 ) {
                                     Text(
@@ -231,7 +233,7 @@ private fun UserOfficialCertificatesVault(
                                         ),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = SemanticSuccess,
+                                        color = noorColors.emeraldAccent,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -310,7 +312,7 @@ private fun UserOfficialCertificatesVault(
                             text = L10n.pick(lang, "اختر لون الإطار الملكي (البيانات معتمدة ومقفلة من السوبر أدمن)", "Frame Theme (Official data is verified & locked by Admin)"),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = GoldPrimary
+                            color = noorColors.goldAccent
                         )
                         Spacer(Modifier.height(8.dp))
                         RoyalThemePickerRow(selectedTheme = selectedTheme, onSelect = { selectedTheme = it })
@@ -321,7 +323,7 @@ private fun UserOfficialCertificatesVault(
                 item {
                     LiquidGlassCard(goldBorder = true) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GoldPrimary)
+                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = noorColors.goldAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(
@@ -331,7 +333,7 @@ private fun UserOfficialCertificatesVault(
                                 ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldPrimary
+                                color = noorColors.goldAccent
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -347,10 +349,13 @@ private fun UserOfficialCertificatesVault(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isSelected) GoldPrimary.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+                                        .background(
+                                            if (isSelected) GoldPrimary.copy(alpha = 0.16f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                        )
                                         .border(
                                             if (isSelected) 1.5.dp else 1.dp,
-                                            if (isSelected) GoldPrimary else SemanticSuccess.copy(alpha = 0.4f),
+                                            if (isSelected) GoldPrimary else noorColors.emeraldAccent.copy(alpha = 0.4f),
                                             RoundedCornerShape(12.dp)
                                         )
                                         .clickable { selectedEntryId = entry.id }
@@ -364,10 +369,10 @@ private fun UserOfficialCertificatesVault(
                                             text = "👑 $rankText · ${entry.scorePercent}%" +
                                                 if (entry.awardRewardText.isNotBlank()) " · 🎁 ${entry.awardRewardText}" else "",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = GoldPrimary
+                                            color = noorColors.goldAccent
                                         )
                                     }
-                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = noorColors.emeraldAccent, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -390,6 +395,7 @@ private fun SuperAdminCertificateStudioContent(
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
+    val noorColors = LocalNoorColors.current
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
     val leaderboard by ecosystemViewModel.competitionLeaderboard.collectAsStateWithLifecycle()
 
@@ -455,7 +461,7 @@ private fun SuperAdminCertificateStudioContent(
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = L10n.pick(
@@ -465,7 +471,7 @@ private fun SuperAdminCertificateStudioContent(
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = GoldPrimary
+                        color = noorColors.goldAccent
                     )
                 }
             }
@@ -532,13 +538,13 @@ private fun SuperAdminCertificateStudioContent(
                 item {
                     LiquidGlassCard(goldBorder = true) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = GoldPrimary)
+                            Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = noorColors.goldAccent)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "الفائزون المتوّجون (${crownedWinners.size}) — تحميل فوري", "Crowned Winners (${crownedWinners.size}) — Quick Load"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = GoldPrimary
+                                color = noorColors.goldAccent
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -549,7 +555,7 @@ private fun SuperAdminCertificateStudioContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(Color.White.copy(alpha = 0.06f))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                                         .clickable {
                                             selectedCategory = CertificateCategory.COMPETITION_PASS
@@ -569,14 +575,14 @@ private fun SuperAdminCertificateStudioContent(
                                         Text(
                                             text = "${entry.competitionTitleAr} · ${entry.scorePercent}%",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = SemanticSuccess
+                                            color = noorColors.emeraldAccent
                                         )
                                     }
                                     Text(
                                         text = L10n.pick(lang, "تعبئة ←", "Load →"),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = GoldPrimary
+                                        color = noorColors.goldAccent
                                     )
                                 }
                             }

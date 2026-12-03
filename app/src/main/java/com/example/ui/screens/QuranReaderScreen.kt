@@ -63,6 +63,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -596,14 +598,11 @@ fun QuranReaderScreen(
                             onNextAudio = { viewModel.playNextAudio() },
                             onCycleRepeat = { viewModel.cycleAudioRepeatMode() },
                             onCycleSpeed = {
-                                val nextSpd = when {
-                                    audioState.playbackSpeed < 0.95f -> 1.0f
-                                    audioState.playbackSpeed < 1.2f -> 1.25f
-                                    audioState.playbackSpeed < 1.45f -> 1.5f
-                                    else -> 0.75f
-                                }
-                                viewModel.setAudioPlaybackSpeed(nextSpd)
+                                viewModel.setAudioPlaybackSpeed(
+                                    com.example.audio.QuranAudioPlayer.nextPlaybackSpeed(audioState.playbackSpeed)
+                                )
                             },
+                            onSelectSpeed = { spd -> viewModel.setAudioPlaybackSpeed(spd) },
                             onOpenReciterPicker = { showReciterDialogInMushaf = true },
                             isLiveMicActive = liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED,
                             onToggleLiveMic = {
@@ -985,7 +984,7 @@ fun QuranReaderScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
                                         contentDescription = L10n.pick(lang, "خيارات إضافية", "More Options"),
-                                        tint = if (showMoreReaderOptions) GoldBright else noorColors.goldAccent,
+                                        tint = if (showMoreReaderOptions) noorColors.goldAccent else noorColors.goldAccent,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1060,7 +1059,7 @@ fun QuranReaderScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.SwapVert,
                                                 contentDescription = null,
-                                                tint = if (autoScrollMode == AutoScrollMode.RUNNING) GoldBright else noorColors.goldAccent,
+                                                tint = noorColors.goldAccent,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1122,7 +1121,7 @@ fun QuranReaderScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.RecordVoiceOver,
                                                 contentDescription = null,
-                                                tint = if (showRecitationPanel) GoldBright else noorColors.goldAccent,
+                                                tint = noorColors.goldAccent,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -1198,14 +1197,11 @@ fun QuranReaderScreen(
                         },
                         onCycleRepeat = { viewModel.cycleAudioRepeatMode() },
                         onCycleSpeed = {
-                            val nextSpd = when {
-                                audioState.playbackSpeed < 0.95f -> 1.0f
-                                audioState.playbackSpeed < 1.2f -> 1.25f
-                                audioState.playbackSpeed < 1.45f -> 1.5f
-                                else -> 0.75f
-                            }
-                            viewModel.setAudioPlaybackSpeed(nextSpd)
+                            viewModel.setAudioPlaybackSpeed(
+                                com.example.audio.QuranAudioPlayer.nextPlaybackSpeed(audioState.playbackSpeed)
+                            )
                         },
+                        onSelectSpeed = { spd -> viewModel.setAudioPlaybackSpeed(spd) },
                         onStop = { viewModel.stopQuranAudio() }
                     )
                 }
@@ -1525,6 +1521,7 @@ private fun SheikhAudioFollowBanner(
     onScrubToAyah: (Int) -> Unit,
     onCycleRepeat: () -> Unit,
     onCycleSpeed: () -> Unit,
+    onSelectSpeed: (Float) -> Unit = { _ -> onCycleSpeed() },
     onStop: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
@@ -1602,15 +1599,44 @@ private fun SheikhAudioFollowBanner(
                 Icon(
                     imageVector = if (audioState.repeatMode == AudioRepeatMode.REPEAT_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Repeat Mode",
-                    tint = if (audioState.repeatMode != AudioRepeatMode.OFF) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (audioState.repeatMode != AudioRepeatMode.OFF) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            TextButton(
-                onClick = onCycleSpeed,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                modifier = Modifier.testTag("audio_follow_speed_btn")
-            ) {
-                Text("${audioState.playbackSpeed}x", style = MaterialTheme.typography.labelSmall, color = noorColors.goldAccent)
+            var showBannerSpeedMenu by remember { mutableStateOf(false) }
+            Box {
+                TextButton(
+                    onClick = { showBannerSpeedMenu = true },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier.testTag("audio_follow_speed_btn")
+                ) {
+                    Text(
+                        com.example.audio.QuranAudioPlayer.formatSpeedLabel(audioState.playbackSpeed),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = noorColors.goldAccent
+                    )
+                }
+                DropdownMenu(
+                    expanded = showBannerSpeedMenu,
+                    onDismissRequest = { showBannerSpeedMenu = false }
+                ) {
+                    com.example.audio.QuranAudioPlayer.SUPPORTED_PLAYBACK_SPEEDS.forEach { spd ->
+                        val isCurr = kotlin.math.abs(audioState.playbackSpeed - spd) < 0.03f
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = com.example.audio.QuranAudioPlayer.formatSpeedLabel(spd) +
+                                        if (kotlin.math.abs(spd - 1.0f) < 0.03f) "  (${L10n.pick(lang, "عادي", "Normal")})" else "",
+                                    fontWeight = if (isCurr) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isCurr) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                showBannerSpeedMenu = false
+                                onSelectSpeed(spd)
+                            }
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onStop,
@@ -1689,17 +1715,17 @@ private fun AutoScrollControlBar(
                 when (mode) {
                     AutoScrollMode.RUNNING -> {
                         IconButton(onClick = onPause, modifier = Modifier.size(36.dp).testTag("auto_scroll_pause_btn")) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "Pause Auto Scroll", tint = GoldBright)
+                            Icon(Icons.Rounded.Pause, contentDescription = "Pause Auto Scroll", tint = noorColors.goldAccent)
                         }
                     }
                     AutoScrollMode.PAUSED -> {
                         IconButton(onClick = onResume, modifier = Modifier.size(36.dp).testTag("auto_scroll_resume_btn")) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume Auto Scroll", tint = GoldBright)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume Auto Scroll", tint = noorColors.goldAccent)
                         }
                     }
                     AutoScrollMode.STOPPED -> {
                         IconButton(onClick = onStart, modifier = Modifier.size(36.dp).testTag("auto_scroll_start_btn")) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Start Auto Scroll", tint = GoldBright)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Start Auto Scroll", tint = noorColors.goldAccent)
                         }
                     }
                 }
@@ -1789,7 +1815,7 @@ private fun LiveRecitationTrackingBanner(
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = GoldBright,
+                    color = LocalNoorColors.current.goldAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1804,13 +1830,14 @@ private fun LiveRecitationTrackingBanner(
                 }
             }
 
+            val accentGold = LocalNoorColors.current.goldAccent
             if (state.status == LiveRecitationStatus.PAUSED) {
                 IconButton(onClick = onResume, modifier = Modifier.size(36.dp).testTag("live_follow_resume_btn")) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume Listening", tint = GoldBright)
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Resume Listening", tint = accentGold)
                 }
             } else if (state.isActive) {
                 IconButton(onClick = onPause, modifier = Modifier.size(36.dp).testTag("live_follow_pause_btn")) {
-                    Icon(Icons.Rounded.Pause, contentDescription = "Pause Listening", tint = GoldBright)
+                    Icon(Icons.Rounded.Pause, contentDescription = "Pause Listening", tint = accentGold)
                 }
             }
 
@@ -1889,15 +1916,15 @@ private fun VerseCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(EmeraldPrimary.copy(alpha = 0.28f))
-                            .border(1.dp, GoldBright, RoundedCornerShape(10.dp))
+                            .background(EmeraldPrimary.copy(alpha = if (noorColors.isDark) 0.28f else 0.14f))
+                            .border(1.dp, noorColors.goldAccent, RoundedCornerShape(10.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = L10n.pick(lang, "تتبع مباشر", "Live Sync"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright
+                            color = noorColors.goldAccent
                         )
                     }
                 }
@@ -1954,15 +1981,15 @@ private fun VerseCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(EmeraldDeep.copy(alpha = 0.35f))
-                    .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                    .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.35f) else GoldPrimary.copy(alpha = 0.14f))
+                    .border(1.dp, noorColors.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                     .padding(18.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = L10n.pick(lang, "اضغط لإظهار الآية ${verse.numberInSurah} واختبار حفظك", "Tap to reveal Ayah ${verse.numberInSurah} for memorization check"),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = GoldBright,
+                    color = noorColors.goldAccent,
                     textAlign = TextAlign.Center
                 )
             }

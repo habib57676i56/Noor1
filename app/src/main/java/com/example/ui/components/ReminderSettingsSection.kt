@@ -172,7 +172,7 @@ fun SpiritualRemindersStudioSection(
             subtitleEn = "Wake up in the blessed last third of the night",
             subtitleUz = "Kechaning muborak so'nggi uchdan birida uyg'oning",
             icon = Icons.Rounded.NightsStay,
-            accentColor = GoldBright,
+            accentColor = noorColors.goldAccent,
             enabled = prefs.tahajjudReminderEnabled,
             hour = prefs.tahajjudReminderHour,
             minute = prefs.tahajjudReminderMinute,
@@ -645,7 +645,7 @@ private fun ReminderSoundPickerDialog(
                                 Icon(
                                     Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = GoldBright,
+                                    tint = noorColors.goldAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))

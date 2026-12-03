@@ -1160,7 +1160,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.75f, 1.5f)
+        val clamped = speed.coerceIn(0.25f, 3.0f)
         updateState { it.copy(playbackSpeed = clamped) }
         // Only apply speed to the currently PLAYING active player. NEVER apply to nextPreparedPlayer
         // (doing so auto-starts nextPreparedPlayer on Android API 23+ and creates two voices!).
@@ -1460,6 +1460,40 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 playbackSpeed = it.playbackSpeed,
                 repeatMode = it.repeatMode
             )
+        }
+    }
+
+    companion object {
+        val SUPPORTED_PLAYBACK_SPEEDS: List<Float> = listOf(
+            0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f
+        )
+
+        fun nextPlaybackSpeed(current: Float): Float {
+            val idx = SUPPORTED_PLAYBACK_SPEEDS.indexOfFirst {
+                kotlin.math.abs(it - current) < 0.05f
+            }
+            return if (idx >= 0) {
+                SUPPORTED_PLAYBACK_SPEEDS[(idx + 1) % SUPPORTED_PLAYBACK_SPEEDS.size]
+            } else {
+                SUPPORTED_PLAYBACK_SPEEDS.firstOrNull { it > current + 0.04f }
+                    ?: SUPPORTED_PLAYBACK_SPEEDS.first()
+            }
+        }
+
+        fun formatSpeedLabel(speed: Float): String {
+            val clamped = speed.coerceIn(0.25f, 3.0f)
+            return when {
+                kotlin.math.abs(clamped - 0.25f) < 0.03f -> "0.25x"
+                kotlin.math.abs(clamped - 0.5f) < 0.03f -> "0.5x"
+                kotlin.math.abs(clamped - 0.75f) < 0.03f -> "0.75x"
+                kotlin.math.abs(clamped - 1.0f) < 0.03f -> "1.0x"
+                kotlin.math.abs(clamped - 1.25f) < 0.03f -> "1.25x"
+                kotlin.math.abs(clamped - 1.5f) < 0.03f -> "1.5x"
+                kotlin.math.abs(clamped - 2.0f) < 0.03f -> "2.0x"
+                kotlin.math.abs(clamped - 2.5f) < 0.03f -> "2.5x"
+                kotlin.math.abs(clamped - 3.0f) < 0.03f -> "3.0x"
+                else -> String.format(java.util.Locale.US, "%.2fx", clamped).replace(".00x", ".0x")
+            }
         }
     }
 }

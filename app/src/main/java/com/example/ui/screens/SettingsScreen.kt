@@ -243,10 +243,15 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (isVerified) {
+                                    val verifiedTint = if (noorColors.isDark) {
+                                        androidx.compose.ui.graphics.Color(0xFF38BDF8)
+                                    } else {
+                                        androidx.compose.ui.graphics.Color(0xFF0284C7)
+                                    }
                                     Icon(
                                         imageVector = Icons.Rounded.Verified,
                                         contentDescription = L10n.pick(lang, "حساب موثّق", "Verified Account"),
-                                        tint = androidx.compose.ui.graphics.Color(0xFF38BDF8),
+                                        tint = verifiedTint,
                                         modifier = Modifier
                                             .size(20.dp)
                                             .testTag("settings_user_verified_badge")
@@ -272,7 +277,7 @@ fun SettingsScreen(
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = androidx.compose.ui.graphics.Color(0xFF38BDF8)
+                                    color = if (noorColors.isDark) androidx.compose.ui.graphics.Color(0xFF38BDF8) else androidx.compose.ui.graphics.Color(0xFF0284C7)
                                 )
                             }
                             Text(

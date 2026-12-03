@@ -461,11 +461,12 @@ fun QuranMaqamatAcademyScreen(
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(
                                         if (isSelected) maqam.accentColor.copy(alpha = 0.24f)
-                                        else EmeraldDeep.copy(alpha = 0.55f)
+                                        else if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.55f)
+                                        else noorColors.glassSurface
                                     )
                                     .border(
                                         width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) maqam.accentColor else GoldPrimary.copy(alpha = 0.22f),
+                                        color = if (isSelected) maqam.accentColor else GoldPrimary.copy(alpha = 0.28f),
                                         shape = RoundedCornerShape(16.dp)
                                     )
                                     .clickable {
@@ -515,7 +516,7 @@ fun QuranMaqamatAcademyScreen(
                                     Text(
                                         text = L10n.pick(lang, selectedMaqam.moodAr, selectedMaqam.moodEn),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = GoldBright,
+                                        color = noorColors.goldAccent,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 }
@@ -575,12 +576,13 @@ fun QuranMaqamatAcademyScreen(
                                                 when {
                                                     isLit -> GoldBright
                                                     isQuarterTone -> selectedMaqam.accentColor.copy(alpha = 0.28f)
-                                                    else -> Color(0xFF07211C)
+                                                    noorColors.isDark -> Color(0xFF07211C)
+                                                    else -> MaterialTheme.colorScheme.surfaceVariant
                                                 }
                                             )
                                             .border(
                                                 width = 1.dp,
-                                                color = if (isLit) Color.White else selectedMaqam.accentColor.copy(alpha = 0.45f),
+                                                color = if (isLit) GoldPrimary else selectedMaqam.accentColor.copy(alpha = 0.45f),
                                                 shape = RoundedCornerShape(10.dp)
                                             )
                                             .clickable {
@@ -604,7 +606,7 @@ fun QuranMaqamatAcademyScreen(
                                             text = noteLabel.replace(" نصف بيمول", "½♭").replace(" بيمول", "♭").replace(" دييز", "♯"),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isLit) Color.Black else Color.White,
+                                            color = if (isLit) Color.Black else MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Center,
                                             maxLines = 2
                                         )
@@ -646,7 +648,7 @@ fun QuranMaqamatAcademyScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = GoldBright)
+                                Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = noorColors.goldAccent)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = L10n.pick(lang, "تطبيق قرآني صوتي حي", "Live Quran Recitation Example"),
@@ -661,7 +663,7 @@ fun QuranMaqamatAcademyScreen(
                                 fontFamily = AmiriFontFamily,
                                 fontSize = 23.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = GoldBright,
+                                color = noorColors.goldAccent,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -732,20 +734,20 @@ fun QuranMaqamatAcademyScreen(
                                     modifier = Modifier
                                         .height(48.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.7f))
+                                        .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.7f) else EmeraldPrimary.copy(alpha = 0.12f))
                                         .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                                         .clickable { onOpenSurah(selectedMaqam.surahNumber) }
                                         .padding(horizontal = 14.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = L10n.pick(lang, "المصحف", "Mushaf"),
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright
+                                            color = noorColors.goldAccent
                                         )
                                     }
                                 }
@@ -787,7 +789,7 @@ fun QuranMaqamatAcademyScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Quiz, contentDescription = null, tint = GoldBright)
+                                    Icon(Icons.Rounded.Quiz, contentDescription = null, tint = noorColors.goldAccent)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = L10n.pick(lang, "تحدي تمييز المقامات بالسمع", "Maqam Ear-Training Challenge"),
@@ -800,7 +802,7 @@ fun QuranMaqamatAcademyScreen(
                                     text = L10n.pick(lang, "النقاط: $quizScore • سلسلة: $quizStreak", "Score: $quizScore • Streak: $quizStreak"),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF34D399)
+                                    color = noorColors.emeraldAccent
                                 )
                             }
 
@@ -842,16 +844,16 @@ fun QuranMaqamatAcademyScreen(
                                 val isChosen = quizAnsweredId == option.id
                                 val isCorrect = option.id == targetMaqam.id
                                 val borderColor = when {
-                                    !answered -> GoldPrimary.copy(alpha = 0.25f)
-                                    isCorrect -> Color(0xFF34D399)
+                                    !answered -> GoldPrimary.copy(alpha = 0.30f)
+                                    isCorrect -> noorColors.emeraldAccent
                                     isChosen -> Color(0xFFF87171)
-                                    else -> Color.White.copy(alpha = 0.1f)
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
                                 }
                                 val bgColor = when {
-                                    !answered -> EmeraldDeep.copy(alpha = 0.55f)
+                                    !answered -> if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                                     isCorrect -> Color(0xFF34D399).copy(alpha = 0.22f)
                                     isChosen -> Color(0xFFF87171).copy(alpha = 0.20f)
-                                    else -> EmeraldDeep.copy(alpha = 0.35f)
+                                    else -> if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                 }
 
                                 Row(
@@ -889,7 +891,7 @@ fun QuranMaqamatAcademyScreen(
                                         )
                                     }
                                     if (answered && isCorrect) {
-                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF34D399))
+                                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent)
                                     }
                                 }
                             }

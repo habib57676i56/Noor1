@@ -215,7 +215,7 @@ fun QuranicSoulRemedyScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = GoldBright)
+                                Icon(Icons.Rounded.Favorite, contentDescription = null, tint = noorColors.goldAccent)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = L10n.pick(
@@ -235,7 +235,7 @@ fun QuranicSoulRemedyScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(EmeraldDeep.copy(alpha = 0.55f))
+                                .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.10f))
                                 .border(1.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
                                 .padding(18.dp)
                         ) {
@@ -245,7 +245,7 @@ fun QuranicSoulRemedyScreen(
                                 fontSize = 24.sp,
                                 lineHeight = 42.sp,
                                 textAlign = TextAlign.Center,
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -284,7 +284,7 @@ fun QuranicSoulRemedyScreen(
                                     .background(noorColors.glassSurfaceStrong)
                                     .border(1.dp, GoldPrimary.copy(alpha = 0.45f), CircleShape)
                             ) {
-                                Icon(Icons.Rounded.MenuBook, contentDescription = "Open Mushaf", tint = GoldBright)
+                                Icon(Icons.Rounded.MenuBook, contentDescription = "Open Mushaf", tint = noorColors.goldAccent)
                             }
                         }
                     }
@@ -385,7 +385,7 @@ fun QuranicSoulRemedyScreen(
                                     text = "$dhikrCount",
                                     style = MaterialTheme.typography.headlineMedium,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             }
                         }

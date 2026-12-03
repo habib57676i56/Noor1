@@ -393,7 +393,7 @@ fun NoorVideosScreen(
                                             Icon(
                                                 imageVector = Icons.Rounded.PlayArrow,
                                                 contentDescription = null,
-                                                tint = if (isPlayingThis) GoldBright else noorColors.goldAccent,
+                                                tint = noorColors.goldAccent,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(Modifier.width(8.dp))
@@ -793,7 +793,7 @@ private fun NoorInlineVideoPlayerCard(
                 },
                 valueRange = 0f..durationMs.toFloat(),
                 colors = SliderDefaults.colors(
-                    thumbColor = GoldBright,
+                    thumbColor = LocalNoorColors.current.goldAccent,
                     activeTrackColor = GoldPrimary
                 )
             )

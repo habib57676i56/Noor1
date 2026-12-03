@@ -453,7 +453,7 @@ private fun HaramainWeatherTile(
     ) {
         Text(text = cityName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = noorColors.goldAccent)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Thermostat, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Thermostat, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = String.format(Locale.US, "%.1f°C", data.temperatureC),

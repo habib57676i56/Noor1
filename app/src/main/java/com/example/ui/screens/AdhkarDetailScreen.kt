@@ -182,7 +182,7 @@ fun AdhkarDetailScreen(
                             CircularProgressIndicator(
                                 progress = { (currentCount.toFloat() / currentItem.targetCount.coerceAtLeast(1)).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxSize(),
-                                color = if (isCompleted) Color(0xFF4ADE80) else noorColors.goldAccent,
+                                color = if (isCompleted) noorColors.emeraldAccent else noorColors.goldAccent,
                                 trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                                 strokeWidth = 5.dp
                             )
@@ -198,7 +198,7 @@ fun AdhkarDetailScreen(
                                 text = "$currentCount / ${currentItem.targetCount}",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isCompleted) Color(0xFF4ADE80) else noorColors.goldAccent
+                                color = if (isCompleted) noorColors.emeraldAccent else noorColors.goldAccent
                             )
                             Text(
                                 text = L10n.pick(lang, "الذكر ${safeIdx + 1} من ${items.size} · اضغط على البطاقة للعد", "Card ${safeIdx + 1} of ${items.size} · Tap parchment to count"),
@@ -429,7 +429,7 @@ fun AdhkarDetailScreen(
                                 }
                                 if (isDone) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent, modifier = Modifier.size(18.dp))
                                 }
                             }
                             Row {

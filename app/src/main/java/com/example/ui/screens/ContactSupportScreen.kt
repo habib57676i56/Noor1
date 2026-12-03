@@ -309,7 +309,7 @@ fun ContactSupportScreen(
                             text = ticket.status,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (ticket.status == "RESOLVED") Color(0xFF4ADE80) else noorColors.goldAccent
+                            color = if (ticket.status == "RESOLVED") noorColors.emeraldAccent else noorColors.goldAccent
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))

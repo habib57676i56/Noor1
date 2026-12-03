@@ -156,7 +156,7 @@ fun ProgressiveMushafDictationSection(
                     Icon(
                         imageVector = if (mistakeSoundEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
                         contentDescription = L10n.pick(lang, "صوت تنبيه الخطأ", "Mistake Alert Sound", "Xato tovushi"),
-                        tint = if (mistakeSoundEnabled) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (mistakeSoundEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(

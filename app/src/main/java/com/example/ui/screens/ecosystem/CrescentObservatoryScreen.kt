@@ -267,7 +267,7 @@ fun CrescentObservatoryScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = L10n.pick(lang, "دعاء رؤية الهلال المأثور", "Authentic Dua Upon Sighting the Crescent", "Yangi oyni ko'rganda o'qiladigan duo"),

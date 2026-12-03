@@ -428,7 +428,8 @@ fun QuranWaqfLabScreen(
 
             if (activeTab == 0) {
                 items(QuranWaqfCatalog.signs, key = { it.id }) { rule ->
-                    val badgeColor = Color(rule.badgeColorHex)
+                    val rawBadgeColor = Color(rule.badgeColorHex)
+                    val badgeColor = if (!noorColors.isDark && rule.badgeColorHex == 0xFFF5C85BL) noorColors.goldAccent else rawBadgeColor
                     val isPlaying = playingRuleId == rule.id
                     LiquidGlassCard(contentPadding = PaddingValues(14.dp)) {
                         Row(
@@ -481,7 +482,7 @@ fun QuranWaqfLabScreen(
                                     text = rule.exampleAyahAr,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = GoldBright,
+                                    color = noorColors.goldAccent,
                                     textAlign = TextAlign.Center,
                                     lineHeight = 28.sp,
                                     modifier = Modifier.fillMaxWidth()
@@ -536,9 +537,9 @@ fun QuranWaqfLabScreen(
                                 modifier = Modifier.heightIn(min = 44.dp),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = GoldBright, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text(L10n.pick(lang, "المصحف", "Mushaf"), color = GoldBright)
+                                Text(L10n.pick(lang, "المصحف", "Mushaf"), color = noorColors.goldAccent)
                             }
                         }
                     }
@@ -554,7 +555,7 @@ fun QuranWaqfLabScreen(
                             text = L10n.pick(lang, "مُدرّب طول النَّفَس القرآني", "Quranic Recitation Breath-Span Trainer"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = GoldBright,
+                            color = noorColors.goldAccent,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -677,7 +678,7 @@ fun QuranWaqfLabScreen(
                                 modifier = Modifier.heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Reset", tint = GoldBright)
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Reset", tint = noorColors.goldAccent)
                             }
                         }
 
@@ -704,7 +705,7 @@ fun QuranWaqfLabScreen(
                                     text = String.format(Locale.US, "%.1f ثانية", bestSec),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             }
                         }
@@ -720,13 +721,13 @@ fun QuranWaqfLabScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Quiz, contentDescription = null, tint = GoldBright, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Quiz, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = L10n.pick(lang, "سؤال ${quizIdx + 1} من ${QuranWaqfCatalog.quizQuestions.size}", "Question ${quizIdx + 1}/${QuranWaqfCatalog.quizQuestions.size}"),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                             }
                             Text(
@@ -757,7 +758,7 @@ fun QuranWaqfLabScreen(
                                 text = q.ayahAr,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = GoldBright,
+                                color = noorColors.goldAccent,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -812,7 +813,7 @@ fun QuranWaqfLabScreen(
                             Text(
                                 text = L10n.pick(lang, q.explanationAr, q.explanationEn),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = GoldBright
+                                color = noorColors.goldAccent
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                             Button(

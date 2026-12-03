@@ -288,7 +288,7 @@ fun QuranIrabSarfScreen(
                                             )
                                             .border(
                                                 width = if (isSelected) 1.8.dp else 1.dp,
-                                                color = if (isSelected) GoldBright else GoldPrimary.copy(alpha = 0.25f),
+                                                color = if (isSelected) noorColors.goldAccent else GoldPrimary.copy(alpha = 0.25f),
                                                 shape = RoundedCornerShape(14.dp)
                                             )
                                             .clickable { selectedWordIndex = idx }
@@ -299,7 +299,7 @@ fun QuranIrabSarfScreen(
                                             text = w.uthmaniWord,
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 24.sp,
-                                            color = if (isSelected) GoldBright else MaterialTheme.colorScheme.onSurface
+                                            color = if (isSelected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                 }

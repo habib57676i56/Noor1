@@ -341,9 +341,9 @@ fun QuranMemorizationFlashcardsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Sm2StatPill(L10n.pick(lang, "نسبة الإتقان", "Mastery"), "$masteryPct%", GoldBright, Modifier.weight(1f))
-                    Sm2StatPill(L10n.pick(lang, "البطاقات", "Deck Size"), "${cards.size}", Color(0xFF38BDF8), Modifier.weight(1f))
-                    Sm2StatPill(L10n.pick(lang, "تمت مراجعتها", "Reviewed"), "$reviewedToday", Color(0xFF34D399), Modifier.weight(1f))
+                    Sm2StatPill(L10n.pick(lang, "نسبة الإتقان", "Mastery"), "$masteryPct%", noorColors.goldAccent, Modifier.weight(1f))
+                    Sm2StatPill(L10n.pick(lang, "البطاقات", "Deck Size"), "${cards.size}", if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0369A1), Modifier.weight(1f))
+                    Sm2StatPill(L10n.pick(lang, "تمت مراجعتها", "Reviewed"), "$reviewedToday", noorColors.emeraldAccent, Modifier.weight(1f))
                 }
             }
 
@@ -365,7 +365,7 @@ fun QuranMemorizationFlashcardsScreen(
                                     text = "${currentCard.deckAr} • ${safeIndex + 1}/${cards.size}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = GoldBright
+                                    color = noorColors.goldAccent
                                 )
                                 Text(
                                     text = if (currentCard.intervalDays > 0) {
@@ -374,7 +374,7 @@ fun QuranMemorizationFlashcardsScreen(
                                         L10n.pick(lang, "بطاقة جديدة", "New Card")
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF7DD3FC),
+                                    color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -383,7 +383,7 @@ fun QuranMemorizationFlashcardsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(18.dp))
-                                    .background(EmeraldDeep.copy(alpha = 0.65f))
+                                    .background(if (noorColors.isDark) EmeraldDeep.copy(alpha = 0.65f) else EmeraldPrimary.copy(alpha = 0.10f))
                                     .border(1.dp, GoldPrimary.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                                     .padding(18.dp),
                                 contentAlignment = Alignment.Center
@@ -393,7 +393,7 @@ fun QuranMemorizationFlashcardsScreen(
                                     fontFamily = AmiriFontFamily,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                     lineHeight = 34.sp
                                 )
@@ -435,7 +435,7 @@ fun QuranMemorizationFlashcardsScreen(
                                             fontFamily = AmiriFontFamily,
                                             fontSize = 23.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = GoldBright,
+                                            color = noorColors.goldAccent,
                                             textAlign = TextAlign.Center,
                                             lineHeight = 36.sp
                                         )
@@ -443,7 +443,7 @@ fun QuranMemorizationFlashcardsScreen(
                                         Text(
                                             text = currentCard.surahRefAr,
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFF7DD3FC)
+                                            color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
                                         )
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -458,13 +458,13 @@ fun QuranMemorizationFlashcardsScreen(
                                                         Icon(
                                                             if (isAudioPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
                                                             contentDescription = null,
-                                                            tint = GoldBright
+                                                            tint = noorColors.goldAccent
                                                         )
                                                     }
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
                                                         text = if (isAudioPlaying) L10n.pick(lang, "إيقاف", "Stop") else L10n.pick(lang, "استمع للآية", "Listen"),
-                                                        color = GoldBright
+                                                        color = noorColors.goldAccent
                                                     )
                                                 }
                                             }
@@ -472,9 +472,9 @@ fun QuranMemorizationFlashcardsScreen(
                                                 onClick = { onOpenSurah(currentCard.surahNumber) },
                                                 shape = RoundedCornerShape(12.dp)
                                             ) {
-                                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = Color(0xFF34D399))
+                                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = noorColors.emeraldAccent)
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text(L10n.pick(lang, "المصحف", "Mushaf"), color = Color(0xFF34D399))
+                                                Text(L10n.pick(lang, "المصحف", "Mushaf"), color = noorColors.emeraldAccent)
                                             }
                                         }
                                     }
@@ -528,11 +528,11 @@ fun QuranMemorizationFlashcardsScreen(
                     modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sm2_add_card_btn"),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = GoldBright)
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = noorColors.goldAccent)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = L10n.pick(lang, "إضافة بطاقة حفظ قرآني خاصة بك", "Add Custom Hifz Flashcard"),
-                        color = GoldBright,
+                        color = noorColors.goldAccent,
                         fontWeight = FontWeight.Bold
                     )
                 }
