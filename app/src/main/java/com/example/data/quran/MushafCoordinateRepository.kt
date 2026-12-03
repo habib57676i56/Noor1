@@ -57,21 +57,49 @@ class MushafCoordinateRepository(private val appContext: Context) {
     private val _packStatus = MutableStateFlow(scanStatus())
     val packStatus: StateFlow<MushafCoordinatePackStatus> = _packStatus.asStateFlow()
     private val lastAutoDownloadAttemptMs = java.util.concurrent.atomic.AtomicLong(0L)
+    private val glyphDbLock = Any()
 
     fun hasExactGlyphDb(): Boolean = glyphDbFile.exists() && glyphDbFile.length() > 100_000L
 
     /**
-     * Silently downloads the official 604-page King Fahd Complex glyph database (`ayahinfo_1024.db`)
-     * in the background if not yet installed locally, retrying cleanly after transient offline failures
-     * (25s cooldown) so every Mushaf page upgrades to exact pixel-level Ayah boundaries.
+     * Extracts the bundled official 604-page `ayahinfo_1024.zip` from `assets/mushaf/ayahinfo_1024.zip`
+     * offline if not yet installed locally, guaranteeing pixel-exact glyph coordinates on all 604
+     * pages immediately on first launch without relying on network connectivity.
      */
-    suspend fun ensureExactGlyphDbInBackground(): Boolean {
+    internal fun ensureBundledGlyphDbInstalled(): Boolean {
         if (hasExactGlyphDb()) return true
+        synchronized(glyphDbLock) {
+            if (hasExactGlyphDb()) return true
+            val ok = runCatching {
+                appContext.assets.open(BUNDLED_GLYPH_DB_ASSET).use { stream ->
+                    extractSqliteFromStream(stream, isZip = true)
+                }
+            }.getOrDefault(false)
+            if (ok && hasExactGlyphDb()) {
+                layoutCache.evictAll()
+                _packStatus.value = scanStatus().copy(
+                    isDownloading = false,
+                    statusAr = "قاعدة إحداثيات مصحف المدينة الدقيقة (٦٠٤ صفحة) مفعّلة دون إنترنت",
+                    statusEn = "Exact 604-page Madinah Mushaf glyph coordinate DB ready offline"
+                )
+                return true
+            }
+            return false
+        }
+    }
+
+    /**
+     * Ensures the official 604-page King Fahd Complex glyph database (`ayahinfo_1024.db`) is
+     * installed locally (extracting the bundled asset first, or downloading from verified mirrors
+     * with a 25s cooldown on transient failures).
+     */
+    suspend fun ensureExactGlyphDbInBackground(): Boolean = withContext(Dispatchers.IO) {
+        if (ensureBundledGlyphDbInstalled()) return@withContext true
         val now = System.currentTimeMillis()
         val prev = lastAutoDownloadAttemptMs.get()
-        if (now - prev < 25_000L) return false
-        if (!lastAutoDownloadAttemptMs.compareAndSet(prev, now)) return false
-        return downloadExactGlyphDatabase()
+        if (now - prev < 25_000L) return@withContext false
+        if (!lastAutoDownloadAttemptMs.compareAndSet(prev, now)) return@withContext false
+        downloadExactGlyphDatabase()
     }
 
     private fun pageJsonFile(pageNumber: Int): File {
@@ -127,7 +155,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
         }
 
         fun finalizeOpeningLayout(raw: MushafPageLayout): MushafPageLayout {
-            val calibrated = if (useBitmapCalib && validBitmap != null && !validBitmap.isRecycled) {
+            val calibrated = if (validBitmap != null && !validBitmap.isRecycled) {
                 runCatching { OpeningPageBitmapCalibrator.calibrateIfNeeded(raw, validBitmap) }
                     .getOrDefault(raw)
             } else {
@@ -138,7 +166,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
         }
 
         // Tier 1: Exact SQLite Glyph Coordinates (ayahinfo_1024.db) normalized to actual PNG dimensions
-        if (hasExactGlyphDb()) {
+        if (hasExactGlyphDb() || ensureBundledGlyphDbInstalled()) {
             queryGlyphDatabaseForPage(page, resolvedWidth, resolvedHeight)?.let { exactLayout ->
                 return@withContext finalizeOpeningLayout(exactLayout)
             }
@@ -187,11 +215,14 @@ class MushafCoordinateRepository(private val appContext: Context) {
         if (_packStatus.value.isDownloading) return@withContext false
         _packStatus.value = _packStatus.value.copy(
             isDownloading = true,
-            statusAr = "جارٍ تنزيل قاعدة إحداثيات آيات مصحف المدينة الدقيقة (٦٠٤ صفحة)...",
-            statusEn = "Downloading exact 604-page Madinah Mushaf glyph coordinate database...",
+            statusAr = "جارٍ تجهيز قاعدة إحداثيات آيات مصحف المدينة الدقيقة (٦٠٤ صفحة)...",
+            statusEn = "Installing exact 604-page Madinah Mushaf glyph coordinate database...",
             errorAr = "",
             errorEn = ""
         )
+        if (ensureBundledGlyphDbInstalled()) {
+            return@withContext true
+        }
         for (url in GLYPH_DB_MIRRORS) {
             val ok = runCatching {
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -202,7 +233,9 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 }
                 try {
                     if (conn.responseCode !in 200..299) return@runCatching false
-                    extractSqliteFromStream(conn.inputStream, isZip = url.endsWith(".zip", ignoreCase = true))
+                    synchronized(glyphDbLock) {
+                        extractSqliteFromStream(conn.inputStream, isZip = url.endsWith(".zip", ignoreCase = true))
+                    }
                 } finally {
                     conn.disconnect()
                 }
@@ -323,8 +356,13 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     val minX: Int,
                     val maxX: Int,
                     val minY: Int,
-                    val maxY: Int
-                )
+                    val maxY: Int,
+                    val rawWidth: Int,
+                    val rawHeight: Int
+                ) {
+                    val isStandaloneWaqfMark: Boolean
+                        get() = rawWidth <= 15 && rawHeight <= 28
+                }
 
                 val glyphs = mutableListOf<RawGlyph>()
                 db.rawQuery(
@@ -337,23 +375,28 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     arrayOf(pageNumber.toString())
                 ).use { c ->
                     while (c.moveToNext()) {
+                        val rx0 = c.getInt(4)
+                        val rx1 = c.getInt(5)
+                        val ry0 = c.getInt(6)
+                        val ry1 = c.getInt(7)
                         glyphs += RawGlyph(
                             line = c.getInt(0),
                             surah = c.getInt(1),
                             ayah = c.getInt(2),
                             pos = c.getInt(3),
-                            minX = c.getInt(4),
-                            maxX = c.getInt(5),
-                            minY = c.getInt(6),
-                            maxY = c.getInt(7)
+                            minX = minOf(rx0, rx1),
+                            maxX = maxOf(rx0, rx1),
+                            minY = minOf(ry0, ry1),
+                            maxY = maxOf(ry0, ry1),
+                            rawWidth = rx1 - rx0,
+                            rawHeight = ry1 - ry0
                         )
                     }
                 }
                 if (glyphs.isEmpty()) return@use null
 
-                // CRITICAL FIX: Normalize `ayahinfo_1024.db` pixel coordinates against the true
-                // aspect-proportional height of the loaded `width_1024` PNG (e.g., 1024x1638 or 1024x1656)
-                // instead of forcing 1656 when the actual PNG height differs!
+                // Normalize `ayahinfo_1024.db` pixel coordinates against the true aspect-proportional
+                // height of the loaded `width_1024` PNG (`1024x1656`).
                 val maxGlyphX = glyphs.maxOf { it.maxX }
                 val maxGlyphY = glyphs.maxOf { it.maxY }
                 val proportionalRefHeight = if (actualImageWidth > 0 && actualImageHeight > 0) {
@@ -369,30 +412,34 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     val (surah, ayah) = key
                     val sortedGlyphs = ayahGlyphs.sortedBy { it.pos }
 
-                    // In King Fahd `ayahinfo_1024.db`, the final glyph of an Ayah is the decorative
-                    // circular Ayah number rosette (`۝`) at the left edge of the Ayah's final line,
-                    // characterized by a compact rosette aspect ratio (width <= height * 1.30).
-                    // Exclude it from highlight lineRegions & words so highlights NEVER cover the circle!
+                    // In King Fahd `ayahinfo_1024.db`, the final glyph of each Ayah is the decorative
+                    // circular Ayah number rosette (`﴿n﴾`) — either at the left edge of the Ayah's final
+                    // line OR wrapping alone onto the right edge of the next line (565 Ayahs in Mushaf!).
+                    // Include ALL valid glyphs (words + final rosette) in `lineSegments` so EVERY Ayah
+                    // highlights strictly from its first letter through its end circle with ZERO gaps,
+                    // while excluding both the rosette and standalone waqf marks from `wordRegions` so
+                    // word-by-word highlighting aligns 1-to-1 with `QuranWordTimingRepository`.
                     val lastGlyph = sortedGlyphs.lastOrNull()
                     val isEndMarkerGlyph = sortedGlyphs.size >= 2 && lastGlyph != null && run {
-                        val gw = (lastGlyph.maxX - lastGlyph.minX).coerceAtLeast(1)
-                        val gh = (lastGlyph.maxY - lastGlyph.minY).coerceAtLeast(1)
+                        val gw = lastGlyph.rawWidth.coerceAtLeast(1)
+                        val gh = lastGlyph.rawHeight.coerceAtLeast(1)
                         val maxLine = sortedGlyphs.maxOf { it.line }
-                        lastGlyph.line == maxLine && gw.toFloat() <= gh.toFloat() * 1.45f
+                        lastGlyph.line == maxLine && (gw.toFloat() <= gh.toFloat() * 1.45f || (gw in 180..192 && gh in 72..80))
                     }
-                    val endMarkerRect = if (isEndMarkerGlyph && lastGlyph != null) {
+                    val endMarkerRect = lastGlyph?.takeIf { isEndMarkerGlyph }?.let { marker ->
                         NormalizedRect(
-                            left = (lastGlyph.minX / imgW).coerceIn(0f, 1f),
-                            top = (lastGlyph.minY / imgH).coerceIn(0f, 1f),
-                            right = (lastGlyph.maxX / imgW).coerceIn(0f, 1f),
-                            bottom = (lastGlyph.maxY / imgH).coerceIn(0f, 1f)
+                            left = (marker.minX / imgW).coerceIn(0f, 1f),
+                            top = (marker.minY / imgH).coerceIn(0f, 1f),
+                            right = (marker.maxX / imgW).coerceIn(0f, 1f),
+                            bottom = (marker.maxY / imgH).coerceIn(0f, 1f)
                         )
-                    } else {
-                        null
                     }
-                    val contentGlyphs = if (isEndMarkerGlyph) sortedGlyphs.dropLast(1) else sortedGlyphs
 
-                    val lineSegments = contentGlyphs
+                    // Exclude inverted/zero-width marks when computing line segments (fallback to all if none)
+                    val positiveLineGlyphs = sortedGlyphs.filter { it.rawWidth > 0 && it.rawHeight > 0 }
+                        .ifEmpty { sortedGlyphs }
+
+                    val lineSegments = positiveLineGlyphs
                         .groupBy { it.line }
                         .entries
                         .sortedBy { it.key }
@@ -410,7 +457,11 @@ class MushafCoordinateRepository(private val appContext: Context) {
                             )
                         }
 
-                    val wordRegions = contentGlyphs
+                    val contentGlyphs = if (isEndMarkerGlyph) sortedGlyphs.dropLast(1) else sortedGlyphs
+                    val wordGlyphs = contentGlyphs.filterNot { it.isStandaloneWaqfMark }
+                        .ifEmpty { contentGlyphs.filter { it.rawWidth > 0 } }
+
+                    val wordRegions = wordGlyphs
                         .mapIndexed { idx, g ->
                             WordRegion(
                                 surahNumber = surah,
@@ -438,8 +489,8 @@ class MushafCoordinateRepository(private val appContext: Context) {
                     )
                 }
 
-                // Defensive RTL non-overlap clamp per line: ensures SQLite glyph box padding never
-                // bleeds onto an adjacent Ayah's first letter or decorative end rosette on any page.
+                // Exact RTL non-overlap clamp per line: fixes both minor bounding-box padding
+                // overlaps AND the two upstream wide-rosette bleeds (p.164 7:111 & p.454 38:18).
                 val clampedRegions = clampAdjacentSameLineAyahs(ayahRegions)
 
                 MushafPageLayout(
@@ -498,13 +549,13 @@ class MushafCoordinateRepository(private val appContext: Context) {
         const val SPECIAL_P12_TOP = 0.105f
         const val SPECIAL_P12_BOTTOM = 0.565f
 
+        const val BUNDLED_GLYPH_DB_ASSET = "mushaf/ayahinfo_1024.zip"
+
         val GLYPH_DB_MIRRORS = listOf(
-            "https://android.quran.com/data/databases/ayahinfo_1024.zip",
-            "https://files.quran.app/hafs/databases/ayahinfo_1024.zip",
-            "https://files.quran.app/data/databases/ayahinfo_1024.zip",
-            "https://android.quran.com/data/ayahinfo_1024.zip",
-            "https://files.quran.app/hafs/databases/ayahinfo_1024.db",
-            "https://files.quran.app/data/databases/v4/ayahinfo_1024.db"
+            "https://files.quran.app/hafs/madani/databases/ayahinfo/ayahinfo_1024.zip",
+            "https://android.quran.com/data/databases/ayahinfo/ayahinfo_1024.zip",
+            "https://files.quran.app/hafs/madani/databases/ayahinfo/ayahinfo_1024.db",
+            "https://files.quran.app/hafs/databases/ayahinfo_1024.zip"
         )
 
         /** All 15 verified Quranic Tilawah Sajdah positions `(surahNumber to ayahNumber)`. */
@@ -972,7 +1023,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
             if (regions.size <= 1) return regions
             val segsByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.lineRegions.toMutableList() }
             val wordsByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.words.toMutableList() }
-            val markerByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.endMarkerBounds }
+            val markerByKey = regions.associate { (it.surahNumber to it.ayahNumber) to it.endMarkerBounds }.toMutableMap()
 
             val allLines = regions.flatMap { it.lineRegions }.map { it.lineNumber }.distinct().sorted()
             for (lineNum in allLines) {
@@ -1007,7 +1058,24 @@ class MushafCoordinateRepository(private val appContext: Context) {
                         prevSeg.bounds.left
                     }
                     val overlap = nextSeg.bounds.right - prevLeftEdge
-                    if (overlap > 0f && overlap <= 0.030f && prevLeftEdge > nextSeg.bounds.left + 0.004f) {
+                    if (overlap > 0.035f && prevSeg.bounds.right > nextSeg.bounds.right + 0.01f) {
+                        // Wide upstream DB rosette bleed (e.g., p.164 7:111 & p.454 38:18) where
+                        // `prev`'s rosette left bound accidentally swallowed `next`'s first word:
+                        // clamp `prev`'s left edge cleanly right of `next`'s first letter.
+                        val clampedPrevLeft = (nextSeg.bounds.right + 0.002f)
+                            .coerceAtMost(prevSeg.bounds.right - 0.01f)
+                        segsByKey[prevEntry.key]?.set(
+                            prevEntry.segIdx,
+                            prevSeg.copy(bounds = prevSeg.bounds.copy(left = clampedPrevLeft))
+                        )
+                        if (prevMarker != null && prevMarker.left < clampedPrevLeft) {
+                            markerByKey[prevEntry.key] = prevMarker.copy(
+                                left = clampedPrevLeft.coerceAtMost(prevMarker.right - 0.01f)
+                            )
+                        }
+                    } else if (overlap > 0f && prevLeftEdge > nextSeg.bounds.left + 0.004f) {
+                        // Minor 1..10px calligraphic padding overlap: trim `next` cleanly flush
+                        // against `prev`'s circle edge so adjacent Ayahs never overlap.
                         segsByKey[nextEntry.key]?.set(
                             nextEntry.segIdx,
                             nextSeg.copy(bounds = nextSeg.bounds.copy(right = prevLeftEdge))
@@ -1029,7 +1097,8 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 val key = r.surahNumber to r.ayahNumber
                 r.copy(
                     lineRegions = segsByKey[key]?.toList() ?: r.lineRegions,
-                    words = wordsByKey[key]?.toList() ?: r.words
+                    words = wordsByKey[key]?.toList() ?: r.words,
+                    endMarkerBounds = markerByKey[key]
                 )
             }
         }

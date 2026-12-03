@@ -523,14 +523,21 @@ class NoorSttAndMushafRepairTest {
         val ayah2_7_1638 = layout1638.findAyah(2, 7)!!
         assertEquals(1400f / 1638f, ayah2_7_1638.lineRegions.first().bounds.top, 0.0005f)
 
-        // Decorative end-marker rosette of 2:6 MUST be separated into endMarkerBounds and excluded from highlight rect!
+        // Decorative end-marker rosette of 2:6 MUST be separated into endMarkerBounds (and excluded from wordRegions),
+        // while the line highlight spans cleanly from the first letter through the end rosette!
         val ayah2_6 = layout1638.findAyah(2, 6)!!
         assertNotNull("End-marker circle must be separated", ayah2_6.endMarkerBounds)
         assertEquals(2, ayah2_6.words.size)
         val segBounds = ayah2_6.lineRegions.first().bounds
+        assertEquals(
+            "Highlight segment left edge must align flush with endMarkerBounds left edge",
+            ayah2_6.endMarkerBounds!!.left,
+            segBounds.left,
+            0.0005f
+        )
         assertTrue(
-            "Highlight segment left edge must stay to the RIGHT of endMarkerBounds right edge",
-            segBounds.left >= ayah2_6.endMarkerBounds!!.right - 0.001f
+            "Word boxes must stay to the RIGHT of endMarkerBounds right edge",
+            ayah2_6.words.all { it.bounds.left >= ayah2_6.endMarkerBounds!!.right - 0.001f }
         )
 
         // Tapping blank space far away from lines 1 and 2 returns null

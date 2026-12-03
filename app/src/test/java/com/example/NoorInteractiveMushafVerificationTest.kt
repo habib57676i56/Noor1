@@ -860,9 +860,10 @@ class NoorInteractiveMushafVerificationTest {
     fun mushafHighlighting_neverCoversOriginalDecorativeAyahNumberCirclesAcrossPagesAndSqliteDb() = runBlocking {
         val repo = MushafCoordinateRepository(context)
 
-        // 1. Verify bundled Madinah layouts (Pages 1, 2, 604) exclude endMarkerBounds from lineRegions
+        // 1. Verify bundled Madinah layouts (Pages 1, 2, 604) exclude endMarkerBounds from text-only lineRegions
+        //    (merged cleanly into highlight block by buildSeamlessConnectedHighlightRects) & remain tappable on circles
         for (page in listOf(1, 2, 604)) {
-            val layout = repo.getPageLayout(pageNumber = page)
+            val layout = MushafCoordinateRepository.buildVerifiedBundledPageLayout(pageNumber = page)!!
             assertTrue("Page $page must have Ayahs", layout.ayahs.isNotEmpty())
             for (ayah in layout.ayahs) {
                 val marker = ayah.endMarkerBounds
@@ -936,9 +937,15 @@ class NoorInteractiveMushafVerificationTest {
         assertNotNull("Compact final glyph must be separated into endMarkerBounds", marker2_10)
         assertEquals("Only the 2 Quran words should be in wordRegions (marker excluded)", 2, ayah2_10.words.size)
         val seg = ayah2_10.lineRegions.single()
+        assertEquals(
+            "SQLite highlight left edge must align flush with rosette circle left edge (from first letter through end circle)",
+            marker2_10!!.left,
+            seg.bounds.left,
+            0.0005f
+        )
         assertTrue(
-            "SQLite highlight left edge (${seg.bounds.left}) must stop cleanly to the right of marker (${marker2_10!!.right})",
-            seg.bounds.left >= marker2_10.right
+            "Word boxes must stop before decorative rosette circle",
+            ayah2_10.words.all { it.bounds.left >= marker2_10.right - 0.0005f }
         )
 
         // 3. Verify defensive clipper trims any overlapping highlight rect cleanly away from endMarkerBounds
@@ -1503,6 +1510,69 @@ class NoorInteractiveMushafVerificationTest {
             "48:9 right edge (${ay9.lineRegions.single().bounds.right}) must clamp cleanly <= 48:8 circle left (${ay8.endMarkerBounds!!.left})",
             ay9.lineRegions.single().bounds.right <= ay8.endMarkerBounds!!.left + 0.0001f
         )
+    }
+
+    @Test
+    fun bundled604PageExactGlyphDb_autoExtractsZeroSameLineOverlapsAndExactWordsAndLoneRosettes() = runBlocking {
+        val repo = MushafCoordinateRepository(context)
+        // Fresh repository state (remove any synthetic test DB so bundled assets/mushaf/ayahinfo_1024.zip extracts)
+        val existingDb = File(context.filesDir, "mushaf_coords/ayahinfo_1024.db")
+        if (existingDb.exists()) existingDb.delete()
+
+        assertTrue(repo.ensureExactGlyphDbInBackground())
+        assertTrue(repo.hasExactGlyphDb())
+
+        // 1. Page 2: Waqf marks excluded so word counts align 1-to-1 with Quran.com recitation word segments
+        val p2 = repo.getPageLayout(2)
+        assertEquals(CoordinatePrecision.EXACT_GLYPH_DB, p2.precision)
+        assertEquals(1, p2.findAyah(2, 1)!!.words.size)
+        assertEquals(7, p2.findAyah(2, 2)!!.words.size)
+        assertEquals(8, p2.findAyah(2, 3)!!.words.size)
+        assertEquals(12, p2.findAyah(2, 4)!!.words.size)
+        assertEquals(8, p2.findAyah(2, 5)!!.words.size)
+        assertTrue(p2.ayahs.flatMap { it.words }.all { it.bounds.left < it.bounds.right && it.bounds.width > 0.01f })
+
+        // 2. Page 6: 2:30 whose rosette wraps alone onto Line 4 must include Line 4 in lineRegions!
+        val p6 = repo.getPageLayout(6)
+        val ay2_30 = p6.findAyah(2, 30)!!
+        assertEquals("2:30 spans lines 1..4 including lone end rosette on line 4", listOf(1, 2, 3, 4), ay2_30.lineRegions.map { it.lineNumber })
+
+        // 3. Pages 164 & 454: Upstream wide-rosette bleeds (7:111 vs 7:112, 38:18 vs 38:19) must clamp cleanly with ZERO bleed!
+        val p164 = repo.getPageLayout(164)
+        val ay7_111 = p164.findAyah(7, 111)!!
+        val ay7_112 = p164.findAyah(7, 112)!!
+        assertTrue(
+            "7:111 left edge (${ay7_111.lineRegions.last().bounds.left}) must stop cleanly >= 7:112 right (${ay7_112.lineRegions.first().bounds.right})",
+            ay7_111.lineRegions.last().bounds.left >= ay7_112.lineRegions.first().bounds.right
+        )
+
+        val p454 = repo.getPageLayout(454)
+        val ay38_18 = p454.findAyah(38, 18)!!
+        val ay38_19 = p454.findAyah(38, 19)!!
+        assertTrue(
+            "38:18 left edge (${ay38_18.lineRegions.last().bounds.left}) must stop cleanly >= 38:19 right (${ay38_19.lineRegions.first().bounds.right})",
+            ay38_18.lineRegions.last().bounds.left >= ay38_19.lineRegions.first().bounds.right
+        )
+
+        // 4. Exhaustive invariant across ALL 604 pages: ZERO missing pages, ZERO same-line RTL overlaps!
+        for (page in 1..604) {
+            val layout = repo.getPageLayout(page)
+            assertEquals("Page $page must resolve as EXACT_GLYPH_DB", CoordinatePrecision.EXACT_GLYPH_DB, layout.precision)
+            assertTrue("Page $page must contain Ayahs", layout.ayahs.isNotEmpty())
+
+            val byLine = layout.ayahs.flatMap { it.lineRegions }.groupBy { it.lineNumber }
+            for ((lineNum, segs) in byLine) {
+                val sorted = segs.sortedWith(compareBy({ it.surahNumber }, { it.ayahNumber }))
+                for (i in 0 until sorted.lastIndex) {
+                    val prev = sorted[i]
+                    val next = sorted[i + 1]
+                    assertTrue(
+                        "Page $page line $lineNum: ${prev.surahNumber}:${prev.ayahNumber} (left=${prev.bounds.left}) overlapped ${next.surahNumber}:${next.ayahNumber} (right=${next.bounds.right})",
+                        next.bounds.right <= prev.bounds.left + 0.0005f
+                    )
+                }
+            }
+        }
     }
 }
 
