@@ -187,6 +187,8 @@ fun QuranReaderScreen(
     val hasVerifiedWordTimings by viewModel.hasVerifiedWordTimingsForCurrentPlayback.collectAsStateWithLifecycle()
     val customReciters by viewModel.customReciters.collectAsStateWithLifecycle()
     val selectedCustomReciterId by viewModel.selectedMushafCustomReciterId.collectAsStateWithLifecycle()
+    val downloadedAudioIds by viewModel.downloadedAudioIds.collectAsStateWithLifecycle()
+    val downloadingAudioIds by viewModel.downloadingTrackIds.collectAsStateWithLifecycle()
 
     val surahMeta = remember(surahNumber) { SurahCatalog.findSurah(surahNumber) }
     val listState = rememberLazyListState()
@@ -489,224 +491,199 @@ fun QuranReaderScreen(
                     .background(mushafRootBg)
                     .testTag("quran_reader_screen")
             ) {
-                when (val state = readerState) {
-                    is SurahReaderState.Loading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = GoldPrimary)
-                        }
-                    }
+                val currentVerses = (readerState as? SurahReaderState.Ready)?.verses.orEmpty()
+                val activeSyncedVerseObj = activeSyncedAyah?.let { ay ->
+                    currentVerses.firstOrNull { it.numberInSurah == ay }
+                }
+                val activeRecitedPair: Pair<Int, Int>? = when {
+                    audioState.hasActiveSession && audioState.playingSurah != null && audioState.playingAyah != null ->
+                        audioState.playingSurah!! to audioState.playingAyah!!
+                    (liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED) &&
+                        liveRecitation.trackedSurah != null && liveRecitation.trackedAyah != null ->
+                        liveRecitation.trackedSurah!! to liveRecitation.trackedAyah!!
+                    else -> null
+                }
+                val syncedPage = audioState.playingPageNumber
+                    ?: activeSyncedVerseObj?.pageNumber
+                    ?: liveRecitation.trackedPage
+                val initialPageForSurah = if (openAtLastReadPage) {
+                    prefs.lastReadPage.coerceIn(1, 604)
+                } else {
+                    surahMeta.startPage
+                }
+                val bookmarkedPairs = remember(bookmarks) {
+                    bookmarks.map { it.surahNumber to it.ayahNumber }.toSet()
+                }
+                val activeReciterDisplayName = remember(prefs.quranReciter, customReciters, selectedCustomReciterId, lang) {
+                    customReciters
+                        .firstOrNull { it.id == selectedCustomReciterId }
+                        ?.let { L10n.pick(lang, it.nameAr, it.nameEn.ifBlank { it.nameAr }) }
+                        ?: L10n.pick(lang, prefs.quranReciter.nameAr, prefs.quranReciter.nameEn)
+                }
 
-                    is SurahReaderState.Error -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            LiquidGlassCard(goldBorder = true, contentPadding = PaddingValues(22.dp)) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = L10n.pick(lang, state.messageAr, state.messageEn),
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = { viewModel.loadSurah(surahNumber) }) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = null)
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(L10n.pick(lang, "إعادة المحاولة", "Retry"))
-                                        }
-                                        OutlinedButton(onClick = onBack) {
-                                            Text(L10n.pick(lang, "رجوع", "Back"))
-                                        }
-                                    }
-                                }
+                MadinahMushafReaderView(
+                    imageManager = viewModel.mushafPageImageManager,
+                    coordinateRepository = viewModel.mushafCoordinateRepository,
+                    linguisticRepository = viewModel.quranLinguisticRepository,
+                    initialPage = initialPageForSurah,
+                    activeSyncedPage = syncedPage,
+                    activeSyncedVerse = activeSyncedVerseObj,
+                    activeRecitedAyah = activeRecitedPair,
+                    activeWordPosition = activeWordPosition,
+                    hasVerifiedWordTiming = hasVerifiedWordTimings,
+                    isAudioPlaying = audioState.isPlaying,
+                    isNightTheme = isDarkReader,
+                    audioState = audioState,
+                    selectedReciterName = activeReciterDisplayName,
+                    isOverlayVisible = showMushafOverlay,
+                    onToggleOverlay = { showMushafOverlay = !showMushafOverlay },
+                    onBack = {
+                        if (userHasInteractedWithSurah) {
+                            viewModel.saveLastRead(
+                                surahNumber,
+                                lastVisibleAyah,
+                                pageNumber = activeMushafPage
+                            )
+                        }
+                        viewModel.stopLiveRecitationTracking()
+                        onBack()
+                    },
+                    onOpenSurahIndex = onOpenSurahIndex,
+                    onSwitchDisplayMode = { mode ->
+                        showMushafOverlay = false
+                        viewModel.setQuranDisplayMode(mode)
+                    },
+                    onStopAudio = { viewModel.stopQuranAudio() },
+                    onPreviousAudio = { viewModel.playPreviousAudio() },
+                    onNextAudio = { viewModel.playNextAudio() },
+                    onCycleRepeat = { viewModel.cycleAudioRepeatMode() },
+                    onCycleSpeed = {
+                        viewModel.setAudioPlaybackSpeed(
+                            com.example.audio.QuranAudioPlayer.nextPlaybackSpeed(audioState.playbackSpeed)
+                        )
+                    },
+                    onSelectSpeed = { spd -> viewModel.setAudioPlaybackSpeed(spd) },
+                    onOpenReciterPicker = { showReciterDialogInMushaf = true },
+                    isLiveMicActive = liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED,
+                    onToggleLiveMic = {
+                        if (liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED) {
+                            viewModel.stopLiveRecitationTracking()
+                        } else {
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasMic) {
+                                if (audioState.isPlaying) viewModel.toggleAudioPauseResume()
+                                autoScrollMode = AutoScrollMode.STOPPED
+                                viewModel.startLiveRecitationTracking()
+                            } else {
+                                showMicPermissionDialog = true
                             }
                         }
-                    }
-
-                    is SurahReaderState.Ready -> {
-                        val activeSyncedVerseObj = activeSyncedAyah?.let { ay ->
-                            state.verses.firstOrNull { it.numberInSurah == ay }
+                    },
+                    savedLastReadPage = prefs.lastReadPage.coerceIn(1, 604),
+                    onJumpToLastReadPage = {
+                        val targetPage = prefs.lastReadPage.coerceIn(1, 604)
+                        jumpToPageNonce++
+                        jumpToPageRequest = jumpToPageNonce to targetPage
+                        activeMushafPage = targetPage
+                    },
+                    jumpToPageRequest = jumpToPageRequest,
+                    highlightStyle = highlightStyle,
+                    bookmarkedKeys = bookmarkedPairs,
+                    loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
+                    onPageChanged = { pageNum, primarySurah, isUserNavigation ->
+                        activeMushafPage = pageNum
+                        if (isUserNavigation) {
+                            val firstAyahOnPage = currentVerses
+                                .firstOrNull { it.pageNumber == pageNum }
+                                ?.numberInSurah ?: 1
+                            lastVisibleAyah = firstAyahOnPage
+                            userHasInteractedWithSurah = true
+                            viewModel.saveLastRead(primarySurah, firstAyahOnPage, pageNumber = pageNum)
                         }
-                        val activeRecitedPair: Pair<Int, Int>? = when {
-                            audioState.hasActiveSession && audioState.playingSurah != null && audioState.playingAyah != null ->
-                                audioState.playingSurah!! to audioState.playingAyah!!
-                            (liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED) &&
-                                liveRecitation.trackedSurah != null && liveRecitation.trackedAyah != null ->
-                                liveRecitation.trackedSurah!! to liveRecitation.trackedAyah!!
-                            else -> null
-                        }
-                        val syncedPage = audioState.playingPageNumber
-                            ?: activeSyncedVerseObj?.pageNumber
-                            ?: liveRecitation.trackedPage
-                        val initialPageForSurah = if (openAtLastReadPage) {
-                            prefs.lastReadPage.coerceIn(1, 604)
+                    },
+                    onToggleAudio = {
+                        if (audioState.hasActiveSession) {
+                            viewModel.toggleAudioPauseResume()
                         } else {
-                            surahMeta.startPage
+                            val pageMeta = com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(activeMushafPage)
+                            val startSurah = pageMeta.primarySurahNumber
+                            val startAyah = if (startSurah == surahNumber) lastVisibleAyah.coerceAtLeast(1) else 1
+                            viewModel.playFromMushafAyah(
+                                surahNumber = startSurah,
+                                startAyah = startAyah
+                            )
                         }
-                        val bookmarkedPairs = remember(bookmarks) {
-                            bookmarks.map { it.surahNumber to it.ayahNumber }.toSet()
-                        }
-                        val activeReciterDisplayName = remember(prefs.quranReciter, customReciters, selectedCustomReciterId, lang) {
-                            customReciters
-                                .firstOrNull { it.id == selectedCustomReciterId }
-                                ?.let { L10n.pick(lang, it.nameAr, it.nameEn.ifBlank { it.nameAr }) }
-                                ?: L10n.pick(lang, prefs.quranReciter.nameAr, prefs.quranReciter.nameEn)
-                        }
-
-                        MadinahMushafReaderView(
-                            imageManager = viewModel.mushafPageImageManager,
-                            coordinateRepository = viewModel.mushafCoordinateRepository,
-                            linguisticRepository = viewModel.quranLinguisticRepository,
-                            initialPage = initialPageForSurah,
-                            activeSyncedPage = syncedPage,
-                            activeSyncedVerse = activeSyncedVerseObj,
-                            activeRecitedAyah = activeRecitedPair,
-                            activeWordPosition = activeWordPosition,
-                            hasVerifiedWordTiming = hasVerifiedWordTimings,
-                            isAudioPlaying = audioState.isPlaying,
-                            isNightTheme = isDarkReader,
-                            audioState = audioState,
-                            selectedReciterName = activeReciterDisplayName,
-                            isOverlayVisible = showMushafOverlay,
-                            onToggleOverlay = { showMushafOverlay = !showMushafOverlay },
-                            onBack = {
-                                if (userHasInteractedWithSurah) {
-                                    viewModel.saveLastRead(
-                                        surahNumber,
-                                        lastVisibleAyah,
-                                        pageNumber = activeMushafPage
-                                    )
-                                }
-                                viewModel.stopLiveRecitationTracking()
-                                onBack()
-                            },
-                            onOpenSurahIndex = onOpenSurahIndex,
-                            onSwitchDisplayMode = { mode ->
-                                showMushafOverlay = false
-                                viewModel.setQuranDisplayMode(mode)
-                            },
-                            onStopAudio = { viewModel.stopQuranAudio() },
-                            onPreviousAudio = { viewModel.playPreviousAudio() },
-                            onNextAudio = { viewModel.playNextAudio() },
-                            onCycleRepeat = { viewModel.cycleAudioRepeatMode() },
-                            onCycleSpeed = {
-                                viewModel.setAudioPlaybackSpeed(
-                                    com.example.audio.QuranAudioPlayer.nextPlaybackSpeed(audioState.playbackSpeed)
-                                )
-                            },
-                            onSelectSpeed = { spd -> viewModel.setAudioPlaybackSpeed(spd) },
-                            onOpenReciterPicker = { showReciterDialogInMushaf = true },
-                            isLiveMicActive = liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED,
-                            onToggleLiveMic = {
-                                if (liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED) {
-                                    viewModel.stopLiveRecitationTracking()
-                                } else {
-                                    val hasMic = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (hasMic) {
-                                        if (audioState.isPlaying) viewModel.toggleAudioPauseResume()
-                                        autoScrollMode = AutoScrollMode.STOPPED
-                                        viewModel.startLiveRecitationTracking()
-                                    } else {
-                                        showMicPermissionDialog = true
-                                    }
-                                }
-                            },
-                            savedLastReadPage = prefs.lastReadPage.coerceIn(1, 604),
-                            onJumpToLastReadPage = {
-                                val targetPage = prefs.lastReadPage.coerceIn(1, 604)
-                                jumpToPageNonce++
-                                jumpToPageRequest = jumpToPageNonce to targetPage
-                                activeMushafPage = targetPage
-                            },
-                            jumpToPageRequest = jumpToPageRequest,
-                            highlightStyle = highlightStyle,
-                            bookmarkedKeys = bookmarkedPairs,
-                            loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
-                            onPageChanged = { pageNum, primarySurah, isUserNavigation ->
-                                activeMushafPage = pageNum
-                                if (isUserNavigation) {
-                                    val firstAyahOnPage = state.verses
-                                        .firstOrNull { it.pageNumber == pageNum }
-                                        ?.numberInSurah ?: 1
-                                    lastVisibleAyah = firstAyahOnPage
-                                    userHasInteractedWithSurah = true
-                                    viewModel.saveLastRead(primarySurah, firstAyahOnPage, pageNumber = pageNum)
-                                }
-                            },
-                            onToggleAudio = {
-                                if (audioState.hasActiveSession) {
-                                    viewModel.toggleAudioPauseResume()
-                                } else if (state.verses.isNotEmpty()) {
-                                    val pageMeta = com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(activeMushafPage)
-                                    val startSurah = pageMeta.primarySurahNumber
-                                    val startAyah = if (startSurah == surahNumber) lastVisibleAyah.coerceAtLeast(1) else 1
-                                    viewModel.playFromMushafAyah(
-                                        surahNumber = startSurah,
-                                        startAyah = startAyah
-                                    )
-                                }
-                            },
-                            onUpdateHighlightStyle = { viewModel.updateMushafHighlightStyle(it) },
-                            onReadFromAyah = { sNum, aNum ->
-                                lastVisibleAyah = aNum
-                                userHasInteractedWithSurah = true
-                                viewModel.saveLastRead(sNum, aNum, pageNumber = activeMushafPage)
-                                viewModel.playFromMushafAyah(surahNumber = sNum, startAyah = aNum)
-                            },
-                            onPlaySingleAyah = { sNum, aNum, pageNum ->
-                                lastVisibleAyah = aNum
-                                userHasInteractedWithSurah = true
-                                viewModel.saveLastRead(sNum, aNum, pageNumber = pageNum)
-                                viewModel.playSingleMushafAyah(sNum, aNum, pageNum)
-                            },
-                            onRepeatAyahRange = { sNum, fromA, toA ->
-                                lastVisibleAyah = fromA
-                                userHasInteractedWithSurah = true
-                                viewModel.saveLastRead(sNum, fromA, pageNumber = activeMushafPage)
-                                viewModel.playFromMushafAyah(
-                                    surahNumber = sNum,
-                                    startAyah = fromA,
-                                    endAyah = toA,
-                                    repeatRange = true
-                                )
-                            },
-                            onToggleBookmarkAyah = { sNum, aNum, text ->
-                                viewModel.toggleBookmark(sNum, aNum, text)
-                            },
-                            onAddToMemorization = { sNum, aNum ->
-                                viewModel.addAyahToMemorizationPlan(sNum, aNum)
-                            },
-                            onOpenInMemorization = { sNum, aNum ->
-                                if (ecosystemViewModel != null && sNum == surahNumber) {
-                                    if (audioState.isPlaying) viewModel.toggleAudioPauseResume()
-                                    showMushafOverlay = false
-                                    viewModel.setQuranDisplayMode(QuranDisplayMode.MEMORIZE)
-                                    recitationTargetAyah = aNum
-                                    showRecitationPanel = true
-                                } else {
-                                    onOpenInMemorization(sNum, aNum)
-                                }
-                            },
-                            onStatusBanner = { msg -> viewModel.showBannerMessage(msg) },
-                            onSwitchToTextMushaf = {
-                                showMushafOverlay = false
-                                useMushafPageImages = false
-                            },
-                            modifier = Modifier.fillMaxSize()
+                    },
+                    onUpdateHighlightStyle = { viewModel.updateMushafHighlightStyle(it) },
+                    onReadFromAyah = { sNum, aNum ->
+                        lastVisibleAyah = aNum
+                        userHasInteractedWithSurah = true
+                        viewModel.saveLastRead(sNum, aNum, pageNumber = activeMushafPage)
+                        viewModel.playFromMushafAyah(surahNumber = sNum, startAyah = aNum)
+                    },
+                    onPlaySingleAyah = { sNum, aNum, pageNum ->
+                        lastVisibleAyah = aNum
+                        userHasInteractedWithSurah = true
+                        viewModel.saveLastRead(sNum, aNum, pageNumber = pageNum)
+                        viewModel.playSingleMushafAyah(sNum, aNum, pageNum)
+                    },
+                    onRepeatAyahRange = { sNum, fromA, toA ->
+                        lastVisibleAyah = fromA
+                        userHasInteractedWithSurah = true
+                        viewModel.saveLastRead(sNum, fromA, pageNumber = activeMushafPage)
+                        viewModel.playFromMushafAyah(
+                            surahNumber = sNum,
+                            startAyah = fromA,
+                            endAyah = toA,
+                            repeatRange = true
                         )
-                    }
-                }
+                    },
+                    onToggleBookmarkAyah = { sNum, aNum, text ->
+                        viewModel.toggleBookmark(sNum, aNum, text)
+                    },
+                    onAddToMemorization = { sNum, aNum ->
+                        viewModel.addAyahToMemorizationPlan(sNum, aNum)
+                    },
+                    onOpenInMemorization = { sNum, aNum ->
+                        if (ecosystemViewModel != null && sNum == surahNumber) {
+                            if (audioState.isPlaying) viewModel.toggleAudioPauseResume()
+                            showMushafOverlay = false
+                            viewModel.setQuranDisplayMode(QuranDisplayMode.MEMORIZE)
+                            recitationTargetAyah = aNum
+                            showRecitationPanel = true
+                        } else {
+                            onOpenInMemorization(sNum, aNum)
+                        }
+                    },
+                    onStatusBanner = { msg -> viewModel.showBannerMessage(msg) },
+                    onSwitchToTextMushaf = {
+                        showMushafOverlay = false
+                        useMushafPageImages = false
+                    },
+                    isSurahAudioCachedOffline = { sNum ->
+                        val recId = prefs.quranReciter.id
+                        downloadedAudioIds.contains("${recId}_surah_${sNum}") ||
+                            downloadedAudioIds.contains("continuous_${recId}_s${sNum}") ||
+                            (recId == "yasser_dosari" && when (sNum) {
+                                112 -> downloadedAudioIds.contains("dua_ikhlas_yasser")
+                                113 -> downloadedAudioIds.contains("dua_falaq_yasser")
+                                114 -> downloadedAudioIds.contains("dua_nas_yasser")
+                                else -> false
+                            })
+                    },
+                    isDownloadingSurahAudio = { sNum ->
+                        val recId = prefs.quranReciter.id
+                        downloadingAudioIds.contains("${recId}_surah_${sNum}") ||
+                            downloadingAudioIds.contains("continuous_${recId}_s${sNum}")
+                    },
+                    onDownloadSurahAudio = { sNum ->
+                        viewModel.downloadCurrentMushafSurahAudioOffline(sNum)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         } else {
             Column(

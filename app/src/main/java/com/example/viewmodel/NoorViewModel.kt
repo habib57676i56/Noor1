@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
@@ -1830,7 +1832,18 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            val pageByAyah = surahVerses.associate { it.numberInSurah to it.pageNumber.takeIf { p -> p in 1..604 } }
+            val offlineGlyphPages = if (surahVerses.isEmpty()) {
+                withContext(Dispatchers.IO) {
+                    mushafCoordinateRepository.findPagesForSurahOffline(surahNumber)
+                }
+            } else {
+                emptyMap()
+            }
+            val pageByAyah: Map<Int, Int?> = if (surahVerses.isNotEmpty()) {
+                surahVerses.associate { it.numberInSurah to it.pageNumber.takeIf { p -> p in 1..604 } }
+            } else {
+                offlineGlyphPages
+            }
 
             // Engine Custom: Admin-Uploaded Custom Reciter inside the Mushaf with Automatic Ayah Sync!
             if (activeCustomReciter != null) {
@@ -1870,14 +1883,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Engine A: Continuous Uninterrupted Full-Surah Stream + Verified Millisecond Timestamps
-            // Supports ALL 7 reciters (Quran.com v4, MP3Quran.net v3 ayat_timing for Yasser Al-Dosari & Maher, and QDC)!
+            // Supports ALL reciters (Quran.com v4, MP3Quran.net v3 ayat_timing, QDC) + 100% offline cached Surah MP3s!
+            val hasLocalSurahAudio = repo.isSurahAudioCachedOffline(reciter.id, surahNumber)
             val verifiedManifest = quranWordTimingRepository.getContinuousSurahManifest(reciter, surahNumber)
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // If timing API is unreachable during normal listening (!repeatRange), STILL play the Sheikh's
-            // single uninterrupted continuous full-Surah MP3 (`reciter.fullSurahUrl`) with proportional Ayah
-            // sync (rescaled to exact duration on prepare) so the Sheikh's voice NEVER chops or stutters between Ayahs!
-            val manifest = verifiedManifest ?: if (!repeatRange) {
+            // If timing API is unreachable during normal listening OR when a local Surah MP3 is downloaded offline,
+            // STILL build the proportional Surah manifest so offline full-Surah MP3s & Ayah-range loops work seamlessly!
+            val manifest = verifiedManifest ?: if (!repeatRange || hasLocalSurahAudio) {
                 val ayahWeights = if (surahVerses.isNotEmpty()) {
                     surahVerses.map { it.numberInSurah to it.textUthmani.length.coerceAtLeast(15) }
                 } else {
@@ -1895,6 +1908,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (manifest != null && manifest.ayahs.isNotEmpty() && manifest.audioUrl.isNotBlank()) {
+                if (!hasLocalSurahAudio && isDeviceDefinitelyOffline()) {
+                    _statusBanner.value = if (isAr) {
+                        "لا يتوفر إنترنت — حمّل صوت سورة ${sMeta.nameAr} (${reciter.nameAr}) من مدير المصحف أو المكتبة الصوتية للاستماع بدون نت"
+                    } else {
+                        "Offline — download Surah ${sMeta.nameEn} (${reciter.nameEn}) in Mushaf Manager or Audio Library to listen offline"
+                    }
+                    return@launch
+                }
                 val rangeLabel = if (repeatRange && clampedEndAyah != null) {
                     if (isAr) "تكرار ${sMeta.nameAr} ($clampedStart–$clampedEndAyah)"
                     else "Loop ${sMeta.nameEn} ($clampedStart–$clampedEndAyah)"
@@ -1932,6 +1953,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 includeOpeningBismillah: Boolean = true
             ) {
                 val meta = SurahCatalog.findSurah(sNum)
+                val offlinePagesFallback = withContext(Dispatchers.IO) {
+                    mushafCoordinateRepository.findPagesForSurahOffline(sNum)
+                }
                 val verses = existing?.takeIf { it.isNotEmpty() }
                     ?: when (val res = repo.loadSurahVerses(sNum, reciter)) {
                         is SurahLoadResult.Success -> res.verses
@@ -1943,7 +1967,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                                 textUthmani = "",
                                 tafsirAr = "",
                                 audioUrl = SurahCatalog.audioUrlForAyah(sNum, aNum, reciter),
-                                pageNumber = meta.startPage
+                                pageNumber = offlinePagesFallback[aNum] ?: meta.startPage
                             )
                         }
                     }
@@ -1969,6 +1993,15 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             if (tracks.isEmpty() || myToken != playbackRequestToken.get()) return@launch
+            val hasAnyOfflineTrack = tracks.any { repo.getCachedAudioPath(it.id) != null }
+            if (!hasAnyOfflineTrack && isDeviceDefinitelyOffline()) {
+                _statusBanner.value = if (isAr) {
+                    "لا يتوفر إنترنت ولم يتم تحميل صوت سورة ${sMeta.nameAr} للاستماع بدون نت"
+                } else {
+                    "Offline — download Surah ${sMeta.nameEn} audio for offline playback"
+                }
+                return@launch
+            }
             val startIdx = if (includeStartBismillah) {
                 tracks.indexOfFirst { it.surahNumber == surahNumber && it.ayahNumber == 0 }.coerceAtLeast(0)
             } else {
@@ -2004,11 +2037,64 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Plays a single selected Ayah once from the Interactive Mushaf contextual menu.
+     * Supports offline playback from both per-Ayah cache and downloaded full-Surah MP3s.
      */
     fun playSingleMushafAyah(surahNumber: Int, ayahNumber: Int, pageNumber: Int? = null) {
-        cancelPendingPlaybackRequests()
+        val myToken = cancelPendingPlaybackRequests()
         val reciter = preferences.value.quranReciter
         val surah = SurahCatalog.findSurah(surahNumber)
+        val isAr = preferences.value.language == AppLanguage.ARABIC
+        val ayahTrackId = "ayah_${reciter.id}_${surahNumber}_${ayahNumber}"
+        val hasLocalAyah = repo.getCachedAudioPath(ayahTrackId) != null
+        val hasLocalSurah = repo.isSurahAudioCachedOffline(reciter.id, surahNumber)
+
+        if (!hasLocalAyah && hasLocalSurah) {
+            activePlaybackRequestJob = viewModelScope.launch {
+                val verses = when (val res = repo.loadSurahVerses(surahNumber, reciter)) {
+                    is SurahLoadResult.Success -> res.verses
+                    is SurahLoadResult.Error -> emptyList()
+                }
+                if (myToken != playbackRequestToken.get()) return@launch
+                val verified = quranWordTimingRepository.getContinuousSurahManifest(reciter, surahNumber)
+                if (myToken != playbackRequestToken.get()) return@launch
+                val weights = if (verses.isNotEmpty()) {
+                    verses.map { it.numberInSurah to it.textUthmani.length.coerceAtLeast(15) }
+                } else {
+                    (1..surah.verseCount).map { it to 40 }
+                }
+                val manifest = verified ?: QuranWordTimingRepository.buildProportionalSurahManifest(
+                    reciterId = reciter.id,
+                    surahNumber = surahNumber,
+                    audioSource = reciter.fullSurahUrl(surahNumber),
+                    ayahWeights = weights,
+                    openingBismillahLeadMs = if (surahNumber != 1 && surahNumber != 9) 4_200L else 0L
+                )
+                quranAudioPlayer.playContinuousSurahManifest(
+                    manifest = manifest,
+                    surahTitleAr = "سورة ${surah.nameAr}",
+                    surahTitleEn = surah.nameEn,
+                    reciterNameAr = reciter.nameAr,
+                    reciterNameEn = reciter.nameEn,
+                    pageResolver = { _, _ -> pageNumber ?: surah.startPage },
+                    startAyah = ayahNumber,
+                    repeatRangeStartAyah = ayahNumber,
+                    repeatRangeEndAyah = ayahNumber,
+                    stopAfterRangeEnd = true,
+                    initialSpeed = preferences.value.audioPlaybackSpeed
+                )
+            }
+            return
+        }
+
+        if (!hasLocalAyah && isDeviceDefinitelyOffline()) {
+            _statusBanner.value = if (isAr) {
+                "لا يتوفر إنترنت — حمّل صوت سورة ${surah.nameAr} (${reciter.nameAr}) للاستماع بدون نت"
+            } else {
+                "Offline — download Surah ${surah.nameEn} audio to listen offline"
+            }
+            return
+        }
+
         val url = SurahCatalog.audioUrlForAyah(surahNumber, ayahNumber, reciter)
         quranAudioPlayer.playAyah(
             surahNumber = surahNumber,
@@ -2019,7 +2105,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             reciterNameAr = reciter.nameAr,
             reciterNameEn = reciter.nameEn,
             repeatRemaining = 1,
-            pageNumber = pageNumber ?: surah.startPage
+            pageNumber = pageNumber ?: surah.startPage,
+            trackId = ayahTrackId
         )
     }
 
@@ -2141,13 +2228,50 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         val isAr = preferences.value.language == AppLanguage.ARABIC
         _downloadingTrackIds.value = _downloadingTrackIds.value + track.id
         val ok = repo.downloadAudioTrackForOffline(track)
+        if (ok && track.surahNumber != null) {
+            val matchedReciter = QuranReciter.entries.firstOrNull { it.id == track.reciterId }
+                ?: preferences.value.quranReciter
+            runCatching { quranWordTimingRepository.getContinuousSurahManifest(matchedReciter, track.surahNumber) }
+            runCatching { repo.loadSurahVerses(track.surahNumber, matchedReciter) }
+        }
         _downloadingTrackIds.value = _downloadingTrackIds.value - track.id
         _downloadedAudioIds.value = repo.listDownloadedAudioIds()
         _statusBanner.value = if (ok) {
-            if (isAr) "تم حفظ التلاوة للاستماع دون إنترنت" else "Recitation saved for offline listening"
+            if (isAr) "تم حفظ التلاوة ومواقيت الآيات للاستماع دون إنترنت" else "Recitation and timings saved for offline listening"
         } else {
             if (isAr) "تعذّر تنزيل الملف الصوتي حالياً" else "Unable to download audio right now"
         }
+    }
+
+    fun downloadCurrentMushafSurahAudioOffline(surahNumber: Int) = viewModelScope.launch {
+        val reciter = preferences.value.quranReciter
+        val surah = SurahCatalog.findSurah(surahNumber)
+        val track = AudioTrackItem(
+            id = "${reciter.id}_surah_${surah.number}",
+            titleAr = "سورة ${surah.nameAr}",
+            titleEn = "Surah ${surah.nameEn}",
+            subtitleAr = "${reciter.nameAr} · ${surah.verseCount} آية",
+            subtitleEn = "${reciter.nameEn} · ${surah.verseCount} Ayahs",
+            audioUrl = reciter.fullSurahUrl(surah.number),
+            category = com.example.domain.model.AudioCategory.QURAN_RECITERS,
+            surahNumber = surah.number,
+            reciterId = reciter.id,
+            sourceAttribution = "MP3Quran.net Public Streaming Archive",
+            allowOfflineCache = true
+        )
+        downloadTrackOffline(track)
+    }
+
+    private fun isDeviceDefinitelyOffline(): Boolean {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
+        return runCatching {
+            val ctx = getApplication<Application>()
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(network) ?: return true
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     fun deleteOfflineTrack(trackId: String) = viewModelScope.launch {

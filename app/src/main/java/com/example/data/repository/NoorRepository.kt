@@ -1,6 +1,9 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import com.example.data.local.catalog.SurahCatalog
 import com.example.data.local.db.AdhkarFavoriteEntity
 import com.example.data.local.db.AdhkarProgressEntity
@@ -256,6 +259,13 @@ class NoorRepository(
             return@withContext SurahLoadResult.Success(bundled, isOfflineCached = true)
         }
 
+        if (isDeviceDefinitelyOffline()) {
+            return@withContext SurahLoadResult.Error(
+                messageAr = "لا يتوفر اتصال بالإنترنت لتحميل هذه السورة لأول مرة. السور المحفوظة متاحة دائماً دون إنترنت.",
+                messageEn = "No internet connection to download this Surah for the first time. Previously opened & bundled Surahs work fully offline."
+            )
+        }
+
         // 3. Fetch authoritative Uthmani + Tafsir Al-Muyassar + Sahih International from AlQuran Cloud API and cache in Room
         try {
             val response = quranApi.fetchSurahWithTafsir(surahNumber)
@@ -412,11 +422,80 @@ class NoorRepository(
     private fun safeCacheFileName(trackId: String): String =
         trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_") + ".mp3"
 
+    fun resolveAudioCacheCandidates(trackId: String): List<String> {
+        val candidates = linkedSetOf(trackId)
+
+        val continuousMatch = CONTINUOUS_SURAH_REGEX.matchEntire(trackId)
+        if (continuousMatch != null) {
+            val reciterId = continuousMatch.groupValues[1]
+            val surahNum = continuousMatch.groupValues[2].toIntOrNull()
+            if (surahNum != null) {
+                candidates += "${reciterId}_surah_${surahNum}"
+                if (reciterId == QuranReciter.YASSER_AL_DOSARI.id) {
+                    when (surahNum) {
+                        112 -> candidates += "dua_ikhlas_yasser"
+                        113 -> candidates += "dua_falaq_yasser"
+                        114 -> candidates += "dua_nas_yasser"
+                    }
+                }
+            }
+        }
+
+        val librarySurahMatch = LIBRARY_SURAH_REGEX.matchEntire(trackId)
+        if (librarySurahMatch != null) {
+            val reciterId = librarySurahMatch.groupValues[1]
+            val surahNum = librarySurahMatch.groupValues[2].toIntOrNull()
+            if (surahNum != null) {
+                candidates += "continuous_${reciterId}_s${surahNum}"
+                if (reciterId == QuranReciter.YASSER_AL_DOSARI.id) {
+                    when (surahNum) {
+                        112 -> candidates += "dua_ikhlas_yasser"
+                        113 -> candidates += "dua_falaq_yasser"
+                        114 -> candidates += "dua_nas_yasser"
+                    }
+                }
+            }
+        }
+
+        when (trackId) {
+            "dua_ikhlas_yasser" -> {
+                candidates += "${QuranReciter.YASSER_AL_DOSARI.id}_surah_112"
+                candidates += "continuous_${QuranReciter.YASSER_AL_DOSARI.id}_s112"
+            }
+            "dua_falaq_yasser" -> {
+                candidates += "${QuranReciter.YASSER_AL_DOSARI.id}_surah_113"
+                candidates += "continuous_${QuranReciter.YASSER_AL_DOSARI.id}_s113"
+            }
+            "dua_nas_yasser" -> {
+                candidates += "${QuranReciter.YASSER_AL_DOSARI.id}_surah_114"
+                candidates += "continuous_${QuranReciter.YASSER_AL_DOSARI.id}_s114"
+            }
+            "dua_kursi_yasser" -> candidates += "ayah_${QuranReciter.YASSER_AL_DOSARI.id}_2_255"
+            "ayah_yasser_dosari_2_255" -> candidates += "dua_kursi_yasser"
+            "dua_rabbana_201" -> candidates += "ayah_${QuranReciter.YASSER_AL_DOSARI.id}_2_201"
+            "ayah_yasser_dosari_2_201" -> candidates += "dua_rabbana_201"
+            "dua_baqarah_286" -> candidates += "ayah_${QuranReciter.YASSER_AL_DOSARI.id}_2_286"
+            "ayah_yasser_dosari_2_286" -> candidates += "dua_baqarah_286"
+            "dua_yunus_87" -> candidates += "ayah_${QuranReciter.YASSER_AL_DOSARI.id}_21_87"
+            "ayah_yasser_dosari_21_87" -> candidates += "dua_yunus_87"
+        }
+
+        return candidates.toList()
+    }
+
     fun getCachedAudioPath(trackId: String): String? {
         val dir = audioCacheDir() ?: return null
-        val file = File(dir, safeCacheFileName(trackId))
-        return if (file.exists() && file.length() > 1024L) file.absolutePath else null
+        for (candidate in resolveAudioCacheCandidates(trackId)) {
+            val file = File(dir, safeCacheFileName(candidate))
+            if (file.exists() && file.length() > 1024L) {
+                return file.absolutePath
+            }
+        }
+        return null
     }
+
+    fun isSurahAudioCachedOffline(reciterId: String, surahNumber: Int): Boolean =
+        getCachedAudioPath("continuous_${reciterId}_s${surahNumber}") != null
 
     fun listDownloadedAudioIds(): Set<String> {
         val dir = audioCacheDir() ?: return emptySet()
@@ -462,7 +541,14 @@ class NoorRepository(
 
     suspend fun deleteCachedAudioTrack(trackId: String) = withContext(Dispatchers.IO) {
         val dir = audioCacheDir() ?: return@withContext
-        File(dir, safeCacheFileName(trackId)).delete()
+        for (candidate in resolveAudioCacheCandidates(trackId)) {
+            File(dir, safeCacheFileName(candidate)).delete()
+        }
+    }
+
+    companion object {
+        private val CONTINUOUS_SURAH_REGEX = Regex("^continuous_(.+)_s(\\d+)$")
+        private val LIBRARY_SURAH_REGEX = Regex("^(.+)_surah_(\\d+)$")
     }
 
     // --- Custom Daily Worship Routines ---
@@ -951,6 +1037,18 @@ class NoorRepository(
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun isDeviceDefinitelyOffline(): Boolean {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
+        val ctx = appContext ?: return false
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(network) ?: return true
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 }
 

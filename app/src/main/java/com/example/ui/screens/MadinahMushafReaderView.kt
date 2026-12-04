@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -244,6 +245,9 @@ fun MadinahMushafReaderView(
     onOpenInMemorization: (surahNumber: Int, ayahNumber: Int) -> Unit,
     onStatusBanner: (String) -> Unit,
     onSwitchToTextMushaf: () -> Unit,
+    isSurahAudioCachedOffline: (Int) -> Boolean = { false },
+    isDownloadingSurahAudio: (Int) -> Boolean = { false },
+    onDownloadSurahAudio: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -384,10 +388,26 @@ fun MadinahMushafReaderView(
         }
     }
 
+    LaunchedEffect(audioState.errorMessage) {
+        val err = audioState.errorMessage
+        if (!err.isNullOrBlank()) {
+            val localizedErr = if (err.startsWith("لا ") || err.contains("تعذّر") || err.contains("الإنترنت")) {
+                err
+            } else {
+                L10n.pick(
+                    lang,
+                    "تعذّر تشغيل الصوت دون إنترنت — حمّل صوت السورة للعمل بدون نت",
+                    err
+                )
+            }
+            onStatusBanner(localizedErr)
+        }
+    }
+
     val currentPageNumber = pagerState.currentPage + 1
     val currentMeta = remember(currentPageNumber) { MadinahMushafPageCatalog.pageMeta(currentPageNumber) }
 
-    // Clear selection, reset zoom, prefetch neighbor images, and load coordinates for visible page
+    // Clear selection, reset zoom, load coordinates immediately, and prefetch neighbor images asynchronously
     LaunchedEffect(currentPageNumber, coordReloadNonce) {
         zoomScale = 1f
         zoomOffset = Offset.Zero
@@ -396,10 +416,10 @@ fun MadinahMushafReaderView(
         val isUserNav = hasEmittedInitialPage
         hasEmittedInitialPage = true
         onPageChanged(currentPageNumber, currentMeta.primarySurahNumber, isUserNav)
-        imageManager.prefetchNeighborPages(currentPageNumber)
         val verses = loadPageVerses(currentPageNumber)
         currentPageVerses = verses
         currentPageLayout = coordinateRepository.getPageLayout(currentPageNumber, verses)
+        imageManager.prefetchNeighborPages(currentPageNumber)
     }
 
     fun resolveVerseFor(surahNumber: Int, ayahNumber: Int): QuranVerse? =
@@ -1204,15 +1224,18 @@ fun MadinahMushafReaderView(
         )
     }
 
-    // Offline Mushaf Pages Download & Local ZIP Import Manager
+    // Offline Mushaf Pages & Surah Audio Download Manager
     if (showOfflineManagerDialog) {
+        val currentSurahNum = currentMeta.primarySurahNumber
         MushafOfflinePackDialog(
             progress = downloadProgress,
-            currentSurahNumber = currentMeta.primarySurahNumber,
+            currentSurahNumber = currentSurahNum,
             currentSurahNameAr = currentMeta.primarySurahNameAr,
             currentJuz = currentMeta.juzNumber,
+            isCurrentSurahAudioCached = isSurahAudioCachedOffline(currentSurahNum),
+            isDownloadingCurrentSurahAudio = isDownloadingSurahAudio(currentSurahNum),
             onDownloadCurrentSurah = {
-                val range = MadinahMushafPageCatalog.pagesForSurah(currentMeta.primarySurahNumber)
+                val range = MadinahMushafPageCatalog.pagesForSurah(currentSurahNum)
                 scope.launch {
                     imageManager.downloadPagesRange(
                         range = range,
@@ -1220,6 +1243,9 @@ fun MadinahMushafReaderView(
                         labelEn = "Surah ${currentMeta.primarySurahNameEn}"
                     )
                 }
+            },
+            onDownloadCurrentSurahAudio = {
+                onDownloadSurahAudio(currentSurahNum)
             },
             onDownloadCurrentJuz = {
                 val range = MadinahMushafPageCatalog.pagesForJuz(currentMeta.juzNumber)
@@ -1651,7 +1677,10 @@ private fun MushafOfflinePackDialog(
     currentSurahNumber: Int,
     currentSurahNameAr: String,
     currentJuz: Int,
+    isCurrentSurahAudioCached: Boolean = false,
+    isDownloadingCurrentSurahAudio: Boolean = false,
     onDownloadCurrentSurah: () -> Unit,
+    onDownloadCurrentSurahAudio: () -> Unit = {},
     onDownloadCurrentJuz: () -> Unit,
     onDownloadFull604: () -> Unit,
     onImportLocalZip: () -> Unit,
@@ -1710,6 +1739,44 @@ private fun MushafOfflinePackDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(L10n.pick(lang, "تحميل صفحات سورة $currentSurahNameAr ($currentSurahNumber)", "Download Surah $currentSurahNumber Pages"))
+                }
+                OutlinedButton(
+                    onClick = onDownloadCurrentSurahAudio,
+                    enabled = !isCurrentSurahAudioCached && !isDownloadingCurrentSurahAudio,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("mushaf_download_surah_audio_btn")
+                ) {
+                    Icon(
+                        imageVector = if (isCurrentSurahAudioCached) {
+                            Icons.Rounded.Verified
+                        } else {
+                            Icons.Rounded.CloudDownload
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            isCurrentSurahAudioCached -> L10n.pick(
+                                lang,
+                                "صوت سورة $currentSurahNameAr محفوظ دون إنترنت ✓",
+                                "Surah $currentSurahNumber Audio Saved Offline ✓"
+                            )
+                            isDownloadingCurrentSurahAudio -> L10n.pick(
+                                lang,
+                                "جارٍ تحميل صوت سورة $currentSurahNameAr...",
+                                "Downloading Surah $currentSurahNumber Audio..."
+                            )
+                            else -> L10n.pick(
+                                lang,
+                                "تحميل صوت سورة $currentSurahNameAr دون إنترنت",
+                                "Download Surah $currentSurahNumber Audio Offline"
+                            )
+                        }
+                    )
                 }
                 OutlinedButton(
                     onClick = onDownloadCurrentJuz,

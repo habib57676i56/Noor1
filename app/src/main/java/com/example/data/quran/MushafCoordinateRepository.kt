@@ -62,6 +62,33 @@ class MushafCoordinateRepository(private val appContext: Context) {
     fun hasExactGlyphDb(): Boolean = glyphDbFile.exists() && glyphDbFile.length() > 100_000L
 
     /**
+     * Resolves exact `(ayahNumber -> pageNumber)` mappings for an entire Surah directly from the
+     * bundled 604-page offline `ayahinfo_1024.db`, so Mushaf audio page-turn and highlighting stay
+     * exact offline even if the Surah's text verses were never cached in Room.
+     */
+    fun findPagesForSurahOffline(surahNumber: Int): Map<Int, Int> {
+        if (!hasExactGlyphDb() && !ensureBundledGlyphDbInstalled()) return emptyMap()
+        return runCatching {
+            val map = HashMap<Int, Int>()
+            SQLiteDatabase.openDatabase(glyphDbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery(
+                    "SELECT ayah_number, MIN(page_number) FROM glyphs WHERE sura_number = ? AND ayah_number > 0 GROUP BY ayah_number",
+                    arrayOf(surahNumber.toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val ayah = c.getInt(0)
+                        val page = c.getInt(1)
+                        if (ayah > 0 && page in 1..604) {
+                            map[ayah] = page
+                        }
+                    }
+                }
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    /**
      * Extracts the bundled official 604-page `ayahinfo_1024.zip` from `assets/mushaf/ayahinfo_1024.zip`
      * offline if not yet installed locally, guaranteeing pixel-exact glyph coordinates on all 604
      * pages immediately on first launch without relying on network connectivity.

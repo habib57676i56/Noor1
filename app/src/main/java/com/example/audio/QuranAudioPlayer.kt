@@ -94,6 +94,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
     private var continuousPageResolver: ((Int, Int) -> Int?)? = null
     private var continuousRangeStartAyah: Int? = null
     private var continuousRangeEndAyah: Int? = null
+    private var continuousStopAfterRangeEnd: Boolean = false
     private var onContinuousAyahChangedCallback: ((surah: Int, ayah: Int, page: Int?) -> Unit)? = null
     private var onContinuousSurahCompletedCallback: (() -> Unit)? = null
     private var lastReportedContinuousAyah: Int? = null
@@ -203,6 +204,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         repeatRangeStartAyah: Int? = null,
         repeatRangeEndAyah: Int? = null,
         repeatRangeLabel: String? = null,
+        stopAfterRangeEnd: Boolean = false,
         initialSpeed: Float = _state.value.playbackSpeed,
         onAyahChanged: ((surah: Int, ayah: Int, page: Int?) -> Unit)? = null,
         onSurahCompleted: (() -> Unit)? = null
@@ -223,6 +225,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             val mySessionId = activeSessionId.get()
             continuousRangeStartAyah = repeatRangeStartAyah
             continuousRangeEndAyah = repeatRangeEndAyah
+            continuousStopAfterRangeEnd = stopAfterRangeEnd
             repeatRangeLabelActive = repeatRangeLabel
             onContinuousAyahChangedCallback = onAyahChanged
             onContinuousSurahCompletedCallback = onSurahCompleted
@@ -273,6 +276,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         continuousPageResolver = pageResolver
         continuousRangeStartAyah = repeatRangeStartAyah
         continuousRangeEndAyah = repeatRangeEndAyah
+        continuousStopAfterRangeEnd = stopAfterRangeEnd
         repeatRangeLabelActive = repeatRangeLabel
         onContinuousAyahChangedCallback = onAyahChanged
         onContinuousSurahCompletedCallback = onSurahCompleted
@@ -288,9 +292,11 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         lastReportedContinuousAyah = if (playOpeningBismillah) null else startRange.ayahNumber
 
         val localTrackKey = "continuous_${manifest.reciterId}_s${manifest.surahNumber}"
+        val fallbackSurahKey = "${manifest.reciterId}_surah_${manifest.surahNumber}"
         val localPath = localFileResolver?.invoke(localTrackKey)
+            ?: localFileResolver?.invoke(fallbackSurahKey)
         val source = localPath ?: manifest.audioUrl
-        val isLocal = localPath != null
+        val isLocal = localPath != null || source.startsWith("/") || source.startsWith("file://")
 
         updateState {
             it.copy(
@@ -480,15 +486,19 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             }
         }
 
-        // 2. Check Ayah-range repeat in-stream seamless loop (zero re-buffering!)
+        // 2. Check Ayah-range repeat or single-Ayah stop in-stream (zero re-buffering!)
         val rStart = continuousRangeStartAyah
         val rEnd = continuousRangeEndAyah
         if (rStart != null && rEnd != null) {
             val startRange = manifest.findAyahRange(rStart)
             val endRange = manifest.findAyahRange(rEnd)
             if (startRange != null && endRange != null &&
-                positionMs >= (endRange.endMs - 60L).coerceAtLeast(endRange.startMs + 100L)
+                positionMs >= (endRange.endMs - 60L).coerceAtLeast(startRange.startMs + 100L)
             ) {
+                if (continuousStopAfterRangeEnd) {
+                    stop()
+                    return
+                }
                 if (seekPlayerIfLooping) {
                     runCatching { mediaPlayer?.seekTo(startRange.startMs.toInt()) }
                 }
@@ -569,7 +579,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         val manifest = activeContinuousManifest
         val rStart = continuousRangeStartAyah
         val rEnd = continuousRangeEndAyah
-        if (manifest != null && rStart != null && rEnd != null) {
+        if (!continuousStopAfterRangeEnd && manifest != null && rStart != null && rEnd != null) {
             val startRange = manifest.findAyahRange(rStart) ?: manifest.ayahs.firstOrNull()
             if (startRange != null && mediaPlayer != null) {
                 runCatching {
@@ -579,6 +589,10 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 applyContinuousRangeState(manifest, startRange, startRange.startMs)
                 return
             }
+        }
+        if (continuousStopAfterRangeEnd) {
+            stop()
+            return
         }
         if (manifest != null && _state.value.repeatMode == AudioRepeatMode.REPEAT_ALL) {
             val first = manifest.ayahs.firstOrNull()
@@ -1033,6 +1047,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         reciterNameEn: String = "",
         repeatRemaining: Int = 1,
         pageNumber: Int? = null,
+        trackId: String? = null,
         onCompleted: (() -> Unit)? = null
     ) {
         releaseAllPlayers()
@@ -1041,6 +1056,11 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         requestAudioFocus()
         registerNoisyReceiver()
         val mySessionId = activeSessionId.incrementAndGet()
+
+        val localPath = trackId?.let { localFileResolver?.invoke(it) }
+            ?: localFileResolver?.invoke("ayah_${surahNumber}_${ayahNumber}")
+        val source = localPath ?: audioUrl
+        val isLocal = localPath != null || source.startsWith("/") || source.startsWith("file://")
 
         updateState {
             it.copy(
@@ -1059,7 +1079,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 subtitleEn = reciterNameEn,
                 currentPositionMs = 0L,
                 durationMs = 0L,
-                isOfflineFile = false,
+                isOfflineFile = isLocal,
                 hasNext = false,
                 hasPrevious = false,
                 errorMessage = null
@@ -1075,7 +1095,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                setDataSource(audioUrl)
+                setDataSource(source)
                 setOnPreparedListener { player ->
                     if (mySessionId != activeSessionId.get() || mediaPlayer !== player) {
                         safelyDisposeOrphanPlayer(player)
@@ -1109,6 +1129,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                             reciterNameEn = reciterNameEn,
                             repeatRemaining = nextRem,
                             pageNumber = pageNumber,
+                            trackId = trackId,
                             onCompleted = onCompleted
                         )
                     } else {
@@ -1434,6 +1455,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         continuousPageResolver = null
         continuousRangeStartAyah = null
         continuousRangeEndAyah = null
+        continuousStopAfterRangeEnd = false
         onContinuousAyahChangedCallback = null
         onContinuousSurahCompletedCallback = null
         lastReportedContinuousAyah = null

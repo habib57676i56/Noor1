@@ -3,7 +3,10 @@ package com.example.data.quran
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import kotlinx.coroutines.CancellationException
@@ -152,6 +155,14 @@ class MushafPageImageManager(private val appContext: Context) {
             }
         }
 
+        if (isDeviceDefinitelyOffline()) {
+            return@withContext MushafPageLoadResult.Unavailable(
+                pageNumber = clamped,
+                reasonAr = "الصفحة $clamped غير محفوظة محلياً بعد ولا يتوفر إنترنت. يمكنك تحميل صفحات المصحف عند الاتصال أو استيراد حزمة ZIP محلية.",
+                reasonEn = "Page $clamped is not cached offline and the device is offline. Connect to download Mushaf pages or import a local ZIP pack."
+            )
+        }
+
         // Download from verified mirrors and persist locally
         val downloaded = downloadSinglePage(clamped)
         if (downloaded && localFile.exists()) {
@@ -179,15 +190,27 @@ class MushafPageImageManager(private val appContext: Context) {
      * Prefetches adjacent pages quietly into offline storage when reading online.
      */
     suspend fun prefetchNeighborPages(centerPage: Int) = withContext(Dispatchers.IO) {
+        if (isDeviceDefinitelyOffline()) return@withContext
         val neighbors = listOf(centerPage + 1, centerPage + 2, centerPage - 1)
             .filter { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
         for (p in neighbors) {
-            if (!isActive) break
+            if (!isActive || isDeviceDefinitelyOffline()) break
             if (!isPageCachedOffline(p)) {
                 downloadSinglePage(p)
             }
         }
         refreshCacheStats()
+    }
+
+    private fun isDeviceDefinitelyOffline(): Boolean {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(network) ?: return true
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     /**

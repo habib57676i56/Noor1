@@ -1022,7 +1022,7 @@ private fun AudioTrackRowCard(
                         Icon(
                             imageVector = if (isDownloaded) Icons.Rounded.CloudDone else Icons.Rounded.Download,
                             contentDescription = "Offline Cache",
-                            tint = if (isDownloaded) Color(0xFF4ADE80) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isDownloaded) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp)
                         )
                     }

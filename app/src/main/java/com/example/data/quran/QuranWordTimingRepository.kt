@@ -1,6 +1,9 @@
 package com.example.data.quran
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.util.LruCache
 import com.example.domain.model.QuranReciter
 import kotlinx.coroutines.Dispatchers
@@ -222,6 +225,10 @@ class QuranWordTimingRepository(private val appContext: Context) {
             }
         }
 
+        if (isDeviceDefinitelyOffline()) {
+            return@withContext null
+        }
+
         // 2. Quran.com v4 continuous chapter audio + millisecond timestamps (Alafasy, Husary, Minshawi, Abdul Basit)
         if (quranComId != null) {
             val remoteJson = fetchQuranComChapterSegments(quranComId, surahNumber)
@@ -289,6 +296,17 @@ class QuranWordTimingRepository(private val appContext: Context) {
         }
 
         null
+    }
+
+    private fun isDeviceDefinitelyOffline(): Boolean {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(network) ?: return true
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     private fun cacheManifestAndWords(

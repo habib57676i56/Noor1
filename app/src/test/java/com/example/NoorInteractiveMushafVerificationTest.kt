@@ -1602,5 +1602,115 @@ class NoorInteractiveMushafVerificationTest {
             }
         }
     }
-}
 
+    @Test
+    fun animatedRetractAndSweepFrontiers_stayWithinExactBoundsAndAnimateSmoothly() {
+        val rects = listOf(
+            com.example.data.quran.FittedImageRect(left = 100f, top = 200f, width = 260f, height = 42f),
+            com.example.data.quran.FittedImageRect(left = 240f, top = 240f, width = 120f, height = 42f)
+        )
+
+        val startRetract = com.example.ui.screens.buildAnimatedRetractPath(rects, 0f)
+        assertFalse(startRetract.isEmpty)
+        val midRetract = com.example.ui.screens.buildAnimatedRetractPath(rects, 0.50f)
+        assertFalse(midRetract.isEmpty)
+        assertTrue(midRetract.getBounds().right < startRetract.getBounds().right)
+        assertEquals(100f, midRetract.getBounds().left, 0.5f)
+        assertTrue(com.example.ui.screens.buildAnimatedRetractPath(rects, 1.0f).isEmpty)
+
+        assertTrue(com.example.ui.screens.computeSweepFrontiers(rects, 0f).isEmpty())
+        assertTrue(com.example.ui.screens.computeSweepFrontiers(rects, 1.0f).isEmpty())
+        val midFrontiers = com.example.ui.screens.computeSweepFrontiers(rects, 0.45f)
+        assertTrue(midFrontiers.isNotEmpty())
+        midFrontiers.forEach { f ->
+            assertTrue("Frontier x (${f.x}) must stay inside rect [${f.rect.left}..${f.rect.right}]", f.x in f.rect.left..f.rect.right)
+            assertTrue("Frontier strength (${f.edgeStrength}) must be in 0..1", f.edgeStrength in 0f..1f)
+        }
+    }
+
+    @Test
+    fun offlineAudioCache_unifiesContinuousAndSurahAndSingleAyahPlayback() = runBlocking {
+        val db = com.example.data.local.db.NoorDatabase.getInstance(context)
+        val prefs = UserPreferencesRepository(context)
+        val repo = com.example.data.repository.NoorRepository(
+            dao = db.noorDao(),
+            prefs = prefs,
+            quranApi = com.example.data.remote.QuranApiService.create(),
+            appContext = context
+        )
+        val cacheDir = File(context.filesDir, "audio_cache").apply { mkdirs() }
+        val surahFile = File(cacheDir, "alafasy_surah_112.mp3")
+        val yasserDuaFile = File(cacheDir, "dua_ikhlas_yasser.mp3")
+        val ayahFile = File(cacheDir, "ayah_alafasy_112_2.mp3")
+        try {
+            surahFile.writeBytes(ByteArray(2048) { 0x1A })
+            yasserDuaFile.writeBytes(ByteArray(2048) { 0x2B })
+            ayahFile.writeBytes(ByteArray(2048) { 0x3C })
+
+            // Continuous manifest ID resolves cleanly to Audio Library surah download file & vice versa
+            assertNotNull(repo.getCachedAudioPath("continuous_alafasy_s112"))
+            assertNotNull(repo.getCachedAudioPath("alafasy_surah_112"))
+            assertTrue(repo.isSurahAudioCachedOffline("alafasy", 112))
+            assertTrue(repo.isSurahAudioCachedOffline("yasser_dosari", 112))
+
+            // Single-Ayah offline playback resolves local file directly with isOfflineFile = true
+            val player = QuranAudioPlayer(context).apply {
+                configureCallbacks(
+                    resolveLocalFile = { id -> repo.getCachedAudioPath(id) },
+                    onTrackStarted = {}
+                )
+            }
+            player.playAyah(
+                surahNumber = 112,
+                ayahNumber = 2,
+                audioUrl = "https://everyayah.com/data/Alafasy_128kbps/112002.mp3",
+                titleAr = "سورة الإخلاص · آية 2",
+                titleEn = "Al-Ikhlas · Ayah 2",
+                reciterNameAr = QuranReciter.ALAFASY.nameAr,
+                reciterNameEn = QuranReciter.ALAFASY.nameEn,
+                pageNumber = 604,
+                trackId = "ayah_alafasy_112_2"
+            )
+            assertTrue("Cached Ayah must be marked offline", player.state.value.isOfflineFile)
+            assertEquals(112, player.state.value.playingSurah)
+            assertEquals(2, player.state.value.playingAyah)
+
+            // Single-Ayah excerpt inside downloaded continuous full-Surah MP3 stops cleanly at Ayah end
+            val manifest = QuranWordTimingRepository.buildProportionalSurahManifest(
+                reciterId = "alafasy",
+                surahNumber = 112,
+                audioSource = "https://download.quranicaudio.com/quran/mishaari_raashid_al_afaasee/112.mp3",
+                ayahWeights = listOf(1 to 20, 2 to 20, 3 to 20, 4 to 20),
+                totalDurationMs = 12_000L
+            )
+            player.playContinuousSurahManifest(
+                manifest = manifest,
+                surahTitleAr = "سورة الإخلاص",
+                surahTitleEn = "Al-Ikhlas",
+                reciterNameAr = QuranReciter.ALAFASY.nameAr,
+                reciterNameEn = QuranReciter.ALAFASY.nameEn,
+                pageResolver = { _, _ -> 604 },
+                startAyah = 2,
+                repeatRangeStartAyah = 2,
+                repeatRangeEndAyah = 2,
+                stopAfterRangeEnd = true
+            )
+            assertTrue("Cached full-Surah manifest must run offline", player.state.value.isOfflineFile)
+            player.simulateContinuousPositionForTest(manifest.findAyahRange(2)!!.endMs + 250L)
+            assertFalse("Single-Ayah excerpt must stop cleanly after its end boundary", player.state.value.hasActiveSession)
+        } finally {
+            surahFile.delete()
+            yasserDuaFile.delete()
+            ayahFile.delete()
+        }
+    }
+
+    @Test
+    fun coordinateRepository_resolvesSurahPagesOfflineFromBundledGlyphDb() {
+        val repo = MushafCoordinateRepository(context)
+        val baqarahPages = repo.findPagesForSurahOffline(2)
+        assertEquals(2, baqarahPages[1])
+        assertEquals(42, baqarahPages[255])
+        assertEquals(49, baqarahPages[286])
+    }
+}

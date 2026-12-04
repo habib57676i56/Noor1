@@ -83,6 +83,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.sin
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -258,6 +259,81 @@ internal fun buildAnimatedSweepPath(
     return sweptPath
 }
 
+internal data class SweepFrontier(
+    val rect: FittedImageRect,
+    val x: Float,
+    val edgeStrength: Float
+)
+
+/**
+ * Computes the soft luminous leading ink-edge position(s) while [buildAnimatedSweepPath]
+ * is actively sweeping RTL across each line of an Ayah.
+ */
+internal fun computeSweepFrontiers(
+    rects: List<FittedImageRect>,
+    progress: Float
+): List<SweepFrontier> {
+    if (rects.isEmpty()) return emptyList()
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.01f || p >= 0.99f) return emptyList()
+
+    val lineCount = rects.size
+    val overlap = if (lineCount > 1) 0.30f else 0f
+    val segDur = (1f + overlap * (lineCount - 1)) / lineCount.toFloat()
+    val stepStart = (segDur - overlap).coerceAtLeast(0.05f)
+    val frontiers = mutableListOf<SweepFrontier>()
+
+    for (i in rects.indices) {
+        val r = rects[i]
+        val sStart = (i * stepStart).coerceIn(0f, 0.95f)
+        val localP = ((p - sStart) / segDur).coerceIn(0f, 1f)
+        if (localP <= 0.02f || localP >= 0.98f) continue
+        val easedLocal = localP * localP * (3f - 2f * localP)
+        val sweepLeft = r.right - (r.right - r.left) * easedLocal
+        val edgeStrength = sin(localP * PI).toFloat().coerceIn(0f, 1f)
+        frontiers += SweepFrontier(rect = r, x = sweepLeft, edgeStrength = edgeStrength)
+    }
+    return frontiers
+}
+
+/**
+ * Computes a graceful RTL retracting [Path] for the outgoing Ayah toward its end rosette.
+ */
+internal fun buildAnimatedRetractPath(
+    rects: List<FittedImageRect>,
+    progress: Float
+): Path {
+    if (rects.isEmpty()) return Path()
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.005f) return buildUnifiedHighlightPath(rects)
+    if (p >= 0.995f) return Path()
+
+    val lineCount = rects.size
+    val overlap = if (lineCount > 1) 0.40f else 0f
+    val segDur = (1f + overlap * (lineCount - 1)) / lineCount.toFloat()
+    val stepStart = (segDur - overlap).coerceAtLeast(0.05f)
+    val retractPath = Path()
+
+    for (i in rects.indices) {
+        val r = rects[i]
+        val sStart = (i * stepStart).coerceIn(0f, 0.95f)
+        val localP = ((p - sStart) / segDur).coerceIn(0f, 1f)
+        val easedLocal = localP * localP * (3f - 2f * localP)
+        // Retract cleanly toward left (end rosette) all the way to the left edge
+        val retractRight = r.right - (r.right - r.left) * easedLocal
+        if (retractRight - r.left <= 1f) continue
+        val segPath = Path().apply {
+            addRect(Rect(r.left, r.top, retractRight, r.bottom))
+        }
+        if (retractPath.isEmpty) {
+            retractPath.addPath(segPath)
+        } else {
+            retractPath.op(retractPath, segPath, PathOperation.Union)
+        }
+    }
+    return retractPath
+}
+
 /**
  * Separate transparent highlight overlay layer drawn ABOVE the untouched Madinah Mushaf page bitmap.
  *
@@ -307,8 +383,8 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Smooth silky RTL ink-glide + crossfade transition between Ayahs (zero harsh snapping)
-    val silkyEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    // Silky, restrained RTL glide + gentle crossfade transition between Ayahs (zero visual clutter over calligraphy)
+    val silkyEase = remember { CubicBezierEasing(0.22f, 0.90f, 0.30f, 1.0f) }
     var displayedRegion by remember(layout.pageNumber) { mutableStateOf(activeRegion) }
     var outgoingRegion by remember(layout.pageNumber) { mutableStateOf<AyahPageRegion?>(null) }
     val transitionProgress = remember(layout.pageNumber) { Animatable(1f) }
@@ -331,7 +407,7 @@ fun MushafAyahHighlightOverlay(
                 transitionProgress.snapTo(0f)
                 transitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 380, easing = silkyEase)
+                    animationSpec = tween(durationMillis = 320, easing = silkyEase)
                 )
                 outgoingRegion = null
             }
@@ -339,7 +415,7 @@ fun MushafAyahHighlightOverlay(
                 transitionProgress.snapTo(0f)
                 transitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 320, easing = silkyEase)
+                    animationSpec = tween(durationMillis = 280, easing = silkyEase)
                 )
                 outgoingRegion = null
             }
@@ -347,7 +423,7 @@ fun MushafAyahHighlightOverlay(
                 transitionProgress.snapTo(0f)
                 transitionProgress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                 )
                 outgoingRegion = null
             }
@@ -361,7 +437,7 @@ fun MushafAyahHighlightOverlay(
             selectionAlphaProgress.snapTo(0f)
             selectionAlphaProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 260, easing = silkyEase)
+                animationSpec = tween(durationMillis = 240, easing = silkyEase)
             )
         }
     }
@@ -380,42 +456,44 @@ fun MushafAyahHighlightOverlay(
         val cornerPx = (fitted.width * 0.004f).coerceIn(2f, 5f)
         val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.12f else 0.96f)).coerceIn(0.16f, 0.42f)
         val p = transitionProgress.value.coerceIn(0f, 1f)
-        val outProgress = (p / 0.78f).coerceIn(0f, 1f)
+        val outProgress = (p / 0.48f).coerceIn(0f, 1f)
         val easeOutFade = 1f - (outProgress * outProgress * (3f - 2f * outProgress))
-        val inAlphaScale = (0.30f + 0.70f * p).coerceIn(0f, 1f)
+        val inAlphaScale = (0.35f + 0.65f * p).coerceIn(0f, 1f)
 
-        // 1A. Outgoing Ayah — softly dissolves as the new Ayah glides in
+        // 1A. Outgoing Ayah — clean, smooth dissolve without abrupt snapping or clipped stumps
         val outReg = outgoingRegion
-        if (outReg != null && easeOutFade > 0.01f) {
-            val rects = buildSeamlessConnectedHighlightRects(
+        val outRects = if (outReg != null && easeOutFade > 0.01f) {
+            buildSeamlessConnectedHighlightRects(
                 lineRegions = outReg.lineRegions,
                 endMarkerBounds = outReg.endMarkerBounds,
                 fitted = fitted
             )
-            if (rects.isNotEmpty()) {
-                val unifiedOut = buildUnifiedHighlightPath(rects)
-                drawPath(path = unifiedOut, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
+        } else {
+            emptyList()
+        }
+        if (outRects.isNotEmpty()) {
+            val outPath = buildUnifiedHighlightPath(outRects)
+            if (!outPath.isEmpty) {
+                drawPath(path = outPath, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
             }
         }
 
-        // 1B. Incoming / Current Recited Ayah — smooth single-pass RTL sweep from first letter through end circle
+        // 1B. Incoming / Current Recited Ayah — clean RTL glide reveal strictly within exact Ayah bounds
         val inReg = displayedRegion
-        if (inReg != null) {
-            val rects = buildSeamlessConnectedHighlightRects(
+        val inRects = if (inReg != null) {
+            buildSeamlessConnectedHighlightRects(
                 lineRegions = inReg.lineRegions,
                 endMarkerBounds = inReg.endMarkerBounds,
                 fitted = fitted
             )
-            if (rects.isNotEmpty()) {
-                val sweptPath = buildAnimatedSweepPath(rects = rects, progress = p)
-                if (!sweptPath.isEmpty) {
-                    val effectiveColor = if (p >= 0.995f) {
-                        preset.ayahFillColor.copy(alpha = targetAlpha)
-                    } else {
-                        preset.ayahFillColor.copy(alpha = targetAlpha * inAlphaScale)
-                    }
-                    drawPath(path = sweptPath, color = effectiveColor)
-                }
+        } else {
+            emptyList()
+        }
+        if (inRects.isNotEmpty()) {
+            val sweptPath = buildAnimatedSweepPath(rects = inRects, progress = p)
+            if (!sweptPath.isEmpty) {
+                val effectiveAlpha = if (p >= 0.995f) targetAlpha else (targetAlpha * inAlphaScale)
+                drawPath(path = sweptPath, color = preset.ayahFillColor.copy(alpha = effectiveAlpha))
             }
         }
 
