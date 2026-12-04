@@ -28,6 +28,7 @@ object AudioLibraryCatalog {
             audioUrl = reciter.fullSurahUrl(surah.number),
             category = category,
             surahNumber = surah.number,
+            pageNumber = surah.startPage,
             reciterId = reciter.id,
             sourceAttribution = "MP3Quran.net Public Streaming Archive",
             allowOfflineCache = true

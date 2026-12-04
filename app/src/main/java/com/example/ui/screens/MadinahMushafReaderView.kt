@@ -271,7 +271,7 @@ fun MadinahMushafReaderView(
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
     var coordReloadNonce by remember { mutableIntStateOf(0) }
     var hasEmittedInitialPage by remember(initialPage) { mutableStateOf(false) }
-    var lastAutoSyncedPage by remember { mutableStateOf<Int?>(null) }
+    var lastAutoSyncedPage by remember(initialPage) { mutableStateOf<Int?>(null) }
 
     // Interactive Ayah Selection & Contextual Action Menu State (single active selection at a time)
     var selectedAyah by remember { mutableStateOf<AyahPageRegion?>(null) }
@@ -349,6 +349,13 @@ fun MadinahMushafReaderView(
         }
     }
 
+    // Ensure pagerState never stays on a restored stale page when a specific initialPage is requested
+    LaunchedEffect(safeInitialIndex) {
+        if (!hasEmittedInitialPage && pagerState.currentPage != safeInitialIndex) {
+            runCatching { pagerState.scrollToPage(safeInitialIndex) }
+        }
+    }
+
     // Automatically turn to the exact Madinah Mushaf page ONLY when activeSyncedPage transitions
     // to a new page — never fights the user if they manually browse another page while audio plays!
     LaunchedEffect(activeSyncedPage) {
@@ -407,8 +414,8 @@ fun MadinahMushafReaderView(
     val currentPageNumber = pagerState.currentPage + 1
     val currentMeta = remember(currentPageNumber) { MadinahMushafPageCatalog.pageMeta(currentPageNumber) }
 
-    // Clear selection, reset zoom, load coordinates immediately, and prefetch neighbor images asynchronously
-    LaunchedEffect(currentPageNumber, coordReloadNonce) {
+    // Clear selection, reset zoom, and report genuine page transitions (strictly independent of coordReloadNonce)
+    LaunchedEffect(currentPageNumber) {
         zoomScale = 1f
         zoomOffset = Offset.Zero
         selectedAyah = null
@@ -416,6 +423,10 @@ fun MadinahMushafReaderView(
         val isUserNav = hasEmittedInitialPage
         hasEmittedInitialPage = true
         onPageChanged(currentPageNumber, currentMeta.primarySurahNumber, isUserNav)
+    }
+
+    // Load exact page coordinates & prefetch neighbor Mushaf pages without mutating user navigation state
+    LaunchedEffect(currentPageNumber, coordReloadNonce) {
         val verses = loadPageVerses(currentPageNumber)
         currentPageVerses = verses
         currentPageLayout = coordinateRepository.getPageLayout(currentPageNumber, verses)

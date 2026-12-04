@@ -364,6 +364,19 @@ fun NoorAppShell(
     }
 
     fun navigateToTab(route: String) {
+        if (route == NoorRoutes.QURAN) {
+            val poppedToIndex = navController.popBackStack(NoorRoutes.QURAN, inclusive = false)
+            if (!poppedToIndex) {
+                navController.navigate(NoorRoutes.QURAN) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = false
+                }
+            }
+            return
+        }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -503,7 +516,11 @@ fun NoorAppShell(
                                     },
                                     onOpenTasbih = { navigateToTab(NoorRoutes.TASBIH) },
                                     onOpenQuran = { navigateToTab(NoorRoutes.QURAN) },
-                                    onOpenSurah = { surah -> navController.navigate(NoorRoutes.quranReader(surah)) },
+                                    onOpenSurah = { surah ->
+                                        navController.navigate(NoorRoutes.quranReader(surah.coerceIn(1, 114), openLastRead = false)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) },
                                     onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) },
                                     onOpenCalendar = { navController.navigate(NoorRoutes.CALENDAR) },
@@ -576,7 +593,9 @@ fun NoorAppShell(
                                     viewModel = viewModel,
                                     onOpenSurah = { surah ->
                                         viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
-                                        navController.navigate(NoorRoutes.quranReader(surah, openLastRead = false))
+                                        navController.navigate(NoorRoutes.quranReader(surah.coerceIn(1, 114), openLastRead = false)) {
+                                            launchSingleTop = true
+                                        }
                                     },
                                     onOpenLastReadPage = {
                                         val savedPage = prefs.lastReadPage.coerceIn(1, 604)
@@ -584,9 +603,11 @@ fun NoorAppShell(
                                         viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
                                         navController.navigate(
                                             NoorRoutes.quranReader(pageMeta.primarySurahNumber, openLastRead = true)
-                                        )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
                                     },
-                                    onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) },
+                                    onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) { launchSingleTop = true } },
                                     onBack = null
                                 )
                             }
@@ -595,7 +616,9 @@ fun NoorAppShell(
                                     viewModel = viewModel,
                                     onOpenSurah = { surah ->
                                         viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
-                                        navController.navigate(NoorRoutes.quranReader(surah, openLastRead = false))
+                                        navController.navigate(NoorRoutes.quranReader(surah.coerceIn(1, 114), openLastRead = false)) {
+                                            launchSingleTop = true
+                                        }
                                     },
                                     onOpenLastReadPage = {
                                         val savedPage = prefs.lastReadPage.coerceIn(1, 604)
@@ -603,9 +626,11 @@ fun NoorAppShell(
                                         viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
                                         navController.navigate(
                                             NoorRoutes.quranReader(pageMeta.primarySurahNumber, openLastRead = true)
-                                        )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
                                     },
-                                    onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) },
+                                    onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) { launchSingleTop = true } },
                                     onBack = { navController.popBackStack() }
                                 )
                             }

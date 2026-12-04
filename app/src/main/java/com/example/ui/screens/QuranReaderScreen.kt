@@ -146,6 +146,36 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
     else -> null
 }
 
+internal fun resolveInitialMushafPage(
+    surahNumber: Int,
+    openAtLastReadPage: Boolean,
+    lastReadPage: Int
+): Int = if (openAtLastReadPage) {
+    lastReadPage.coerceIn(1, 604)
+} else {
+    SurahCatalog.findSurah(surahNumber.coerceIn(1, 114)).startPage.coerceIn(1, 604)
+}
+
+internal fun resolveSyncedMushafPageForReader(
+    surahNumber: Int,
+    audioState: AudioPlaybackState,
+    readerPlaybackSyncArmed: Boolean,
+    liveRecitation: LiveRecitationState,
+    activeSyncedVersePage: Int?
+): Int? {
+    val shouldFollowAudio = audioState.hasActiveSession &&
+        (audioState.isPlaying || audioState.isBuffering) &&
+        (audioState.playingSurah == surahNumber || readerPlaybackSyncArmed)
+    val liveMatchedHere = liveRecitation.isActive &&
+        liveRecitation.status == LiveRecitationStatus.MATCHED &&
+        liveRecitation.trackedSurah == surahNumber
+    return when {
+        shouldFollowAudio -> audioState.playingPageNumber ?: activeSyncedVersePage
+        liveMatchedHere -> liveRecitation.trackedPage ?: activeSyncedVersePage
+        else -> null
+    }
+}
+
 @Composable
 fun QuranReaderScreen(
     surahNumber: Int,
@@ -238,6 +268,25 @@ fun QuranReaderScreen(
     // Intelligent Auto-Scrolling state (persists seamlessly across Surah transitions!)
     var autoScrollMode by rememberSaveable { mutableStateOf(AutoScrollMode.STOPPED) }
     var showAutoScrollControls by rememberSaveable { mutableStateOf(false) }
+
+    // Track whether this reader session is actively driving/following playback for the current Surah.
+    // Prevents stale, paused, errored, or background audio from another Surah (e.g. Al-Fatihah 1 or As-Sajdah 32)
+    // from hijacking a newly opened Surah away from its true page.
+    var readerPlaybackSyncArmed by remember(surahNumber, openAtLastReadPage) {
+        mutableStateOf(
+            audioState.hasActiveSession &&
+                (audioState.isPlaying || audioState.isBuffering) &&
+                audioState.playingSurah == surahNumber
+        )
+    }
+    LaunchedEffect(audioState.hasActiveSession, audioState.isPlaying, audioState.isBuffering, audioState.playingSurah, surahNumber) {
+        if (audioState.hasActiveSession &&
+            (audioState.isPlaying || audioState.isBuffering) &&
+            audioState.playingSurah == surahNumber
+        ) {
+            readerPlaybackSyncArmed = true
+        }
+    }
 
     // Microphone permission privacy rationale dialog for Listen & Follow
     var showMicPermissionDialog by remember { mutableStateOf(false) }
@@ -433,8 +482,12 @@ fun QuranReaderScreen(
     }
     val autoMushafPageBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
 
+    val shouldFollowAudioInReader = audioState.hasActiveSession &&
+        (audioState.isPlaying || audioState.isBuffering) &&
+        (audioState.playingSurah == surahNumber || readerPlaybackSyncArmed)
+
     val activeAudioAyah: Int? = if (
-        audioState.hasActiveSession &&
+        shouldFollowAudioInReader &&
         audioState.playingSurah == surahNumber &&
         audioState.playingAyah != null
     ) {
@@ -444,10 +497,11 @@ fun QuranReaderScreen(
     }
 
     // Automatic Quran Page & Ayah Follow-Along Synchronization for in-app Sheikh Recitation
-    LaunchedEffect(activeAudioAyah, surahNumber, prefs.quranDisplayMode, readerState) {
+    LaunchedEffect(activeAudioAyah, surahNumber, prefs.quranDisplayMode, readerState, shouldFollowAudioInReader) {
         val st = readerState
         val ayahNum = activeAudioAyah
-        if (st is SurahReaderState.Ready &&
+        if (shouldFollowAudioInReader &&
+            st is SurahReaderState.Ready &&
             st.surahNumber == surahNumber &&
             ayahNum != null
         ) {
@@ -491,26 +545,36 @@ fun QuranReaderScreen(
                     .background(mushafRootBg)
                     .testTag("quran_reader_screen")
             ) {
-                val currentVerses = (readerState as? SurahReaderState.Ready)?.verses.orEmpty()
+                val currentVerses = (readerState as? SurahReaderState.Ready)
+                    ?.takeIf { it.surahNumber == surahNumber }
+                    ?.verses
+                    .orEmpty()
                 val activeSyncedVerseObj = activeSyncedAyah?.let { ay ->
                     currentVerses.firstOrNull { it.numberInSurah == ay }
                 }
+                val liveMicMatchedHere = liveRecitation.isActive &&
+                    liveRecitation.status == LiveRecitationStatus.MATCHED &&
+                    liveRecitation.trackedSurah == surahNumber
                 val activeRecitedPair: Pair<Int, Int>? = when {
-                    audioState.hasActiveSession && audioState.playingSurah != null && audioState.playingAyah != null ->
+                    shouldFollowAudioInReader && audioState.playingSurah != null && audioState.playingAyah != null ->
                         audioState.playingSurah!! to audioState.playingAyah!!
                     (liveRecitation.isActive || liveRecitation.status == LiveRecitationStatus.PAUSED) &&
                         liveRecitation.trackedSurah != null && liveRecitation.trackedAyah != null ->
                         liveRecitation.trackedSurah!! to liveRecitation.trackedAyah!!
                     else -> null
                 }
-                val syncedPage = audioState.playingPageNumber
-                    ?: activeSyncedVerseObj?.pageNumber
-                    ?: liveRecitation.trackedPage
-                val initialPageForSurah = if (openAtLastReadPage) {
-                    prefs.lastReadPage.coerceIn(1, 604)
-                } else {
-                    surahMeta.startPage
-                }
+                val syncedPage: Int? = resolveSyncedMushafPageForReader(
+                    surahNumber = surahNumber,
+                    audioState = audioState,
+                    readerPlaybackSyncArmed = readerPlaybackSyncArmed,
+                    liveRecitation = liveRecitation,
+                    activeSyncedVersePage = activeSyncedVerseObj?.pageNumber
+                )
+                val initialPageForSurah = resolveInitialMushafPage(
+                    surahNumber = surahNumber,
+                    openAtLastReadPage = openAtLastReadPage,
+                    lastReadPage = prefs.lastReadPage
+                )
                 val bookmarkedPairs = remember(bookmarks) {
                     bookmarks.map { it.surahNumber to it.ayahNumber }.toSet()
                 }
@@ -521,17 +585,18 @@ fun QuranReaderScreen(
                         ?: L10n.pick(lang, prefs.quranReciter.nameAr, prefs.quranReciter.nameEn)
                 }
 
-                MadinahMushafReaderView(
-                    imageManager = viewModel.mushafPageImageManager,
-                    coordinateRepository = viewModel.mushafCoordinateRepository,
-                    linguisticRepository = viewModel.quranLinguisticRepository,
-                    initialPage = initialPageForSurah,
-                    activeSyncedPage = syncedPage,
-                    activeSyncedVerse = activeSyncedVerseObj,
-                    activeRecitedAyah = activeRecitedPair,
-                    activeWordPosition = activeWordPosition,
-                    hasVerifiedWordTiming = hasVerifiedWordTimings,
-                    isAudioPlaying = audioState.isPlaying,
+                androidx.compose.runtime.key(surahNumber, openAtLastReadPage) {
+                    MadinahMushafReaderView(
+                        imageManager = viewModel.mushafPageImageManager,
+                        coordinateRepository = viewModel.mushafCoordinateRepository,
+                        linguisticRepository = viewModel.quranLinguisticRepository,
+                        initialPage = initialPageForSurah,
+                        activeSyncedPage = syncedPage,
+                        activeSyncedVerse = activeSyncedVerseObj,
+                        activeRecitedAyah = activeRecitedPair,
+                        activeWordPosition = activeWordPosition,
+                        hasVerifiedWordTiming = hasVerifiedWordTimings,
+                        isAudioPlaying = audioState.isPlaying,
                     isNightTheme = isDarkReader,
                     audioState = audioState,
                     selectedReciterName = activeReciterDisplayName,
@@ -605,11 +670,15 @@ fun QuranReaderScreen(
                         }
                     },
                     onToggleAudio = {
-                        if (audioState.hasActiveSession) {
+                        val pageMeta = com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(activeMushafPage)
+                        val startSurah = pageMeta.primarySurahNumber
+                        val canResumeCurrent = audioState.hasActiveSession &&
+                            (audioState.isPlaying || audioState.playingSurah == startSurah)
+                        if (canResumeCurrent) {
+                            readerPlaybackSyncArmed = true
                             viewModel.toggleAudioPauseResume()
                         } else {
-                            val pageMeta = com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(activeMushafPage)
-                            val startSurah = pageMeta.primarySurahNumber
+                            readerPlaybackSyncArmed = true
                             val startAyah = if (startSurah == surahNumber) lastVisibleAyah.coerceAtLeast(1) else 1
                             viewModel.playFromMushafAyah(
                                 surahNumber = startSurah,
@@ -619,18 +688,21 @@ fun QuranReaderScreen(
                     },
                     onUpdateHighlightStyle = { viewModel.updateMushafHighlightStyle(it) },
                     onReadFromAyah = { sNum, aNum ->
+                        readerPlaybackSyncArmed = true
                         lastVisibleAyah = aNum
                         userHasInteractedWithSurah = true
                         viewModel.saveLastRead(sNum, aNum, pageNumber = activeMushafPage)
                         viewModel.playFromMushafAyah(surahNumber = sNum, startAyah = aNum)
                     },
                     onPlaySingleAyah = { sNum, aNum, pageNum ->
+                        readerPlaybackSyncArmed = true
                         lastVisibleAyah = aNum
                         userHasInteractedWithSurah = true
                         viewModel.saveLastRead(sNum, aNum, pageNumber = pageNum)
                         viewModel.playSingleMushafAyah(sNum, aNum, pageNum)
                     },
                     onRepeatAyahRange = { sNum, fromA, toA ->
+                        readerPlaybackSyncArmed = true
                         lastVisibleAyah = fromA
                         userHasInteractedWithSurah = true
                         viewModel.saveLastRead(sNum, fromA, pageNumber = activeMushafPage)
@@ -684,6 +756,7 @@ fun QuranReaderScreen(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                }
             }
         } else {
             Column(
@@ -900,6 +973,7 @@ fun QuranReaderScreen(
                             ) {
                                 Button(
                                     onClick = {
+                                        readerPlaybackSyncArmed = true
                                         if (isSheikhPlaying) {
                                             viewModel.toggleAudioPauseResume()
                                         } else {
@@ -1155,7 +1229,10 @@ fun QuranReaderScreen(
                 val bannerAyahNum = if (audioState.hasActiveSession) audioState.playingAyah else null
                 if (bannerAyahNum != null && bannerSurahNum == surahNumber) {
                     val bannerSurahMeta = remember(bannerSurahNum) { SurahCatalog.findSurah(bannerSurahNum) }
-                    val readyVerses = (readerState as? SurahReaderState.Ready)?.verses.orEmpty()
+                    val readyVerses = (readerState as? SurahReaderState.Ready)
+                        ?.takeIf { it.surahNumber == surahNumber }
+                        ?.verses
+                        .orEmpty()
                     SheikhAudioFollowBanner(
                         surahNameAr = bannerSurahMeta.nameAr,
                         surahNameEn = bannerSurahMeta.nameEn,
@@ -1258,7 +1335,12 @@ fun QuranReaderScreen(
                         }
                     }
 
-                    when (val state = readerState) {
+                    val effectiveReaderState = when (val st = readerState) {
+                        is SurahReaderState.Ready -> if (st.surahNumber == surahNumber) st else SurahReaderState.Loading
+                        is SurahReaderState.Error -> if (st.surahNumber == surahNumber) st else SurahReaderState.Loading
+                        is SurahReaderState.Loading -> SurahReaderState.Loading
+                    }
+                    when (val state = effectiveReaderState) {
                         is SurahReaderState.Loading -> {
                             item {
                                 Box(

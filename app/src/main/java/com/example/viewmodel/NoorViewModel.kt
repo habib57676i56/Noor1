@@ -1533,17 +1533,29 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     fun todayDateKey(): String = repo.todayDateKey()
 
     // --- Holy Quran ---
-    fun loadSurah(surahNumber: Int) = viewModelScope.launch {
+    private var loadSurahJob: Job? = null
+    private val loadSurahToken = AtomicLong(0L)
+
+    fun loadSurah(surahNumber: Int) {
+        val clamped = surahNumber.coerceIn(1, 114)
+        val token = loadSurahToken.incrementAndGet()
+        loadSurahJob?.cancel()
         _surahReaderState.value = SurahReaderState.Loading
-        val reciter = preferences.value.quranReciter
-        when (val res = repo.loadSurahVerses(surahNumber, reciter)) {
-            is SurahLoadResult.Success -> {
-                _surahReaderState.value = SurahReaderState.Ready(surahNumber, res.verses, res.isOfflineCached)
-                // Preserve exact saved lastReadAyah when reopening the same Surah!
-                // Never overwrite lastReadAyah back to 1 on load.
-            }
-            is SurahLoadResult.Error -> {
-                _surahReaderState.value = SurahReaderState.Error(surahNumber, res.messageAr, res.messageEn)
+        loadSurahJob = viewModelScope.launch {
+            val reciter = preferences.value.quranReciter
+            when (val res = repo.loadSurahVerses(clamped, reciter)) {
+                is SurahLoadResult.Success -> {
+                    if (token == loadSurahToken.get()) {
+                        _surahReaderState.value = SurahReaderState.Ready(clamped, res.verses, res.isOfflineCached)
+                    }
+                    // Preserve exact saved lastReadAyah when reopening the same Surah!
+                    // Never overwrite lastReadAyah back to 1 on load.
+                }
+                is SurahLoadResult.Error -> {
+                    if (token == loadSurahToken.get()) {
+                        _surahReaderState.value = SurahReaderState.Error(clamped, res.messageAr, res.messageEn)
+                    }
+                }
             }
         }
     }
@@ -2152,14 +2164,26 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Yasser Al-Dosari & Islamic Audio Library ---
     fun playFullSurahWithReciter(surahNumber: Int, reciter: QuranReciter = preferences.value.quranReciter) {
+        val clamped = surahNumber.coerceIn(1, 114)
+        val hasLocalSurah = repo.isSurahAudioCachedOffline(reciter.id, clamped)
         val currentReader = _surahReaderState.value
-        if (currentReader is SurahReaderState.Ready && currentReader.surahNumber == surahNumber && currentReader.verses.isNotEmpty()) {
-            playSurahVerseByVerse(surahNumber, currentReader.verses, reciter, startAyah = 1)
+        if (currentReader is SurahReaderState.Ready && currentReader.surahNumber == clamped && currentReader.verses.isNotEmpty()) {
+            playSurahVerseByVerse(clamped, currentReader.verses, reciter, startAyah = 1)
+            return
+        }
+        if (!hasLocalSurah && isDeviceDefinitelyOffline()) {
+            val sMeta = SurahCatalog.findSurah(clamped)
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            _statusBanner.value = if (isAr) {
+                "لا يتوفر إنترنت — حمّل صوت سورة ${sMeta.nameAr} (${reciter.nameAr}) للاستماع بدون نت"
+            } else {
+                "Offline — download Surah ${sMeta.nameEn} (${reciter.nameEn}) to listen offline"
+            }
             return
         }
         cancelPendingPlaybackRequests()
         val queue = AudioLibraryCatalog.surahTracksForReciter(reciter)
-        val idx = queue.indexOfFirst { it.surahNumber == surahNumber }.coerceAtLeast(0)
+        val idx = queue.indexOfFirst { it.surahNumber == clamped }.coerceAtLeast(0)
         quranAudioPlayer.playTrackQueue(queue, idx, preferences.value.audioPlaybackSpeed)
     }
 
