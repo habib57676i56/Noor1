@@ -56,7 +56,7 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.Icon
+import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cloud.AdCardDoc
 import com.example.data.cloud.AdPlacement
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.Noor3DFeatureIconTile
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
@@ -465,15 +466,14 @@ fun EcosystemHubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Brush.radialGradient(listOf(GoldPrimary, EmeraldDeep))),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White)
-                        }
+                        Noor3DFeatureIconTile(
+                            icon = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            accentHint = GoldPrimary,
+                            size = 48.dp,
+                            cornerRadius = 24.dp,
+                            iconSize = 24.dp
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -572,16 +572,14 @@ private fun ModuleGrid(items: List<EcosystemModuleItem>) {
                         contentPadding = PaddingValues(14.dp),
                         onClick = item.onClick
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(item.accent.copy(alpha = 0.18f))
-                                .border(1.dp, item.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(item.icon, contentDescription = item.titleEn, tint = item.accent, modifier = Modifier.size(22.dp))
-                        }
+                        Noor3DFeatureIconTile(
+                            icon = item.icon,
+                            contentDescription = item.titleEn,
+                            accentHint = item.accent,
+                            size = 44.dp,
+                            cornerRadius = 14.dp,
+                            iconSize = 23.dp
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = L10n.pick(lang, item.titleAr, item.titleEn),

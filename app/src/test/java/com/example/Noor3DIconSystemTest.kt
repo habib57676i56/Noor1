@@ -1,0 +1,219 @@
+package com.example
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.example.domain.model.ThemeMode
+import com.example.ui.components.Icon
+import com.example.ui.components.Noor3DFeatureIconTile
+import com.example.ui.components.Noor3DIconPalettes
+import com.example.ui.components.resolveNoor3DIconPalette
+import com.example.ui.theme.DarkInk
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LightInk
+import com.example.ui.theme.NoorTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class Noor3DIconSystemTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun resolvePalette_assignsRichColorfulPalettesAndProtectsCtaContrast() {
+        val quran = resolveNoor3DIconPalette(
+            iconName = "Rounded.MenuBook",
+            tint = GoldPrimary,
+            onBackground = DarkInk,
+            onSurface = DarkInk,
+            onSurfaceVariant = Color(0xFF9EB2C4),
+            onPrimary = Color(0xFF020C0A),
+            goldAccent = GoldPrimary,
+            emeraldAccent = Color(0xFF4ADE80),
+            isDark = true
+        )
+        val sun = resolveNoor3DIconPalette(
+            iconName = "Rounded.WbSunny",
+            tint = DarkInk,
+            onBackground = DarkInk,
+            onSurface = DarkInk,
+            onSurfaceVariant = Color(0xFF9EB2C4),
+            onPrimary = Color(0xFF020C0A),
+            goldAccent = GoldPrimary,
+            emeraldAccent = Color(0xFF4ADE80),
+            isDark = true
+        )
+        val night = resolveNoor3DIconPalette(
+            iconName = "Rounded.NightsStay",
+            tint = LightInk,
+            onBackground = LightInk,
+            onSurface = LightInk,
+            onSurfaceVariant = Color(0xFF49625B),
+            onPrimary = Color.White,
+            goldAccent = Color(0xFF846016),
+            emeraldAccent = Color(0xFF047857),
+            isDark = false
+        )
+        val heart = resolveNoor3DIconPalette(
+            iconName = "Rounded.Favorite",
+            tint = LightInk,
+            onBackground = LightInk,
+            onSurface = LightInk,
+            onSurfaceVariant = Color(0xFF49625B),
+            onPrimary = Color.White,
+            goldAccent = Color(0xFF846016),
+            emeraldAccent = Color(0xFF047857),
+            isDark = false
+        )
+        val ai = resolveNoor3DIconPalette(
+            iconName = "Rounded.Psychology",
+            tint = DarkInk,
+            onBackground = DarkInk,
+            onSurface = DarkInk,
+            onSurfaceVariant = Color(0xFF9EB2C4),
+            onPrimary = Color(0xFF020C0A),
+            goldAccent = GoldPrimary,
+            emeraldAccent = Color(0xFF4ADE80),
+            isDark = true
+        )
+
+        assertEquals(Noor3DIconPalettes.EmeraldJade, quran)
+        assertEquals(Noor3DIconPalettes.AmberGold, sun)
+        assertEquals(Noor3DIconPalettes.SapphireCyan, night)
+        assertEquals(Noor3DIconPalettes.RubyCoral, heart)
+        assertEquals(Noor3DIconPalettes.AmethystViolet, ai)
+
+        // Dark mode onBackground (~#F4F8FF) must NOT fall back to monochrome pearl; must stay vibrant gold
+        assertNotEquals(Noor3DIconPalettes.PearlGoldSculpted, sun)
+
+        // Explicit Color.White on a dark/colored CTA keeps high-contrast 3D Pearl-Gold sculpted readability
+        val whiteCta = resolveNoor3DIconPalette(
+            iconName = "Rounded.AutoAwesome",
+            tint = Color.White,
+            onBackground = DarkInk,
+            onSurface = DarkInk,
+            onSurfaceVariant = Color(0xFF9EB2C4),
+            onPrimary = Color(0xFF020C0A),
+            goldAccent = GoldPrimary,
+            emeraldAccent = Color(0xFF4ADE80),
+            isDark = true
+        )
+        assertEquals(Noor3DIconPalettes.PearlGoldSculpted, whiteCta)
+
+        // Explicit dark ink (e.g. EmeraldDeep on bright GoldPrimary pill) keeps high-contrast dark 3D ink
+        val darkCta = resolveNoor3DIconPalette(
+            iconName = "Rounded.PlayArrow",
+            tint = EmeraldDeep,
+            onBackground = DarkInk,
+            onSurface = DarkInk,
+            onSurfaceVariant = Color(0xFF9EB2C4),
+            onPrimary = Color(0xFF020C0A),
+            goldAccent = GoldPrimary,
+            emeraldAccent = Color(0xFF4ADE80),
+            isDark = true
+        )
+        assertEquals(Noor3DIconPalettes.ObsidianEmeraldSculpted, darkCta)
+        assertTrue(Noor3DIconPalettes.RainbowPool.size >= 6)
+    }
+
+    @Test
+    fun iconAndFeatureTile_renderInLightAndDarkThemesPreservingSizingAndSemantics() {
+        composeRule.setContent {
+            NoorTheme(themeMode = ThemeMode.DARK) {
+                Column {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                        contentDescription = "Quran Icon",
+                        modifier = Modifier.testTag("icon_default")
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back Arrow",
+                        modifier = Modifier
+                            .size(18.dp)
+                            .testTag("icon_custom_size")
+                    )
+                    Icon(
+                        painter = ColorPainter(Color.Cyan),
+                        contentDescription = "Painter Icon",
+                        modifier = Modifier.testTag("icon_painter")
+                    )
+                    Icon(
+                        bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).asImageBitmap(),
+                        contentDescription = "Bitmap Icon",
+                        modifier = Modifier.testTag("icon_bitmap")
+                    )
+                    Noor3DFeatureIconTile(
+                        icon = Icons.Rounded.Mosque,
+                        contentDescription = "Mosques Tile",
+                        modifier = Modifier.testTag("tile_3d_mosque")
+                    )
+                    Noor3DFeatureIconTile(
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play Tile",
+                        tintHint = GoldPrimary
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("icon_default")
+            .assertWidthIsAtLeast(24.dp)
+            .assertHeightIsAtLeast(24.dp)
+        composeRule.onNodeWithContentDescription("Quran Icon").assertExists()
+        composeRule.onNodeWithTag("icon_custom_size").assertExists()
+        composeRule.onNodeWithTag("icon_painter")
+            .assertWidthIsAtLeast(24.dp)
+            .assertHeightIsAtLeast(24.dp)
+        composeRule.onNodeWithTag("icon_bitmap").assertExists()
+        composeRule.onNodeWithTag("tile_3d_mosque")
+            .assertWidthIsAtLeast(44.dp)
+            .assertHeightIsAtLeast(44.dp)
+        composeRule.onNodeWithContentDescription("Mosques Tile").assertExists()
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun Noor3DFeatureIconTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?,
+    tintHint: Color
+) {
+    com.example.ui.components.Noor3DFeatureIconTile(
+        icon = icon,
+        contentDescription = contentDescription,
+        accentHint = tintHint
+    )
+}

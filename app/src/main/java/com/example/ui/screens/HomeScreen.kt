@@ -80,7 +80,8 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
+import com.example.ui.components.Icon
+import com.example.ui.components.Noor3DFeatureIconTile
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -1290,8 +1291,14 @@ fun HomeScreen(
                             .testTag("home_morning_adhkar_card")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Noor3DFeatureIconTile(
+                                icon = Icons.Rounded.WbSunny,
+                                contentDescription = null,
+                                size = 30.dp,
+                                cornerRadius = 10.dp,
+                                iconSize = 16.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "أذكار الصباح", "Morning"),
                                 style = MaterialTheme.typography.titleSmall,
@@ -1324,8 +1331,14 @@ fun HomeScreen(
                             .testTag("home_evening_adhkar_card")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.NightsStay, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Noor3DFeatureIconTile(
+                                icon = Icons.Rounded.NightsStay,
+                                contentDescription = null,
+                                size = 30.dp,
+                                cornerRadius = 10.dp,
+                                iconSize = 16.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = L10n.pick(lang, "أذكار المساء", "Evening"),
                                 style = MaterialTheme.typography.titleSmall,
@@ -1451,15 +1464,13 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldPrimary.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = noorColors.goldAccent)
-                        }
+                        Noor3DFeatureIconTile(
+                            icon = Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            size = 44.dp,
+                            cornerRadius = 22.dp,
+                            iconSize = 22.dp
+                        )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1544,7 +1555,13 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f).testTag("home_founder_card")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Person, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
+                        Noor3DFeatureIconTile(
+                            icon = Icons.Rounded.Person,
+                            contentDescription = null,
+                            size = 34.dp,
+                            cornerRadius = 11.dp,
+                            iconSize = 18.dp
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(L10n.pick(lang, "عن المؤسس", "About Founder"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -1558,7 +1575,13 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f).testTag("home_support_card")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
+                        Noor3DFeatureIconTile(
+                            icon = Icons.Rounded.SupportAgent,
+                            contentDescription = null,
+                            size = 34.dp,
+                            cornerRadius = 11.dp,
+                            iconSize = 18.dp
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(L10n.pick(lang, "الدعم والتواصل", "Contact & Help"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -1589,18 +1612,23 @@ private fun HomeQuickTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val noorColors = LocalNoorColors.current
     LiquidGlassCard(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
+        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 4.dp),
         onClick = onClick
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = label, tint = noorColors.goldAccent, modifier = Modifier.size(24.dp))
+            Noor3DFeatureIconTile(
+                icon = icon,
+                contentDescription = label,
+                size = 38.dp,
+                cornerRadius = 12.dp,
+                iconSize = 20.dp
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
@@ -1707,7 +1735,13 @@ private fun HomeEcoMiniTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = noorColors.goldAccent, modifier = Modifier.size(20.dp))
+        Noor3DFeatureIconTile(
+            icon = icon,
+            contentDescription = label,
+            size = 32.dp,
+            cornerRadius = 10.dp,
+            iconSize = 18.dp
+        )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -1746,16 +1780,14 @@ private fun NoorHubMiniTile(
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.20f))
-                .border(1.dp, accent.copy(alpha = 0.6f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = title, tint = accent, modifier = Modifier.size(18.dp))
-        }
+        Noor3DFeatureIconTile(
+            icon = icon,
+            contentDescription = title,
+            accentHint = accent,
+            size = 36.dp,
+            cornerRadius = 18.dp,
+            iconSize = 19.dp
+        )
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
