@@ -168,19 +168,33 @@ object AppLauncherIconManager {
     private const val KEY_ACTIVE_PRESET = "active_launcher_icon_preset"
     private const val KEY_ACTIVE_ANIMATION = "active_launch_splash_animation"
 
+    @Volatile
+    private var cachedPreset: NoorLauncherIconPreset? = null
+
+    @Volatile
+    private var cachedAnimationStyle: NoorLaunchAnimationStyle? = null
+
     fun getStoredPreset(context: Context): NoorLauncherIconPreset {
+        cachedPreset?.let { return it }
         val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
-        return NoorLauncherIconPreset.fromKey(prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key))
+        val resolved = NoorLauncherIconPreset.fromKey(prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key))
+        cachedPreset = resolved
+        return resolved
     }
 
     fun getStoredAnimationStyle(context: Context): NoorLaunchAnimationStyle {
+        cachedAnimationStyle?.let { return it }
         val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
-        return NoorLaunchAnimationStyle.fromKey(prefs.getString(KEY_ACTIVE_ANIMATION, NoorLaunchAnimationStyle.AUTO_MATCH_ICON.key))
+        val resolved = NoorLaunchAnimationStyle.fromKey(prefs.getString(KEY_ACTIVE_ANIMATION, NoorLaunchAnimationStyle.AUTO_MATCH_ICON.key))
+        cachedAnimationStyle = resolved
+        return resolved
     }
 
     fun saveAnimationStyle(context: Context, styleKey: String?) {
-        val normalized = NoorLaunchAnimationStyle.fromKey(styleKey).key
-        NoorEncryptedPrefs.open(context, PREFS_NAME).putString(KEY_ACTIVE_ANIMATION, normalized)
+        val style = NoorLaunchAnimationStyle.fromKey(styleKey)
+        if (cachedAnimationStyle == style) return
+        cachedAnimationStyle = style
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putString(KEY_ACTIVE_ANIMATION, style.key)
     }
 
     /**
@@ -190,9 +204,8 @@ object AppLauncherIconManager {
     fun applyPresetIfChanged(context: Context, presetKey: String?): Boolean {
         val target = NoorLauncherIconPreset.fromKey(presetKey)
         val appContext = context.applicationContext
-        val prefs = NoorEncryptedPrefs.open(appContext, PREFS_NAME)
-        val currentKey = prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key)
-        if (currentKey.equals(target.key, ignoreCase = true)) {
+        val currentPreset = getStoredPreset(appContext)
+        if (currentPreset == target) {
             return false
         }
         return applyPresetForce(appContext, target)
@@ -203,7 +216,6 @@ object AppLauncherIconManager {
         val pm = appContext.packageManager ?: return false
         val pkgName = appContext.packageName
         return runCatching {
-            // Step 1: Enable the target alias FIRST so Android always has an active LAUNCHER entry
             val targetComponent = ComponentName(pkgName, target.aliasClassName)
             pm.setComponentEnabledSetting(
                 targetComponent,
@@ -211,7 +223,6 @@ object AppLauncherIconManager {
                 PackageManager.DONT_KILL_APP
             )
 
-            // Step 2: Disable all other aliases cleanly
             for (preset in NoorLauncherIconPreset.entries) {
                 if (preset == target) continue
                 val otherComponent = ComponentName(pkgName, preset.aliasClassName)
@@ -222,6 +233,7 @@ object AppLauncherIconManager {
                 )
             }
 
+            cachedPreset = target
             NoorEncryptedPrefs.open(appContext, PREFS_NAME)
                 .putString(KEY_ACTIVE_PRESET, target.key)
             true

@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -212,97 +213,100 @@ fun Noor3DLaunchSplashOverlay(
         coreRadiance.snapTo(0f)
         sheenProgress.snapTo(-0.6f)
         titleAlpha.snapTo(0f)
-        titleOffsetY.snapTo(34f)
+        titleOffsetY.snapTo(30f)
         duaAlpha.snapTo(0f)
         loadingProgress.snapTo(0f)
 
-        // Style-specific starting 3D transforms
+        // Style-specific starting 3D transforms with crisp perspective angles
         when (effectiveStyle) {
             NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP -> {
                 spin3DY.snapTo(-360f)
-                tilt3DX.snapTo(18f)
+                tilt3DX.snapTo(20f)
                 iconTranslateY.snapTo(12f)
             }
             NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> {
-                spin3DY.snapTo(0f)
+                spin3DY.snapTo(-45f)
                 tilt3DX.snapTo(24f)
-                iconTranslateY.snapTo(86f)
+                iconTranslateY.snapTo(76f)
             }
             NoorLaunchAnimationStyle.CELESTIAL_ORBIT -> {
-                spin3DY.snapTo(42f)
-                tilt3DX.snapTo(-20f)
-                iconTranslateY.snapTo(-46f)
+                spin3DY.snapTo(58f)
+                tilt3DX.snapTo(-22f)
+                iconTranslateY.snapTo(-42f)
             }
             NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> {
-                spin3DY.snapTo(0f)
-                tilt3DX.snapTo(10f)
-                iconTranslateY.snapTo(30f)
+                spin3DY.snapTo(-42f)
+                tilt3DX.snapTo(14f)
+                iconTranslateY.snapTo(26f)
             }
             NoorLaunchAnimationStyle.SACRED_MANDALA -> {
-                spin3DY.snapTo(-52f)
-                tilt3DX.snapTo(-16f)
+                spin3DY.snapTo(-75f)
+                tilt3DX.snapTo(-18f)
                 iconTranslateY.snapTo(0f)
             }
             else -> { // RUB_EL_HIZB_3D
-                spin3DY.snapTo(-88f)
-                tilt3DX.snapTo(32f)
+                spin3DY.snapTo(-130f)
+                tilt3DX.snapTo(28f)
                 iconTranslateY.snapTo(0f)
             }
         }
+
+        // Let frame 0 lay out completely before starting the 3D clock so cold-start never swallows the spin
+        withFrameNanos { }
 
         val p1 = launch {
             formation.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 1150, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 920, easing = FastOutSlowInEasing)
             )
         }
         val p2 = launch {
             val animSpec = if (effectiveStyle == NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP) {
-                tween<Float>(durationMillis = 1280, easing = FastOutSlowInEasing)
+                tween<Float>(durationMillis = 1050, easing = FastOutSlowInEasing)
             } else {
-                spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow)
+                spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMediumLow)
             }
             spin3DY.animateTo(targetValue = 0f, animationSpec = animSpec)
         }
         val p3 = launch {
             tilt3DX.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow)
+                animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow)
             )
         }
         val p3b = launch {
             iconTranslateY.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow)
+                animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)
             )
         }
         val p4 = launch {
-            delay(360)
+            delay(220)
             coreRadiance.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
             )
         }
         val p4b = launch {
-            delay(700)
+            delay(480)
             sheenProgress.animateTo(
                 targetValue = 1.6f,
-                animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
             )
         }
         val p5 = launch {
-            delay(740)
-            launch { titleAlpha.animateTo(1f, tween(560, easing = FastOutSlowInEasing)) }
-            launch { titleOffsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) }
+            delay(480)
+            launch { titleAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+            launch { titleOffsetY.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)) }
         }
         val p6 = launch {
-            delay(1140)
-            duaAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
+            delay(760)
+            duaAlpha.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
         }
         val p7 = launch {
             loadingProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 2500, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 1750, easing = FastOutSlowInEasing)
             )
         }
         p1.join()
@@ -314,14 +318,17 @@ fun Noor3DLaunchSplashOverlay(
         p5.join()
         p6.join()
         p7.join()
-        delay(240)
+        delay(120)
         onFinished()
     }
 
+    val backdropScratchPath = remember { Path() }
+    val centerScratchPath = remember { Path() }
+
     AnimatedVisibility(
         visible = visible,
-        exit = fadeOut(tween(440, easing = FastOutSlowInEasing)) +
-            scaleOut(targetScale = 1.12f, animationSpec = tween(440, easing = FastOutSlowInEasing))
+        exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
+            scaleOut(targetScale = 1.08f, animationSpec = tween(260, easing = FastOutSlowInEasing))
     ) {
         Box(
             modifier = Modifier
@@ -335,7 +342,7 @@ fun Noor3DLaunchSplashOverlay(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
                 ) {
-                    if (formation.value > 0.65f) onFinished()
+                    if (formation.value > 0.15f) onFinished()
                 }
                 .statusBarsPadding()
                 .navigationBarsPadding()
@@ -351,7 +358,8 @@ fun Noor3DLaunchSplashOverlay(
                     radiance = coreRadiance.value,
                     orbitAngle = orbitAngle,
                     counterOrbitAngle = counterOrbitAngle,
-                    pulseGlow = pulseGlow
+                    pulseGlow = pulseGlow,
+                    scratchPath = backdropScratchPath
                 )
             }
 
@@ -367,14 +375,14 @@ fun Noor3DLaunchSplashOverlay(
                     modifier = Modifier
                         .size(232.dp)
                         .graphicsLayer {
-                            cameraDistance = 16f * density
+                            cameraDistance = 11.5f * density
                             rotationY = spin3DY.value
                             rotationX = tilt3DX.value
                             translationY = iconTranslateY.value
                             val s = when (effectiveStyle) {
-                                NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> 0.52f + 0.48f * formation.value
+                                NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> 0.54f + 0.46f * formation.value
                                 NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> 0.72f + 0.28f * formation.value
-                                else -> 0.65f + 0.35f * formation.value
+                                else -> 0.66f + 0.34f * formation.value
                             }
                             scaleX = s
                             scaleY = s
@@ -390,7 +398,8 @@ fun Noor3DLaunchSplashOverlay(
                             glow = coreRadiance.value,
                             orbitAngle = orbitAngle,
                             counterOrbitAngle = counterOrbitAngle,
-                            pulseGlow = pulseGlow
+                            pulseGlow = pulseGlow,
+                            scratchPath = centerScratchPath
                         )
                     }
 
@@ -577,7 +586,8 @@ private fun DrawScope.drawAtmosphericBackdrop(
     radiance: Float,
     orbitAngle: Float,
     counterOrbitAngle: Float,
-    pulseGlow: Float
+    pulseGlow: Float,
+    scratchPath: Path
 ) {
     val cx = size.width / 2f
     val cy = size.height * 0.41f
@@ -606,14 +616,13 @@ private fun DrawScope.drawAtmosphericBackdrop(
             for (i in 0 until rayCount) {
                 val angleDeg = (i * (360f / rayCount)) + orbitAngle * 0.25f
                 rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
-                    val beamPath = Path().apply {
-                        moveTo(cx, cy)
-                        lineTo(cx - 26.dp.toPx(), cy - rayLength)
-                        lineTo(cx + 26.dp.toPx(), cy - rayLength)
-                        close()
-                    }
+                    scratchPath.reset()
+                    scratchPath.moveTo(cx, cy)
+                    scratchPath.lineTo(cx - 26.dp.toPx(), cy - rayLength)
+                    scratchPath.lineTo(cx + 26.dp.toPx(), cy - rayLength)
+                    scratchPath.close()
                     drawPath(
-                        path = beamPath,
+                        path = scratchPath,
                         brush = Brush.verticalGradient(
                             colors = listOf(
                                 palette.brightAccent.copy(alpha = 0.14f * radiance),
@@ -719,7 +728,8 @@ private fun DrawScope.drawCenterpieceGeometry(
     glow: Float,
     orbitAngle: Float,
     counterOrbitAngle: Float,
-    pulseGlow: Float
+    pulseGlow: Float,
+    scratchPath: Path
 ) {
     val cx = size.width / 2f
     val cy = size.height / 2f
@@ -736,20 +746,19 @@ private fun DrawScope.drawCenterpieceGeometry(
             // Pointed Royal Islamic Arch Portal glowing behind the medallion
             val archW = r * 1.72f * f
             val archH = r * 2.08f * f
-            val archPath = Path().apply {
-                moveTo(cx - archW / 2f, cy + archH * 0.48f)
-                lineTo(cx - archW / 2f, cy - archH * 0.08f)
-                quadraticTo(cx - archW * 0.46f, cy - archH * 0.44f, cx, cy - archH * 0.56f)
-                quadraticTo(cx + archW * 0.46f, cy - archH * 0.44f, cx + archW / 2f, cy - archH * 0.08f)
-                lineTo(cx + archW / 2f, cy + archH * 0.48f)
-                close()
-            }
-            drawPath(path = archPath, color = palette.badgeBg.copy(alpha = 0.55f * f))
-            drawPath(path = archPath, brush = goldBrush, style = Stroke(width = 2.8.dp.toPx()))
+            scratchPath.reset()
+            scratchPath.moveTo(cx - archW / 2f, cy + archH * 0.48f)
+            scratchPath.lineTo(cx - archW / 2f, cy - archH * 0.08f)
+            scratchPath.quadraticTo(cx - archW * 0.46f, cy - archH * 0.44f, cx, cy - archH * 0.56f)
+            scratchPath.quadraticTo(cx + archW * 0.46f, cy - archH * 0.44f, cx + archW / 2f, cy - archH * 0.08f)
+            scratchPath.lineTo(cx + archW / 2f, cy + archH * 0.48f)
+            scratchPath.close()
+            drawPath(path = scratchPath, color = palette.badgeBg.copy(alpha = 0.55f * f))
+            drawPath(path = scratchPath, brush = goldBrush, style = Stroke(width = 2.8.dp.toPx()))
 
             // Glowing Crown Star at apex of the Royal Portal
             if (glow > 0.1f) {
-                drawNoorStar(cx, cy - archH * 0.56f, 11.dp.toPx() * glow * pulseGlow, palette.brightAccent)
+                drawNoorStar(cx, cy - archH * 0.56f, 11.dp.toPx() * glow * pulseGlow, palette.brightAccent, scratchPath)
             }
         }
 
@@ -774,7 +783,7 @@ private fun DrawScope.drawCenterpieceGeometry(
             val satRad = (orbitAngle * 1.15f) * (PI / 180.0)
             val satX = cx + (cos(satRad) * orbitR).toFloat()
             val satY = cy + (sin(satRad) * orbitR).toFloat()
-            drawNoorStar(satX, satY, 10.dp.toPx() * glow * pulseGlow, palette.brightAccent)
+            drawNoorStar(satX, satY, 10.dp.toPx() * glow * pulseGlow, palette.brightAccent, scratchPath)
 
             // Secondary tilted counter-orbiting halo
             rotate(degrees = counterOrbitAngle * 0.5f, pivot = Offset(cx, cy)) {
@@ -794,14 +803,13 @@ private fun DrawScope.drawCenterpieceGeometry(
             for (i in 0 until petalCount) {
                 val deg = i * (360f / petalCount) + orbitAngle * 0.14f
                 rotate(degrees = deg, pivot = Offset(cx, cy)) {
-                    val petal = Path().apply {
-                        moveTo(cx, cy - r * 0.45f * f)
-                        quadraticTo(cx + r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - petalLen * 1.12f)
-                        quadraticTo(cx - r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - r * 0.45f * f)
-                        close()
-                    }
-                    drawPath(path = petal, color = palette.secondaryGlow.copy(alpha = 0.22f * glow))
-                    drawPath(path = petal, brush = goldBrush, style = Stroke(width = 1.6.dp.toPx()))
+                    scratchPath.reset()
+                    scratchPath.moveTo(cx, cy - r * 0.45f * f)
+                    scratchPath.quadraticTo(cx + r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - petalLen * 1.12f)
+                    scratchPath.quadraticTo(cx - r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - r * 0.45f * f)
+                    scratchPath.close()
+                    drawPath(path = scratchPath, color = palette.secondaryGlow.copy(alpha = 0.22f * glow))
+                    drawPath(path = scratchPath, brush = goldBrush, style = Stroke(width = 1.6.dp.toPx()))
                 }
             }
         }
@@ -839,10 +847,10 @@ private fun DrawScope.drawCenterpieceGeometry(
             val outerR = r * 1.18f * f
             val innerR = r * 0.96f * f
             rotate(degrees = orbitAngle * 0.45f, pivot = Offset(cx, cy)) {
-                drawStarPolygon(cx, cy, outerR, outerR * 0.78f, 12, goldBrush, 2.dp.toPx())
+                drawStarPolygon(cx, cy, outerR, outerR * 0.78f, 12, goldBrush, 2.dp.toPx(), scratchPath)
             }
             rotate(degrees = counterOrbitAngle * 0.55f, pivot = Offset(cx, cy)) {
-                drawStarPolygon(cx, cy, innerR, innerR * 0.76f, 8, Brush.linearGradient(listOf(palette.brightAccent, palette.secondaryGlow)), 1.8.dp.toPx())
+                drawStarPolygon(cx, cy, innerR, innerR * 0.76f, 8, Brush.linearGradient(listOf(palette.brightAccent, palette.secondaryGlow)), 1.8.dp.toPx(), scratchPath)
             }
         }
 
@@ -900,16 +908,21 @@ private fun DrawScope.drawCenterpieceGeometry(
     }
 }
 
-private fun DrawScope.drawNoorStar(cx: Float, cy: Float, starR: Float, accent: Color) {
+private fun DrawScope.drawNoorStar(
+    cx: Float,
+    cy: Float,
+    starR: Float,
+    accent: Color,
+    path: Path
+) {
     if (starR <= 1f) return
-    val path = Path().apply {
-        moveTo(cx, cy - starR)
-        quadraticTo(cx, cy, cx + starR, cy)
-        quadraticTo(cx, cy, cx, cy + starR)
-        quadraticTo(cx, cy, cx - starR, cy)
-        quadraticTo(cx, cy, cx, cy - starR)
-        close()
-    }
+    path.reset()
+    path.moveTo(cx, cy - starR)
+    path.quadraticTo(cx, cy, cx + starR, cy)
+    path.quadraticTo(cx, cy, cx, cy + starR)
+    path.quadraticTo(cx, cy, cx - starR, cy)
+    path.quadraticTo(cx, cy, cx, cy - starR)
+    path.close()
     drawPath(
         path = path,
         brush = Brush.radialGradient(
@@ -927,11 +940,12 @@ private fun DrawScope.drawStarPolygon(
     innerR: Float,
     points: Int,
     brush: Brush,
-    strokeWidthPx: Float
+    strokeWidthPx: Float,
+    path: Path
 ) {
     if (outerR <= 1f) return
     val totalVerts = points * 2
-    val path = Path()
+    path.reset()
     for (i in 0 until totalVerts) {
         val rad = (i * (360.0 / totalVerts) - 90.0) * (PI / 180.0)
         val radius = if (i % 2 == 0) outerR else innerR

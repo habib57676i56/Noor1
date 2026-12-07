@@ -203,6 +203,38 @@ class Noor3DIconSystemTest {
             .assertHeightIsAtLeast(44.dp)
         composeRule.onNodeWithContentDescription("Mosques Tile").assertExists()
     }
+
+    @Test
+    fun spriteCache_rendersAndReusesPreExtrudedBitmapWithoutReallocation() {
+        com.example.ui.components.Noor3DIconSpriteCache.clearForTests()
+        var renderCount = 0
+        val first = com.example.ui.components.Noor3DIconSpriteCache.getOrRender(
+            cacheKey = "test_key_48x48",
+            pxW = 48,
+            pxH = 48
+        ) { scope, canvas, size ->
+            renderCount++
+            scope.draw(
+                density = androidx.compose.ui.unit.Density(1f),
+                layoutDirection = androidx.compose.ui.unit.LayoutDirection.Ltr,
+                canvas = canvas,
+                size = size
+            ) {
+                drawRect(color = Color(0xFF14C886))
+            }
+        }
+        val second = com.example.ui.components.Noor3DIconSpriteCache.getOrRender(
+            cacheKey = "test_key_48x48",
+            pxW = 48,
+            pxH = 48
+        ) { _, _, _ ->
+            renderCount++
+        }
+        assertEquals(1, renderCount)
+        assertTrue(first != null && first === second)
+        assertEquals(48, first!!.width)
+        assertEquals(48, first.height)
+    }
 }
 
 @androidx.compose.runtime.Composable

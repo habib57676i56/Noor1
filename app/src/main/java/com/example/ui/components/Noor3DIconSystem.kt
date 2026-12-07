@@ -1,6 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
+import android.graphics.Bitmap as AndroidBitmap
+import android.util.LruCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -11,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,10 +20,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
@@ -40,6 +46,39 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.LocalNoorColors
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Bounded GPU-ready sprite cache storing pre-extruded colorful 3D vector icon bitmaps.
+ * Rendering a 3D icon on scroll/animation hits this LruCache with a single fast `drawImage` blit,
+ * completely eliminating per-frame `saveLayer` offscreen allocations and UI stalls.
+ */
+internal object Noor3DIconSpriteCache {
+    private val cache = LruCache<String, ImageBitmap>(256)
+
+    fun getOrRender(
+        cacheKey: String,
+        pxW: Int,
+        pxH: Int,
+        render: (CanvasDrawScope, ComposeCanvas, Size) -> Unit
+    ): ImageBitmap? {
+        cache.get(cacheKey)?.let { return it }
+        return runCatching {
+            val bmp = AndroidBitmap.createBitmap(pxW, pxH, AndroidBitmap.Config.ARGB_8888)
+            val img = bmp.asImageBitmap()
+            val canvas = ComposeCanvas(img)
+            val drawScope = CanvasDrawScope()
+            render(drawScope, canvas, Size(pxW.toFloat(), pxH.toFloat()))
+            img.prepareToDraw()
+            cache.put(cacheKey, img)
+            img
+        }.getOrNull()
+    }
+
+    fun clearForTests() {
+        cache.evictAll()
+    }
+}
 
 /**
  * Palette defining multi-layered 3D jewel shading for every vector icon in NOOR:
@@ -176,8 +215,6 @@ fun resolveNoor3DIconPalette(
         approxSameColor(tint, onSurface) ||
         approxSameColor(tint, onSurfaceVariant)
 
-    // Detect explicit dark CTA foreground (e.g., dark arrow on bright gold Play button),
-    // while never overriding normal surface ink in Light Mode (LightInk).
     val isExplicitDarkButtonInk = tint != Color.Unspecified &&
         !isSurfaceInk &&
         (
@@ -191,8 +228,6 @@ fun resolveNoor3DIconPalette(
         return Noor3DIconPalettes.ObsidianEmeraldSculpted
     }
 
-    // Detect explicit crisp white CTA foreground (e.g., white icon inside solid emerald/ruby/teal circle/button)
-    // NOTE: In dark mode, onBackground/onSurface is near-white (#F4FAF8), which MUST unlock full rainbow color!
     val isPureWhiteCta = tint != Color.Unspecified &&
         !isSurfaceInk &&
         (
@@ -204,7 +239,6 @@ fun resolveNoor3DIconPalette(
         return Noor3DIconPalettes.PearlGoldSculpted
     }
 
-    // Semantic hue override if caller intentionally tinted red/rose/amber/sapphire/violet
     if (tint != Color.Unspecified &&
         !isSurfaceInk &&
         !approxSameColor(tint, goldAccent) &&
@@ -214,7 +248,6 @@ fun resolveNoor3DIconPalette(
         if (huePalette != null) return huePalette
     }
 
-    // Full colorful semantic mapping across NOOR's Quran, Worship, Astronomy, Audio, Admin & Tools
     return when {
         normName.containsAny(
             "sun", "bright", "twilight", "star", "awesome", "trophy", "emoji",
@@ -268,18 +301,13 @@ private fun paletteFromExplicitTint(tint: Color, normName: String): Noor3DIconPa
     val sat = if (maxC > 0f) (maxC - minC) / maxC else 0f
     if (sat < 0.22f) return null
 
-    // Red / Rose / Crimson
     if (r >= g && r >= b && r - maxOf(g, b) > 0.22f && b <= g + 0.15f) {
         return if (g > 0.48f) Noor3DIconPalettes.SunsetTangerine else Noor3DIconPalettes.RubyCoral
     }
     if (r > 0.65f && b > 0.35f && g < 0.48f) return Noor3DIconPalettes.RubyCoral
-    // Amber / Gold
     if (r > 0.70f && g > 0.45f && b < 0.45f) return Noor3DIconPalettes.AmberGold
-    // Violet / Purple
     if (b > 0.55f && r > 0.38f && g < 0.52f) return Noor3DIconPalettes.AmethystViolet
-    // Cyan / Sky Blue
     if (b >= g && b > 0.55f && r < 0.55f) return Noor3DIconPalettes.SapphireCyan
-    // Teal vs Emerald
     if (g > 0.45f && b > 0.42f && r < 0.35f) return Noor3DIconPalettes.TurquoiseTeal
     if (g > r && g > b) {
         return if (normName.containsAny("sun", "trophy", "star", "mosque")) {
@@ -302,8 +330,7 @@ private fun approxSameColor(a: Color, b: Color): Boolean =
 /**
  * App-wide colorful 3D replacement for Material 3 `Icon(imageVector, ...)`.
  * Maintains exact Material 3 sizing (`24.dp` default), semantics, RTL autoMirror,
- * testTag chaining, and alpha behavior while rendering every icon with 5-layer
- * extruded 3D jewel depth, top-left specular rim highlight, and glossy gradient fill.
+ * and testTag chaining while blitting a cached 5-layer pre-extruded 3D bitmap at 120fps.
  */
 @Composable
 fun Icon(
@@ -339,13 +366,15 @@ fun Icon(
         )
     }
     val effectiveAlpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f)
+    val token = imageVector.name.ifBlank { "iv_${imageVector.hashCode()}" }
     Noor3DPainterIcon(
         painter = painter,
         contentDescription = contentDescription,
         modifier = modifier,
         palette = palette,
         alpha = effectiveAlpha,
-        preserveOriginalColors = false
+        preserveOriginalColors = false,
+        cacheKeyToken = token
     )
 }
 
@@ -376,7 +405,8 @@ fun Icon(
         modifier = modifier,
         palette = palette,
         alpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f),
-        preserveOriginalColors = (tint == Color.Unspecified)
+        preserveOriginalColors = (tint == Color.Unspecified),
+        cacheKeyToken = null
     )
 }
 
@@ -406,7 +436,8 @@ fun Icon(
         modifier = modifier,
         palette = palette,
         alpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f),
-        preserveOriginalColors = (tint == Color.Unspecified)
+        preserveOriginalColors = (tint == Color.Unspecified),
+        cacheKeyToken = null
     )
 }
 
@@ -417,7 +448,8 @@ private fun Noor3DPainterIcon(
     modifier: Modifier,
     palette: Noor3DIconPalette,
     alpha: Float,
-    preserveOriginalColors: Boolean
+    preserveOriginalColors: Boolean,
+    cacheKeyToken: String?
 ) {
     val semantics = if (contentDescription != null) {
         Modifier.semantics {
@@ -427,7 +459,6 @@ private fun Noor3DPainterIcon(
     } else {
         Modifier
     }
-    val layerPaint = remember { Paint() }
 
     Box(
         modifier = modifier
@@ -452,13 +483,41 @@ private fun Noor3DPainterIcon(
 
                 val dx = (size.width - dstSize.width) * 0.5f
                 val dy = (size.height - dstSize.height) * 0.5f
+
+                // Fast path: blit pre-rendered 3D jewel sprite from LruCache (ZERO saveLayer per frame!)
+                val pxW = dstSize.width.roundToInt()
+                val pxH = dstSize.height.roundToInt()
+                if (!preserveOriginalColors && cacheKeyToken != null && pxW in 4..384 && pxH in 4..384) {
+                    val key = "$cacheKeyToken|${palette.key}|${pxW}x${pxH}|${layoutDirection.name}"
+                    val cached = Noor3DIconSpriteCache.getOrRender(key, pxW, pxH) { scope, canvas, bitmapSize ->
+                        scope.draw(
+                            density = this,
+                            layoutDirection = this.layoutDirection,
+                            canvas = canvas,
+                            size = bitmapSize
+                        ) {
+                            drawExtruded3DPainterLayers(
+                                painter = painter,
+                                dstSize = bitmapSize,
+                                palette = palette,
+                                alpha = 1f
+                            )
+                        }
+                    }
+                    if (cached != null) {
+                        translate(left = dx, top = dy) {
+                            drawImage(image = cached, topLeft = Offset.Zero, alpha = alpha)
+                        }
+                        return@drawBehind
+                    }
+                }
+
+                // Fallback lightweight draw (ZERO saveLayer stalls)
                 val minDim = min(dstSize.width, dstSize.height)
                 val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
-
                 translate(left = dx, top = dy) {
                     if (preserveOriginalColors) {
-                        // Subtle drop shadow + preserved full-color graphic + crisp top gloss
-                        translate(left = 1.15f * unit, top = 1.6f * unit) {
+                        translate(left = 1.1f * unit, top = 1.5f * unit) {
                             with(painter) {
                                 draw(
                                     size = dstSize,
@@ -471,85 +530,30 @@ private fun Noor3DPainterIcon(
                             draw(size = dstSize, alpha = alpha)
                         }
                     } else {
-                        // 1. Soft 3D elevated drop shadow
-                        translate(left = 1.35f * unit, top = 1.85f * unit) {
+                        translate(left = 0.9f * unit, top = 1.15f * unit) {
                             with(painter) {
                                 draw(
                                     size = dstSize,
-                                    alpha = 0.34f * alpha,
-                                    colorFilter = ColorFilter.tint(palette.shadowColor)
-                                )
-                            }
-                        }
-
-                        // 2. Deep rear 3D bevel extrusion
-                        translate(left = 0.90f * unit, top = 1.10f * unit) {
-                            with(painter) {
-                                draw(
-                                    size = dstSize,
-                                    alpha = 0.92f * alpha,
+                                    alpha = 0.72f * alpha,
                                     colorFilter = ColorFilter.tint(palette.deepExtrusion)
                                 )
                             }
                         }
-
-                        // 3. Mid 3D beveled step
-                        translate(left = 0.45f * unit, top = 0.55f * unit) {
+                        translate(left = -0.32f * unit, top = -0.32f * unit) {
                             with(painter) {
                                 draw(
                                     size = dstSize,
-                                    alpha = 0.96f * alpha,
-                                    colorFilter = ColorFilter.tint(palette.darkBottom)
-                                )
-                            }
-                        }
-
-                        // 4. Upper-left crisp specular rim catchlight
-                        translate(left = -0.36f * unit, top = -0.36f * unit) {
-                            with(painter) {
-                                draw(
-                                    size = dstSize,
-                                    alpha = 0.74f * alpha,
+                                    alpha = 0.65f * alpha,
                                     colorFilter = ColorFilter.tint(palette.specularRim)
                                 )
                             }
                         }
-
-                        // 5. Front gradient-lit colorful jewel face + diagonal glossy sheen
-                        val bounds = Rect(Offset.Zero, dstSize)
-                        drawContext.canvas.saveLayer(bounds, layerPaint)
-                        try {
-                            with(painter) {
-                                draw(
-                                    size = dstSize,
-                                    alpha = alpha,
-                                    colorFilter = ColorFilter.tint(Color.White)
-                                )
-                            }
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
-                                    start = Offset.Zero,
-                                    end = Offset(dstSize.width, dstSize.height)
-                                ),
+                        with(painter) {
+                            draw(
                                 size = dstSize,
-                                blendMode = BlendMode.SrcIn
+                                alpha = alpha,
+                                colorFilter = ColorFilter.tint(palette.midFace)
                             )
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.52f),
-                                        Color.White.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    start = Offset.Zero,
-                                    end = Offset(dstSize.width * 0.70f, dstSize.height * 0.66f)
-                                ),
-                                size = dstSize,
-                                blendMode = BlendMode.SrcAtop
-                            )
-                        } finally {
-                            drawContext.canvas.restore()
                         }
                     }
                 }
@@ -557,10 +561,104 @@ private fun Noor3DPainterIcon(
     )
 }
 
+private fun DrawScope.drawExtruded3DPainterLayers(
+    painter: Painter,
+    dstSize: Size,
+    palette: Noor3DIconPalette,
+    alpha: Float
+) {
+    val minDim = min(dstSize.width, dstSize.height)
+    val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
+    // Add slight safe inset so 3D extrusion/shadow stays crisp inside bitmap bounds
+    val pad = (1.6f * unit).coerceAtMost(minDim * 0.08f)
+    val innerSize = Size(
+        (dstSize.width - pad * 2f).coerceAtLeast(1f),
+        (dstSize.height - pad * 2f).coerceAtLeast(1f)
+    )
+
+    translate(left = pad * 0.65f, top = pad * 0.55f) {
+        // 1. Soft 3D elevated drop shadow
+        translate(left = 1.15f * unit, top = 1.55f * unit) {
+            with(painter) {
+                draw(
+                    size = innerSize,
+                    alpha = 0.34f * alpha,
+                    colorFilter = ColorFilter.tint(palette.shadowColor)
+                )
+            }
+        }
+        // 2. Deep rear 3D bevel extrusion
+        translate(left = 0.78f * unit, top = 0.95f * unit) {
+            with(painter) {
+                draw(
+                    size = innerSize,
+                    alpha = 0.92f * alpha,
+                    colorFilter = ColorFilter.tint(palette.deepExtrusion)
+                )
+            }
+        }
+        // 3. Mid 3D beveled step
+        translate(left = 0.40f * unit, top = 0.48f * unit) {
+            with(painter) {
+                draw(
+                    size = innerSize,
+                    alpha = 0.96f * alpha,
+                    colorFilter = ColorFilter.tint(palette.darkBottom)
+                )
+            }
+        }
+        // 4. Upper-left crisp specular rim catchlight
+        translate(left = -0.32f * unit, top = -0.32f * unit) {
+            with(painter) {
+                draw(
+                    size = innerSize,
+                    alpha = 0.74f * alpha,
+                    colorFilter = ColorFilter.tint(palette.specularRim)
+                )
+            }
+        }
+        // 5. Gradient-lit colorful jewel face + glossy top sheen (executed once per bitmap!)
+        val bounds = Rect(Offset.Zero, innerSize)
+        drawContext.canvas.saveLayer(bounds, Paint())
+        try {
+            with(painter) {
+                draw(
+                    size = innerSize,
+                    alpha = alpha,
+                    colorFilter = ColorFilter.tint(Color.White)
+                )
+            }
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
+                    start = Offset.Zero,
+                    end = Offset(innerSize.width, innerSize.height)
+                ),
+                size = innerSize,
+                blendMode = BlendMode.SrcIn
+            )
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.54f),
+                        Color.White.copy(alpha = 0.14f),
+                        Color.Transparent
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(innerSize.width * 0.70f, innerSize.height * 0.66f)
+                ),
+                size = innerSize,
+                blendMode = BlendMode.SrcAtop
+            )
+        } finally {
+            drawContext.canvas.restore()
+        }
+    }
+}
+
 /**
  * Tactile 3D Enameled Glass Jewel Tile for feature cards, Home Quick Access, and Hub grids.
- * Renders a glossy colorful beveled squircle/orb with a top specular arc, depth rim,
- * and a 3D pearl-gold extruded icon floating inside.
+ * Uses `drawWithCache` so gradients, bevels, and strokes allocate zero objects during scroll/animation.
  */
 @Composable
 fun Noor3DFeatureIconTile(
@@ -607,88 +705,87 @@ fun Noor3DFeatureIconTile(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = this.size.width
-            val h = this.size.height
-            val cr = cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
-            val corner = CornerRadius(cr, cr)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val cr = cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
+                    val corner = CornerRadius(cr, cr)
+                    val lipOffset = 2.dp.toPx()
+                    val bodyH = h - lipOffset * 0.65f
 
-            // 1. Soft colored 3D ambient shadow below the badge
-            drawRoundRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.45f else 0.34f),
-                        Color.Transparent
-                    ),
-                    center = Offset(w * 0.5f, h * 0.76f),
-                    radius = w * 0.72f
-                ),
-                topLeft = Offset(-w * 0.08f, h * 0.14f),
-                size = Size(w * 1.16f, h * 1.04f),
-                cornerRadius = corner
-            )
+                    val glowBrush = Brush.radialGradient(
+                        colors = listOf(
+                            tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.45f else 0.34f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.5f, h * 0.76f),
+                        radius = w * 0.72f
+                    )
+                    val bodyBrush = Brush.linearGradient(
+                        colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
+                        start = Offset.Zero,
+                        end = Offset(w, bodyH)
+                    )
+                    val glossBrush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.56f),
+                            Color.White.copy(alpha = 0.12f),
+                            Color.Transparent
+                        ),
+                        startY = 1.dp.toPx(),
+                        endY = bodyH * 0.56f
+                    )
+                    val rimBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.85f),
+                            tilePalette.specularRim.copy(alpha = 0.42f),
+                            tilePalette.deepExtrusion.copy(alpha = 0.65f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(w, bodyH)
+                    )
+                    val rimStroke = Stroke(width = 1.15.dp.toPx())
+                    val glossCorner = CornerRadius(cr * 0.75f, cr * 0.75f)
 
-            // 2. Darker 3D bottom lip extrusion
-            val lipOffset = 2.dp.toPx()
-            drawRoundRect(
-                color = tilePalette.deepExtrusion,
-                topLeft = Offset(0f, lipOffset),
-                size = Size(w, h - lipOffset * 0.35f),
-                cornerRadius = corner
-            )
+                    onDrawBehind {
+                        drawRoundRect(
+                            brush = glowBrush,
+                            topLeft = Offset(-w * 0.08f, h * 0.14f),
+                            size = Size(w * 1.16f, h * 1.04f),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = tilePalette.deepExtrusion,
+                            topLeft = Offset(0f, lipOffset),
+                            size = Size(w, h - lipOffset * 0.35f),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            brush = bodyBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(w, bodyH),
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            brush = glossBrush,
+                            topLeft = Offset(w * 0.07f, 1.5.dp.toPx()),
+                            size = Size(w * 0.86f, bodyH * 0.50f),
+                            cornerRadius = glossCorner
+                        )
+                        drawRoundRect(
+                            brush = rimBrush,
+                            topLeft = Offset.Zero,
+                            size = Size(w, bodyH),
+                            cornerRadius = corner,
+                            style = rimStroke
+                        )
+                    }
+                }
+        )
 
-            // 3. Vibrant diagonal 3D jewel enamel body
-            val bodyH = h - lipOffset * 0.65f
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        tilePalette.lightTop,
-                        tilePalette.midFace,
-                        tilePalette.darkBottom
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, bodyH)
-                ),
-                topLeft = Offset.Zero,
-                size = Size(w, bodyH),
-                cornerRadius = corner
-            )
-
-            // 4. Glossy top liquid glass shine crescent
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.56f),
-                        Color.White.copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    startY = 1.dp.toPx(),
-                    endY = bodyH * 0.56f
-                ),
-                topLeft = Offset(w * 0.07f, 1.5.dp.toPx()),
-                size = Size(w * 0.86f, bodyH * 0.50f),
-                cornerRadius = CornerRadius(cr * 0.75f, cr * 0.75f)
-            )
-
-            // 5. Crisp beveled specular rim border
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        tilePalette.specularRim.copy(alpha = 0.42f),
-                        tilePalette.deepExtrusion.copy(alpha = 0.65f)
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(w, bodyH)
-                ),
-                topLeft = Offset.Zero,
-                size = Size(w, bodyH),
-                cornerRadius = corner,
-                style = Stroke(width = 1.15.dp.toPx())
-            )
-        }
-
-        // Crisp 3D pearl-gold icon floating inside the glossy 3D jewel tile
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,

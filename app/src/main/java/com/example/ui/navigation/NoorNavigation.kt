@@ -3,6 +3,11 @@ package com.example.ui.navigation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -497,7 +502,23 @@ fun NoorAppShell(
                     ) {
                         NavHost(
                             navController = navController,
-                            startDestination = NoorRoutes.HOME
+                            startDestination = NoorRoutes.HOME,
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                                    scaleIn(
+                                        initialScale = 0.985f,
+                                        animationSpec = tween(170, easing = FastOutSlowInEasing)
+                                    )
+                            },
+                            exitTransition = {
+                                fadeOut(animationSpec = tween(130))
+                            },
+                            popEnterTransition = {
+                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing))
+                            },
+                            popExitTransition = {
+                                fadeOut(animationSpec = tween(130))
+                            }
                         ) {
                             composable(NoorRoutes.HOME) {
                                 HomeScreen(

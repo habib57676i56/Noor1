@@ -42,9 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -100,131 +102,148 @@ fun IslamicGeometricBackground(
     val orbPrimary = noorColors.glassOrbPrimary.copy(alpha = (noorColors.glassOrbPrimary.alpha * intensity).coerceAtMost(0.85f))
     val orbSecondary = noorColors.glassOrbSecondary.copy(alpha = (noorColors.glassOrbSecondary.alpha * intensity).coerceAtMost(0.85f))
     val orbAccent = noorColors.glassOrbAccent.copy(alpha = (noorColors.glassOrbAccent.alpha * intensity).coerceAtMost(0.85f))
-    val lowerJade = (if (noorColors.isDark) noorColors.emeraldGlow.copy(alpha = 0.24f) else noorColors.emeraldGlow.copy(alpha = 0.14f))
-        .let { it.copy(alpha = (it.alpha * intensity).coerceAtMost(0.65f)) }
+    val lowerJade = remember(noorColors.isDark, noorColors.emeraldGlow, intensity) {
+        (if (noorColors.isDark) noorColors.emeraldGlow.copy(alpha = 0.24f) else noorColors.emeraldGlow.copy(alpha = 0.14f))
+            .let { it.copy(alpha = (it.alpha * intensity).coerceAtMost(0.65f)) }
+    }
 
-    val ambientTransition = rememberInfiniteTransition(label = "noor_living_atmosphere")
-    val auroraPhase by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
-        label = "aurora_drift_phase"
-    )
-    val moteProgress by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
-        label = "starlight_motes"
-    )
+    val needsAmbientAnimation = visualSettings.effectsAuroraEnabled || visualSettings.effectsStarlightEnabled
+    val auroraPhase: Float
+    val moteProgress: Float
+    if (needsAmbientAnimation) {
+        val ambientTransition = rememberInfiniteTransition(label = "noor_living_atmosphere")
+        val ap by ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
+            label = "aurora_drift_phase"
+        )
+        val mp by ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
+            label = "starlight_motes"
+        )
+        auroraPhase = ap
+        moteProgress = mp
+    } else {
+        auroraPhase = 0f
+        moteProgress = 0f
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(baseGradient)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val driftX = if (visualSettings.effectsAuroraEnabled) sin(auroraPhase.toDouble()).toFloat() * size.width * 0.06f else 0f
-            val driftY = if (visualSettings.effectsAuroraEnabled) cos(auroraPhase.toDouble()).toFloat() * size.height * 0.04f else 0f
+        // Layer 1: Cached crystal-etched 8-point Rub el Hizb geometric lattice (built ONCE per size change!)
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val cellSize = 114.dp.toPx()
+                    val radius = cellSize * 0.26f
+                    val cols = (size.width / cellSize).toInt() + 2
+                    val rows = (size.height / cellSize).toInt() + 2
+                    val stroke = Stroke(width = 0.85.dp.toPx())
+                    val latticePath = Path()
 
-            if (visualSettings.effectsAuroraEnabled) {
-                // Top-left radiant liquid orb (living drift)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbPrimary, Color.Transparent),
-                        center = Offset(size.width * 0.18f + driftX, size.height * 0.08f + driftY),
-                        radius = size.width * 0.94f
-                    )
-                )
-                // Top-right warm champagne-gold refraction orb
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbSecondary, Color.Transparent),
-                        center = Offset(size.width * 0.88f - driftX, size.height * 0.16f - driftY * 0.8f),
-                        radius = size.width * 0.80f
-                    )
-                )
-                // Mid-left liquid prism glow for frosted glass depth
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(orbAccent, Color.Transparent),
-                        center = Offset(size.width * 0.10f - driftX * 0.7f, size.height * 0.56f + driftY),
-                        radius = size.width * 0.78f
-                    )
-                )
-                // Bottom-right luminous pool under the floating dock
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(lowerJade, Color.Transparent),
-                        center = Offset(size.width * 0.82f + driftX * 0.8f, size.height * 0.88f - driftY * 0.6f),
-                        radius = size.width * 0.88f
-                    )
-                )
-            }
+                    for (r in 0..rows) {
+                        for (c in 0..cols) {
+                            val cx = c * cellSize + if (r % 2 == 1) cellSize * 0.5f else 0f
+                            val cy = r * cellSize * 0.88f
+                            for (i in 0 until 4) {
+                                val a1 = (i * 90.0) * PI / 180.0
+                                val x1 = cx + (radius * cos(a1)).toFloat()
+                                val y1 = cy + (radius * sin(a1)).toFloat()
+                                if (i == 0) latticePath.moveTo(x1, y1) else latticePath.lineTo(x1, y1)
+                            }
+                            latticePath.close()
+                            for (i in 0 until 4) {
+                                val a2 = (i * 90.0 + 45.0) * PI / 180.0
+                                val x2 = cx + (radius * cos(a2)).toFloat()
+                                val y2 = cy + (radius * sin(a2)).toFloat()
+                                if (i == 0) latticePath.moveTo(x2, y2) else latticePath.lineTo(x2, y2)
+                            }
+                            latticePath.close()
+                        }
+                    }
 
-            // Fine crystal-etched 8-point Rub el Hizb geometric lattice
-            val cellSize = 114.dp.toPx()
-            val radius = cellSize * 0.26f
-            val cols = (size.width / cellSize).toInt() + 2
-            val rows = (size.height / cellSize).toInt() + 2
-
-            for (r in 0..rows) {
-                for (c in 0..cols) {
-                    val cx = c * cellSize + if (r % 2 == 1) cellSize * 0.5f else 0f
-                    val cy = r * cellSize * 0.88f
-                    drawRubElHizb(cx, cy, radius, patternColor, 0.85.dp.toPx())
+                    onDrawBehind {
+                        drawPath(path = latticePath, color = patternColor, style = stroke)
+                    }
                 }
-            }
+        )
 
-            // Floating Golden Noor Starlight Motes (controlled by Super Admin live effects)
-            if (visualSettings.effectsStarlightEnabled) {
-                val moteCount = (20 * intensity).toInt().coerceIn(8, 30)
-                val moteGold = noorColors.goldSoft
-                val moteJade = noorColors.emeraldGlow
-                for (i in 0 until moteCount) {
-                    val seedX = ((i * 73 + 19) % 97) / 97f
-                    val seedY = ((i * 41 + 11) % 89) / 89f
-                    val speed = 0.65f + (i % 4) * 0.22f
-                    val yNorm = ((seedY - moteProgress * speed) % 1f + 1f) % 1f
-                    val sway = sin((auroraPhase * 1.4f + i * 0.9f).toDouble()).toFloat() * 14.dp.toPx()
-                    val mx = seedX * size.width + sway
-                    val my = yNorm * size.height
-                    val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
-                    val baseAlpha = ((if (noorColors.isDark) 0.42f else 0.24f) * twinkle * intensity).coerceAtMost(0.85f)
-                    val moteColor = if (i % 3 == 0) moteJade else moteGold
-                    val r = (1.5f + (i % 3) * 1.1f).dp.toPx()
+        // Layer 2: Lightweight flowing auroras & starlight motes (zero Path allocations per frame)
+        if (needsAmbientAnimation) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val driftX = if (visualSettings.effectsAuroraEnabled) sin(auroraPhase.toDouble()).toFloat() * size.width * 0.06f else 0f
+                val driftY = if (visualSettings.effectsAuroraEnabled) cos(auroraPhase.toDouble()).toFloat() * size.height * 0.04f else 0f
 
-                    drawCircle(
+                if (visualSettings.effectsAuroraEnabled) {
+                    drawRect(
                         brush = Brush.radialGradient(
-                            colors = listOf(moteColor.copy(alpha = baseAlpha), Color.Transparent),
-                            center = Offset(mx, my),
-                            radius = r * 3.4f
-                        ),
-                        radius = r * 3.4f,
-                        center = Offset(mx, my)
-                    )
-                    drawCircle(
-                        color = moteColor.copy(alpha = (baseAlpha * 1.45f).coerceAtMost(0.90f)),
-                        radius = r * 0.72f,
-                        center = Offset(mx, my)
-                    )
-                    if (i % 4 == 0 && twinkle > 0.72f) {
-                        val rayLen = r * 3.0f * twinkle
-                        drawLine(
-                            color = moteColor.copy(alpha = baseAlpha * 0.85f),
-                            start = Offset(mx - rayLen, my),
-                            end = Offset(mx + rayLen, my),
-                            strokeWidth = 0.8.dp.toPx()
+                            colors = listOf(orbPrimary, Color.Transparent),
+                            center = Offset(size.width * 0.18f + driftX, size.height * 0.08f + driftY),
+                            radius = size.width * 0.94f
                         )
-                        drawLine(
-                            color = moteColor.copy(alpha = baseAlpha * 0.85f),
-                            start = Offset(mx, my - rayLen),
-                            end = Offset(mx, my + rayLen),
-                            strokeWidth = 0.8.dp.toPx()
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbSecondary, Color.Transparent),
+                            center = Offset(size.width * 0.88f - driftX, size.height * 0.16f - driftY * 0.8f),
+                            radius = size.width * 0.80f
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(orbAccent, Color.Transparent),
+                            center = Offset(size.width * 0.10f - driftX * 0.7f, size.height * 0.56f + driftY),
+                            radius = size.width * 0.78f
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(lowerJade, Color.Transparent),
+                            center = Offset(size.width * 0.82f + driftX * 0.8f, size.height * 0.88f - driftY * 0.6f),
+                            radius = size.width * 0.88f
+                        )
+                    )
+                }
+
+                if (visualSettings.effectsStarlightEnabled) {
+                    val moteCount = (14 * intensity).toInt().coerceIn(6, 18)
+                    val moteGold = noorColors.goldSoft
+                    val moteJade = noorColors.emeraldGlow
+                    for (i in 0 until moteCount) {
+                        val seedX = ((i * 73 + 19) % 97) / 97f
+                        val seedY = ((i * 41 + 11) % 89) / 89f
+                        val speed = 0.65f + (i % 4) * 0.22f
+                        val yNorm = ((seedY - moteProgress * speed) % 1f + 1f) % 1f
+                        val sway = sin((auroraPhase * 1.4f + i * 0.9f).toDouble()).toFloat() * 14.dp.toPx()
+                        val mx = seedX * size.width + sway
+                        val my = yNorm * size.height
+                        val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
+                        val baseAlpha = ((if (noorColors.isDark) 0.42f else 0.24f) * twinkle * intensity).coerceAtMost(0.85f)
+                        val moteColor = if (i % 3 == 0) moteJade else moteGold
+                        val r = (1.5f + (i % 3) * 1.1f).dp.toPx()
+
+                        drawCircle(
+                            color = moteColor.copy(alpha = baseAlpha * 0.24f),
+                            radius = r * 2.5f,
+                            center = Offset(mx, my)
+                        )
+                        drawCircle(
+                            color = moteColor.copy(alpha = (baseAlpha * 1.45f).coerceAtMost(0.90f)),
+                            radius = r * 0.72f,
+                            center = Offset(mx, my)
                         )
                     }
                 }
             }
         }
+
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             content()
         }

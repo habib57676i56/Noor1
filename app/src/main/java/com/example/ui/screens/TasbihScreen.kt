@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -100,8 +101,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val TasbihBgObsidian = Color(0xFF0E1213)
-private val TasbihSheetDark = Color(0xFF1A1F21)
 private val TasbihEmeraldAccent = Color(0xFF28C76F)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -190,16 +189,22 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     val countDigits = formatTasbihDigits(displayedCount.toString().padStart(2, '0'), lang)
     val targetDigits = formatTasbihDigits(target.toString(), lang)
     val roundsDigits = formatTasbihDigits(roundsCompleted.toString(), lang)
-    val liveAccent = if (beadTheme.id == "imperial_emerald") TasbihEmeraldAccent else beadTheme.tasselColor
+    val noorColors = LocalNoorColors.current
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val onSurf = MaterialTheme.colorScheme.onSurface
+    val onSurfVar = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentEmerald = if (noorColors.isDark) TasbihEmeraldAccent else noorColors.emeraldAccent
+    val liveAccent = if (beadTheme.id == "imperial_emerald") accentEmerald else beadTheme.tasselColor
+    val accessibleLiveAccent = if (!noorColors.isDark && liveAccent.luminance() > 0.44f) {
+        noorColors.emeraldAccent
+    } else {
+        liveAccent
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF0A0E0F), TasbihBgObsidian, Color(0xFF101516))
-                )
-            )
+            .background(Color.Transparent)
             .testTag("tasbih_screen")
     ) {
         Column(
@@ -209,7 +214,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 .padding(bottom = 86.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 1. Minimalist Sleek Top Header Bar (matching physical Misbaha aesthetic)
+            // 1. Minimalist Sleek Top Header Bar synced seamlessly with main app theme
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -226,7 +231,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                         text = L10n.pick(lang, "المسبحة", "Tasbih", "Tasbeh", "Тасбих"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = onBg,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -234,8 +239,8 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(0.8.dp, liveAccent.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .background(noorColors.glassSurface)
+                            .border(0.9.dp, accessibleLiveAccent.copy(alpha = 0.55f), RoundedCornerShape(50))
                             .clickable { showDhikrDrawer = true }
                             .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
@@ -243,7 +248,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                             text = activePreset.textAr,
                             fontFamily = AmiriFontFamily,
                             fontSize = 14.sp,
-                            color = liveAccent,
+                            color = accessibleLiveAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -253,34 +258,34 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { viewModel.setTasbihVibration(!prefs.tasbihVibrationEnabled) },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             Icons.Rounded.Vibration,
                             contentDescription = L10n.pick(lang, "الاهتزاز", "Vibration"),
-                            tint = if (prefs.tasbihVibrationEnabled) Color.White else Color.White.copy(alpha = 0.35f)
+                            tint = if (prefs.tasbihVibrationEnabled) onBg else onBg.copy(alpha = 0.35f)
                         )
                     }
                     IconButton(
                         onClick = { viewModel.resetTasbihCounter() },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("tasbih_reset_button")
                     ) {
                         Icon(
                             Icons.Rounded.Refresh,
                             contentDescription = L10n.pick(lang, "تصفير", "Reset"),
-                            tint = Color.White
+                            tint = onBg
                         )
                     }
                     IconButton(
                         onClick = { viewModel.setTasbihSound(!prefs.tasbihSoundEnabled) },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             if (prefs.tasbihSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                             contentDescription = L10n.pick(lang, "الصوت", "Sound"),
-                            tint = if (prefs.tasbihSoundEnabled) Color.White else Color.White.copy(alpha = 0.45f)
+                            tint = if (prefs.tasbihSoundEnabled) onBg else onBg.copy(alpha = 0.45f)
                         )
                     }
                 }
@@ -378,7 +383,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = onBg.copy(alpha = 0.85f)
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -389,7 +394,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                     fontSize = 72.sp,
                     lineHeight = 76.sp,
                     fontWeight = FontWeight.Bold,
-                    color = liveAccent,
+                    color = accessibleLiveAccent,
                     textAlign = TextAlign.Center
                 )
 
@@ -408,12 +413,12 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                         text = "/ $targetDigits",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White.copy(alpha = 0.58f)
+                        color = onBg.copy(alpha = 0.62f)
                     )
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = L10n.pick(lang, "تعديل الهدف", "Edit Target"),
-                        tint = Color.White.copy(alpha = 0.58f),
+                        tint = onBg.copy(alpha = 0.62f),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -443,20 +448,30 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     lineHeight = 22.sp,
-                    color = Color.White.copy(alpha = 0.62f),
+                    color = onBg.copy(alpha = 0.65f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 24.dp)
                 )
             }
 
-            // 4. Sleek Dark Rounded Bottom Material & Dhikr Picker Panel (matching screenshot)
-            Surface(
+            // 4. Liquid Glass Rounded Bottom Material & Dhikr Picker Panel synced with main app theme
+            val panelShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 0.dp),
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                color = TasbihSheetDark,
-                tonalElevation = 6.dp
+                    .clip(panelShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(noorColors.glassDockTop, noorColors.glassDockBottom)
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(noorColors.glassBorderTop, noorColors.glassBorderBottom)
+                        ),
+                        shape = panelShape
+                    )
             ) {
                 Column(
                     modifier = Modifier
@@ -478,14 +493,14 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                 .width(22.dp)
                                 .height(2.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = 0.65f))
+                                .background(onSurf.copy(alpha = 0.45f))
                         )
                         Box(
                             modifier = Modifier
                                 .width(22.dp)
                                 .height(2.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(Color.White.copy(alpha = 0.65f))
+                                .background(onSurf.copy(alpha = 0.45f))
                         )
                     }
 
@@ -501,7 +516,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                             text = L10n.pick(lang, "تشغيل الذكر", "Start Dhikr", "Zikrni tanlash", "Выбрать зикр"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White,
+                            color = onSurf,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { showDhikrDrawer = true }
@@ -511,7 +526,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                             text = L10n.pick(lang, "عرض الكل", "Show All", "Barchasi", "Показать все"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = TasbihEmeraldAccent,
+                            color = accentEmerald,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { showAllColorsAndStatsSheet = true }
@@ -549,7 +564,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                         .clip(CircleShape)
                                         .border(
                                             width = if (isSelected) 2.5.dp else 0.dp,
-                                            color = if (isSelected) TasbihEmeraldAccent else Color.Transparent,
+                                            color = if (isSelected) accentEmerald else Color.Transparent,
                                             shape = CircleShape
                                         )
                                         .padding(if (isSelected) 3.dp else 1.dp)
@@ -571,7 +586,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                     fontSize = 10.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = if (isSelected) TasbihEmeraldAccent else Color.White.copy(alpha = 0.65f),
+                                    color = if (isSelected) accentEmerald else onSurf.copy(alpha = 0.78f),
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
                                 )
@@ -589,7 +604,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
         ModalBottomSheet(
             onDismissRequest = { showDhikrDrawer = false },
             sheetState = sheetState,
-            containerColor = TasbihSheetDark
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier
@@ -607,7 +622,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                         text = L10n.pick(lang, "اختر الذكر أو أضف ذكراً مخصصاً", "Choose or Add Dhikr", "Zikrni tanlang", "Выберите или добавьте зикр"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = onSurf
                     )
                     LiquidGlassChip(
                         label = L10n.pick(lang, "إضافة ذكر", "Add Dhikr"),
@@ -661,12 +676,12 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                         fontFamily = AmiriFontFamily,
                                         fontSize = 19.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) TasbihEmeraldAccent else Color.White
+                                        color = if (isSelected) accentEmerald else onSurf
                                     )
                                     Text(
                                         text = "${preset.textEn} · ${preset.defaultTarget}x",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.65f)
+                                        color = onSurfVar
                                     )
                                 }
                                 if (preset.isCustom) {
@@ -696,7 +711,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
         ModalBottomSheet(
             onDismissRequest = { showAllColorsAndStatsSheet = false },
             sheetState = sheetState,
-            containerColor = TasbihSheetDark
+            containerColor = MaterialTheme.colorScheme.surface
         ) {
             LazyColumn(
                 modifier = Modifier
@@ -717,7 +732,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                         ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = onSurf
                     )
                 }
 
@@ -758,10 +773,10 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isSelected) TasbihEmeraldAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                                    .background(if (isSelected) accentEmerald.copy(alpha = 0.16f) else noorColors.glassSurface)
                                     .border(
-                                        width = if (isSelected) 1.5.dp else 0.5.dp,
-                                        color = if (isSelected) TasbihEmeraldAccent else Color.White.copy(alpha = 0.10f),
+                                        width = if (isSelected) 1.5.dp else 0.7.dp,
+                                        color = if (isSelected) accentEmerald else noorColors.glassBorderBottom,
                                         shape = RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
@@ -790,7 +805,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                     fontSize = 10.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = if (isSelected) TasbihEmeraldAccent else Color.White.copy(alpha = 0.85f),
+                                    color = if (isSelected) accentEmerald else onSurf.copy(alpha = 0.85f),
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     textAlign = TextAlign.Center
                                 )
@@ -804,13 +819,13 @@ fun TasbihScreen(viewModel: NoorViewModel) {
 
                 if (sessions.isNotEmpty()) {
                     item {
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                        HorizontalDivider(color = onSurf.copy(alpha = 0.12f))
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = L10n.pick(lang, "سجل الجلسات الأخيرة", "Recent Sessions"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = onSurf
                         )
                     }
                     items(sessions.take(6), key = { it.id }) { s ->
@@ -818,7 +833,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
+                                .background(noorColors.glassSurface)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -828,19 +843,19 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                     text = L10n.pick(lang, s.labelAr, s.labelEn),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    color = onSurf
                                 )
                                 Text(
                                     text = s.dateKey,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.55f)
+                                    color = onSurfVar
                                 )
                             }
                             Text(
                                 text = "${s.count} / ${s.target}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = TasbihEmeraldAccent
+                                color = accentEmerald
                             )
                         }
                     }
@@ -1061,6 +1076,10 @@ private fun HorizontalPhysical3DMisbahaString(
     theme: TasbihBeadTheme,
     modifier: Modifier = Modifier
 ) {
+    val stringPath = remember { Path() }
+    val scratchBeadPath = remember { Path() }
+    val scratchTexturePath = remember { Path() }
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1076,16 +1095,16 @@ private fun HorizontalPhysical3DMisbahaString(
             return Offset(x, baseSlopeY + subtleArch)
         }
 
-        // 1. Taut White Silk String with subtle upper highlight & drop shadow
-        val stringPath = Path()
-        val steps = 44
+        // 1. Taut White Silk String with subtle upper highlight & drop shadow (Path reused per frame)
+        stringPath.reset()
+        val steps = 40
         for (i in 0..steps) {
             val p = pointOnString(i.toFloat() / steps.toFloat())
             if (i == 0) stringPath.moveTo(p.x, p.y) else stringPath.lineTo(p.x, p.y)
         }
         drawPath(
             path = stringPath,
-            color = Color.Black.copy(alpha = 0.55f),
+            color = Color.Black.copy(alpha = 0.45f),
             style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
         )
         drawPath(
@@ -1119,7 +1138,9 @@ private fun HorizontalPhysical3DMisbahaString(
                 radius = beadRadius,
                 theme = theme,
                 seed = (beadCount + slot.seedOffset) * 31 + 17,
-                showCordHoles = true
+                showCordHoles = true,
+                spherePath = scratchBeadPath,
+                texturePath = scratchTexturePath
             )
         }
         slots.firstOrNull { it.isActive }?.let { active ->
@@ -1129,7 +1150,9 @@ private fun HorizontalPhysical3DMisbahaString(
                 radius = beadRadius * liftScale,
                 theme = theme,
                 seed = (beadCount + active.seedOffset) * 31 + 17,
-                showCordHoles = true
+                showCordHoles = true,
+                spherePath = scratchBeadPath,
+                texturePath = scratchTexturePath
             )
         }
     }
@@ -1145,7 +1168,9 @@ private fun DrawScope.drawRealistic3DBead(
     radius: Float,
     theme: TasbihBeadTheme,
     seed: Int,
-    showCordHoles: Boolean
+    showCordHoles: Boolean,
+    spherePath: Path = Path(),
+    texturePath: Path = Path()
 ) {
     // 1. Soft ambient drop shadow
     drawCircle(
@@ -1158,9 +1183,8 @@ private fun DrawScope.drawRealistic3DBead(
         center = Offset(center.x + radius * 0.10f, center.y + radius * 0.24f)
     )
 
-    val spherePath = Path().apply {
-        addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
-    }
+    spherePath.reset()
+    spherePath.addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
 
     clipPath(spherePath) {
         // 2. Base 3D Spherical Diffuse Gradient (light from upper-left)
@@ -1206,17 +1230,16 @@ private fun DrawScope.drawRealistic3DBead(
                 val ringCount = if (theme.texture == BeadSurfaceTexture.WOOD_GRAIN) 7 else 5
                 for (rIdx in 0 until ringCount) {
                     val yOffset = (rIdx - ringCount / 2f) * (radius * 0.30f) + sin(phase) * radius * 0.08f
-                    val grainPath = Path().apply {
-                        moveTo(center.x - radius * 1.1f, center.y + yOffset + radius * 0.14f)
-                        quadraticTo(
-                            center.x,
-                            center.y + yOffset - radius * 0.24f,
-                            center.x + radius * 1.1f,
-                            center.y + yOffset + radius * 0.10f
-                        )
-                    }
+                    texturePath.reset()
+                    texturePath.moveTo(center.x - radius * 1.1f, center.y + yOffset + radius * 0.14f)
+                    texturePath.quadraticTo(
+                        center.x,
+                        center.y + yOffset - radius * 0.24f,
+                        center.x + radius * 1.1f,
+                        center.y + yOffset + radius * 0.10f
+                    )
                     drawPath(
-                        path = grainPath,
+                        path = texturePath,
                         color = theme.veinColor.copy(alpha = if (theme.texture == BeadSurfaceTexture.WOOD_GRAIN) 0.42f else 0.26f),
                         style = Stroke(width = (radius * 0.09f).coerceAtLeast(1.5f), cap = StrokeCap.Round)
                     )
@@ -1269,12 +1292,11 @@ private fun DrawScope.drawRealistic3DBead(
 
             BeadSurfaceTexture.TURQUOISE_VEIN -> {
                 // Fine mineral matrix veins across turquoise / lapis sphere
-                val veinPath = Path().apply {
-                    moveTo(center.x - radius * 0.75f, center.y - radius * 0.15f)
-                    quadraticTo(center.x - radius * 0.1f, center.y + radius * 0.35f, center.x + radius * 0.75f, center.y - radius * 0.25f)
-                }
+                texturePath.reset()
+                texturePath.moveTo(center.x - radius * 0.75f, center.y - radius * 0.15f)
+                texturePath.quadraticTo(center.x - radius * 0.1f, center.y + radius * 0.35f, center.x + radius * 0.75f, center.y - radius * 0.25f)
                 drawPath(
-                    path = veinPath,
+                    path = texturePath,
                     color = theme.veinColor.copy(alpha = 0.45f),
                     style = Stroke(width = (radius * 0.06f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
                 )
