@@ -278,7 +278,6 @@ fun MadinahMushafReaderView(
     var selectedAyah by remember { mutableStateOf<AyahPageRegion?>(null) }
     var showContextualMenu by remember { mutableStateOf(false) }
     var currentPageVerses by remember { mutableStateOf<List<QuranVerse>>(emptyList()) }
-    var currentPageLayout by remember { mutableStateOf<MushafPageLayout?>(null) }
 
     // Linguistic Analysis Sheet (I'rab / Sarf / Tafsir) State
     var activeLinguisticAnalysis by remember { mutableStateOf<AyahLinguisticAnalysis?>(null) }
@@ -426,15 +425,20 @@ fun MadinahMushafReaderView(
         onPageChanged(currentPageNumber, currentMeta.primarySurahNumber, isUserNav)
     }
 
-    // Load exact page metadata & prefetch neighbor Mushaf pages/layouts smoothly after page swipe settles
+    // Load verses cleanly & prefetch neighbor Mushaf pages/layouts in parallel after page swipe settles
     LaunchedEffect(pagerState.settledPage, coordReloadNonce) {
         val settledNum = pagerState.settledPage + 1
-        delay(45L)
-        val verses = loadPageVerses(settledNum)
-        currentPageVerses = verses
-        currentPageLayout = coordinateRepository.getPageLayout(settledNum, verses)
-        imageManager.prefetchNeighborPages(settledNum)
-        coordinateRepository.prefetchLayouts(settledNum)
+        delay(65L)
+        kotlinx.coroutines.coroutineScope {
+            launch { coordinateRepository.prefetchLayouts(settledNum) }
+            launch { imageManager.prefetchNeighborPages(settledNum) }
+            launch {
+                val verses = loadPageVerses(settledNum)
+                if (pagerState.settledPage + 1 == settledNum) {
+                    currentPageVerses = verses
+                }
+            }
+        }
     }
 
     fun resolveVerseFor(surahNumber: Int, ayahNumber: Int): QuranVerse? =
@@ -530,7 +534,6 @@ fun MadinahMushafReaderView(
                 imageManager = imageManager,
                 coordinateRepository = coordinateRepository,
                 coordReloadNonce = coordReloadNonce,
-                preloadedLayout = if (isCurrentPage) currentPageLayout else null,
                 loadPageVerses = loadPageVerses,
                 activeRecitedAyah = activeRecitedAyah,
                 activeWordPosition = activeWordPosition,
@@ -1171,11 +1174,17 @@ fun MadinahMushafReaderView(
 
     // Highlight Style & Exact Glyph DB Coordinate Manager Dialog
     if (showHighlightSettingsDialog) {
+        var dialogPageLayout by remember(currentPageNumber, coordReloadNonce) {
+            mutableStateOf<MushafPageLayout?>(null)
+        }
+        LaunchedEffect(currentPageNumber, coordReloadNonce) {
+            dialogPageLayout = coordinateRepository.getPageLayout(currentPageNumber)
+        }
         MushafHighlightSettingsDialog(
             style = highlightStyle,
             coordStatus = coordPackStatus,
-            currentPagePrecisionAr = currentPageLayout?.precision?.labelAr ?: "جارٍ التحميل...",
-            currentPagePrecisionEn = currentPageLayout?.precision?.labelEn ?: "Loading...",
+            currentPagePrecisionAr = dialogPageLayout?.precision?.labelAr ?: "جارٍ التحميل...",
+            currentPagePrecisionEn = dialogPageLayout?.precision?.labelEn ?: "Loading...",
             onUpdateStyle = onUpdateHighlightStyle,
             onDownloadGlyphDb = {
                 scope.launch {
@@ -1303,7 +1312,6 @@ private fun MadinahMushafSinglePageCard(
     imageManager: MushafPageImageManager,
     coordinateRepository: MushafCoordinateRepository,
     coordReloadNonce: Int,
-    preloadedLayout: MushafPageLayout?,
     loadPageVerses: suspend (Int) -> List<QuranVerse>,
     activeRecitedAyah: Pair<Int, Int>?,
     activeWordPosition: Int?,
@@ -1330,13 +1338,11 @@ private fun MadinahMushafSinglePageCard(
     }
     var pageLayout by remember(pageNumber, coordReloadNonce) {
         val initialReady = loadResult as? MushafPageLoadResult.Ready
-        val immediateLayout = preloadedLayout
-            ?.takeIf { it.pageNumber == pageNumber && it.precision == com.example.data.quran.CoordinatePrecision.EXACT_GLYPH_DB }
-            ?: coordinateRepository.getCachedLayoutImmediate(
-                pageNumber = pageNumber,
-                actualImageWidth = initialReady?.originalWidth ?: 0,
-                actualImageHeight = initialReady?.originalHeight ?: 0
-            )
+        val immediateLayout = coordinateRepository.getCachedLayoutImmediate(
+            pageNumber = pageNumber,
+            actualImageWidth = initialReady?.originalWidth ?: 0,
+            actualImageHeight = initialReady?.originalHeight ?: 0
+        )
         mutableStateOf(immediateLayout)
     }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -1345,22 +1351,6 @@ private fun MadinahMushafSinglePageCard(
     val validReadyBitmap = readyImage?.bitmap?.takeIf { !it.isRecycled }
     val actualOriginalWidth = readyImage?.originalWidth ?: 0
     val actualOriginalHeight = readyImage?.originalHeight ?: 0
-
-    LaunchedEffect(preloadedLayout, actualOriginalWidth, actualOriginalHeight, validReadyBitmap) {
-        if (preloadedLayout != null && preloadedLayout.pageNumber == pageNumber) {
-            val current = pageLayout
-            val hasRealDimensions = actualOriginalWidth > 0 && actualOriginalHeight > 0
-            val matchesRealHeight = !hasRealDimensions ||
-                (preloadedLayout.imageWidth == actualOriginalWidth && preloadedLayout.imageHeight == actualOriginalHeight)
-            val isExactPreload = preloadedLayout.precision == com.example.data.quran.CoordinatePrecision.EXACT_GLYPH_DB
-            if (isExactPreload && matchesRealHeight &&
-                (current == null || current.pageNumber != pageNumber ||
-                    current.precision != com.example.data.quran.CoordinatePrecision.EXACT_GLYPH_DB)
-            ) {
-                pageLayout = preloadedLayout
-            }
-        }
-    }
 
     LaunchedEffect(pageNumber, reloadNonce) {
         val existingReady = loadResult as? MushafPageLoadResult.Ready
@@ -1381,7 +1371,6 @@ private fun MadinahMushafSinglePageCard(
     }
 
     LaunchedEffect(pageNumber, coordReloadNonce, actualOriginalWidth, actualOriginalHeight, validReadyBitmap) {
-        // Wait for cached image decode dimensions first so each page queries SQLite coordinates ONCE cleanly
         if (loadResult == null && imageManager.isPageCachedOffline(pageNumber)) return@LaunchedEffect
         try {
             val cachedImmediate = coordinateRepository.getCachedLayoutImmediate(
@@ -1396,13 +1385,13 @@ private fun MadinahMushafSinglePageCard(
                 pageLayout = cachedImmediate
                 return@LaunchedEffect
             }
-            val verses = loadPageVerses(pageNumber)
+            val verses = if (coordinateRepository.hasExactGlyphDb()) emptyList() else loadPageVerses(pageNumber)
             pageLayout = coordinateRepository.getPageLayout(
                 pageNumber = pageNumber,
                 fallbackVerses = verses,
                 actualImageWidth = actualOriginalWidth,
                 actualImageHeight = actualOriginalHeight,
-                loadedBitmap = validReadyBitmap?.takeIf { !it.isRecycled }
+                loadedBitmap = if (pageNumber <= 2) validReadyBitmap?.takeIf { !it.isRecycled } else null
             )
         } catch (e: CancellationException) {
             throw e

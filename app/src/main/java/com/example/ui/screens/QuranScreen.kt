@@ -107,6 +107,16 @@ fun QuranScreen(
     val savedPageMeta = remember(savedPage) {
         com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(savedPage)
     }
+    val surahsByJuz = remember { SurahCatalog.allSurahs.groupBy { it.startJuz } }
+    val quickPages = remember(lang) {
+        listOf(
+            1 to L10n.pick(lang, "الفاتحة (ص ١)", "Al-Fatiha (p.1)"),
+            293 to L10n.pick(lang, "الكهف (ص ٢٩٣)", "Al-Kahf (p.293)"),
+            440 to L10n.pick(lang, "يس (ص ٤٤٠)", "Ya-Sin (p.440)"),
+            562 to L10n.pick(lang, "الملك (ص ٥٦٢)", "Al-Mulk (p.562)"),
+            582 to L10n.pick(lang, "جزء عمّ (ص ٥٨٢)", "Juz Amma (p.582)")
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -380,7 +390,7 @@ fun QuranScreen(
 
                 1 -> {
                     items((1..30).toList(), key = { it }) { juz ->
-                        val surahsInJuz = SurahCatalog.allSurahs.filter { it.startJuz == juz }
+                        val surahsInJuz = surahsByJuz[juz].orEmpty()
                         val firstSurah = surahsInJuz.firstOrNull() ?: SurahCatalog.findSurah(1)
                         val startHizb = (juz - 1) * 2 + 1
                         LiquidGlassCard(
@@ -450,13 +460,6 @@ fun QuranScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
-                            val quickPages = listOf(
-                                1 to L10n.pick(lang, "الفاتحة (ص ١)", "Al-Fatiha (p.1)"),
-                                293 to L10n.pick(lang, "الكهف (ص ٢٩٣)", "Al-Kahf (p.293)"),
-                                440 to L10n.pick(lang, "يس (ص ٤٤٠)", "Ya-Sin (p.440)"),
-                                562 to L10n.pick(lang, "الملك (ص ٥٦٢)", "Al-Mulk (p.562)"),
-                                582 to L10n.pick(lang, "جزء عمّ (ص ٥٨٢)", "Juz Amma (p.582)")
-                            )
                             quickPages.forEach { (pNum, label) ->
                                 Row(
                                     modifier = Modifier

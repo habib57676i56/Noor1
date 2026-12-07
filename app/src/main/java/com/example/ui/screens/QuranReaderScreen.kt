@@ -570,11 +570,13 @@ fun QuranReaderScreen(
                     liveRecitation = liveRecitation,
                     activeSyncedVersePage = activeSyncedVerseObj?.pageNumber
                 )
-                val initialPageForSurah = resolveInitialMushafPage(
-                    surahNumber = surahNumber,
-                    openAtLastReadPage = openAtLastReadPage,
-                    lastReadPage = prefs.lastReadPage
-                )
+                val initialPageForSurah = remember(surahNumber, openAtLastReadPage) {
+                    resolveInitialMushafPage(
+                        surahNumber = surahNumber,
+                        openAtLastReadPage = openAtLastReadPage,
+                        lastReadPage = prefs.lastReadPage
+                    )
+                }
                 val bookmarkedPairs = remember(bookmarks) {
                     bookmarks.map { it.surahNumber to it.ayahNumber }.toSet()
                 }
@@ -588,8 +590,16 @@ fun QuranReaderScreen(
                 var pendingMushafSaveTarget by remember(surahNumber) { mutableStateOf<Triple<Int, Int, Int>?>(null) }
                 LaunchedEffect(pendingMushafSaveTarget) {
                     val targetSave = pendingMushafSaveTarget ?: return@LaunchedEffect
-                    delay(220L)
+                    delay(1400L)
+                    pendingMushafSaveTarget = null
                     viewModel.saveLastRead(targetSave.first, targetSave.second, pageNumber = targetSave.third)
+                }
+                androidx.compose.runtime.DisposableEffect(surahNumber) {
+                    onDispose {
+                        pendingMushafSaveTarget?.let { targetSave ->
+                            viewModel.saveLastRead(targetSave.first, targetSave.second, pageNumber = targetSave.third)
+                        }
+                    }
                 }
 
                 androidx.compose.runtime.key(surahNumber, openAtLastReadPage) {
@@ -610,6 +620,7 @@ fun QuranReaderScreen(
                     isOverlayVisible = showMushafOverlay,
                     onToggleOverlay = { showMushafOverlay = !showMushafOverlay },
                     onBack = {
+                        pendingMushafSaveTarget = null
                         if (userHasInteractedWithSurah) {
                             viewModel.saveLastRead(
                                 surahNumber,

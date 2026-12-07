@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -183,73 +184,78 @@ fun IslamicGeometricBackground(
                 }
         )
 
-        // Layer 2: Lightweight flowing auroras & starlight motes (read inside Canvas draw scope only — zero recomposition!)
-        if (needsAmbientAnimation) {
+        // Layer 2: Cached aurora gradients translated on GPU via graphicsLayer (zero shader allocation per frame!)
+        if (needsAmbientAnimation && visualSettings.effectsAuroraEnabled) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val phase = auroraPhaseState?.value ?: 0f
+                        translationX = sin(phase.toDouble()).toFloat() * size.width * 0.06f
+                        translationY = cos(phase.toDouble()).toFloat() * size.height * 0.04f
+                    }
+                    .drawWithCache {
+                        val orb1 = Brush.radialGradient(
+                            colors = listOf(orbPrimary, Color.Transparent),
+                            center = Offset(size.width * 0.18f, size.height * 0.08f),
+                            radius = size.width * 0.94f
+                        )
+                        val orb2 = Brush.radialGradient(
+                            colors = listOf(orbSecondary, Color.Transparent),
+                            center = Offset(size.width * 0.88f, size.height * 0.16f),
+                            radius = size.width * 0.80f
+                        )
+                        val orb3 = Brush.radialGradient(
+                            colors = listOf(orbAccent, Color.Transparent),
+                            center = Offset(size.width * 0.10f, size.height * 0.56f),
+                            radius = size.width * 0.78f
+                        )
+                        val orb4 = Brush.radialGradient(
+                            colors = listOf(lowerJade, Color.Transparent),
+                            center = Offset(size.width * 0.82f, size.height * 0.88f),
+                            radius = size.width * 0.88f
+                        )
+                        onDrawBehind {
+                            drawRect(brush = orb1)
+                            drawRect(brush = orb2)
+                            drawRect(brush = orb3)
+                            drawRect(brush = orb4)
+                        }
+                    }
+            )
+        }
+
+        // Layer 3: Starlight motes (lightweight drawCircle only)
+        if (needsAmbientAnimation && visualSettings.effectsStarlightEnabled) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val auroraPhase = auroraPhaseState?.value ?: 0f
                 val moteProgress = moteProgressState?.value ?: 0f
-                val driftX = if (visualSettings.effectsAuroraEnabled) sin(auroraPhase.toDouble()).toFloat() * size.width * 0.06f else 0f
-                val driftY = if (visualSettings.effectsAuroraEnabled) cos(auroraPhase.toDouble()).toFloat() * size.height * 0.04f else 0f
+                val moteCount = (12 * intensity).toInt().coerceIn(5, 16)
+                val moteGold = noorColors.goldSoft
+                val moteJade = noorColors.emeraldGlow
+                for (i in 0 until moteCount) {
+                    val seedX = ((i * 73 + 19) % 97) / 97f
+                    val seedY = ((i * 41 + 11) % 89) / 89f
+                    val speed = 0.65f + (i % 4) * 0.22f
+                    val yNorm = ((seedY - moteProgress * speed) % 1f + 1f) % 1f
+                    val sway = sin((auroraPhase * 1.4f + i * 0.9f).toDouble()).toFloat() * 14.dp.toPx()
+                    val mx = seedX * size.width + sway
+                    val my = yNorm * size.height
+                    val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
+                    val baseAlpha = ((if (noorColors.isDark) 0.42f else 0.24f) * twinkle * intensity).coerceAtMost(0.85f)
+                    val moteColor = if (i % 3 == 0) moteJade else moteGold
+                    val r = (1.5f + (i % 3) * 1.1f).dp.toPx()
 
-                if (visualSettings.effectsAuroraEnabled) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(orbPrimary, Color.Transparent),
-                            center = Offset(size.width * 0.18f + driftX, size.height * 0.08f + driftY),
-                            radius = size.width * 0.94f
-                        )
+                    drawCircle(
+                        color = moteColor.copy(alpha = baseAlpha * 0.24f),
+                        radius = r * 2.5f,
+                        center = Offset(mx, my)
                     )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(orbSecondary, Color.Transparent),
-                            center = Offset(size.width * 0.88f - driftX, size.height * 0.16f - driftY * 0.8f),
-                            radius = size.width * 0.80f
-                        )
+                    drawCircle(
+                        color = moteColor.copy(alpha = (baseAlpha * 1.45f).coerceAtMost(0.90f)),
+                        radius = r * 0.72f,
+                        center = Offset(mx, my)
                     )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(orbAccent, Color.Transparent),
-                            center = Offset(size.width * 0.10f - driftX * 0.7f, size.height * 0.56f + driftY),
-                            radius = size.width * 0.78f
-                        )
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(lowerJade, Color.Transparent),
-                            center = Offset(size.width * 0.82f + driftX * 0.8f, size.height * 0.88f - driftY * 0.6f),
-                            radius = size.width * 0.88f
-                        )
-                    )
-                }
-
-                if (visualSettings.effectsStarlightEnabled) {
-                    val moteCount = (14 * intensity).toInt().coerceIn(6, 18)
-                    val moteGold = noorColors.goldSoft
-                    val moteJade = noorColors.emeraldGlow
-                    for (i in 0 until moteCount) {
-                        val seedX = ((i * 73 + 19) % 97) / 97f
-                        val seedY = ((i * 41 + 11) % 89) / 89f
-                        val speed = 0.65f + (i % 4) * 0.22f
-                        val yNorm = ((seedY - moteProgress * speed) % 1f + 1f) % 1f
-                        val sway = sin((auroraPhase * 1.4f + i * 0.9f).toDouble()).toFloat() * 14.dp.toPx()
-                        val mx = seedX * size.width + sway
-                        val my = yNorm * size.height
-                        val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
-                        val baseAlpha = ((if (noorColors.isDark) 0.42f else 0.24f) * twinkle * intensity).coerceAtMost(0.85f)
-                        val moteColor = if (i % 3 == 0) moteJade else moteGold
-                        val r = (1.5f + (i % 3) * 1.1f).dp.toPx()
-
-                        drawCircle(
-                            color = moteColor.copy(alpha = baseAlpha * 0.24f),
-                            radius = r * 2.5f,
-                            center = Offset(mx, my)
-                        )
-                        drawCircle(
-                            color = moteColor.copy(alpha = (baseAlpha * 1.45f).coerceAtMost(0.90f)),
-                            radius = r * 0.72f,
-                            center = Offset(mx, my)
-                        )
-                    }
                 }
             }
         }
@@ -301,23 +307,49 @@ fun OrnamentalSurahBadge(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val r = this.size.minDimension * 0.45f
-            drawCircle(
-                color = gold.copy(alpha = 0.14f),
-                radius = r * 0.82f,
-                center = Offset(cx, cy)
-            )
-            drawRubElHizb(cx, cy, r, gold, 1.4.dp.toPx())
-            drawCircle(
-                color = gold.copy(alpha = 0.50f),
-                radius = r * 0.64f,
-                center = Offset(cx, cy),
-                style = Stroke(width = 0.85.dp.toPx())
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val cx = this.size.width / 2f
+                    val cy = this.size.height / 2f
+                    val r = this.size.minDimension * 0.45f
+                    val circleFill = gold.copy(alpha = 0.14f)
+                    val circleRing = gold.copy(alpha = 0.50f)
+                    val starStroke = Stroke(width = 1.4.dp.toPx())
+                    val ringStroke = Stroke(width = 0.85.dp.toPx())
+                    val path1 = Path()
+                    val path2 = Path()
+                    for (i in 0 until 4) {
+                        val a1 = (i * 90.0) * PI / 180.0
+                        val x1 = cx + (r * cos(a1)).toFloat()
+                        val y1 = cy + (r * sin(a1)).toFloat()
+                        if (i == 0) path1.moveTo(x1, y1) else path1.lineTo(x1, y1)
+
+                        val a2 = (i * 90.0 + 45.0) * PI / 180.0
+                        val x2 = cx + (r * cos(a2)).toFloat()
+                        val y2 = cy + (r * sin(a2)).toFloat()
+                        if (i == 0) path2.moveTo(x2, y2) else path2.lineTo(x2, y2)
+                    }
+                    path1.close()
+                    path2.close()
+                    onDrawBehind {
+                        drawCircle(
+                            color = circleFill,
+                            radius = r * 0.82f,
+                            center = Offset(cx, cy)
+                        )
+                        drawPath(path1, color = gold, style = starStroke)
+                        drawPath(path2, color = gold, style = starStroke)
+                        drawCircle(
+                            color = circleRing,
+                            radius = r * 0.64f,
+                            center = Offset(cx, cy),
+                            style = ringStroke
+                        )
+                    }
+                }
+        )
         Text(
             text = number.toString(),
             style = MaterialTheme.typography.labelMedium,
@@ -336,14 +368,45 @@ fun IslamicRosetteOrnament(
     size: Dp = 28.dp,
     tint: Color = LocalNoorColors.current.goldAccent
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val r = this.size.minDimension * 0.44f
-        drawRubElHizb(cx, cy, r, tint.copy(alpha = 0.88f), 1.2.dp.toPx())
-        drawRubElHizb(cx, cy, r * 0.58f, tint.copy(alpha = 0.52f), 0.9.dp.toPx())
-        drawCircle(color = tint, radius = r * 0.16f, center = Offset(cx, cy))
-    }
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
+                val r = this.size.minDimension * 0.44f
+                val outerStroke = Stroke(width = 1.2.dp.toPx())
+                val innerStroke = Stroke(width = 0.9.dp.toPx())
+                val outerColor = tint.copy(alpha = 0.88f)
+                val innerColor = tint.copy(alpha = 0.52f)
+                fun starPair(rad: Float): Pair<Path, Path> {
+                    val p1 = Path()
+                    val p2 = Path()
+                    for (i in 0 until 4) {
+                        val a1 = (i * 90.0) * PI / 180.0
+                        val x1 = cx + (rad * cos(a1)).toFloat()
+                        val y1 = cy + (rad * sin(a1)).toFloat()
+                        if (i == 0) p1.moveTo(x1, y1) else p1.lineTo(x1, y1)
+                        val a2 = (i * 90.0 + 45.0) * PI / 180.0
+                        val x2 = cx + (rad * cos(a2)).toFloat()
+                        val y2 = cy + (rad * sin(a2)).toFloat()
+                        if (i == 0) p2.moveTo(x2, y2) else p2.lineTo(x2, y2)
+                    }
+                    p1.close()
+                    p2.close()
+                    return p1 to p2
+                }
+                val (op1, op2) = starPair(r)
+                val (ip1, ip2) = starPair(r * 0.58f)
+                onDrawBehind {
+                    drawPath(op1, color = outerColor, style = outerStroke)
+                    drawPath(op2, color = outerColor, style = outerStroke)
+                    drawPath(ip1, color = innerColor, style = innerStroke)
+                    drawPath(ip2, color = innerColor, style = innerStroke)
+                    drawCircle(color = tint, radius = r * 0.16f, center = Offset(cx, cy))
+                }
+            }
+    )
 }
 
 /**
@@ -441,56 +504,74 @@ fun LiquidGlassCard(
     val noorColors = LocalNoorColors.current
     val visualSettings = LocalNoorVisualSettings.current
     val opacityScale = visualSettings.glassOpacity.coerceIn(0.45f, 1.0f)
-    val fillBrush = if (noorColors.isDark) {
-        val topA = ((if (strong) 0.87f else 0.74f) * opacityScale).coerceIn(0.28f, 0.96f)
-        val midA = ((if (strong) 0.83f else 0.68f) * opacityScale).coerceIn(0.24f, 0.94f)
-        val botA = ((if (strong) 0.86f else 0.72f) * opacityScale).coerceIn(0.26f, 0.96f)
-        Brush.linearGradient(
-            colors = listOf(
-                noorColors.cardTopBase.copy(alpha = topA),
-                noorColors.cardMidBase.copy(alpha = midA),
-                noorColors.cardBottomBase.copy(alpha = botA)
+    val fillBrush = remember(
+        noorColors.isDark,
+        strong,
+        opacityScale,
+        noorColors.cardTopBase,
+        noorColors.cardMidBase,
+        noorColors.cardBottomBase
+    ) {
+        if (noorColors.isDark) {
+            val topA = ((if (strong) 0.87f else 0.74f) * opacityScale).coerceIn(0.28f, 0.96f)
+            val midA = ((if (strong) 0.83f else 0.68f) * opacityScale).coerceIn(0.24f, 0.94f)
+            val botA = ((if (strong) 0.86f else 0.72f) * opacityScale).coerceIn(0.26f, 0.96f)
+            Brush.linearGradient(
+                colors = listOf(
+                    noorColors.cardTopBase.copy(alpha = topA),
+                    noorColors.cardMidBase.copy(alpha = midA),
+                    noorColors.cardBottomBase.copy(alpha = botA)
+                )
             )
-        )
-    } else {
-        val topA = ((if (strong) 0.96f else 0.88f) * opacityScale).coerceIn(0.40f, 0.98f)
-        val midA = ((if (strong) 0.92f else 0.80f) * opacityScale).coerceIn(0.36f, 0.96f)
-        val botA = ((if (strong) 0.90f else 0.76f) * opacityScale).coerceIn(0.34f, 0.95f)
-        Brush.linearGradient(
-            colors = listOf(
-                noorColors.cardTopBase.copy(alpha = topA),
-                noorColors.cardMidBase.copy(alpha = midA),
-                noorColors.cardBottomBase.copy(alpha = botA)
+        } else {
+            val topA = ((if (strong) 0.96f else 0.88f) * opacityScale).coerceIn(0.40f, 0.98f)
+            val midA = ((if (strong) 0.92f else 0.80f) * opacityScale).coerceIn(0.36f, 0.96f)
+            val botA = ((if (strong) 0.90f else 0.76f) * opacityScale).coerceIn(0.34f, 0.95f)
+            Brush.linearGradient(
+                colors = listOf(
+                    noorColors.cardTopBase.copy(alpha = topA),
+                    noorColors.cardMidBase.copy(alpha = midA),
+                    noorColors.cardBottomBase.copy(alpha = botA)
+                )
             )
-        )
+        }
     }
 
     val specularTop = noorColors.glassSpecularTop
-    val innerGlowColor = if (goldBorder) {
-        GoldBright.copy(alpha = if (noorColors.isDark) 0.16f else 0.24f)
-    } else if (noorColors.isDark) {
-        EmeraldSoft.copy(alpha = 0.09f)
-    } else {
-        Color.White.copy(alpha = 0.55f)
+    val innerGlowColor = remember(goldBorder, noorColors.isDark) {
+        if (goldBorder) {
+            GoldBright.copy(alpha = if (noorColors.isDark) 0.16f else 0.24f)
+        } else if (noorColors.isDark) {
+            EmeraldSoft.copy(alpha = 0.09f)
+        } else {
+            Color.White.copy(alpha = 0.55f)
+        }
     }
 
-    val borderBrush = if (goldBorder) {
-        Brush.linearGradient(
-            colors = listOf(
-                GoldBright.copy(alpha = 0.88f),
-                Color.White.copy(alpha = if (noorColors.isDark) 0.42f else 0.90f),
-                GoldPrimary.copy(alpha = 0.52f),
-                EmeraldSoft.copy(alpha = if (noorColors.isDark) 0.28f else 0.22f)
+    val borderBrush = remember(
+        goldBorder,
+        noorColors.isDark,
+        noorColors.glassBorderTop,
+        noorColors.glassBorderBottom
+    ) {
+        if (goldBorder) {
+            Brush.linearGradient(
+                colors = listOf(
+                    GoldBright.copy(alpha = 0.88f),
+                    Color.White.copy(alpha = if (noorColors.isDark) 0.42f else 0.90f),
+                    GoldPrimary.copy(alpha = 0.52f),
+                    EmeraldSoft.copy(alpha = if (noorColors.isDark) 0.28f else 0.22f)
+                )
             )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                noorColors.glassBorderTop,
-                if (noorColors.isDark) EmeraldSoft.copy(alpha = 0.22f) else Color(0x99FFFFFF),
-                noorColors.glassBorderBottom
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    noorColors.glassBorderTop,
+                    if (noorColors.isDark) EmeraldSoft.copy(alpha = 0.22f) else Color(0x99FFFFFF),
+                    noorColors.glassBorderBottom
+                )
             )
-        )
+        }
     }
 
     val elevationMod = if (noorColors.isDark) {
@@ -512,24 +593,22 @@ fun LiquidGlassCard(
             .then(elevationMod)
             .clip(shape)
             .background(fillBrush)
-            .drawWithContent {
-                // Top curved liquid-glass specular refraction sheen
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(specularTop, Color.Transparent),
-                        startY = 0f,
-                        endY = size.height * 0.34f
-                    )
+            .drawWithCache {
+                val sheenBrush = Brush.verticalGradient(
+                    colors = listOf(specularTop, Color.Transparent),
+                    startY = 0f,
+                    endY = size.height * 0.34f
                 )
-                // Top-left luminous prism droplet highlight
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(innerGlowColor, Color.Transparent),
-                        center = Offset(size.width * 0.14f, 0f),
-                        radius = size.width * 0.68f
-                    )
+                val dropletBrush = Brush.radialGradient(
+                    colors = listOf(innerGlowColor, Color.Transparent),
+                    center = Offset(size.width * 0.14f, 0f),
+                    radius = size.width * 0.68f
                 )
-                drawContent()
+                onDrawWithContent {
+                    drawRect(brush = sheenBrush)
+                    drawRect(brush = dropletBrush)
+                    drawContent()
+                }
             }
             .border(width = if (goldBorder) 1.25.dp else 1.1.dp, brush = borderBrush, shape = shape)
             .then(clickMod)

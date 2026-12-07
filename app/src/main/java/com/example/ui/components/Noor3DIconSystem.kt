@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -26,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -62,7 +63,7 @@ import kotlin.math.sin
  * completely eliminating per-frame `saveLayer` offscreen allocations and UI stalls.
  */
 internal object Noor3DIconSpriteCache {
-    private val cache = LruCache<String, ImageBitmap>(256)
+    private val cache = LruCache<String, ImageBitmap>(512)
 
     fun getOrRender(
         cacheKey: String,
@@ -478,7 +479,6 @@ private fun Noor3DPainterIcon(
     Box(
         modifier = modifier
             .defaultIconSizeFor(painter)
-            .paint(painter, alpha = 0f, contentScale = ContentScale.Fit)
             .then(semantics)
             .drawBehind {
                 val src = painter.intrinsicSize
@@ -585,7 +585,13 @@ private fun DrawScope.drawExtruded3DPainterLayers(
     alpha: Float
 ) {
     val minDim = min(dstSize.width, dstSize.height)
-    if (iconShape != Noor3DIconShape.FLOATING_GEM && minDim >= 18f) {
+    val isHousedShape = iconShape == Noor3DIconShape.SQUIRCLE_3D ||
+        iconShape == Noor3DIconShape.LIQUID_ORB_3D ||
+        iconShape == Noor3DIconShape.CARVED_MEDALLION_3D ||
+        iconShape == Noor3DIconShape.OCTAGON_CREST_3D ||
+        iconShape == Noor3DIconShape.RUB_EL_HIZB_3D
+
+    if (isHousedShape && minDim >= 14f) {
         drawShaped3DIconHousing(
             dstSize = dstSize,
             palette = palette,
@@ -605,121 +611,378 @@ private fun DrawScope.drawExtruded3DPainterLayers(
         val gh = (dstSize.height * glyphScale).coerceAtLeast(4f)
         val glyphSize = Size(gw, gh)
         val gx = (dstSize.width - gw) * 0.5f
-        val gy = (dstSize.height - gh) * 0.5f - minDim * 0.025f
+        val gy = (dstSize.height - gh) * 0.5f - minDim * 0.03f
         val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
 
-        val (glyphFaceColor, glyphShadowColor) = when (palette) {
-            Noor3DIconPalettes.PearlGoldSculpted -> Color(0xFF0A3A2B) to Color.White.copy(alpha = 0.72f)
-            Noor3DIconPalettes.ObsidianEmeraldSculpted -> Color(0xFFFFF4CE) to Color(0xFF020C09)
-            else -> Color.White to palette.deepExtrusion
+        // Sculpted 3D inner jewel glyph inside housed tile (instead of flat monochrome glyph)
+        val (topGlyph, midGlyph, botGlyph, rimGlyph) = when (palette) {
+            Noor3DIconPalettes.PearlGoldSculpted -> listOf(
+                Color(0xFF34D399),
+                Color(0xFF0A3A2B),
+                Color(0xFF022017),
+                Color.White.copy(alpha = 0.85f)
+            )
+            Noor3DIconPalettes.ObsidianEmeraldSculpted -> listOf(
+                Color(0xFFFFFFFF),
+                Color(0xFFFFE59E),
+                Color(0xFFD99E2B),
+                Color(0xFF020C09)
+            )
+            else -> listOf(
+                Color.White,
+                lerp(Color.White, palette.lightTop, 0.42f),
+                lerp(palette.lightTop, palette.midFace, 0.35f),
+                palette.deepExtrusion
+            )
         }
 
         translate(left = gx, top = gy) {
-            translate(left = 0.45f * unit, top = 0.75f * unit) {
+            // Engraved depth drop shadow beneath inner glyph
+            translate(left = 0.52f * unit, top = 0.88f * unit) {
                 with(painter) {
                     draw(
                         size = glyphSize,
-                        alpha = 0.65f * alpha,
-                        colorFilter = ColorFilter.tint(glyphShadowColor)
+                        alpha = 0.72f * alpha,
+                        colorFilter = ColorFilter.tint(rimGlyph)
                     )
                 }
             }
-            with(painter) {
-                draw(
+            // Crisp specular top catchlight
+            translate(left = -0.24f * unit, top = -0.26f * unit) {
+                with(painter) {
+                    draw(
+                        size = glyphSize,
+                        alpha = 0.72f * alpha,
+                        colorFilter = ColorFilter.tint(Color.White)
+                    )
+                }
+            }
+            val innerBounds = Rect(Offset.Zero, glyphSize)
+            drawContext.canvas.saveLayer(innerBounds, Paint())
+            try {
+                with(painter) {
+                    draw(
+                        size = glyphSize,
+                        alpha = alpha,
+                        colorFilter = ColorFilter.tint(Color.White)
+                    )
+                }
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(topGlyph, midGlyph, botGlyph),
+                        start = Offset.Zero,
+                        end = Offset(glyphSize.width, glyphSize.height)
+                    ),
                     size = glyphSize,
-                    alpha = alpha,
-                    colorFilter = ColorFilter.tint(glyphFaceColor)
+                    blendMode = BlendMode.SrcIn
                 )
+            } finally {
+                drawContext.canvas.restore()
             }
         }
         return
     }
 
     val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
-    // Add slight safe inset so 3D extrusion/shadow stays crisp inside bitmap bounds
-    val pad = (1.6f * unit).coerceAtMost(minDim * 0.08f)
+    val pad = (1.9f * unit).coerceAtMost(minDim * 0.10f)
     val innerSize = Size(
         (dstSize.width - pad * 2f).coerceAtLeast(1f),
         (dstSize.height - pad * 2f).coerceAtLeast(1f)
     )
 
-    translate(left = pad * 0.65f, top = pad * 0.55f) {
-        // 1. Soft 3D elevated drop shadow
-        translate(left = 1.15f * unit, top = 1.55f * unit) {
-            with(painter) {
-                draw(
-                    size = innerSize,
-                    alpha = 0.34f * alpha,
-                    colorFilter = ColorFilter.tint(palette.shadowColor)
-                )
-            }
-        }
-        // 2. Deep rear 3D bevel extrusion
-        translate(left = 0.78f * unit, top = 0.95f * unit) {
-            with(painter) {
-                draw(
-                    size = innerSize,
-                    alpha = 0.92f * alpha,
-                    colorFilter = ColorFilter.tint(palette.deepExtrusion)
-                )
-            }
-        }
-        // 3. Mid 3D beveled step
-        translate(left = 0.40f * unit, top = 0.48f * unit) {
-            with(painter) {
-                draw(
-                    size = innerSize,
-                    alpha = 0.96f * alpha,
-                    colorFilter = ColorFilter.tint(palette.darkBottom)
-                )
-            }
-        }
-        // 4. Upper-left crisp specular rim catchlight
-        translate(left = -0.32f * unit, top = -0.32f * unit) {
-            with(painter) {
-                draw(
-                    size = innerSize,
-                    alpha = 0.74f * alpha,
-                    colorFilter = ColorFilter.tint(palette.specularRim)
-                )
-            }
-        }
-        // 5. Gradient-lit colorful jewel face + glossy top sheen (executed once per bitmap!)
-        val bounds = Rect(Offset.Zero, innerSize)
-        drawContext.canvas.saveLayer(bounds, Paint())
-        try {
-            with(painter) {
-                draw(
-                    size = innerSize,
+    translate(left = pad * 0.65f, top = pad * 0.48f) {
+        when (iconShape) {
+            Noor3DIconShape.CLAY_PUFF_3D -> {
+                // Soft Claymorphism Puff: warm pillowy shadow + inflated marshmallow cushion + soft matte clay body
+                translate(left = 1.45f * unit, top = 2.05f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.30f * alpha,
+                            colorFilter = ColorFilter.tint(palette.shadowColor)
+                        )
+                    }
+                }
+                translate(left = 0.85f * unit, top = 1.25f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.88f * alpha,
+                            colorFilter = ColorFilter.tint(lerp(palette.darkBottom, palette.deepExtrusion, 0.55f))
+                        )
+                    }
+                }
+                translate(left = 0.36f * unit, top = 0.52f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.94f * alpha,
+                            colorFilter = ColorFilter.tint(palette.midFace)
+                        )
+                    }
+                }
+                // Fat soft marshmallow highlight halo top-left
+                translate(left = -0.58f * unit, top = -0.58f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.78f * alpha,
+                            colorFilter = ColorFilter.tint(lerp(palette.lightTop, Color.White, 0.60f))
+                        )
+                    }
+                }
+                val clayTop = lerp(palette.lightTop, Color.White, 0.35f)
+                val clayMid = lerp(palette.midFace, Color.White, 0.14f)
+                val clayBot = lerp(palette.darkBottom, palette.midFace, 0.30f)
+                drawTintedGradientGlyph(
+                    painter = painter,
+                    innerSize = innerSize,
                     alpha = alpha,
-                    colorFilter = ColorFilter.tint(Color.White)
+                    faceBrush = Brush.radialGradient(
+                        colors = listOf(clayTop, clayMid, clayBot),
+                        center = Offset(innerSize.width * 0.32f, innerSize.height * 0.28f),
+                        radius = min(innerSize.width, innerSize.height) * 0.92f
+                    ),
+                    sheenAlpha = 0.38f
                 )
             }
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
-                    start = Offset.Zero,
-                    end = Offset(innerSize.width, innerSize.height)
-                ),
-                size = innerSize,
-                blendMode = BlendMode.SrcIn
-            )
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.54f),
-                        Color.White.copy(alpha = 0.14f),
-                        Color.Transparent
+
+            Noor3DIconShape.LIQUID_CHROME_3D -> {
+                // Mirror Liquid Chrome: crisp dark gunmetal bevel + metallic horizon reflection bands
+                translate(left = 0.95f * unit, top = 1.40f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.44f * alpha,
+                            colorFilter = ColorFilter.tint(Color(0xFF030508))
+                        )
+                    }
+                }
+                translate(left = 0.55f * unit, top = 0.72f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.96f * alpha,
+                            colorFilter = ColorFilter.tint(Color(0xFF1F2937))
+                        )
+                    }
+                }
+                translate(left = -0.35f * unit, top = -0.35f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.92f * alpha,
+                            colorFilter = ColorFilter.tint(Color.White)
+                        )
+                    }
+                }
+                val silverHighlight = lerp(Color.White, palette.lightTop, 0.25f)
+                val chromePeak = lerp(Color(0xFFE5EDF5), palette.midFace, 0.26f)
+                val chromeHorizonDark = lerp(Color(0xFF1E293B), palette.deepExtrusion, 0.42f)
+                val chromeBounce = lerp(palette.lightTop, Color(0xFFF1F5F9), 0.45f)
+                drawTintedGradientGlyph(
+                    painter = painter,
+                    innerSize = innerSize,
+                    alpha = alpha,
+                    faceBrush = Brush.verticalGradient(
+                        0.0f to silverHighlight,
+                        0.32f to chromePeak,
+                        0.52f to chromeHorizonDark,
+                        0.76f to chromeBounce,
+                        1.0f to lerp(palette.darkBottom, Color(0xFF334155), 0.55f),
+                        startY = 0f,
+                        endY = innerSize.height
                     ),
-                    start = Offset.Zero,
-                    end = Offset(innerSize.width * 0.70f, innerSize.height * 0.66f)
-                ),
-                size = innerSize,
-                blendMode = BlendMode.SrcAtop
-            )
-        } finally {
-            drawContext.canvas.restore()
+                    sheenAlpha = 0.72f
+                )
+            }
+
+            Noor3DIconShape.NEON_PRISM_3D -> {
+                // Cyber Neon Prism: dual chromatic cyan + magenta/gold offset trails + glowing crystal body
+                val cyanPrism = Color(0xFF00F0FF)
+                val magentaPrism = Color(0xFFFF2E93)
+                translate(left = -1.05f * unit, top = -0.55f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.72f * alpha,
+                            colorFilter = ColorFilter.tint(cyanPrism)
+                        )
+                    }
+                }
+                translate(left = 1.05f * unit, top = 0.85f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.70f * alpha,
+                            colorFilter = ColorFilter.tint(magentaPrism)
+                        )
+                    }
+                }
+                // Ambient bloom glow halo directly under glyph
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.midFace.copy(alpha = 0.42f * alpha), Color.Transparent),
+                        center = Offset(innerSize.width * 0.5f, innerSize.height * 0.5f),
+                        radius = min(innerSize.width, innerSize.height) * 0.72f
+                    ),
+                    radius = min(innerSize.width, innerSize.height) * 0.70f,
+                    center = Offset(innerSize.width * 0.5f, innerSize.height * 0.5f)
+                )
+                drawTintedGradientGlyph(
+                    painter = painter,
+                    innerSize = innerSize,
+                    alpha = alpha,
+                    faceBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White,
+                            lerp(palette.lightTop, cyanPrism, 0.28f),
+                            lerp(palette.midFace, magentaPrism, 0.25f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(innerSize.width, innerSize.height)
+                    ),
+                    sheenAlpha = 0.65f
+                )
+            }
+
+            Noor3DIconShape.ISOMETRIC_BLOCK_3D -> {
+                // Deep Architectural Isometric Extrusion: 4 stepped diagonal plinth layers + crisp enamel top plate
+                translate(left = 2.05f * unit, top = 2.35f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.34f * alpha,
+                            colorFilter = ColorFilter.tint(palette.shadowColor)
+                        )
+                    }
+                }
+                for (step in 4 downTo 1) {
+                    val t = step / 4f
+                    val stepColor = lerp(palette.darkBottom, palette.deepExtrusion, t)
+                    translate(left = step * 0.42f * unit, top = step * 0.48f * unit) {
+                        with(painter) {
+                            draw(
+                                size = innerSize,
+                                alpha = 0.96f * alpha,
+                                colorFilter = ColorFilter.tint(stepColor)
+                            )
+                        }
+                    }
+                }
+                translate(left = -0.28f * unit, top = -0.28f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.86f * alpha,
+                            colorFilter = ColorFilter.tint(Color.White)
+                        )
+                    }
+                }
+                drawTintedGradientGlyph(
+                    painter = painter,
+                    innerSize = innerSize,
+                    alpha = alpha,
+                    faceBrush = Brush.linearGradient(
+                        colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
+                        start = Offset(0f, 0f),
+                        end = Offset(innerSize.width, innerSize.height)
+                    ),
+                    sheenAlpha = 0.48f
+                )
+            }
+
+            else -> {
+                // FLOATING_GEM & fallback: crisp faceted jewel bevel
+                translate(left = 1.15f * unit, top = 1.55f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.34f * alpha,
+                            colorFilter = ColorFilter.tint(palette.shadowColor)
+                        )
+                    }
+                }
+                translate(left = 0.78f * unit, top = 0.95f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.92f * alpha,
+                            colorFilter = ColorFilter.tint(palette.deepExtrusion)
+                        )
+                    }
+                }
+                translate(left = 0.40f * unit, top = 0.48f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.96f * alpha,
+                            colorFilter = ColorFilter.tint(palette.darkBottom)
+                        )
+                    }
+                }
+                translate(left = -0.32f * unit, top = -0.32f * unit) {
+                    with(painter) {
+                        draw(
+                            size = innerSize,
+                            alpha = 0.74f * alpha,
+                            colorFilter = ColorFilter.tint(palette.specularRim)
+                        )
+                    }
+                }
+                drawTintedGradientGlyph(
+                    painter = painter,
+                    innerSize = innerSize,
+                    alpha = alpha,
+                    faceBrush = Brush.linearGradient(
+                        colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
+                        start = Offset.Zero,
+                        end = Offset(innerSize.width, innerSize.height)
+                    ),
+                    sheenAlpha = 0.54f
+                )
+            }
         }
+    }
+}
+
+private fun DrawScope.drawTintedGradientGlyph(
+    painter: Painter,
+    innerSize: Size,
+    alpha: Float,
+    faceBrush: Brush,
+    sheenAlpha: Float
+) {
+    val bounds = Rect(Offset.Zero, innerSize)
+    drawContext.canvas.saveLayer(bounds, Paint())
+    try {
+        with(painter) {
+            draw(
+                size = innerSize,
+                alpha = alpha,
+                colorFilter = ColorFilter.tint(Color.White)
+            )
+        }
+        drawRect(
+            brush = faceBrush,
+            size = innerSize,
+            blendMode = BlendMode.SrcIn
+        )
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = sheenAlpha),
+                    Color.White.copy(alpha = sheenAlpha * 0.25f),
+                    Color.Transparent
+                ),
+                start = Offset.Zero,
+                end = Offset(innerSize.width * 0.70f, innerSize.height * 0.66f)
+            ),
+            size = innerSize,
+            blendMode = BlendMode.SrcAtop
+        )
+    } finally {
+        drawContext.canvas.restore()
     }
 }
 
@@ -759,7 +1022,6 @@ internal fun build3DIconShapePath(
             path.close()
         }
         Noor3DIconShape.RUB_EL_HIZB_3D -> {
-            // Concave-pinched 8-pointed Rub el Hizb Islamic star contour (16 alternating outer/inner vertices)
             val outerR = min(bw, bh) * 0.50f
             val innerR = outerR * 0.77f
             val totalPts = 16
@@ -772,7 +1034,27 @@ internal fun build3DIconShapePath(
             }
             path.close()
         }
+        Noor3DIconShape.CLAY_PUFF_3D -> {
+            val cr = min(bw, bh) * 0.40f
+            path.addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    rect = Rect(x0, y0, x1, y1),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+            )
+        }
+        Noor3DIconShape.ISOMETRIC_BLOCK_3D -> {
+            val cr = min(bw, bh) * 0.16f
+            path.addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    rect = Rect(x0, y0, x1, y1),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+            )
+        }
         Noor3DIconShape.FLOATING_GEM,
+        Noor3DIconShape.LIQUID_CHROME_3D,
+        Noor3DIconShape.NEON_PRISM_3D,
         Noor3DIconShape.SQUIRCLE_3D -> {
             val cr = min(bw, bh) * 0.29f
             path.addRoundRect(
@@ -803,7 +1085,6 @@ private fun DrawScope.drawShaped3DIconHousing(
     val depthPath = build3DIconShapePath(iconShape, w, bodyH, topOffset = lip, inset = margin)
     val facePath = build3DIconShapePath(iconShape, w, bodyH, topOffset = 0f, inset = margin)
 
-    // Soft cast shadow beneath
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(palette.shadowColor.copy(alpha = shadowAlpha * alpha), Color.Transparent),
@@ -814,13 +1095,11 @@ private fun DrawScope.drawShaped3DIconHousing(
         center = Offset(w * 0.5f, h * 0.74f)
     )
 
-    // 3D bottom extrusion ledge
     drawPath(
         path = depthPath,
         color = palette.deepExtrusion.copy(alpha = 0.96f * alpha)
     )
 
-    // Top sculpted face fill
     val faceBrush = when (iconShape) {
         Noor3DIconShape.LIQUID_ORB_3D -> Brush.radialGradient(
             colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
@@ -839,7 +1118,6 @@ private fun DrawScope.drawShaped3DIconHousing(
         alpha = alpha
     )
 
-    // Crisp upper gloss crescent clipped strictly inside the 3D shape
     clipPath(facePath) {
         drawRect(
             brush = Brush.verticalGradient(
@@ -870,7 +1148,6 @@ private fun DrawScope.drawShaped3DIconHousing(
         }
     }
 
-    // Specular beveled outer rim stroke
     drawPath(
         path = facePath,
         brush = Brush.linearGradient(
@@ -888,7 +1165,8 @@ private fun DrawScope.drawShaped3DIconHousing(
 
 /**
  * Tactile 3D Enameled Glass Jewel Tile for feature cards, Home Quick Access, and Hub grids.
- * Uses `drawWithCache` so gradients, bevels, and strokes allocate zero objects during scroll/animation.
+ * Adapts both the tile material/geometry AND the sculpted inner 3D glyph style dynamically
+ * according to the active `LocalNoor3DIconShape`.
  */
 @Composable
 fun Noor3DFeatureIconTile(
@@ -932,6 +1210,20 @@ fun Noor3DFeatureIconTile(
         }
     }
 
+    val innerGlyphShape = when (iconShape) {
+        Noor3DIconShape.CLAY_PUFF_3D -> Noor3DIconShape.CLAY_PUFF_3D
+        Noor3DIconShape.LIQUID_CHROME_3D -> Noor3DIconShape.LIQUID_CHROME_3D
+        Noor3DIconShape.NEON_PRISM_3D -> Noor3DIconShape.NEON_PRISM_3D
+        Noor3DIconShape.ISOMETRIC_BLOCK_3D -> Noor3DIconShape.ISOMETRIC_BLOCK_3D
+        else -> Noor3DIconShape.FLOATING_GEM
+    }
+
+    val innerTint = when (iconShape) {
+        Noor3DIconShape.LIQUID_CHROME_3D -> Color.White
+        Noor3DIconShape.NEON_PRISM_3D -> tilePalette.lightTop
+        else -> Color.White
+    }
+
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
@@ -942,24 +1234,48 @@ fun Noor3DFeatureIconTile(
                 .drawWithCache {
                     val w = this.size.width
                     val h = this.size.height
-                    val lipOffset = 2.dp.toPx()
+                    val lipOffset = if (iconShape == Noor3DIconShape.ISOMETRIC_BLOCK_3D) 4.dp.toPx() else 2.2.dp.toPx()
                     val bodyH = h - lipOffset * 0.65f
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(
-                            tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.45f else 0.34f),
+                            when (iconShape) {
+                                Noor3DIconShape.NEON_PRISM_3D -> Color(0xFF00F0FF).copy(alpha = 0.55f)
+                                else -> tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.46f else 0.34f)
+                            },
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.5f, h * 0.76f),
-                        radius = w * 0.72f
+                        center = Offset(w * 0.5f, h * 0.72f),
+                        radius = w * 0.78f
                     )
-                    val bodyBrush = if (iconShape == Noor3DIconShape.LIQUID_ORB_3D) {
-                        Brush.radialGradient(
-                            colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
+                    val bodyBrush = when (iconShape) {
+                        Noor3DIconShape.LIQUID_ORB_3D,
+                        Noor3DIconShape.CLAY_PUFF_3D -> Brush.radialGradient(
+                            colors = listOf(
+                                lerp(tilePalette.lightTop, Color.White, if (iconShape == Noor3DIconShape.CLAY_PUFF_3D) 0.30f else 0f),
+                                tilePalette.midFace,
+                                tilePalette.darkBottom
+                            ),
                             center = Offset(w * 0.34f, bodyH * 0.28f),
-                            radius = min(w, h) * 0.76f
+                            radius = min(w, h) * 0.80f
                         )
-                    } else {
-                        Brush.linearGradient(
+                        Noor3DIconShape.LIQUID_CHROME_3D -> Brush.verticalGradient(
+                            0.0f to Color(0xFFF8FAFC),
+                            0.35f to lerp(Color(0xFFCBD5E1), tilePalette.lightTop, 0.30f),
+                            0.55f to lerp(Color(0xFF0F172A), tilePalette.deepExtrusion, 0.35f),
+                            1.0f to lerp(Color(0xFF475569), tilePalette.midFace, 0.40f),
+                            startY = 0f,
+                            endY = bodyH
+                        )
+                        Noor3DIconShape.NEON_PRISM_3D -> Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF081420),
+                                lerp(Color(0xFF0A1D2C), tilePalette.deepExtrusion, 0.55f),
+                                Color(0xFF190A24)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(w, bodyH)
+                        )
+                        else -> Brush.linearGradient(
                             colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
                             start = Offset.Zero,
                             end = Offset(w, bodyH)
@@ -967,41 +1283,76 @@ fun Noor3DFeatureIconTile(
                     }
                     val glossBrush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.56f),
-                            Color.White.copy(alpha = 0.12f),
+                            Color.White.copy(alpha = if (iconShape == Noor3DIconShape.NEON_PRISM_3D) 0.28f else 0.56f),
+                            Color.White.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
                         startY = 1.dp.toPx(),
                         endY = bodyH * 0.56f
                     )
-                    val rimBrush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.85f),
-                            tilePalette.specularRim.copy(alpha = 0.42f),
-                            tilePalette.deepExtrusion.copy(alpha = 0.65f)
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(w, bodyH)
+                    val rimBrush = when (iconShape) {
+                        Noor3DIconShape.NEON_PRISM_3D -> Brush.linearGradient(
+                            colors = listOf(Color(0xFF00F0FF), tilePalette.lightTop, Color(0xFFFF2E93)),
+                            start = Offset.Zero,
+                            end = Offset(w, bodyH)
+                        )
+                        Noor3DIconShape.CLAY_PUFF_3D -> Brush.linearGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.70f), tilePalette.lightTop.copy(alpha = 0.25f)),
+                            start = Offset.Zero,
+                            end = Offset(w, bodyH)
+                        )
+                        else -> Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.85f),
+                                tilePalette.specularRim.copy(alpha = 0.42f),
+                                tilePalette.deepExtrusion.copy(alpha = 0.65f)
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(w, bodyH)
+                        )
+                    }
+                    val rimStroke = Stroke(
+                        width = if (iconShape == Noor3DIconShape.NEON_PRISM_3D) 1.65.dp.toPx() else 1.15.dp.toPx()
                     )
-                    val rimStroke = Stroke(width = 1.15.dp.toPx())
 
-                    if (iconShape == Noor3DIconShape.FLOATING_GEM || iconShape == Noor3DIconShape.SQUIRCLE_3D) {
-                        val cr = cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
+                    val useRoundRectTile = iconShape == Noor3DIconShape.FLOATING_GEM ||
+                        iconShape == Noor3DIconShape.SQUIRCLE_3D ||
+                        iconShape == Noor3DIconShape.CLAY_PUFF_3D ||
+                        iconShape == Noor3DIconShape.LIQUID_CHROME_3D ||
+                        iconShape == Noor3DIconShape.NEON_PRISM_3D ||
+                        iconShape == Noor3DIconShape.ISOMETRIC_BLOCK_3D
+
+                    if (useRoundRectTile) {
+                        val cr = when (iconShape) {
+                            Noor3DIconShape.CLAY_PUFF_3D -> min(w, h) * 0.40f
+                            Noor3DIconShape.ISOMETRIC_BLOCK_3D -> (cornerRadius.toPx() * 0.55f).coerceAtLeast(6.dp.toPx())
+                            else -> cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
+                        }
                         val corner = CornerRadius(cr, cr)
                         val glossCorner = CornerRadius(cr * 0.75f, cr * 0.75f)
                         onDrawBehind {
                             drawRoundRect(
                                 brush = glowBrush,
-                                topLeft = Offset(-w * 0.08f, h * 0.14f),
+                                topLeft = Offset(-w * 0.08f, h * 0.12f),
                                 size = Size(w * 1.16f, h * 1.04f),
                                 cornerRadius = corner
                             )
-                            drawRoundRect(
-                                color = tilePalette.deepExtrusion,
-                                topLeft = Offset(0f, lipOffset),
-                                size = Size(w, h - lipOffset * 0.35f),
-                                cornerRadius = corner
-                            )
+                            if (iconShape == Noor3DIconShape.ISOMETRIC_BLOCK_3D) {
+                                // Stepped 2-tier diagonal plinth
+                                drawRoundRect(
+                                    color = tilePalette.deepExtrusion,
+                                    topLeft = Offset(2.2.dp.toPx(), lipOffset),
+                                    size = Size(w - 1.dp.toPx(), h - lipOffset * 0.3f),
+                                    cornerRadius = corner
+                                )
+                            } else {
+                                drawRoundRect(
+                                    color = if (iconShape == Noor3DIconShape.NEON_PRISM_3D) Color(0xFF040914) else tilePalette.deepExtrusion,
+                                    topLeft = Offset(0f, lipOffset),
+                                    size = Size(w, h - lipOffset * 0.35f),
+                                    cornerRadius = corner
+                                )
+                            }
                             drawRoundRect(
                                 brush = bodyBrush,
                                 topLeft = Offset.Zero,
@@ -1058,12 +1409,11 @@ fun Noor3DFeatureIconTile(
                 }
         )
 
-        // Keep inner glyph sculpted without double-nesting a second framed badge inside the tile
-        CompositionLocalProvider(LocalNoor3DIconShape provides Noor3DIconShape.FLOATING_GEM) {
+        CompositionLocalProvider(LocalNoor3DIconShape provides innerGlyphShape) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = Color.White,
+                tint = innerTint,
                 modifier = Modifier
                     .padding(bottom = 1.dp)
                     .size(iconSize)
@@ -1072,13 +1422,16 @@ fun Noor3DFeatureIconTile(
     }
 }
 
-private fun Modifier.defaultIconSizeFor(painter: Painter): Modifier =
-    this.then(
-        if (painter.intrinsicSize == Size.Unspecified || painter.intrinsicSize.isInfinite()) {
-            Modifier.size(24.dp)
-        } else {
-            Modifier
-        }
-    )
+@Composable
+private fun Modifier.defaultIconSizeFor(painter: Painter): Modifier {
+    val src = painter.intrinsicSize
+    if (src == Size.Unspecified || src.isInfinite() || src.width <= 0f || src.height <= 0f) {
+        return this.then(Modifier.size(24.dp))
+    }
+    val density = LocalDensity.current
+    val wDp = with(density) { src.width.toDp() }
+    val hDp = with(density) { src.height.toDp() }
+    return this.then(Modifier.size(wDp, hDp))
+}
 
 private fun Size.isInfinite() = width.isInfinite() && height.isInfinite()

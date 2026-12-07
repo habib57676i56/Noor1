@@ -2,7 +2,11 @@ package com.example.data.quran
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
@@ -51,8 +55,9 @@ data class MushafCoordinatePackStatus(
 class MushafCoordinateRepository(private val appContext: Context) {
 
     private val coordsDir: File = File(appContext.filesDir, "mushaf_coords").apply { mkdirs() }
+    private val pagesDir: File = File(appContext.filesDir, "mushaf_pages")
     private val glyphDbFile: File = File(coordsDir, "ayahinfo_1024.db")
-    private val layoutCache = LruCache<String, MushafPageLayout>(64)
+    private val layoutCache = LruCache<String, MushafPageLayout>(128)
 
     private val _packStatus = MutableStateFlow(scanStatus())
     val packStatus: StateFlow<MushafCoordinatePackStatus> = _packStatus.asStateFlow()
@@ -190,12 +195,28 @@ class MushafCoordinateRepository(private val appContext: Context) {
 
     suspend fun prefetchLayouts(centerPage: Int) = withContext(Dispatchers.IO) {
         if (!hasExactGlyphDb()) return@withContext
-        val neighbors = listOf(centerPage + 1, centerPage - 1, centerPage + 2)
+        val neighbors = listOf(centerPage + 1, centerPage + 2, centerPage - 1)
             .filter { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
         for (p in neighbors) {
-            if (layoutCache.get("${p}_0x0") == null) {
-                queryGlyphDatabaseForPage(p, 0, 0)?.let { layout ->
-                    layoutCache.put("${p}_0x0", layout)
+            // Match actual decoded image dimensions when PNG is on disk so page swipe hits RAM on Frame 0
+            val imgFile = File(pagesDir, "page_${p.toString().padStart(3, '0')}.png")
+            var w = 0
+            var h = 0
+            if (imgFile.exists() && imgFile.length() >= MushafPageImageManager.MIN_VALID_IMAGE_BYTES) {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(imgFile.absolutePath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    w = opts.outWidth
+                    h = opts.outHeight
+                }
+            }
+            val targetKey = "${p}_${w}x${h}"
+            if (layoutCache.get(targetKey) == null) {
+                queryGlyphDatabaseForPage(p, w, h)?.let { layout ->
+                    layoutCache.put(targetKey, layout)
+                    if (w > 0 && h > 0 && layoutCache.get("${p}_0x0") == null) {
+                        layoutCache.put("${p}_0x0", layout)
+                    }
                 }
             }
         }
@@ -220,18 +241,19 @@ class MushafCoordinateRepository(private val appContext: Context) {
         val validBitmap = loadedBitmap?.takeIf { !it.isRecycled }
         val resolvedWidth = if (actualImageWidth > 0) actualImageWidth else (validBitmap?.width ?: 0)
         val resolvedHeight = if (actualImageHeight > 0) actualImageHeight else (validBitmap?.height ?: 0)
-        val useBitmapCalib = validBitmap != null
-        val cacheKey = "${page}_${resolvedWidth}x${resolvedHeight}" + if (useBitmapCalib) "_bmp" else ""
+        val hasExactDb = hasExactGlyphDb() || ensureBundledGlyphDbInstalled()
+        // For pages 3..604 with EXACT_GLYPH_DB, OpeningPageBitmapCalibrator is a no-op; omit _bmp suffix to reuse cache hits!
+        val needsBitmapCalib = validBitmap != null && (page <= 2 || !hasExactDb)
+        val cacheKey = "${page}_${resolvedWidth}x${resolvedHeight}" + if (needsBitmapCalib) "_bmp" else ""
 
         layoutCache.get(cacheKey)?.let { cached ->
-            // Upgrade from lower-precision cache if exact glyph DB was newly installed
-            if (cached.precision == CoordinatePrecision.EXACT_GLYPH_DB || !hasExactGlyphDb()) {
+            if (cached.precision == CoordinatePrecision.EXACT_GLYPH_DB || !hasExactDb) {
                 return@withContext cached
             }
         }
 
         fun finalizeOpeningLayout(raw: MushafPageLayout): MushafPageLayout {
-            val calibrated = if (validBitmap != null && !validBitmap.isRecycled) {
+            val calibrated = if (needsBitmapCalib && validBitmap != null && !validBitmap.isRecycled) {
                 runCatching { OpeningPageBitmapCalibrator.calibrateIfNeeded(raw, validBitmap) }
                     .getOrDefault(raw)
             } else {
@@ -242,7 +264,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
         }
 
         // Tier 1: Exact SQLite Glyph Coordinates (ayahinfo_1024.db) normalized to actual PNG dimensions
-        if (hasExactGlyphDb() || ensureBundledGlyphDbInstalled()) {
+        if (hasExactDb) {
             queryGlyphDatabaseForPage(page, resolvedWidth, resolvedHeight)?.let { exactLayout ->
                 return@withContext finalizeOpeningLayout(exactLayout)
             }
@@ -258,8 +280,8 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 }
         }
 
-        // Tier 2b: Fetch Quran.com v4 exact 15-line layout when online and cache permanently
-        val remoteJson = fetchQuranComPageLayoutJson(page)
+        // Tier 2b: Fetch Quran.com v4 exact 15-line layout only when online (never stall 6s offline!)
+        val remoteJson = if (isDeviceDefinitelyOffline()) null else fetchQuranComPageLayoutJson(page)
         if (remoteJson != null) {
             val parsed = runCatching {
                 parseQuranComPageJson(page, remoteJson, CoordinatePrecision.EXACT_LINE_LAYOUT_API)
@@ -280,6 +302,17 @@ class MushafCoordinateRepository(private val appContext: Context) {
         val missing = buildMissingCoordinatesLayout(page)
         layoutCache.put(cacheKey, missing)
         missing
+    }
+
+    private fun isDeviceDefinitelyOffline(): Boolean {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
+        return runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return true
+            val caps = cm.getNetworkCapabilities(network) ?: return true
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }.getOrDefault(false)
     }
 
     /**

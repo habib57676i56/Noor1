@@ -301,12 +301,12 @@ fun AdminProStudioCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Multi-Shape 3D Internal App Icon Geometry Picker (6 selectable 3D icon shapes)
+            // Multi-Style 3D Internal App Icon Picker (10 radically distinct 3D materials & geometric styles)
             Text(
                 text = L10n.pick(
                     lang,
-                    "أشكال الأيقونات ثلاثية الأبعاد داخل التطبيق (٦ أشكال هندسية):",
-                    "In-App 3D Icon Geometry Styles (6 Shapes):"
+                    "أنواع الأيقونات ثلاثية الأبعاد داخل التطبيق (١٠ أنواع جذرية):",
+                    "In-App 3D Icon Styles (10 Radical Types):"
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
@@ -324,7 +324,7 @@ fun AdminProStudioCard(
                     val isSel = selectedInternal3DShape == shapePreset
                     Surface(
                         modifier = Modifier
-                            .width(122.dp)
+                            .width(128.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(enabled = isSuperAdmin) {
                                 onUpdateDraft(draftConfig.copy(icon3dShapeStyle = shapePreset.key))
@@ -348,7 +348,7 @@ fun AdminProStudioCard(
                                 Icon(
                                     imageVector = Icons.Rounded.MenuBook,
                                     contentDescription = L10n.pick(lang, shapePreset.labelAr, shapePreset.labelEn),
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(38.dp)
                                 )
                             }
                             Text(

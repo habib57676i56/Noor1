@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.SoundPool
+import android.os.Build
 import androidx.compose.ui.graphics.Color
 import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
@@ -422,17 +428,93 @@ object RealisticBeadSoundPlayer {
     @Volatile
     private var activeTrack: AudioTrack? = null
 
+    @Volatile
+    private var soundPool: SoundPool? = null
+    private val sampleIds = ConcurrentHashMap<String, Int>()
+    private val loadedSampleIds: MutableSet<Int> = Collections.synchronizedSet(HashSet())
+    private val initialized = AtomicBoolean(false)
+
+    private fun isRobolectricRuntime(): Boolean =
+        Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+
+    fun init(context: Context) {
+        if (isRobolectricRuntime()) return
+        if (!initialized.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        audioScope.launch {
+            runCatching {
+                val sp = SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .build()
+                sp.setOnLoadCompleteListener { _, sampleId, status ->
+                    if (status == 0) {
+                        loadedSampleIds.add(sampleId)
+                    }
+                }
+                soundPool = sp
+
+                val sfxDir = File(appContext.cacheDir, "tasbih_sfx").apply { mkdirs() }
+                val specs = buildList {
+                    for (t in BeadMaterialTimbre.entries) {
+                        add("${t.name}_false_false" to Triple(t, false, false))
+                        add("${t.name}_true_false" to Triple(t, true, false))
+                    }
+                    add("${BeadMaterialTimbre.STONE.name}_false_true" to Triple(BeadMaterialTimbre.STONE, false, true))
+                }
+                for ((key, triple) in specs) {
+                    val (t, reverse, milestone) = triple
+                    val pcm = pcmCache.getOrPut(key) {
+                        when {
+                            milestone -> synthesizeMilestoneChime()
+                            reverse -> synthesizeBeadImpact(t, pitchFactor = 0.80, gain = 0.68)
+                            else -> synthesizeBeadImpact(t, pitchFactor = 1.0, gain = 0.94)
+                        }
+                    }
+                    val wavFile = File(sfxDir, "$key.wav")
+                    val expectedBytes = 44L + pcm.size * 2L
+                    if (!wavFile.exists() || wavFile.length() != expectedBytes) {
+                        writeWavFile(wavFile, pcm, SAMPLE_RATE)
+                    }
+                    val id = sp.load(wavFile.absolutePath, 1)
+                    if (id > 0) {
+                        sampleIds[key] = id
+                    }
+                }
+            }.onFailure {
+                initialized.set(false)
+            }
+        }
+    }
+
     fun playBeadClick(
         timbre: BeadMaterialTimbre = BeadMaterialTimbre.STONE,
         isReverse: Boolean = false,
         isMilestone: Boolean = false
     ) {
+        if (isRobolectricRuntime()) return
+        val key = if (isMilestone) {
+            "${BeadMaterialTimbre.STONE.name}_false_true"
+        } else {
+            "${timbre.name}_${isReverse}_false"
+        }
+        val sp = soundPool
+        val sampleId = sampleIds[key]
+        if (sp != null && sampleId != null && loadedSampleIds.contains(sampleId)) {
+            sp.play(sampleId, 1f, 1f, 1, 0, 1f)
+            return
+        }
+
         val token = latestRequestToken.incrementAndGet()
         audioScope.launch {
             if (token != latestRequestToken.get()) return@launch
             runCatching {
-                val cacheKey = "${timbre.name}_${isReverse}_${isMilestone}"
-                val pcm = pcmCache.getOrPut(cacheKey) {
+                val pcm = pcmCache.getOrPut(key) {
                     when {
                         isMilestone -> synthesizeMilestoneChime()
                         isReverse -> synthesizeBeadImpact(timbre, pitchFactor = 0.80, gain = 0.68)
@@ -441,6 +523,53 @@ object RealisticBeadSoundPlayer {
                 }
                 playPcmBuffer(pcm, token)
             }
+        }
+    }
+
+    private fun writeWavFile(file: File, pcm: ShortArray, sampleRate: Int) {
+        val dataSize = pcm.size * 2
+        val totalDataLen = dataSize + 36
+        val byteRate = sampleRate * 2
+        val header = ByteArray(44)
+        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte()
+        header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+        header[4] = (totalDataLen and 0xff).toByte()
+        header[5] = ((totalDataLen shr 8) and 0xff).toByte()
+        header[6] = ((totalDataLen shr 16) and 0xff).toByte()
+        header[7] = ((totalDataLen shr 24) and 0xff).toByte()
+        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte()
+        header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
+        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte()
+        header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
+        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
+        header[20] = 1; header[21] = 0 // PCM
+        header[22] = 1; header[23] = 0 // Mono
+        header[24] = (sampleRate and 0xff).toByte()
+        header[25] = ((sampleRate shr 8) and 0xff).toByte()
+        header[26] = ((sampleRate shr 16) and 0xff).toByte()
+        header[27] = ((sampleRate shr 24) and 0xff).toByte()
+        header[28] = (byteRate and 0xff).toByte()
+        header[29] = ((byteRate shr 8) and 0xff).toByte()
+        header[30] = ((byteRate shr 16) and 0xff).toByte()
+        header[31] = ((byteRate shr 24) and 0xff).toByte()
+        header[32] = 2; header[33] = 0
+        header[34] = 16; header[35] = 0
+        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte()
+        header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+        header[40] = (dataSize and 0xff).toByte()
+        header[41] = ((dataSize shr 8) and 0xff).toByte()
+        header[42] = ((dataSize shr 16) and 0xff).toByte()
+        header[43] = ((dataSize shr 24) and 0xff).toByte()
+
+        val pcmBytes = ByteArray(dataSize)
+        for (i in pcm.indices) {
+            val v = pcm[i].toInt()
+            pcmBytes[i * 2] = (v and 0xff).toByte()
+            pcmBytes[i * 2 + 1] = ((v shr 8) and 0xff).toByte()
+        }
+        FileOutputStream(file).use { out ->
+            out.write(header)
+            out.write(pcmBytes)
         }
     }
 

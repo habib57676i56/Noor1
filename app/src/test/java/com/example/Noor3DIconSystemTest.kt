@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -239,8 +240,8 @@ class Noor3DIconSystemTest {
     }
 
     @Test
-    fun multiShape3DIcons_resolveAll6PresetsAndRenderIconsAndTilesCleanly() {
-        assertEquals(6, Noor3DIconShape.entries.size)
+    fun multiShape3DIcons_resolveAll10PresetsAndRenderIconsAndTilesCleanly() {
+        assertEquals(10, Noor3DIconShape.entries.size)
         assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey(null))
         assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey("unknown_shape"))
         Noor3DIconShape.entries.forEach { shape ->
@@ -250,23 +251,28 @@ class Noor3DIconSystemTest {
         com.example.ui.components.Noor3DIconSpriteCache.clearForTests()
         composeRule.setContent {
             Column {
-                Noor3DIconShape.entries.forEachIndexed { idx, shape ->
-                    NoorTheme(
-                        themeMode = if (idx % 2 == 0) ThemeMode.DARK else ThemeMode.LIGHT,
-                        visualSettings = NoorVisualSettings(icon3dShapeStyle = shape.key)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mosque,
-                            contentDescription = "Icon ${shape.key}",
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("shape_icon_${shape.key}")
-                        )
-                        Noor3DFeatureIconTile(
-                            icon = Icons.AutoMirrored.Rounded.MenuBook,
-                            contentDescription = "Tile ${shape.key}",
-                            modifier = Modifier.testTag("shape_tile_${shape.key}")
-                        )
+                Noor3DIconShape.entries.chunked(2).forEachIndexed { rowIdx, pair ->
+                    Row {
+                        pair.forEachIndexed { colIdx, shape ->
+                            val idx = rowIdx * 2 + colIdx
+                            NoorTheme(
+                                themeMode = if (idx % 2 == 0) ThemeMode.DARK else ThemeMode.LIGHT,
+                                visualSettings = NoorVisualSettings(icon3dShapeStyle = shape.key)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Mosque,
+                                    contentDescription = "Icon ${shape.key}",
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("shape_icon_${shape.key}")
+                                )
+                                Noor3DFeatureIconTile(
+                                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = "Tile ${shape.key}",
+                                    modifier = Modifier.testTag("shape_tile_${shape.key}")
+                                )
+                            }
+                        }
                     }
                 }
             }

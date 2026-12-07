@@ -9,8 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +52,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,8 +77,10 @@ import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -107,10 +111,14 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 private val TasbihEmeraldAccent = Color(0xFF28C76F)
@@ -123,7 +131,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     val scope = rememberCoroutineScope()
 
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-    val liveCount by viewModel.liveTasbihCount.collectAsStateWithLifecycle()
+    val liveCountState = viewModel.liveTasbihCount.collectAsStateWithLifecycle()
     val todayTotal by viewModel.todayTasbihTotal.collectAsStateWithLifecycle()
     val stats by viewModel.statsSummary.collectAsStateWithLifecycle()
     val sessions by viewModel.tasbihSessions.collectAsStateWithLifecycle()
@@ -137,45 +145,9 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     var showAddCustomDialog by remember { mutableStateOf(false) }
     var showCustomTargetDialog by remember { mutableStateOf(false) }
 
-    // Smooth non-overshooting bead glide progress:
-    //  0f       = resting stacks (ZERO collisions!)
-    //  0f..+1f  = forward bead gliding LEFT -> RIGHT (count +1 at +1f)
-    // -1f..0f   = backward bead gliding RIGHT -> LEFT (count -1 at -1f)
-    val beadGlideAnim = remember { Animatable(0f) }
-    var activeGlideJob by remember { mutableStateOf<Job?>(null) }
-    var isDraggingBead by remember { mutableStateOf(false) }
-    var arenaWidthPx by remember { mutableFloatStateOf(1080f) }
-
-    val latestLiveCount by rememberUpdatedState(liveCount)
-    val latestBeadTheme by rememberUpdatedState(beadTheme)
-
-    fun triggerForwardBead() {
-        if (isDraggingBead) return
-        // Instant haptic, clack audio & counter increment with zero artificial animation delay!
-        viewModel.incrementTasbih(latestBeadTheme.timbre)
-        activeGlideJob?.cancel()
-        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            beadGlideAnim.snapTo(0f)
-            beadGlideAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
-            )
-            beadGlideAnim.snapTo(0f)
-        }
-    }
-
-    fun triggerBackwardBead() {
-        if (isDraggingBead || latestLiveCount <= 0) return
-        viewModel.decrementTasbih(latestBeadTheme.timbre)
-        activeGlideJob?.cancel()
-        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            beadGlideAnim.snapTo(0f)
-            beadGlideAnim.animateTo(
-                targetValue = -1f,
-                animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
-            )
-            beadGlideAnim.snapTo(0f)
-        }
+    // Pre-warm SoundPool bead audio engine once on entering Tasbih
+    LaunchedEffect(Unit) {
+        RealisticBeadSoundPlayer.init(context)
     }
 
     val allPresets = remember(customPresets) {
@@ -190,16 +162,12 @@ fun TasbihScreen(viewModel: NoorViewModel) {
         }
     }
 
-    val activePreset = allPresets.firstOrNull { it.id == prefs.activeTasbihPresetId }
-        ?: TasbihPreset("custom", prefs.customTasbihText, prefs.customTasbihText, prefs.activeTasbihTarget, true)
+    val activePreset = remember(allPresets, prefs.activeTasbihPresetId, prefs.customTasbihText, prefs.activeTasbihTarget) {
+        allPresets.firstOrNull { it.id == prefs.activeTasbihPresetId }
+            ?: TasbihPreset("custom", prefs.customTasbihText, prefs.customTasbihText, prefs.activeTasbihTarget, true)
+    }
 
     val target = prefs.activeTasbihTarget.coerceAtLeast(1)
-    val roundsCompleted = liveCount / target
-    val countInCycle = liveCount % target
-    val displayedCount = if (liveCount > 0 && countInCycle == 0) target else countInCycle
-    val countDigits = formatTasbihDigits(displayedCount.toString().padStart(2, '0'), lang)
-    val targetDigits = formatTasbihDigits(target.toString(), lang)
-    val roundsDigits = formatTasbihDigits(roundsCompleted.toString(), lang)
     val noorColors = LocalNoorColors.current
     val onBg = MaterialTheme.colorScheme.onBackground
     val onSurf = MaterialTheme.colorScheme.onSurface
@@ -302,317 +270,39 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 }
             }
 
-            // 2. Full Interactive Tap + Live Hold-and-Drag Center Arena
-            //    - Single tap anywhere: smoothly glides 1 bead left -> right (+1)
-            //    - Hold & drag RIGHT (+dx): grab bead under finger and slide forward (+1)
-            //    - Hold & drag LEFT (-dx): grab counted bead and pull back (-1)
-            Column(
+            // 2. Full Interactive Tap + Live Hold-and-Drag Center Arena (isolated recomposition scope)
+            TasbihCounterAndBeadArena(
+                liveCountState = liveCountState,
+                target = target,
+                beadTheme = beadTheme,
+                accessibleLiveAccent = accessibleLiveAccent,
+                onBg = onBg,
+                lang = lang,
+                onEditTarget = { showCustomTargetDialog = true },
+                onIncrement = { viewModel.incrementTasbih(beadTheme.timbre) },
+                onDecrement = { viewModel.decrementTasbih(beadTheme.timbre) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .onSizeChanged { if (it.width > 0) arenaWidthPx = it.width.toFloat() }
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { triggerForwardBead() }
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                isDraggingBead = true
-                                activeGlideJob?.cancel()
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) { beadGlideAnim.stop() }
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                // Full gap span is ~32% of viewport width; dragging across it moves 1 full bead
-                                val gapSpanPx = (arenaWidthPx * 0.34f).coerceAtLeast(160f)
-                                val deltaProgress = dragAmount / gapSpanPx
-                                val rawNext = beadGlideAnim.value + deltaProgress
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    when {
-                                        // Continuous drag forward past 92% -> commit bead seamlessly & keep dragging!
-                                        rawNext >= 0.92f -> {
-                                            viewModel.incrementTasbih(latestBeadTheme.timbre)
-                                            beadGlideAnim.snapTo((rawNext - 1f).coerceIn(0f, 0.25f))
-                                        }
-                                        // Continuous drag backward past -92% -> decrement seamlessly if count > 0!
-                                        rawNext <= -0.92f && latestLiveCount > 0 -> {
-                                            viewModel.decrementTasbih(latestBeadTheme.timbre)
-                                            beadGlideAnim.snapTo((rawNext + 1f).coerceIn(-0.25f, 0f))
-                                        }
-                                        // Gentle rubber-band resistance if already at 0 and pulling left
-                                        rawNext < 0f && latestLiveCount <= 0 -> {
-                                            beadGlideAnim.snapTo(rawNext.coerceAtLeast(-0.14f))
-                                        }
-                                        else -> {
-                                            beadGlideAnim.snapTo(rawNext.coerceIn(-1f, 1f))
-                                        }
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                isDraggingBead = false
-                                activeGlideJob?.cancel()
-                                activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    beadGlideAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
-                                }
-                            },
-                            onDragEnd = {
-                                isDraggingBead = false
-                                val current = beadGlideAnim.value
-                                activeGlideJob?.cancel()
-                                activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    when {
-                                        current >= 0.36f -> {
-                                            viewModel.incrementTasbih(latestBeadTheme.timbre)
-                                            beadGlideAnim.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
-                                            beadGlideAnim.snapTo(0f)
-                                        }
-                                        current <= -0.36f && latestLiveCount > 0 -> {
-                                            viewModel.decrementTasbih(latestBeadTheme.timbre)
-                                            beadGlideAnim.animateTo(-1f, tween(95, easing = FastOutSlowInEasing))
-                                            beadGlideAnim.snapTo(0f)
-                                        }
-                                        else -> {
-                                            beadGlideAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    .testTag("tasbih_tap_button"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                // Cycle / Round Counter (e.g., "مرة ٣")
-                Text(
-                    text = L10n.pick(
-                        lang,
-                        "مرة $roundsDigits",
-                        "Round $roundsCompleted",
-                        "$roundsCompleted-davr",
-                        "Круг $roundsCompleted"
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = onBg.copy(alpha = 0.85f)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Giant Luminous Emerald / Theme Live Counter (e.g. "٠٣")
-                Text(
-                    text = countDigits,
-                    fontSize = 72.sp,
-                    lineHeight = 76.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accessibleLiveAccent,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                // Editable Target Pill ("١٠٠ / ✎")
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { showCustomTargetDialog = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "/ $targetDigits",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = onBg.copy(alpha = 0.62f)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = L10n.pick(lang, "تعديل الهدف", "Edit Target"),
-                        tint = onBg.copy(alpha = 0.62f),
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // 3. HYPER-REALISTIC 3D HORIZONTAL SLIGHTLY-ANGLED PHYSICAL MISBAHA STRING
-                HorizontalPhysical3DMisbahaString(
-                    beadCount = liveCount,
-                    glideProgressProvider = { beadGlideAnim.value },
-                    theme = beadTheme,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(136.dp)
-                )
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Clear Gesture Instruction Caption (Tap + Hold-Drag Right +1 / Drag Left -1)
-                Text(
-                    text = L10n.pick(
-                        lang,
-                        "اضغط للعد أو امسك واسحب لليمين (+١)\nاسحب لليسار للرجوع وإنقاص العدد (-١)",
-                        "Tap to count or hold & drag right (+1)\nDrag left to pull back (-1)",
-                        "Sanash uchun bosing yoki o'ngga suring (+1)\nKamaytirish uchun chapga suring (-1)",
-                        "Нажмите или тяните вправо (+1)\nПотяните влево для возврата (-1)"
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    lineHeight = 22.sp,
-                    color = onBg.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp)
-                )
-            }
+            )
 
             // 4. Liquid Glass Rounded Bottom Material & Dhikr Picker Panel synced with main app theme
-            val panelShape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(panelShape)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(noorColors.glassDockTop, noorColors.glassDockBottom)
-                        )
-                    )
-                    .border(
-                        width = 1.dp,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(noorColors.glassBorderTop, noorColors.glassBorderBottom)
-                        ),
-                        shape = panelShape
-                    )
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // Minimal "=" double drag handle (tap to open full Dhikr & Stats drawer)
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showAllColorsAndStatsSheet = true }
-                            .padding(horizontal = 24.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(onSurf.copy(alpha = 0.45f))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(onSurf.copy(alpha = 0.45f))
-                        )
-                    }
-
-                    // Header row: "تشغيل الذكر" (Start Dhikr) | "عرض الكل" (Show All)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = L10n.pick(lang, "تشغيل الذكر", "Start Dhikr", "Zikrni tanlash", "Выбрать зикр"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = onSurf,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showDhikrDrawer = true }
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
-                        )
-                        Text(
-                            text = L10n.pick(lang, "عرض الكل", "Show All", "Barchasi", "Показать все"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = accentEmerald,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showAllColorsAndStatsSheet = true }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    // Horizontal Row of Realistic 3D Bead Material Spheres (Wood, Jade, Amber, Silver Pearl, Obsidian, etc.)
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .testTag("tasbih_20_colors_row")
-                    ) {
-                        items(RealisticTasbihCatalog.themes, key = { it.id }) { itemTheme ->
-                            val isSelected = itemTheme.id == beadTheme.id
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(62.dp)
-                                    .clickable {
-                                        selectedThemeId = itemTheme.id
-                                        RealisticTasbihCatalog.saveSelectedThemeId(context, itemTheme.id)
-                                        if (prefs.tasbihSoundEnabled) {
-                                            RealisticBeadSoundPlayer.playBeadClick(itemTheme.timbre)
-                                        }
-                                    }
-                                    .testTag("bead_color_${itemTheme.id}")
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(CircleShape)
-                                        .border(
-                                            width = if (isSelected) 2.5.dp else 0.dp,
-                                            color = if (isSelected) accentEmerald else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .padding(if (isSelected) 3.dp else 1.dp)
-                                ) {
-                                    val density = LocalDensity.current
-                                    val layoutDir = LocalLayoutDirection.current
-                                    Canvas(modifier = Modifier.fillMaxSize()) {
-                                        drawCachedOrDirect3DBead(
-                                            center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                            radius = size.minDimension * 0.48f,
-                                            theme = itemTheme,
-                                            seed = itemTheme.id.hashCode(),
-                                            showCordHoles = false,
-                                            density = density,
-                                            layoutDirection = layoutDir
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = L10n.pick(lang, itemTheme.nameAr, itemTheme.nameEn, itemTheme.nameUz, itemTheme.nameRu),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (isSelected) accentEmerald else onSurf.copy(alpha = 0.78f),
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+            TasbihBottomMaterialDock(
+                beadTheme = beadTheme,
+                accentEmerald = accentEmerald,
+                onSurf = onSurf,
+                lang = lang,
+                tasbihSoundEnabled = prefs.tasbihSoundEnabled,
+                onOpenDhikrDrawer = { showDhikrDrawer = true },
+                onOpenAllColorsSheet = { showAllColorsAndStatsSheet = true },
+                onSelectTheme = { itemTheme ->
+                    selectedThemeId = itemTheme.id
+                    RealisticTasbihCatalog.saveSelectedThemeId(context, itemTheme.id)
+                    if (prefs.tasbihSoundEnabled) {
+                        RealisticBeadSoundPlayer.playBeadClick(itemTheme.timbre)
                     }
                 }
-            }
+            )
         }
     }
 
@@ -725,7 +415,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     // Expanded All-Materials + Statistics + Session History Sheet ("عرض الكل")
     if (showAllColorsAndStatsSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val todayDisplay = maxOf(todayTotal, liveCount)
+        val todayDisplay = maxOf(todayTotal, liveCountState.value)
         ModalBottomSheet(
             onDismissRequest = { showAllColorsAndStatsSheet = false },
             sheetState = sheetState,
@@ -807,13 +497,17 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp)
                             ) {
+                                val sheetDensity = LocalDensity.current
+                                val sheetLayoutDir = LocalLayoutDirection.current
                                 Canvas(modifier = Modifier.size(46.dp)) {
-                                    drawRealistic3DBead(
+                                    drawCachedOrDirect3DBead(
                                         center = Offset(size.width * 0.5f, size.height * 0.5f),
                                         radius = size.minDimension * 0.47f,
                                         theme = itemTheme,
                                         seed = itemTheme.id.hashCode(),
-                                        showCordHoles = false
+                                        showCordHoles = false,
+                                        density = sheetDensity,
+                                        layoutDirection = sheetLayoutDir
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -980,6 +674,417 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     }
 }
 
+@Composable
+private fun TasbihCounterAndBeadArena(
+    liveCountState: State<Int>,
+    target: Int,
+    beadTheme: TasbihBeadTheme,
+    accessibleLiveAccent: Color,
+    onBg: Color,
+    lang: AppLanguage,
+    onEditTarget: () -> Unit,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+
+    val beadGlideAnim = remember { Animatable(0f) }
+    var activeGlideJob by remember { mutableStateOf<Job?>(null) }
+    var isDraggingBead by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    var arenaWidthPx by remember { mutableFloatStateOf(1080f) }
+
+    val latestOnIncrement by rememberUpdatedState(onIncrement)
+    val latestOnDecrement by rememberUpdatedState(onDecrement)
+
+    // Pre-warm all 4 cached bead sprite variants on a background thread whenever theme or width changes
+    LaunchedEffect(beadTheme.id, arenaWidthPx) {
+        val minR = with(density) { 21.dp.toPx() }
+        val maxR = with(density) { 30.dp.toPx() }
+        val beadRadius = (arenaWidthPx * 0.068f).coerceIn(minR, maxR)
+        withContext(Dispatchers.Default) {
+            TasbihBeadSpriteCache.prewarmTheme(
+                theme = beadTheme,
+                radius = beadRadius,
+                showCordHoles = true,
+                density = density,
+                layoutDirection = layoutDirection
+            )
+        }
+    }
+
+    fun triggerForwardBead() {
+        if (isDraggingBead) return
+        latestOnIncrement()
+        activeGlideJob?.cancel()
+        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            beadGlideAnim.snapTo(0f)
+            beadGlideAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
+            )
+            beadGlideAnim.snapTo(0f)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .onSizeChanged { if (it.width > 0) arenaWidthPx = it.width.toFloat() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val touchSlop = viewConfiguration.touchSlop
+                    var totalDragX = 0f
+                    var totalDragY = 0f
+                    var isHorizontalDrag = false
+                    var exceededTapSlop = false
+                    var canceledByChildOrCancel = false
+                    var upConsumed = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            upConsumed = change.isConsumed
+                            break
+                        }
+                        if (change.isConsumed) {
+                            canceledByChildOrCancel = true
+                            break
+                        }
+                        val delta = change.positionChange()
+                        totalDragX += delta.x
+                        totalDragY += delta.y
+
+                        if (!isHorizontalDrag) {
+                            if (abs(totalDragX) > touchSlop && abs(totalDragX) >= abs(totalDragY)) {
+                                isHorizontalDrag = true
+                                exceededTapSlop = true
+                                dragProgress = beadGlideAnim.value
+                                isDraggingBead = true
+                                activeGlideJob?.cancel()
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    beadGlideAnim.stop()
+                                }
+                            } else if (hypot(totalDragX, totalDragY) > touchSlop) {
+                                exceededTapSlop = true
+                            }
+                        }
+
+                        if (isHorizontalDrag) {
+                            change.consume()
+                            val gapSpanPx = (arenaWidthPx * 0.34f).coerceAtLeast(160f)
+                            val rawNext = dragProgress + delta.x / gapSpanPx
+                            val curCount = liveCountState.value
+                            dragProgress = when {
+                                rawNext >= 0.92f -> {
+                                    latestOnIncrement()
+                                    (rawNext - 1f).coerceIn(0f, 0.25f)
+                                }
+                                rawNext <= -0.92f && curCount > 0 -> {
+                                    latestOnDecrement()
+                                    (rawNext + 1f).coerceIn(-0.25f, 0f)
+                                }
+                                rawNext < 0f && curCount <= 0 -> {
+                                    rawNext.coerceAtLeast(-0.14f)
+                                }
+                                else -> {
+                                    rawNext.coerceIn(-1f, 1f)
+                                }
+                            }
+                        }
+                    }
+
+                    if (isHorizontalDrag) {
+                        val current = dragProgress
+                        val curCount = liveCountState.value
+                        activeGlideJob?.cancel()
+                        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            beadGlideAnim.snapTo(current)
+                            isDraggingBead = false
+                            when {
+                                current >= 0.36f -> {
+                                    latestOnIncrement()
+                                    beadGlideAnim.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
+                                    beadGlideAnim.snapTo(0f)
+                                }
+                                current <= -0.36f && curCount > 0 -> {
+                                    latestOnDecrement()
+                                    beadGlideAnim.animateTo(-1f, tween(95, easing = FastOutSlowInEasing))
+                                    beadGlideAnim.snapTo(0f)
+                                }
+                                else -> {
+                                    beadGlideAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
+                                }
+                            }
+                        }
+                    } else if (!exceededTapSlop && !canceledByChildOrCancel && !upConsumed) {
+                        triggerForwardBead()
+                    }
+                }
+            }
+            .testTag("tasbih_tap_button"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        TasbihCounterReadout(
+            liveCountState = liveCountState,
+            target = target,
+            accessibleLiveAccent = accessibleLiveAccent,
+            onBg = onBg,
+            lang = lang,
+            onEditTarget = onEditTarget
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // 3. HYPER-REALISTIC 3D HORIZONTAL SLIGHTLY-ANGLED PHYSICAL MISBAHA STRING
+        HorizontalPhysical3DMisbahaString(
+            beadCountProvider = { liveCountState.value },
+            glideProgressProvider = { if (isDraggingBead) dragProgress else beadGlideAnim.value },
+            theme = beadTheme,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(136.dp)
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // Clear Gesture Instruction Caption (Tap + Hold-Drag Right +1 / Drag Left -1)
+        Text(
+            text = L10n.pick(
+                lang,
+                "اضغط للعد أو امسك واسحب لليمين (+١)\nاسحب لليسار للرجوع وإنقاص العدد (-١)",
+                "Tap to count or hold & drag right (+1)\nDrag left to pull back (-1)",
+                "Sanash uchun bosing yoki o'ngga suring (+1)\nKamaytirish uchun chapga suring (-1)",
+                "Нажмите или тяните вправо (+1)\nПотяните влево для возврата (-1)"
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            lineHeight = 22.sp,
+            color = onBg.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 24.dp)
+        )
+    }
+}
+
+@Composable
+private fun TasbihCounterReadout(
+    liveCountState: State<Int>,
+    target: Int,
+    accessibleLiveAccent: Color,
+    onBg: Color,
+    lang: AppLanguage,
+    onEditTarget: () -> Unit
+) {
+    val liveCount = liveCountState.value
+    val roundsCompleted = liveCount / target
+    val countInCycle = liveCount % target
+    val displayedCount = if (liveCount > 0 && countInCycle == 0) target else countInCycle
+    val countDigits = formatTasbihDigits(displayedCount.toString().padStart(2, '0'), lang)
+    val targetDigits = formatTasbihDigits(target.toString(), lang)
+    val roundsDigits = formatTasbihDigits(roundsCompleted.toString(), lang)
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = L10n.pick(
+                lang,
+                "مرة $roundsDigits",
+                "Round $roundsCompleted",
+                "$roundsCompleted-davr",
+                "Круг $roundsCompleted"
+            ),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Medium,
+            color = onBg.copy(alpha = 0.85f)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = countDigits,
+            fontSize = 72.sp,
+            lineHeight = 76.sp,
+            fontWeight = FontWeight.Bold,
+            color = accessibleLiveAccent,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onEditTarget)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "/ $targetDigits",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = onBg.copy(alpha = 0.62f)
+            )
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = L10n.pick(lang, "تعديل الهدف", "Edit Target"),
+                tint = onBg.copy(alpha = 0.62f),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TasbihBottomMaterialDock(
+    beadTheme: TasbihBeadTheme,
+    accentEmerald: Color,
+    onSurf: Color,
+    lang: AppLanguage,
+    @Suppress("UNUSED_PARAMETER") tasbihSoundEnabled: Boolean,
+    onOpenDhikrDrawer: () -> Unit,
+    onOpenAllColorsSheet: () -> Unit,
+    onSelectTheme: (TasbihBeadTheme) -> Unit
+) {
+    val noorColors = LocalNoorColors.current
+    val panelShape = remember { RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp) }
+    val dockFillBrush = remember(noorColors.glassDockTop, noorColors.glassDockBottom) {
+        Brush.verticalGradient(colors = listOf(noorColors.glassDockTop, noorColors.glassDockBottom))
+    }
+    val dockBorderBrush = remember(noorColors.glassBorderTop, noorColors.glassBorderBottom) {
+        Brush.verticalGradient(colors = listOf(noorColors.glassBorderTop, noorColors.glassBorderBottom))
+    }
+    val density = LocalDensity.current
+    val layoutDir = LocalLayoutDirection.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(panelShape)
+            .background(dockFillBrush)
+            .border(width = 1.dp, brush = dockBorderBrush, shape = panelShape)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenAllColorsSheet)
+                    .padding(horizontal = 24.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(onSurf.copy(alpha = 0.45f))
+                )
+                Box(
+                    modifier = Modifier
+                        .width(22.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(onSurf.copy(alpha = 0.45f))
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = L10n.pick(lang, "تشغيل الذكر", "Start Dhikr", "Zikrni tanlash", "Выбрать зикр"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = onSurf,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenDhikrDrawer)
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+                Text(
+                    text = L10n.pick(lang, "عرض الكل", "Show All", "Barchasi", "Показать все"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentEmerald,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenAllColorsSheet)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .testTag("tasbih_20_colors_row")
+            ) {
+                items(RealisticTasbihCatalog.themes, key = { it.id }) { itemTheme ->
+                    val isSelected = itemTheme.id == beadTheme.id
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(62.dp)
+                            .clickable { onSelectTheme(itemTheme) }
+                            .testTag("bead_color_${itemTheme.id}")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 0.dp,
+                                    color = if (isSelected) accentEmerald else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .padding(if (isSelected) 3.dp else 1.dp)
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                drawCachedOrDirect3DBead(
+                                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                    radius = size.minDimension * 0.48f,
+                                    theme = itemTheme,
+                                    seed = itemTheme.id.hashCode(),
+                                    showCordHoles = false,
+                                    density = density,
+                                    layoutDirection = layoutDir
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = L10n.pick(lang, itemTheme.nameAr, itemTheme.nameEn, itemTheme.nameUz, itemTheme.nameRu),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isSelected) accentEmerald else onSurf.copy(alpha = 0.78f),
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Pure, zero-collision physical bead slot representation along the normalized silk cord (`t` in `0f..1f`).
  */
@@ -1088,7 +1193,26 @@ private data class CachedTasbihBeadSprite(
 )
 
 private object TasbihBeadSpriteCache {
-    private val cache = LruCache<String, CachedTasbihBeadSprite>(64)
+    private val cache = LruCache<String, CachedTasbihBeadSprite>(128)
+
+    fun prewarmTheme(
+        theme: TasbihBeadTheme,
+        radius: Float,
+        showCordHoles: Boolean,
+        density: Density,
+        layoutDirection: LayoutDirection
+    ) {
+        for (variant in 0..3) {
+            getOrRender(
+                theme = theme,
+                radius = radius,
+                seedVariant = variant,
+                showCordHoles = showCordHoles,
+                density = density,
+                layoutDirection = layoutDirection
+            )
+        }
+    }
 
     fun getOrRender(
         theme: TasbihBeadTheme,
@@ -1178,7 +1302,7 @@ private fun DrawScope.drawCachedOrDirect3DBead(
  */
 @Composable
 private fun HorizontalPhysical3DMisbahaString(
-    beadCount: Int,
+    beadCountProvider: () -> Int,
     glideProgressProvider: () -> Float,
     theme: TasbihBeadTheme,
     modifier: Modifier = Modifier
@@ -1195,6 +1319,7 @@ private fun HorizontalPhysical3DMisbahaString(
         if (w <= 0f || h <= 0f) return@Canvas
 
         val glideFraction = glideProgressProvider().coerceIn(-1f, 1f)
+        val beadCount = beadCountProvider()
 
         // Gentle upward-arching taut white silk string across the full screen width
         val stringSpanX = w * 1.12f
@@ -1257,18 +1382,21 @@ private fun HorizontalPhysical3DMisbahaString(
             )
         }
         slots.firstOrNull { it.isActive }?.let { active ->
-            val liftScale = 1f + 0.045f * sin(kotlin.math.abs(glideFraction) * PI).toFloat()
-            drawCachedOrDirect3DBead(
-                center = pointOnString(active.t),
-                radius = beadRadius * liftScale,
-                theme = theme,
-                seed = (beadCount + active.seedOffset) * 31 + 17,
-                showCordHoles = true,
-                density = density,
-                layoutDirection = layoutDirection,
-                spherePath = scratchBeadPath,
-                texturePath = scratchTexturePath
-            )
+            val liftScale = 1f + 0.045f * sin(abs(glideFraction) * PI).toFloat()
+            val activeCenter = pointOnString(active.t)
+            scale(scaleX = liftScale, scaleY = liftScale, pivot = activeCenter) {
+                drawCachedOrDirect3DBead(
+                    center = activeCenter,
+                    radius = beadRadius,
+                    theme = theme,
+                    seed = (beadCount + active.seedOffset) * 31 + 17,
+                    showCordHoles = true,
+                    density = density,
+                    layoutDirection = layoutDirection,
+                    spherePath = scratchBeadPath,
+                    texturePath = scratchTexturePath
+                )
+            }
         }
     }
 }

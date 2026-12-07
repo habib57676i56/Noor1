@@ -389,6 +389,34 @@ enum class Noor3DIconShape(
         descAr = "أيقونة ثلاثية الأبعاد بارزة بلا إطار",
         descEn = "Pure beveled 3D sculpture"
     ),
+    CLAY_PUFF_3D(
+        key = "clay_puff_3d",
+        labelAr = "طين مجسّم ناعم 3D",
+        labelEn = "3D Puffy Clay",
+        descAr = "مجسّم طيني منفوخ بظل دافئ وإضاءة ناعمة",
+        descEn = "Plush soft clay 3D sculpture"
+    ),
+    LIQUID_CHROME_3D(
+        key = "liquid_chrome_3d",
+        labelAr = "كروم ومعدن مصقول 3D",
+        labelEn = "3D Liquid Chrome",
+        descAr = "معدن كروم سائل عاكس بلمعة مرآوية",
+        descEn = "Mirror-polished chrome metal"
+    ),
+    NEON_PRISM_3D(
+        key = "neon_prism_3d",
+        labelAr = "منشور نيون مشع 3D",
+        labelEn = "3D Cyber Neon",
+        descAr = "إضاءة نيون منشورية وهالة ضوئية ساطعة",
+        descEn = "Glowing dual-chromatic neon prism"
+    ),
+    ISOMETRIC_BLOCK_3D(
+        key = "isometric_block_3d",
+        labelAr = "نحت أيزومتري عميق 3D",
+        labelEn = "3D Isometric Block",
+        descAr = "بروز معماري عميق بدرجات متتالية",
+        descEn = "Deep stepped isometric extrusion"
+    ),
     SQUIRCLE_3D(
         key = "squircle_3d",
         labelAr = "مكعب زجاجي 3D",
@@ -403,12 +431,12 @@ enum class Noor3DIconShape(
         descAr = "كرة كريستالية لامعة بإضاءة قبة",
         descEn = "Spherical liquid crystal dome"
     ),
-    RUB_EL_HIZB_3D(
-        key = "rub_el_hizb_3d",
-        labelAr = "نجمة إسلامية 3D",
-        labelEn = "3D Islamic Star",
-        descAr = "نجمة ربع الحزب الثمانية المنحوتة",
-        descEn = "8-pointed Rub el Hizb emblem"
+    CARVED_MEDALLION_3D(
+        key = "carved_medallion_3d",
+        labelAr = "ميدالية محفورة 3D",
+        labelEn = "3D Carved Coin",
+        descAr = "ميدالية دائرية محفورة بإطار مزدوج",
+        descEn = "Embossed dual-ring medallion"
     ),
     OCTAGON_CREST_3D(
         key = "octagon_crest_3d",
@@ -417,12 +445,12 @@ enum class Noor3DIconShape(
         descAr = "درع ملكي مشطوف بحافة معدنية",
         descEn = "Chamfered royal jewel shield"
     ),
-    CARVED_MEDALLION_3D(
-        key = "carved_medallion_3d",
-        labelAr = "ميدالية محفورة 3D",
-        labelEn = "3D Carved Coin",
-        descAr = "ميدالية دائرية محفورة بإطار مزدوج",
-        descEn = "Embossed dual-ring medallion"
+    RUB_EL_HIZB_3D(
+        key = "rub_el_hizb_3d",
+        labelAr = "نجمة إسلامية 3D",
+        labelEn = "3D Islamic Star",
+        descAr = "نجمة ربع الحزب الثمانية المنحوتة",
+        descEn = "8-pointed Rub el Hizb emblem"
     );
 
     companion object {

@@ -2367,16 +2367,20 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         _statusBanner.value = if (isAr) "تمت إعادة ضبط التطبيق بالكامل" else "Application reset completed"
     }
 
+    private val cachedVibrator: Vibrator? by lazy {
+        val ctx = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }
+
     private fun triggerHaptic(light: Boolean) {
         try {
-            val ctx = getApplication<Application>()
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            } ?: return
+            val vibrator = cachedVibrator ?: return
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val duration = if (light) 22L else 70L
@@ -2396,6 +2400,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         isReverse: Boolean = false
     ) {
         try {
+            com.example.domain.tasbih.RealisticBeadSoundPlayer.init(getApplication())
             com.example.domain.tasbih.RealisticBeadSoundPlayer.playBeadClick(
                 timbre = timbre,
                 isReverse = isReverse,

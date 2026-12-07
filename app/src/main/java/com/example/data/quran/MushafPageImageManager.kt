@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -74,10 +76,11 @@ class MushafPageImageManager(private val appContext: Context) {
         val originalHeight: Int
     )
 
-    // Bounded LRU cache capped at 10 decoded & GPU-prepared Mushaf pages for zero-stutter page turns
-    private val memoryCache = object : LruCache<Int, CachedDecodedPage>(10) {
+    // Bounded LRU cache capped at 14 decoded & GPU-prepared Mushaf pages for zero-stutter page turns
+    private val memoryCache = object : LruCache<Int, CachedDecodedPage>(14) {
         override fun sizeOf(key: Int, value: CachedDecodedPage): Int = 1
     }
+    private val pageLocks = Array(MadinahMushafPageCatalog.TOTAL_PAGES + 1) { Mutex() }
 
     /**
      * Synchronous main-thread-safe cache peek so HorizontalPager displays already pre-decoded pages
@@ -148,95 +151,107 @@ class MushafPageImageManager(private val appContext: Context) {
         maxWidthPx: Int = 1080
     ): MushafPageLoadResult = withContext(Dispatchers.IO) {
         val clamped = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
-        memoryCache.get(clamped)?.let { cached ->
-            if (!cached.bitmap.isRecycled) {
-                return@withContext MushafPageLoadResult.Ready(
+        getCachedPageImmediate(clamped)?.let { return@withContext it }
+
+        pageLocks[clamped].withLock {
+            getCachedPageImmediate(clamped)?.let { return@withContext it }
+
+            val localFile = pageFile(clamped)
+            if (localFile.exists() && localFile.length() >= MIN_VALID_IMAGE_BYTES) {
+                decodeSafeBitmap(localFile, maxWidthPx)?.let { decoded ->
+                    memoryCache.put(clamped, decoded)
+                    return@withContext MushafPageLoadResult.Ready(
+                        pageNumber = clamped,
+                        bitmap = decoded.bitmap,
+                        fromOfflineCache = true,
+                        originalWidth = decoded.originalWidth,
+                        originalHeight = decoded.originalHeight,
+                        imageBitmap = decoded.imageBitmap
+                    )
+                } ?: run {
+                    runCatching { localFile.delete() }
+                }
+            }
+
+            if (isDeviceDefinitelyOffline()) {
+                return@withContext MushafPageLoadResult.Unavailable(
                     pageNumber = clamped,
-                    bitmap = cached.bitmap,
-                    fromOfflineCache = true,
-                    originalWidth = cached.originalWidth,
-                    originalHeight = cached.originalHeight,
-                    imageBitmap = cached.imageBitmap
+                    reasonAr = "الصفحة $clamped غير محفوظة محلياً بعد ولا يتوفر إنترنت. يمكنك تحميل صفحات المصحف عند الاتصال أو استيراد حزمة ZIP محلية.",
+                    reasonEn = "Page $clamped is not cached offline and the device is offline. Connect to download Mushaf pages or import a local ZIP pack."
                 )
             }
-        }
 
-        val localFile = pageFile(clamped)
-        if (localFile.exists() && localFile.length() >= MIN_VALID_IMAGE_BYTES) {
-            decodeSafeBitmap(localFile, maxWidthPx)?.let { decoded ->
-                memoryCache.put(clamped, decoded)
-                return@withContext MushafPageLoadResult.Ready(
-                    pageNumber = clamped,
-                    bitmap = decoded.bitmap,
-                    fromOfflineCache = true,
-                    originalWidth = decoded.originalWidth,
-                    originalHeight = decoded.originalHeight,
-                    imageBitmap = decoded.imageBitmap
-                )
-            } ?: run {
-                // Corrupt file on disk -> remove and retry download
-                runCatching { localFile.delete() }
+            // Download from verified mirrors and persist locally
+            val downloaded = downloadSinglePage(clamped)
+            if (downloaded && localFile.exists()) {
+                refreshCacheStats()
+                decodeSafeBitmap(localFile, maxWidthPx)?.let { decoded ->
+                    memoryCache.put(clamped, decoded)
+                    return@withContext MushafPageLoadResult.Ready(
+                        pageNumber = clamped,
+                        bitmap = decoded.bitmap,
+                        fromOfflineCache = false,
+                        originalWidth = decoded.originalWidth,
+                        originalHeight = decoded.originalHeight,
+                        imageBitmap = decoded.imageBitmap
+                    )
+                }
             }
-        }
 
-        if (isDeviceDefinitelyOffline()) {
-            return@withContext MushafPageLoadResult.Unavailable(
+            MushafPageLoadResult.Unavailable(
                 pageNumber = clamped,
-                reasonAr = "الصفحة $clamped غير محفوظة محلياً بعد ولا يتوفر إنترنت. يمكنك تحميل صفحات المصحف عند الاتصال أو استيراد حزمة ZIP محلية.",
-                reasonEn = "Page $clamped is not cached offline and the device is offline. Connect to download Mushaf pages or import a local ZIP pack."
+                reasonAr = "الصفحة $clamped غير محفوظة محلياً بعد وتعذّر تحميلها حالياً. يمكنك الاتصال بالإنترنت لتحميل صفحات مصحف المدينة أو استيراد حزمة المصحف المحلية أو التبديل مؤقتاً إلى النص العثماني.",
+                reasonEn = "Page $clamped is not cached offline yet and could not be downloaded right now. Connect to download Madinah Mushaf pages, import an offline ZIP pack, or switch to Interactive Uthmani Text."
             )
         }
-
-        // Download from verified mirrors and persist locally
-        val downloaded = downloadSinglePage(clamped)
-        if (downloaded && localFile.exists()) {
-            refreshCacheStats()
-            decodeSafeBitmap(localFile, maxWidthPx)?.let { decoded ->
-                memoryCache.put(clamped, decoded)
-                return@withContext MushafPageLoadResult.Ready(
-                    pageNumber = clamped,
-                    bitmap = decoded.bitmap,
-                    fromOfflineCache = false,
-                    originalWidth = decoded.originalWidth,
-                    originalHeight = decoded.originalHeight,
-                    imageBitmap = decoded.imageBitmap
-                )
-            }
-        }
-
-        MushafPageLoadResult.Unavailable(
-            pageNumber = clamped,
-            reasonAr = "الصفحة $clamped غير محفوظة محلياً بعد وتعذّر تحميلها حالياً. يمكنك الاتصال بالإنترنت لتحميل صفحات مصحف المدينة أو استيراد حزمة المصحف المحلية أو التبديل مؤقتاً إلى النص العثماني.",
-            reasonEn = "Page $clamped is not cached offline yet and could not be downloaded right now. Connect to download Madinah Mushaf pages, import an offline ZIP pack, or switch to Interactive Uthmani Text."
-        )
     }
 
     /**
-     * Prefetches & pre-decodes adjacent pages on IO both OFFLINE (into LRU memoryCache for zero-lag page flips)
-     * and ONLINE (downloading uncached neighbors first).
+     * Prefetches & pre-decodes adjacent pages on IO:
+     * Pass 1 decodes ALL already-cached disk neighbors into GPU memory FIRST so page 3+ never
+     * stalls behind slow HTTP mirror downloads, then Pass 2 downloads missing neighbors if online.
      */
     suspend fun prefetchNeighborPages(centerPage: Int, maxWidthPx: Int = 1080) = withContext(Dispatchers.IO) {
-        val neighbors = listOf(centerPage + 1, centerPage - 1, centerPage + 2)
+        val neighbors = listOf(centerPage + 1, centerPage + 2, centerPage - 1)
             .filter { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
         val isOffline = isDeviceDefinitelyOffline()
-        var downloadedAny = false
+        val missingForDownload = mutableListOf<Int>()
 
+        // Pass 1: Fast local disk pre-decode for all cached neighbors
         for (p in neighbors) {
             if (!isActive) break
             val memHit = memoryCache.get(p)
             if (memHit != null && !memHit.bitmap.isRecycled) continue
 
-            val file = pageFile(p)
-            if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
-                decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
-                    memoryCache.put(p, decoded)
+            pageLocks[p].withLock {
+                val innerHit = memoryCache.get(p)
+                if (innerHit != null && !innerHit.bitmap.isRecycled) return@withLock
+                val file = pageFile(p)
+                if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
+                    decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
+                        memoryCache.put(p, decoded)
+                    }
+                } else if (!isOffline) {
+                    missingForDownload += p
                 }
-            } else if (!isOffline) {
-                if (downloadSinglePage(p)) {
-                    downloadedAny = true
-                    if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
-                        decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
-                            memoryCache.put(p, decoded)
+            }
+        }
+
+        // Pass 2: Network fetch for missing neighbors only after all offline decodes are warmed
+        var downloadedAny = false
+        for (p in missingForDownload) {
+            if (!isActive) break
+            pageLocks[p].withLock {
+                val memHit = memoryCache.get(p)
+                if (memHit != null && !memHit.bitmap.isRecycled) return@withLock
+                val file = pageFile(p)
+                if (!file.exists() || file.length() < MIN_VALID_IMAGE_BYTES) {
+                    if (downloadSinglePage(p)) {
+                        downloadedAny = true
+                        if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
+                            decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
+                                memoryCache.put(p, decoded)
+                            }
                         }
                     }
                 }
