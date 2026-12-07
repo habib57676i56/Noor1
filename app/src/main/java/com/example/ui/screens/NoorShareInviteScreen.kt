@@ -64,6 +64,7 @@ import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.domain.certificates.NoorCertificateRenderer
 import com.example.domain.model.AppLanguage
+import com.example.security.NoorEncryptedPrefs
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -82,12 +83,12 @@ private object NoorShareRewardPrefs {
     private const val KEY_COUNT = "sadaqah_share_count"
 
     fun loadCount(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_COUNT, 0)
+        NoorEncryptedPrefs.open(context, PREFS).getInt(KEY_COUNT, 0)
 
     fun increment(context: Context): Int {
-        val sp = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val sp = NoorEncryptedPrefs.open(context, PREFS)
         val next = sp.getInt(KEY_COUNT, 0) + 1
-        sp.edit().putInt(KEY_COUNT, next).apply()
+        sp.putInt(KEY_COUNT, next)
         return next
     }
 }

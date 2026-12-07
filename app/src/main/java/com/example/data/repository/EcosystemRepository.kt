@@ -40,6 +40,7 @@ import com.example.domain.ai.NoorLocalAiEngine
 import com.example.security.LocalAdminRole
 import com.example.security.LocalAdminSecurityManager
 import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -694,6 +695,8 @@ class EcosystemRepository(
         logAudit(actorName, "DELETE_LOCAL_ADMIN", "SECURITY", "WARNING", "Removed local account id=$id")
     }
 
+    private val auditChainLock = Any()
+
     suspend fun logAudit(
         actor: String,
         action: String,
@@ -702,18 +705,131 @@ class EcosystemRepository(
         details: String = ""
     ) {
         withContext(Dispatchers.IO) {
+            val entryId = "loc_${UUID.randomUUID().toString().take(12)}"
+            val nowMillis = System.currentTimeMillis()
             noorDao.insertLocalAuditLog(
                 AdminAuditLogLocalEntity(
-                    id = "loc_${UUID.randomUUID().toString().take(12)}",
+                    id = entryId,
                     actorUid = actor,
                     actorEmail = "$actor@local.noor",
                     action = action,
                     category = category,
                     severity = severity,
-                    details = NoorCryptoVault.encryptString(details, "room:audit_log")
+                    details = NoorCryptoVault.encryptString(details, "room:audit_log"),
+                    createdAtMillis = nowMillis
                 )
             )
+            appendChainedAuditLink(
+                entryId = entryId,
+                actorUid = actor,
+                action = action,
+                category = category,
+                details = details,
+                timestampMillis = nowMillis
+            )
         }
+    }
+
+    private fun appendChainedAuditLink(
+        entryId: String,
+        actorUid: String,
+        action: String,
+        category: String,
+        details: String,
+        timestampMillis: Long
+    ) {
+        synchronized(auditChainLock) {
+            val chainPrefs = NoorEncryptedPrefs.open(appContext, AUDIT_CHAIN_PREFS)
+            var anchorHash = chainPrefs.getString(KEY_AUDIT_ANCHOR, "GENESIS")
+                ?.takeIf { it.isNotBlank() } ?: "GENESIS"
+            val links = parseAuditChainLinks(chainPrefs.getString(KEY_AUDIT_LINKS, "[]") ?: "[]").toMutableList()
+            val prevHash = links.lastOrNull()?.hashHex ?: anchorHash
+            val nextHash = NoorCryptoVault.computeChainedAuditHash(
+                prevHashHex = prevHash,
+                entryId = entryId,
+                actorUid = actorUid,
+                action = action,
+                category = category,
+                details = details,
+                timestampMillis = timestampMillis
+            )
+            links += NoorCryptoVault.ChainedAuditLink(
+                entryId = entryId,
+                actorUid = actorUid,
+                action = action,
+                category = category,
+                details = details,
+                timestampMillis = timestampMillis,
+                prevHashHex = prevHash,
+                hashHex = nextHash
+            )
+            while (links.size > MAX_AUDIT_CHAIN_LINKS) {
+                val dropped = links.removeAt(0)
+                anchorHash = dropped.hashHex
+            }
+            chainPrefs.putString(KEY_AUDIT_ANCHOR, anchorHash)
+            chainPrefs.putString(KEY_AUDIT_LINKS, serializeAuditChainLinks(links))
+        }
+    }
+
+    suspend fun verifyLocalAuditChainIntegrity(): Pair<Int, Boolean> = withContext(Dispatchers.IO) {
+        synchronized(auditChainLock) {
+            val chainPrefs = NoorEncryptedPrefs.open(appContext, AUDIT_CHAIN_PREFS)
+            val anchorHash = chainPrefs.getString(KEY_AUDIT_ANCHOR, "GENESIS")
+                ?.takeIf { it.isNotBlank() } ?: "GENESIS"
+            val links = parseAuditChainLinks(chainPrefs.getString(KEY_AUDIT_LINKS, "[]") ?: "[]")
+            val valid = NoorCryptoVault.verifyAuditChain(links, expectedStartPrevHash = anchorHash)
+            links.size to valid
+        }
+    }
+
+    private fun parseAuditChainLinks(json: String): List<NoorCryptoVault.ChainedAuditLink> {
+        return runCatching {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        NoorCryptoVault.ChainedAuditLink(
+                            entryId = o.getString("entryId"),
+                            actorUid = o.optString("actorUid", ""),
+                            action = o.optString("action", ""),
+                            category = o.optString("category", ""),
+                            details = o.optString("details", ""),
+                            timestampMillis = o.optLong("timestampMillis", 0L),
+                            prevHashHex = o.optString("prevHashHex", ""),
+                            hashHex = o.optString("hashHex", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun serializeAuditChainLinks(links: List<NoorCryptoVault.ChainedAuditLink>): String {
+        val arr = JSONArray()
+        links.forEach { link ->
+            arr.put(
+                JSONObject().apply {
+                    put("entryId", link.entryId)
+                    put("actorUid", link.actorUid)
+                    put("action", link.action)
+                    put("category", link.category)
+                    put("details", link.details)
+                    put("timestampMillis", link.timestampMillis)
+                    put("prevHashHex", link.prevHashHex)
+                    put("hashHex", link.hashHex)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    companion object {
+        private const val AUDIT_CHAIN_PREFS = "noor_audit_chain_v1"
+        private const val KEY_AUDIT_LINKS = "links_json"
+        private const val KEY_AUDIT_ANCHOR = "anchor_hash"
+        private const val MAX_AUDIT_CHAIN_LINKS = 250
     }
 
     suspend fun logError(tag: String, message: String, severity: String = "WARNING") {

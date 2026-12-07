@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
+import com.example.security.NoorEncryptedPrefs
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -64,7 +65,7 @@ object SunnahRemindersManager {
     const val REQ_SUNNAH_SALAWAT = 2236
 
     fun load(context: Context): SunnahReminderConfig {
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
         return SunnahReminderConfig(
             kahfFridayEnabled = sp.getBoolean("kahf_enabled", false),
             kahfHour = sp.getInt("kahf_hour", 9).coerceIn(0, 23),
@@ -93,27 +94,25 @@ object SunnahRemindersManager {
         lang: AppLanguage,
         hijriAdjustmentDays: Int = 0
     ) {
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit()
-            .putBoolean("kahf_enabled", config.kahfFridayEnabled)
-            .putInt("kahf_hour", config.kahfHour)
-            .putInt("kahf_min", config.kahfMinute)
-            .putBoolean("monthu_enabled", config.monThuFastingEnabled)
-            .putInt("monthu_hour", config.monThuHour)
-            .putInt("monthu_min", config.monThuMinute)
-            .putBoolean("whitedays_enabled", config.whiteDaysFastingEnabled)
-            .putInt("whitedays_hour", config.whiteDaysHour)
-            .putInt("whitedays_min", config.whiteDaysMinute)
-            .putBoolean("duha_enabled", config.duhaPrayerEnabled)
-            .putInt("duha_hour", config.duhaHour)
-            .putInt("duha_min", config.duhaMinute)
-            .putBoolean("witr_enabled", config.witrPrayerEnabled)
-            .putInt("witr_hour", config.witrHour)
-            .putInt("witr_min", config.witrMinute)
-            .putBoolean("salawat_enabled", config.salawatDailyEnabled)
-            .putInt("salawat_hour", config.salawatHour)
-            .putInt("salawat_min", config.salawatMinute)
-            .apply()
+        val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
+        sp.putBoolean("kahf_enabled", config.kahfFridayEnabled)
+        sp.putInt("kahf_hour", config.kahfHour)
+        sp.putInt("kahf_min", config.kahfMinute)
+        sp.putBoolean("monthu_enabled", config.monThuFastingEnabled)
+        sp.putInt("monthu_hour", config.monThuHour)
+        sp.putInt("monthu_min", config.monThuMinute)
+        sp.putBoolean("whitedays_enabled", config.whiteDaysFastingEnabled)
+        sp.putInt("whitedays_hour", config.whiteDaysHour)
+        sp.putInt("whitedays_min", config.whiteDaysMinute)
+        sp.putBoolean("duha_enabled", config.duhaPrayerEnabled)
+        sp.putInt("duha_hour", config.duhaHour)
+        sp.putInt("duha_min", config.duhaMinute)
+        sp.putBoolean("witr_enabled", config.witrPrayerEnabled)
+        sp.putInt("witr_hour", config.witrHour)
+        sp.putInt("witr_min", config.witrMinute)
+        sp.putBoolean("salawat_enabled", config.salawatDailyEnabled)
+        sp.putInt("salawat_hour", config.salawatHour)
+        sp.putInt("salawat_min", config.salawatMinute)
 
         scheduleAll(context, config, lang, hijriAdjustmentDays)
     }

@@ -1,8 +1,8 @@
 package com.example.ui.screens.ecosystem
 
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import com.example.security.NoorEncryptedPrefs
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -308,7 +308,7 @@ fun QuranWaqfLabScreen(
     val lang = LocalAppLanguage.current
     val context = LocalContext.current
     val noorColors = LocalNoorColors.current
-    val prefs = remember { context.getSharedPreferences("noor_waqf_breath", Context.MODE_PRIVATE) }
+    val prefs = remember { NoorEncryptedPrefs.open(context, "noor_waqf_breath") }
 
     var activeTab by remember { mutableIntStateOf(0) } // 0 = 7 Signs Lab, 1 = Breath Trainer, 2 = Meaning Quiz
     var playingRuleId by remember { mutableStateOf<String?>(null) }
@@ -654,7 +654,7 @@ fun QuranWaqfLabScreen(
                                         breathRunning = false
                                         if (breathElapsedMs > bestBreathMs) {
                                             bestBreathMs = breathElapsedMs
-                                            prefs.edit().putLong("best_breath_ms", bestBreathMs).apply()
+                                            prefs.putLong("best_breath_ms", bestBreathMs)
                                         }
                                     }
                                 },

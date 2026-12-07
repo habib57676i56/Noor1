@@ -3,6 +3,7 @@ package com.example.ui.screens.ecosystem
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import com.example.security.NoorEncryptedPrefs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -188,7 +189,7 @@ private object HifzFlashcardStorage {
     private const val KEY_CARDS = "cards_json"
 
     fun load(context: Context): List<HifzFlashcard> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CARDS, null)
+        val raw = NoorEncryptedPrefs.open(context, PREFS).getString(KEY_CARDS, null)
         if (raw.isNullOrBlank()) return HifzSpacedRepetitionEngine.starterCards
         return runCatching {
             val arr = JSONArray(raw)
@@ -230,8 +231,7 @@ private object HifzFlashcardStorage {
                 put("nextDueAtMillis", c.nextDueAtMillis)
             })
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_CARDS, arr.toString()).apply()
+        NoorEncryptedPrefs.open(context, PREFS).putString(KEY_CARDS, arr.toString())
     }
 }
 

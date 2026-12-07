@@ -1137,6 +1137,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             res.exceptionOrNull()?.message ?: "تعذّر حذف السجل"
         }
     }
+
+    suspend fun verifyLocalAuditChainIntegrity(): Pair<Int, Boolean> =
+        ecosystemRepo.verifyLocalAuditChainIntegrity()
 }
 
 

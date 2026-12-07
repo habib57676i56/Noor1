@@ -13,11 +13,26 @@ import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.remote.QuranApiService
 import com.example.data.repository.EcosystemRepository
 import com.example.data.repository.NoorRepository
+import com.example.audio.AdhanDuplicateGuard
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.PrayerName
 import com.example.domain.qada.QadaPrayerType
+import com.example.domain.seerah.SeerahAtlasEngine
+import com.example.domain.tasbih.RealisticTasbihCatalog
+import com.example.notifications.LockScreenAyahController
+import com.example.notifications.SunnahReminderConfig
+import com.example.notifications.SunnahRemindersManager
 import com.example.security.LocalAdminSecurityManager
 import com.example.security.NoorCryptoVault
 import com.example.security.NoorEncryptedPrefs
 import com.example.security.NoorSecurityGuard
+import com.example.ui.admin.AdminCardStyle
+import com.example.ui.admin.AdminConsoleDesignPrefs
+import com.example.ui.admin.AdminThemePreset
+import com.example.ui.screens.NoorTourPreferences
+import com.example.ui.theme.NoorShapeStyle
+import com.example.ui.theme.NoorThemePreset
+import com.example.util.NoorLauncherIconPreset
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -259,5 +274,140 @@ class NoorEncryptionAndSecurityTest {
             blockedCleartext = true
         }
         assertTrue("Hardened OkHttpClient must throw SecurityException on http:// requests", blockedCleartext)
+    }
+
+    @Test
+    fun hkdfDomainSeparationAndTamperEvidentAuditHashChain_detectForgedOrDeletedLinks() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. HKDF-SHA256 subkey isolation: identical payload under different domains MUST yield distinct MACs
+        val keyA = NoorCryptoVault.deriveSubkeyBytes("noor:hkdf:domain_a", 32)
+        val keyB = NoorCryptoVault.deriveSubkeyBytes("noor:hkdf:domain_b", 32)
+        assertEquals(32, keyA.size)
+        assertNotEquals(keyA.toList(), keyB.toList())
+
+        val macA = NoorCryptoVault.computeDomainHmac("audit_chain_v1", "payload_123")
+        val macB = NoorCryptoVault.computeDomainHmac("session_vault_v1", "payload_123")
+        assertNotEquals(macA, macB)
+        assertTrue(NoorCryptoVault.verifyDomainHmac("audit_chain_v1", "payload_123", macA))
+        assertFalse(NoorCryptoVault.verifyDomainHmac("session_vault_v1", "payload_123", macA))
+
+        // 2. Cryptographic audit hash chain detects single-field forgery or middle link removal
+        val h1 = NoorCryptoVault.computeChainedAuditHash("GENESIS", "e1", "admin", "LOGIN", "SECURITY", "ok", 1000L)
+        val h2 = NoorCryptoVault.computeChainedAuditHash(h1, "e2", "admin", "THEME_CHANGE", "ADMIN", "emerald", 2000L)
+        val h3 = NoorCryptoVault.computeChainedAuditHash(h2, "e3", "admin", "ICON_CHANGE", "ADMIN", "kaaba_3d", 3000L)
+        val link1 = NoorCryptoVault.ChainedAuditLink("e1", "admin", "LOGIN", "SECURITY", "ok", 1000L, "GENESIS", h1)
+        val link2 = NoorCryptoVault.ChainedAuditLink("e2", "admin", "THEME_CHANGE", "ADMIN", "emerald", 2000L, h1, h2)
+        val link3 = NoorCryptoVault.ChainedAuditLink("e3", "admin", "ICON_CHANGE", "ADMIN", "kaaba_3d", 3000L, h2, h3)
+
+        assertTrue(NoorCryptoVault.verifyAuditChain(listOf(link1, link2, link3)))
+        assertFalse(NoorCryptoVault.verifyAuditChain(listOf(link1, link2.copy(details = "forged"), link3)))
+        assertFalse(NoorCryptoVault.verifyAuditChain(listOf(link1, link3))) // deleted middle entry breaks chain
+
+        // 3. EcosystemRepository.logAudit records valid linked encrypted audit entries
+        val db = Room.inMemoryDatabaseBuilder(context, NoorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val ecoRepo = EcosystemRepository(db.ecosystemDao(), db.noorDao(), context)
+        ecoRepo.logAudit("super_owner", "UPDATE_DESIGN", "CONFIG", "INFO", "Applied Cordoba theme")
+        ecoRepo.logAudit("super_owner", "VERIFY_SHIELD", "SECURITY", "INFO", "Verified integrity")
+        val (count, valid) = ecoRepo.verifyLocalAuditChainIntegrity()
+        assertTrue("Expected at least 2 chained audit links", count >= 2)
+        assertTrue("Audit hash chain must verify intact", valid)
+        db.close()
+    }
+
+    @Test
+    fun encryptedDiskTextCache_andRuntimeIntegrityShield_operateWithoutPlaintextLeaks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tempFile = File(context.cacheDir, "video_enc_test_${System.nanoTime()}.json")
+        try {
+            val catalogJson = """{"server":"archive.org","dir":"/test","files":[{"name":"درس_التجويد.mp4"}]}"""
+            assertTrue(NoorCryptoVault.writeEncryptedTextFile(tempFile, catalogJson, aad = "video_cache:test_item"))
+            val rawDiskText = tempFile.readText(Charsets.UTF_8)
+            assertTrue(rawDiskText.startsWith("ENCv1:"))
+            assertFalse("Encrypted cache file must not leak plaintext titles", rawDiskText.contains("التجويد"))
+
+            assertEquals(catalogJson, NoorCryptoVault.readEncryptedTextFile(tempFile, aad = "video_cache:test_item"))
+            assertNull("Mismatched AAD must reject cache file decryption", NoorCryptoVault.readEncryptedTextFile(tempFile, aad = "video_cache:other_item"))
+        } finally {
+            tempFile.delete()
+        }
+
+        val runtimeReport = NoorSecurityGuard.checkRuntimeIntegrity(context)
+        assertTrue(runtimeReport.statusLevel in setOf("HARDENED", "ACTIVE", "CAUTION"))
+        val posture = NoorSecurityGuard.inspectSecurityPosture(context)
+        assertEquals(256, posture.aesGcmBits)
+        assertTrue(posture.hkdfSha256Enabled)
+        assertTrue(posture.tamperEvidentAuditChain)
+        assertTrue(posture.encryptedDiskCaches)
+    }
+
+    @Test
+    fun migratedFeaturePrefsStores_persistCleanlyThroughNoorEncryptedPrefs() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. AdhanDuplicateGuard
+        AdhanDuplicateGuard.clearAll(context)
+        assertTrue(AdhanDuplicateGuard.shouldAllowPlayback(context, PrayerName.FAJR, nowMillis = 1_000_000L))
+        AdhanDuplicateGuard.markPlayed(context, PrayerName.FAJR, nowMillis = 1_000_000L)
+        assertFalse(AdhanDuplicateGuard.shouldAllowPlayback(context, PrayerName.FAJR, nowMillis = 1_060_000L))
+
+        // 2. RealisticTasbihCatalog
+        RealisticTasbihCatalog.saveSelectedThemeId(context, RealisticTasbihCatalog.themes.last().id)
+        assertEquals(RealisticTasbihCatalog.themes.last().id, RealisticTasbihCatalog.loadSelectedThemeId(context))
+
+        // 3. SeerahAtlasEngine
+        val updated = SeerahAtlasEngine.toggleSunnahCompleted(context, "sunnah_test_1")
+        assertTrue(updated.contains("sunnah_test_1"))
+        assertTrue(SeerahAtlasEngine.loadCompletedSunnahs(context).contains("sunnah_test_1"))
+
+        // 4. NoorTourPreferences
+        NoorTourPreferences.markCompleted(context)
+        assertTrue(NoorTourPreferences.hasCompletedTour(context))
+        NoorTourPreferences.reset(context)
+        assertFalse(NoorTourPreferences.hasCompletedTour(context))
+
+        // 5. SunnahRemindersManager & LockScreenAyahController
+        SunnahRemindersManager.saveAndSchedule(
+            context,
+            SunnahReminderConfig(kahfFridayEnabled = true, witrPrayerEnabled = true),
+            AppLanguage.ARABIC
+        )
+        val loadedSunnah = SunnahRemindersManager.load(context)
+        assertTrue(loadedSunnah.kahfFridayEnabled)
+        assertTrue(loadedSunnah.witrPrayerEnabled)
+
+        LockScreenAyahController.selectWisdomAndRefresh(context, 7, AppLanguage.ARABIC)
+        assertEquals(7, LockScreenAyahController.getSelectedIndex(context))
+    }
+
+    @Test
+    fun v4231DesignStudioAnd3DLauncherIcons_exposeAllThemesShapesAndEncryptedAdminPrefs() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Main App Themes & UI Shapes
+        assertEquals(10, NoorThemePreset.entries.size)
+        assertEquals(NoorThemePreset.CORDOBA_ROSE_GOLD, NoorThemePreset.fromKey("cordoba_rose_gold"))
+        assertEquals(4, NoorShapeStyle.entries.size)
+        assertEquals(NoorShapeStyle.ROYAL_CHAMFER, NoorShapeStyle.fromKey("royal_chamfer"))
+
+        // Super Admin Console Themes & Shapes
+        assertEquals(5, AdminThemePreset.entries.size)
+        assertEquals(AdminThemePreset.AMETHYST_NEBULA, AdminThemePreset.fromKey("amethyst_nebula"))
+        assertEquals(4, AdminCardStyle.entries.size)
+        assertEquals(AdminCardStyle.ROYAL_BEVEL, AdminCardStyle.fromKey("royal_bevel"))
+
+        AdminConsoleDesignPrefs.setAdminConsoleDesign(
+            context,
+            AdminThemePreset.ROYAL_EMERALD_GOLD.key,
+            AdminCardStyle.FLOATING_CAPSULE.key
+        )
+        assertEquals(AdminThemePreset.ROYAL_EMERALD_GOLD.key, AdminConsoleDesignPrefs.state.value.adminThemeKey)
+        assertEquals(AdminCardStyle.FLOATING_CAPSULE.key, AdminConsoleDesignPrefs.state.value.adminCardStyleKey)
+
+        // Colorful 3D Launcher Icons (5 distinct presets)
+        assertEquals(5, NoorLauncherIconPreset.entries.size)
+        assertTrue(NoorLauncherIconPreset.entries.all { it.previewDrawableRes != 0 && it.labelAr.contains("3D") })
     }
 }

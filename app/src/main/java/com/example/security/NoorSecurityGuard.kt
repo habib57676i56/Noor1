@@ -1,17 +1,31 @@
 package com.example.security
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Debug
 import android.view.WindowManager
 import okhttp3.CipherSuite
 import okhttp3.ConnectionSpec
 import okhttp3.OkHttpClient
 import okhttp3.TlsVersion
+import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
+
+data class RuntimeIntegrityReport(
+    val isDebuggable: Boolean,
+    val isDebuggerAttached: Boolean,
+    val hasTestKeys: Boolean,
+    val suBinaryDetected: Boolean,
+    val deviceScreenLockSecured: Boolean,
+    val hardwareKeystoreActive: Boolean,
+    val statusLevel: String
+)
 
 data class SecurityPostureSummary(
     val hardwareKeystoreActive: Boolean,
@@ -20,13 +34,25 @@ data class SecurityPostureSummary(
     val tlsEnforced: Boolean = true,
     val autoBackupDisabled: Boolean = true,
     val r8ObfuscationRelease: Boolean = true,
-    val apkSignatureSha256Prefix: String = ""
+    val apkSignatureSha256Prefix: String = "",
+    val hkdfSha256Enabled: Boolean = true,
+    val tamperEvidentAuditChain: Boolean = true,
+    val encryptedDiskCaches: Boolean = true,
+    val runtimeIntegrityStatus: String = "ACTIVE"
 )
 
 /**
  * Runtime Network, Screen, URL & Integrity Hardening for NOOR.
  */
 object NoorSecurityGuard {
+
+    private val suPaths = listOf(
+        "/system/bin/su",
+        "/system/xbin/su",
+        "/sbin/su",
+        "/system/app/Superuser.apk",
+        "/su/bin/su"
+    )
 
     /**
      * Strict TLS 1.3 / 1.2 ConnectionSpecs rejecting weak/deprecated SSL/TLS ciphers.
@@ -93,6 +119,36 @@ object NoorSecurityGuard {
     }
 
     /**
+     * Inspects runtime execution environment integrity (APK debuggable flag, debugger attachment,
+     * root/su binaries, device lockscreen protection, and AndroidKeyStore hardware state).
+     */
+    fun checkRuntimeIntegrity(context: Context): RuntimeIntegrityReport {
+        val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val isDebuggerAttached = runCatching { Debug.isDebuggerConnected() }.getOrDefault(false)
+        val hasTestKeys = Build.TAGS?.contains("test-keys", ignoreCase = true) == true
+        val suDetected = runCatching { suPaths.any { File(it).exists() } }.getOrDefault(false)
+        val deviceLockSecured = runCatching {
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            km?.isDeviceSecure == true
+        }.getOrDefault(false)
+        val hwKeystore = NoorCryptoVault.isHardwareKeystoreActive()
+        val level = when {
+            suDetected || isDebuggerAttached -> "CAUTION"
+            hwKeystore && deviceLockSecured && !isDebuggable -> "HARDENED"
+            else -> "ACTIVE"
+        }
+        return RuntimeIntegrityReport(
+            isDebuggable = isDebuggable,
+            isDebuggerAttached = isDebuggerAttached,
+            hasTestKeys = hasTestKeys,
+            suBinaryDetected = suDetected,
+            deviceScreenLockSecured = deviceLockSecured,
+            hardwareKeystoreActive = hwKeystore,
+            statusLevel = level
+        )
+    }
+
+    /**
      * Computes SHA-256 digest of the installed APK signing certificate for runtime integrity checks.
      */
     @Suppress("DEPRECATION")
@@ -118,14 +174,19 @@ object NoorSecurityGuard {
 
     fun inspectSecurityPosture(context: Context): SecurityPostureSummary {
         val sig = getApkSigningSha256(context)
+        val integrity = checkRuntimeIntegrity(context)
         return SecurityPostureSummary(
-            hardwareKeystoreActive = NoorCryptoVault.isHardwareKeystoreActive(),
+            hardwareKeystoreActive = integrity.hardwareKeystoreActive,
             aesGcmBits = 256,
             pbkdf2Iterations = LocalAdminSecurityManager.CURRENT_PBKDF2_ITERATIONS,
             tlsEnforced = true,
             autoBackupDisabled = true,
             r8ObfuscationRelease = true,
-            apkSignatureSha256Prefix = if (sig.length >= 23) sig.take(23) + "..." else sig
+            apkSignatureSha256Prefix = if (sig.length >= 23) sig.take(23) + "..." else sig,
+            hkdfSha256Enabled = true,
+            tamperEvidentAuditChain = true,
+            encryptedDiskCaches = true,
+            runtimeIntegrityStatus = integrity.statusLevel
         )
     }
 

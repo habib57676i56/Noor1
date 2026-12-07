@@ -15,6 +15,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeCalculator
+import com.example.security.NoorEncryptedPrefs
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -69,15 +70,13 @@ object NoorAlarmScheduler {
         today: DailyPrayerSchedule,
         tomorrow: DailyPrayerSchedule?
     ) {
-        val sp = context.getSharedPreferences(OFFICIAL_CACHE_PREFS, Context.MODE_PRIVATE)
+        val sp = NoorEncryptedPrefs.open(context, OFFICIAL_CACHE_PREFS)
         val scopeKey = buildOfficialScopeKey(prefs)
-        val editor = sp.edit()
-        editor.putString("scope_key", scopeKey)
-        writeSchedule(editor, "today", today)
+        sp.putString("scope_key", scopeKey)
+        writeSchedule(sp, "today", today)
         if (tomorrow != null) {
-            writeSchedule(editor, "tomorrow", tomorrow)
+            writeSchedule(sp, "tomorrow", tomorrow)
         }
-        editor.apply()
     }
 
     private fun buildOfficialScopeKey(prefs: UserPreferences): String =
@@ -85,18 +84,18 @@ object NoorAlarmScheduler {
             "${prefs.calculationMethod.name}|${prefs.asrMadhhab.name}|${prefs.timezoneId}"
 
     private fun writeSchedule(
-        editor: android.content.SharedPreferences.Editor,
+        sp: NoorEncryptedPrefs,
         prefix: String,
         schedule: DailyPrayerSchedule
     ) {
-        editor.putString("${prefix}_date", schedule.dateKey)
-        editor.putLong("${prefix}_epoch_day", schedule.epochDay)
-        editor.putLong("${prefix}_fajr", schedule.fajrMillis)
-        editor.putLong("${prefix}_sunrise", schedule.sunriseMillis)
-        editor.putLong("${prefix}_dhuhr", schedule.dhuhrMillis)
-        editor.putLong("${prefix}_asr", schedule.asrMillis)
-        editor.putLong("${prefix}_maghrib", schedule.maghribMillis)
-        editor.putLong("${prefix}_isha", schedule.ishaMillis)
+        sp.putString("${prefix}_date", schedule.dateKey)
+        sp.putLong("${prefix}_epoch_day", schedule.epochDay)
+        sp.putLong("${prefix}_fajr", schedule.fajrMillis)
+        sp.putLong("${prefix}_sunrise", schedule.sunriseMillis)
+        sp.putLong("${prefix}_dhuhr", schedule.dhuhrMillis)
+        sp.putLong("${prefix}_asr", schedule.asrMillis)
+        sp.putLong("${prefix}_maghrib", schedule.maghribMillis)
+        sp.putLong("${prefix}_isha", schedule.ishaMillis)
     }
 
     fun loadCachedOfficialSchedule(
@@ -104,7 +103,7 @@ object NoorAlarmScheduler {
         prefs: UserPreferences,
         targetDateKey: String
     ): DailyPrayerSchedule? {
-        val sp = context.getSharedPreferences(OFFICIAL_CACHE_PREFS, Context.MODE_PRIVATE)
+        val sp = NoorEncryptedPrefs.open(context, OFFICIAL_CACHE_PREFS)
         if (sp.getString("scope_key", null) != buildOfficialScopeKey(prefs)) return null
         for (prefix in listOf("today", "tomorrow")) {
             if (sp.getString("${prefix}_date", null) == targetDateKey) {

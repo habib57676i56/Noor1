@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.domain.model.PrayerName
+import com.example.security.NoorEncryptedPrefs
 import com.example.security.NoorSecurityGuard
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -94,7 +95,7 @@ object AdhanDuplicateGuard {
         isTestAlarm: Boolean = false
     ): Boolean {
         if (isTestAlarm) return true
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
         val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
         val key = "last_played_${prayer.name}_$dateKey"
         val lastMillis = prefs.getLong(key, 0L)
@@ -106,14 +107,14 @@ object AdhanDuplicateGuard {
         prayer: PrayerName,
         nowMillis: Long = System.currentTimeMillis()
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
         val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
         val key = "last_played_${prayer.name}_$dateKey"
-        prefs.edit().putLong(key, nowMillis).apply()
+        prefs.putLong(key, nowMillis)
     }
 
     fun clearAll(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).clear()
     }
 }
 

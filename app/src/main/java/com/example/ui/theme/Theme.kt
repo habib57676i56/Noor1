@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -11,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.ThemeMode
 
@@ -178,6 +181,98 @@ enum class NoorThemePreset(
         lightPrimary = Color(0xFF3F6212),
         lightBgTop = Color(0xFFEEF5E6),
         lightBgBottom = Color(0xFFF6FAF0)
+    ),
+    TURQUOISE_HARAMAIN(
+        key = "turquoise_haramain",
+        labelAr = "فيروز الحرمين",
+        labelEn = "Haramain Turquoise",
+        swatchPrimary = Color(0xFF0D9488),
+        swatchAccent = Color(0xFFF3CF7A),
+        darkPrimary = Color(0xFF2DD4BF),
+        darkContainer = Color(0xFF0F3D3E),
+        darkGold = Color(0xFFF3CF7A),
+        darkGoldSoft = Color(0xFFFFE8AD),
+        darkBgTop = Color(0xFF03171A),
+        darkBgMid = Color(0xFF020F11),
+        darkBgBottom = Color(0xFF051F22),
+        darkCardTop = Color(0xFF0D3539),
+        darkCardMid = Color(0xFF072326),
+        darkCardBottom = Color(0xFF041618),
+        darkOrbPrimary = Color(0x5214B8A6),
+        darkOrbSecondary = Color(0x3BF3CF7A),
+        darkOrbAccent = Color(0x4238BDF8),
+        lightPrimary = Color(0xFF0F766E),
+        lightBgTop = Color(0xFFE4F6F4),
+        lightBgBottom = Color(0xFFF2FBFA)
+    ),
+    CORDOBA_ROSE_GOLD(
+        key = "cordoba_rose_gold",
+        labelAr = "قرطبة الذهبية",
+        labelEn = "Cordoba Rose Gold",
+        swatchPrimary = Color(0xFF9F1239),
+        swatchAccent = Color(0xFFF7C6B6),
+        darkPrimary = Color(0xFFFDA4AF),
+        darkContainer = Color(0xFF4C1425),
+        darkGold = Color(0xFFF4B6A4),
+        darkGoldSoft = Color(0xFFFFDDD2),
+        darkBgTop = Color(0xFF1A070E),
+        darkBgMid = Color(0xFF100408),
+        darkBgBottom = Color(0xFF210912),
+        darkCardTop = Color(0xFF3B1523),
+        darkCardMid = Color(0xFF260C16),
+        darkCardBottom = Color(0xFF17060D),
+        darkOrbPrimary = Color(0x52E11D48),
+        darkOrbSecondary = Color(0x3DF4B6A4),
+        darkOrbAccent = Color(0x40FB7185),
+        lightPrimary = Color(0xFF9F1239),
+        lightBgTop = Color(0xFFFDF0F3),
+        lightBgBottom = Color(0xFFFFF7F8)
+    ),
+    BAGHDAD_LAPIS(
+        key = "baghdad_lapis",
+        labelAr = "لازورد بغداد",
+        labelEn = "Baghdad Lapis",
+        swatchPrimary = Color(0xFF3730A3),
+        swatchAccent = Color(0xFFFBBF24),
+        darkPrimary = Color(0xFF818CF8),
+        darkContainer = Color(0xFF1B1E5C),
+        darkGold = Color(0xFFFBBF24),
+        darkGoldSoft = Color(0xFFFDE68A),
+        darkBgTop = Color(0xFF070A24),
+        darkBgMid = Color(0xFF040617),
+        darkBgBottom = Color(0xFF0B1033),
+        darkCardTop = Color(0xFF171D52),
+        darkCardMid = Color(0xFF0E1338),
+        darkCardBottom = Color(0xFF080B24),
+        darkOrbPrimary = Color(0x544F46E5),
+        darkOrbSecondary = Color(0x3DFBBF24),
+        darkOrbAccent = Color(0x4238BDF8),
+        lightPrimary = Color(0xFF3730A3),
+        lightBgTop = Color(0xFFEAEEFC),
+        lightBgBottom = Color(0xFFF5F7FE)
+    ),
+    PEARL_AURORA(
+        key = "pearl_aurora",
+        labelAr = "لؤلؤة الفجر",
+        labelEn = "Dawn Pearl Jade",
+        swatchPrimary = Color(0xFF0284C7),
+        swatchAccent = Color(0xFF6EE7B7),
+        darkPrimary = Color(0xFF38BDF8),
+        darkContainer = Color(0xFF0D2E47),
+        darkGold = Color(0xFF6EE7B7),
+        darkGoldSoft = Color(0xFFA7F3D0),
+        darkBgTop = Color(0xFF03121E),
+        darkBgMid = Color(0xFF020B14),
+        darkBgBottom = Color(0xFF051828),
+        darkCardTop = Color(0xFF0E2C45),
+        darkCardMid = Color(0xFF081D2F),
+        darkCardBottom = Color(0xFF04121E),
+        darkOrbPrimary = Color(0x520EA5E9),
+        darkOrbSecondary = Color(0x3D6EE7B7),
+        darkOrbAccent = Color(0x42A78BFA),
+        lightPrimary = Color(0xFF0369A1),
+        lightBgTop = Color(0xFFE6F5FA),
+        lightBgBottom = Color(0xFFF4FAFD)
     );
 
     companion object {
@@ -187,10 +282,102 @@ enum class NoorThemePreset(
 }
 
 /**
+ * UI Card & Surface Shape Geometry Presets controlled by Super Admin.
+ */
+enum class NoorShapeStyle(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val descAr: String,
+    val descEn: String,
+    val smallCorner: Dp,
+    val mediumCorner: Dp,
+    val largeCorner: Dp,
+    val extraLargeCorner: Dp,
+    val isChamfered: Boolean = false
+) {
+    LIQUID_GLASS(
+        key = "liquid_glass",
+        labelAr = "الزجاج السائل",
+        labelEn = "Liquid Glass",
+        descAr = "انحناءات ناعمة انسيابية",
+        descEn = "Fluid smooth curves",
+        smallCorner = 16.dp,
+        mediumCorner = 22.dp,
+        largeCorner = 26.dp,
+        extraLargeCorner = 34.dp
+    ),
+    SOFT_PILLOW(
+        key = "soft_pillow",
+        labelAr = "الكبسولة الناعمة",
+        labelEn = "Soft Pillow",
+        descAr = "حواف دائرية فائقة النعومة",
+        descEn = "Ultra-soft rounded curves",
+        smallCorner = 20.dp,
+        mediumCorner = 26.dp,
+        largeCorner = 34.dp,
+        extraLargeCorner = 40.dp
+    ),
+    ROYAL_CHAMFER(
+        key = "royal_chamfer",
+        labelAr = "الشطف الملكي",
+        labelEn = "Royal Chamfer",
+        descAr = "زوايا ماسية مشطوفة فاخرة",
+        descEn = "Luxury diamond beveled cuts",
+        smallCorner = 10.dp,
+        mediumCorner = 14.dp,
+        largeCorner = 18.dp,
+        extraLargeCorner = 24.dp,
+        isChamfered = true
+    ),
+    ARCHITECTURAL_CRISP(
+        key = "architectural_crisp",
+        labelAr = "الهندسة الحديثة",
+        labelEn = "Architectural Crisp",
+        descAr = "حواف متوازنة ودقيقة",
+        descEn = "Crisp architectural framing",
+        smallCorner = 8.dp,
+        mediumCorner = 12.dp,
+        largeCorner = 14.dp,
+        extraLargeCorner = 18.dp
+    );
+
+    val cardShape: Shape
+        get() = if (isChamfered) CutCornerShape(largeCorner) else RoundedCornerShape(largeCorner)
+
+    val chipShape: Shape
+        get() = if (isChamfered) CutCornerShape(10.dp) else RoundedCornerShape(50)
+
+    fun toMaterialShapes(): Shapes = if (isChamfered) {
+        Shapes(
+            extraSmall = CutCornerShape(8.dp),
+            small = CutCornerShape(smallCorner),
+            medium = CutCornerShape(mediumCorner),
+            large = CutCornerShape(largeCorner),
+            extraLarge = CutCornerShape(extraLargeCorner)
+        )
+    } else {
+        Shapes(
+            extraSmall = RoundedCornerShape(12.dp),
+            small = RoundedCornerShape(smallCorner),
+            medium = RoundedCornerShape(mediumCorner),
+            large = RoundedCornerShape(largeCorner),
+            extraLarge = RoundedCornerShape(extraLargeCorner)
+        )
+    }
+
+    companion object {
+        fun fromKey(key: String?): NoorShapeStyle =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: LIQUID_GLASS
+    }
+}
+
+/**
  * Real-time visual tuning controlled by Super Admin.
  */
 data class NoorVisualSettings(
     val themePreset: String = NoorThemePreset.EMERALD_GOLD.key,
+    val uiShapeStyle: String = NoorShapeStyle.LIQUID_GLASS.key,
     val glassOpacity: Float = 0.85f,
     val effectsStarlightEnabled: Boolean = true,
     val effectsAuroraEnabled: Boolean = true,
@@ -199,14 +386,9 @@ data class NoorVisualSettings(
 )
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }
+val LocalNoorShapeStyle = staticCompositionLocalOf { NoorShapeStyle.LIQUID_GLASS }
 
-val NoorShapes = Shapes(
-    extraSmall = RoundedCornerShape(12.dp),
-    small = RoundedCornerShape(16.dp),
-    medium = RoundedCornerShape(22.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
-)
+val NoorShapes = NoorShapeStyle.LIQUID_GLASS.toMaterialShapes()
 
 data class NoorExtendedColors(
     val isDark: Boolean,
@@ -270,6 +452,7 @@ fun NoorTheme(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val preset = NoorThemePreset.fromKey(visualSettings.themePreset)
+    val shapeStyle = NoorShapeStyle.fromKey(visualSettings.uiShapeStyle)
     val opacityScale = visualSettings.glassOpacity.coerceIn(0.45f, 1.0f)
 
     val colorScheme = if (isDark) {
@@ -378,12 +561,13 @@ fun NoorTheme(
 
     CompositionLocalProvider(
         LocalNoorColors provides extendedColors,
-        LocalNoorVisualSettings provides visualSettings
+        LocalNoorVisualSettings provides visualSettings,
+        LocalNoorShapeStyle provides shapeStyle
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = NoorTypography,
-            shapes = NoorShapes
+            shapes = shapeStyle.toMaterialShapes()
         ) {
             CompositionLocalProvider(
                 LocalContentColor provides colorScheme.onBackground,

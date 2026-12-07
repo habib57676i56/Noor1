@@ -1,5 +1,6 @@
 package com.example.ui.admin
 
+import android.content.Context
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,13 +22,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,19 +39,23 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.security.NoorEncryptedPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Ultra-Luxury Liquid Glass Enterprise Design System for the NOOR Super Admin Control Center.
- * Layered translucent obsidian-emerald-cyan glass surfaces with iridescent specular sheens,
- * living drifting aurora light orbs, and luminous telemetry accents.
+ * Legacy static constants preserved for full backwards compatibility across all Admin tabs.
+ * Dynamic theming inside Admin components resolves through [LocalAdminThemeColors] & [LocalAdminCardStyle].
  */
 object AdminPalette {
     val BgCanvas = Color(0xFF040914)
@@ -73,28 +81,388 @@ object AdminPalette {
     val AccentRose = Color(0xFFFB7185)
 }
 
-private val AdminDarkColorScheme = darkColorScheme(
-    primary = AdminPalette.AccentCyan,
-    onPrimary = Color(0xFF031522),
-    secondary = AdminPalette.GoldLuxe,
-    onSecondary = Color(0xFF171204),
-    tertiary = AdminPalette.AccentEmerald,
-    background = AdminPalette.BgCanvas,
-    onBackground = AdminPalette.TextPrimary,
-    surface = Color(0xFF0D1829),
-    onSurface = AdminPalette.TextPrimary,
-    surfaceVariant = Color(0xFF13243B),
-    onSurfaceVariant = AdminPalette.TextSecondary,
-    outline = AdminPalette.BorderSubtle,
-    error = AdminPalette.AccentRose
+data class AdminThemeColors(
+    val bgCanvas: Color,
+    val bgGrad1: Color,
+    val bgGrad2: Color,
+    val bgGrad3: Color,
+    val bgGrad4: Color,
+    val orb1: Color,
+    val orb2: Color,
+    val orb3: Color,
+    val orb4: Color,
+    val surface: Color,
+    val surfaceVariant: Color,
+    val glassTop: Color,
+    val glassMid: Color,
+    val glassBottom: Color,
+    val glassSpecular: Color,
+    val borderSubtle: Color,
+    val accentPrimary: Color,
+    val accentGold: Color,
+    val accentSecondary: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val headerStart: Color,
+    val headerMid: Color,
+    val headerEnd: Color,
+    val dockStart: Color,
+    val dockMid: Color,
+    val dockEnd: Color
 )
 
+/**
+ * 5 Super Admin Console Color & Surface Themes — live customizable inside the Control Center.
+ */
+enum class AdminThemePreset(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val swatchPrimary: Color,
+    val swatchAccent: Color,
+    val colors: AdminThemeColors
+) {
+    CELESTIAL_GLASS(
+        key = "celestial_glass",
+        labelAr = "الزجاج السماوي",
+        labelEn = "Celestial Glass",
+        swatchPrimary = Color(0xFF38BDF8),
+        swatchAccent = Color(0xFFF3CF7A),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF040914),
+            bgGrad1 = Color(0xFF050D1D),
+            bgGrad2 = Color(0xFF030812),
+            bgGrad3 = Color(0xFF061523),
+            bgGrad4 = Color(0xFF030710),
+            orb1 = Color(0x4A38BDF8),
+            orb2 = Color(0x38F3CF7A),
+            orb3 = Color(0x3B10B981),
+            orb4 = Color(0x3D6366F1),
+            surface = Color(0xFF0D1829),
+            surfaceVariant = Color(0xFF13243B),
+            glassTop = Color(0xC2172C47),
+            glassMid = Color(0xAD0D1A2E),
+            glassBottom = Color(0xBD081120),
+            glassSpecular = Color(0x30FFFFFF),
+            borderSubtle = Color(0x4768C5F8),
+            accentPrimary = Color(0xFF38BDF8),
+            accentGold = Color(0xFFF3CF7A),
+            accentSecondary = Color(0xFF34D399),
+            textPrimary = Color(0xFFF4F8FF),
+            textSecondary = Color(0xFFA7BCD6),
+            textMuted = Color(0xFF778FA9),
+            headerStart = Color(0xCC122844),
+            headerMid = Color(0xBA0C1C33),
+            headerEnd = Color(0xCC0D2336),
+            dockStart = Color(0xD90E223A),
+            dockMid = Color(0xD4081526),
+            dockEnd = Color(0xD90C2034)
+        )
+    ),
+    ROYAL_EMERALD_GOLD(
+        key = "royal_emerald_gold",
+        labelAr = "الزمرد الملكي",
+        labelEn = "Royal Emerald",
+        swatchPrimary = Color(0xFF10B981),
+        swatchAccent = Color(0xFFF3CF7A),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF02110D),
+            bgGrad1 = Color(0xFF041C16),
+            bgGrad2 = Color(0xFF020D0A),
+            bgGrad3 = Color(0xFF07251C),
+            bgGrad4 = Color(0xFF020B08),
+            orb1 = Color(0x4E10B981),
+            orb2 = Color(0x3AF3CF7A),
+            orb3 = Color(0x3B14B8A6),
+            orb4 = Color(0x35059669),
+            surface = Color(0xFF0A221B),
+            surfaceVariant = Color(0xFF12362B),
+            glassTop = Color(0xC413382D),
+            glassMid = Color(0xAF0A221B),
+            glassBottom = Color(0xBF061611),
+            glassSpecular = Color(0x2EFFFFFF),
+            borderSubtle = Color(0x4D34D399),
+            accentPrimary = Color(0xFF34D399),
+            accentGold = Color(0xFFF3CF7A),
+            accentSecondary = Color(0xFF2DD4BF),
+            textPrimary = Color(0xFFF2FDF8),
+            textSecondary = Color(0xFFA7D3C2),
+            textMuted = Color(0xFF6FA390),
+            headerStart = Color(0xCC0F3228),
+            headerMid = Color(0xBA09221B),
+            headerEnd = Color(0xCC0E2B22),
+            dockStart = Color(0xD90D2E25),
+            dockMid = Color(0xD4071D17),
+            dockEnd = Color(0xD90B2820)
+        )
+    ),
+    AMETHYST_NEBULA(
+        key = "amethyst_nebula",
+        labelAr = "سديم الجمشت",
+        labelEn = "Amethyst Nebula",
+        swatchPrimary = Color(0xFF8B5CF6),
+        swatchAccent = Color(0xFFF5C28B),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF0C051A),
+            bgGrad1 = Color(0xFF140929),
+            bgGrad2 = Color(0xFF090314),
+            bgGrad3 = Color(0xFF1A0D33),
+            bgGrad4 = Color(0xFF070210),
+            orb1 = Color(0x528B5CF6),
+            orb2 = Color(0x3AF5C28B),
+            orb3 = Color(0x3BE879F9),
+            orb4 = Color(0x3D6366F1),
+            surface = Color(0xFF180D2E),
+            surfaceVariant = Color(0xFF251645),
+            glassTop = Color(0xC428174B),
+            glassMid = Color(0xAF190D31),
+            glassBottom = Color(0xBF0F071E),
+            glassSpecular = Color(0x2EFFFFFF),
+            borderSubtle = Color(0x4DC4B5FD),
+            accentPrimary = Color(0xFFC4B5FD),
+            accentGold = Color(0xFFF5C28B),
+            accentSecondary = Color(0xFFF472B6),
+            textPrimary = Color(0xFFF8F5FF),
+            textSecondary = Color(0xFFC7B8E8),
+            textMuted = Color(0xFF8E7BB8),
+            headerStart = Color(0xCC241445),
+            headerMid = Color(0xBA170B2D),
+            headerEnd = Color(0xCC21113D),
+            dockStart = Color(0xD920123D),
+            dockMid = Color(0xD4130926),
+            dockEnd = Color(0xD91D1036)
+        )
+    ),
+    OBSIDIAN_AMBER(
+        key = "obsidian_amber",
+        labelAr = "أوبسيديان الذهب",
+        labelEn = "Obsidian Gold",
+        swatchPrimary = Color(0xFF27272A),
+        swatchAccent = Color(0xFFFBBF24),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF08080A),
+            bgGrad1 = Color(0xFF111014),
+            bgGrad2 = Color(0xFF060608),
+            bgGrad3 = Color(0xFF17140D),
+            bgGrad4 = Color(0xFF050507),
+            orb1 = Color(0x44FBBF24),
+            orb2 = Color(0x32F59E0B),
+            orb3 = Color(0x2EA8A29E),
+            orb4 = Color(0x2BD4AF37),
+            surface = Color(0xFF161518),
+            surfaceVariant = Color(0xFF232024),
+            glassTop = Color(0xC424211D),
+            glassMid = Color(0xAF171513),
+            glassBottom = Color(0xBF0D0C0B),
+            glassSpecular = Color(0x2CFFFFFF),
+            borderSubtle = Color(0x4DFBBF24),
+            accentPrimary = Color(0xFFFBBF24),
+            accentGold = Color(0xFFFDE68A),
+            accentSecondary = Color(0xFF34D399),
+            textPrimary = Color(0xFFFAFAFA),
+            textSecondary = Color(0xFFD4CFC7),
+            textMuted = Color(0xFF948E84),
+            headerStart = Color(0xCC242019),
+            headerMid = Color(0xBA161411),
+            headerEnd = Color(0xCC211C15),
+            dockStart = Color(0xD9201C16),
+            dockMid = Color(0xD412100E),
+            dockEnd = Color(0xD91C1812)
+        )
+    ),
+    TURQUOISE_PRISM(
+        key = "turquoise_prism",
+        labelAr = "منشور الفيروز",
+        labelEn = "Turquoise Prism",
+        swatchPrimary = Color(0xFF0D9488),
+        swatchAccent = Color(0xFF38BDF8),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF031218),
+            bgGrad1 = Color(0xFF051C24),
+            bgGrad2 = Color(0xFF020C11),
+            bgGrad3 = Color(0xFF082730),
+            bgGrad4 = Color(0xFF020A0E),
+            orb1 = Color(0x4D2DD4BF),
+            orb2 = Color(0x3BF3CF7A),
+            orb3 = Color(0x4238BDF8),
+            orb4 = Color(0x350EA5E9),
+            surface = Color(0xFF08222B),
+            surfaceVariant = Color(0xFF0E3440),
+            glassTop = Color(0xC40F3944),
+            glassMid = Color(0xAF08242C),
+            glassBottom = Color(0xBF05161B),
+            glassSpecular = Color(0x30FFFFFF),
+            borderSubtle = Color(0x4D2DD4BF),
+            accentPrimary = Color(0xFF2DD4BF),
+            accentGold = Color(0xFFF3CF7A),
+            accentSecondary = Color(0xFF38BDF8),
+            textPrimary = Color(0xFFF0FDFA),
+            textSecondary = Color(0xFF9ED5DE),
+            textMuted = Color(0xFF6BA2AC),
+            headerStart = Color(0xCC0D343E),
+            headerMid = Color(0xBA072129),
+            headerEnd = Color(0xCC0C3039),
+            dockStart = Color(0xD90B2F38),
+            dockMid = Color(0xD4061D24),
+            dockEnd = Color(0xD90A2B33)
+        )
+    );
+
+    companion object {
+        fun fromKey(key: String?): AdminThemePreset =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: CELESTIAL_GLASS
+    }
+}
+
+/**
+ * 4 Super Admin Card & Bar Geometry Styles.
+ */
+enum class AdminCardStyle(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val cardShape: Shape,
+    val pillShape: Shape,
+    val barShape: Shape
+) {
+    GLASS_PILL(
+        key = "glass_pill",
+        labelAr = "زجاج ناعم",
+        labelEn = "Smooth Glass",
+        cardShape = RoundedCornerShape(22.dp),
+        pillShape = RoundedCornerShape(14.dp),
+        barShape = RoundedCornerShape(24.dp)
+    ),
+    ROYAL_BEVEL(
+        key = "royal_bevel",
+        labelAr = "شطف ملكي",
+        labelEn = "Royal Bevel",
+        cardShape = CutCornerShape(16.dp),
+        pillShape = CutCornerShape(10.dp),
+        barShape = CutCornerShape(16.dp)
+    ),
+    CRISP_FRAME(
+        key = "crisp_frame",
+        labelAr = "إطار هندسي",
+        labelEn = "Crisp Frame",
+        cardShape = RoundedCornerShape(10.dp),
+        pillShape = RoundedCornerShape(8.dp),
+        barShape = RoundedCornerShape(12.dp)
+    ),
+    FLOATING_CAPSULE(
+        key = "floating_capsule",
+        labelAr = "كبسولة عائمة",
+        labelEn = "Floating Capsule",
+        cardShape = RoundedCornerShape(30.dp),
+        pillShape = RoundedCornerShape(50),
+        barShape = RoundedCornerShape(32.dp)
+    );
+
+    companion object {
+        fun fromKey(key: String?): AdminCardStyle =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: GLASS_PILL
+    }
+}
+
+data class AdminDesignSnapshot(
+    val adminThemeKey: String = AdminThemePreset.CELESTIAL_GLASS.key,
+    val adminCardStyleKey: String = AdminCardStyle.GLASS_PILL.key,
+    val localAppThemeKey: String = "",
+    val localAppShapeKey: String = ""
+)
+
+/**
+ * Encrypted persistent local store + hot StateFlow for instant Super Admin UI & App Design updates.
+ */
+object AdminConsoleDesignPrefs {
+    private const val PREF_FILE = "noor_admin_console_design"
+    private const val KEY_ADMIN_THEME = "admin_theme"
+    private const val KEY_ADMIN_CARD_STYLE = "admin_card_style"
+    private const val KEY_APP_THEME_OVERRIDE = "app_theme_override"
+    private const val KEY_APP_SHAPE_OVERRIDE = "app_shape_override"
+
+    private val _state = MutableStateFlow(AdminDesignSnapshot())
+    val state: StateFlow<AdminDesignSnapshot> = _state.asStateFlow()
+
+    @Volatile
+    private var loaded = false
+
+    fun ensureLoaded(context: Context): AdminDesignSnapshot {
+        if (loaded) return _state.value
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val snap = AdminDesignSnapshot(
+            adminThemeKey = prefs.getString(KEY_ADMIN_THEME, AdminThemePreset.CELESTIAL_GLASS.key)
+                ?: AdminThemePreset.CELESTIAL_GLASS.key,
+            adminCardStyleKey = prefs.getString(KEY_ADMIN_CARD_STYLE, AdminCardStyle.GLASS_PILL.key)
+                ?: AdminCardStyle.GLASS_PILL.key,
+            localAppThemeKey = prefs.getString(KEY_APP_THEME_OVERRIDE, "") ?: "",
+            localAppShapeKey = prefs.getString(KEY_APP_SHAPE_OVERRIDE, "") ?: ""
+        )
+        _state.value = snap
+        loaded = true
+        return snap
+    }
+
+    fun setAdminConsoleDesign(context: Context, themeKey: String, cardStyleKey: String) {
+        ensureLoaded(context)
+        val safeTheme = AdminThemePreset.fromKey(themeKey).key
+        val safeStyle = AdminCardStyle.fromKey(cardStyleKey).key
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putString(KEY_ADMIN_THEME, safeTheme)
+        prefs.putString(KEY_ADMIN_CARD_STYLE, safeStyle)
+        _state.value = _state.value.copy(
+            adminThemeKey = safeTheme,
+            adminCardStyleKey = safeStyle
+        )
+    }
+
+    fun setLocalAppVisualOverride(context: Context, themeKey: String, shapeKey: String) {
+        ensureLoaded(context)
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putString(KEY_APP_THEME_OVERRIDE, themeKey)
+        prefs.putString(KEY_APP_SHAPE_OVERRIDE, shapeKey)
+        _state.value = _state.value.copy(
+            localAppThemeKey = themeKey,
+            localAppShapeKey = shapeKey
+        )
+    }
+}
+
+val LocalAdminThemeColors = staticCompositionLocalOf { AdminThemePreset.CELESTIAL_GLASS.colors }
+val LocalAdminCardStyle = staticCompositionLocalOf { AdminCardStyle.GLASS_PILL }
+
 @Composable
-fun NoorAdminTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = AdminDarkColorScheme,
-        content = content
+fun NoorAdminTheme(
+    themePreset: AdminThemePreset = AdminThemePreset.CELESTIAL_GLASS,
+    cardStyle: AdminCardStyle = AdminCardStyle.GLASS_PILL,
+    content: @Composable () -> Unit
+) {
+    val palette = themePreset.colors
+    val scheme = darkColorScheme(
+        primary = palette.accentPrimary,
+        onPrimary = palette.bgCanvas,
+        secondary = palette.accentGold,
+        onSecondary = Color(0xFF171204),
+        tertiary = palette.accentSecondary,
+        background = palette.bgCanvas,
+        onBackground = palette.textPrimary,
+        surface = palette.surface,
+        onSurface = palette.textPrimary,
+        surfaceVariant = palette.surfaceVariant,
+        onSurfaceVariant = palette.textSecondary,
+        outline = palette.borderSubtle,
+        error = AdminPalette.AccentRose
     )
+    CompositionLocalProvider(
+        LocalAdminThemeColors provides palette,
+        LocalAdminCardStyle provides cardStyle
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            content = content
+        )
+    }
 }
 
 /**
@@ -105,6 +473,7 @@ fun AdminLiquidGlassBackground(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val palette = LocalAdminThemeColors.current
     val transition = rememberInfiniteTransition(label = "admin_liquid_aurora")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -125,10 +494,10 @@ fun AdminLiquidGlassBackground(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF050D1D),
-                        Color(0xFF030812),
-                        Color(0xFF061523),
-                        Color(0xFF030710)
+                        palette.bgGrad1,
+                        palette.bgGrad2,
+                        palette.bgGrad3,
+                        palette.bgGrad4
                     )
                 )
             )
@@ -137,40 +506,35 @@ fun AdminLiquidGlassBackground(
             val dx = sin(phase.toDouble()).toFloat() * size.width * 0.08f
             val dy = cos(phase.toDouble()).toFloat() * size.height * 0.05f
 
-            // Celestial Cyan Liquid Orb (Top-Left)
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x4A38BDF8), Color.Transparent),
+                    colors = listOf(palette.orb1, Color.Transparent),
                     center = Offset(size.width * 0.16f + dx, size.height * 0.08f + dy),
                     radius = size.width * 0.92f
                 )
             )
-            // Imperial Gold Champagne Orb (Top-Right)
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x38F3CF7A), Color.Transparent),
+                    colors = listOf(palette.orb2, Color.Transparent),
                     center = Offset(size.width * 0.88f - dx, size.height * 0.18f - dy),
                     radius = size.width * 0.78f
                 )
             )
-            // Emerald Jade Prism Glow (Mid-Left)
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x3B10B981), Color.Transparent),
+                    colors = listOf(palette.orb3, Color.Transparent),
                     center = Offset(size.width * 0.12f - dx * 0.6f, size.height * 0.58f + dy),
                     radius = size.width * 0.80f
                 )
             )
-            // Deep Indigo Luminescence (Bottom-Right)
             drawRect(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x3D6366F1), Color.Transparent),
+                    colors = listOf(palette.orb4, Color.Transparent),
                     center = Offset(size.width * 0.85f + dx * 0.7f, size.height * 0.88f - dy * 0.5f),
                     radius = size.width * 0.85f
                 )
             )
 
-            // Delicate luminous starlight motes floating behind glass cards
             for (i in 0 until 18) {
                 val sx = ((i * 67 + 13) % 97) / 97f
                 val sy = ((i * 43 + 7) % 89) / 89f
@@ -180,9 +544,9 @@ fun AdminLiquidGlassBackground(
                 val my = yNorm * size.height
                 val twinkle = (0.35f + 0.65f * ((sin((phase * 2.2f + i * 1.5f).toDouble()) + 1.0) / 2.0)).toFloat()
                 val color = when (i % 3) {
-                    0 -> AdminPalette.AccentCyan
-                    1 -> AdminPalette.GoldLuxe
-                    else -> AdminPalette.AccentEmerald
+                    0 -> palette.accentPrimary
+                    1 -> palette.accentGold
+                    else -> palette.accentSecondary
                 }
                 val r = (1.3f + (i % 3) * 0.9f).dp.toPx()
                 drawCircle(
@@ -212,24 +576,26 @@ fun AdminLiquidGlassBackground(
 @Composable
 fun AdminPanelCard(
     modifier: Modifier = Modifier,
-    accentBorder: Color = AdminPalette.BorderSubtle,
+    accentBorder: Color = LocalAdminThemeColors.current.borderSubtle,
     contentPadding: PaddingValues = PaddingValues(16.dp),
+    shapeOverride: Shape? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val palette = LocalAdminThemeColors.current
+    val shape = shapeOverride ?: LocalAdminCardStyle.current.cardShape
     val fillBrush = Brush.linearGradient(
         colors = listOf(
-            AdminPalette.GlassTop,
-            AdminPalette.GlassMid,
-            AdminPalette.GlassBottom
+            palette.glassTop,
+            palette.glassMid,
+            palette.glassBottom
         )
     )
     val borderBrush = Brush.linearGradient(
         colors = listOf(
             Color.White.copy(alpha = 0.38f),
             accentBorder.copy(alpha = 0.78f),
-            AdminPalette.GoldLuxe.copy(alpha = 0.24f),
+            palette.accentGold.copy(alpha = 0.24f),
             accentBorder.copy(alpha = 0.42f)
         )
     )
@@ -238,10 +604,9 @@ fun AdminPanelCard(
         .clip(shape)
         .background(fillBrush)
         .drawWithContent {
-            // Top liquid optical specular highlight
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(AdminPalette.GlassSpecular, Color.Transparent),
+                    colors = listOf(palette.glassSpecular, Color.Transparent),
                     startY = 0f,
                     endY = size.height * 0.34f
                 )
@@ -262,7 +627,7 @@ fun AdminStatusBadge(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = LocalAdminCardStyle.current.pillShape
     Box(
         modifier = modifier
             .clip(shape)
@@ -292,6 +657,7 @@ fun AdminSectionHeader(
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val palette = LocalAdminThemeColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -302,13 +668,13 @@ fun AdminSectionHeader(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = AdminPalette.TextPrimary
+                color = palette.textPrimary
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = AdminPalette.TextSecondary
+                    color = palette.textSecondary
                 )
             }
         }
@@ -325,6 +691,7 @@ fun AdminKpiTile(
     modifier: Modifier = Modifier,
     sublabel: String? = null
 ) {
+    val palette = LocalAdminThemeColors.current
     AdminPanelCard(
         modifier = modifier,
         accentBorder = accent.copy(alpha = 0.55f),
@@ -338,7 +705,7 @@ fun AdminKpiTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = AdminPalette.TextSecondary,
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -359,7 +726,7 @@ fun AdminKpiTile(
             text = value,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.ExtraBold,
-            color = AdminPalette.TextPrimary
+            color = palette.textPrimary
         )
         if (!sublabel.isNullOrBlank()) {
             Spacer(modifier = Modifier.size(2.dp))
@@ -381,24 +748,25 @@ fun AdminFilterPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val palette = LocalAdminThemeColors.current
+    val shape = LocalAdminCardStyle.current.pillShape
     val bgBrush = if (selected) {
         Brush.horizontalGradient(
             colors = listOf(
-                AdminPalette.AccentCyan.copy(alpha = 0.30f),
-                AdminPalette.AccentEmerald.copy(alpha = 0.18f)
+                palette.accentPrimary.copy(alpha = 0.32f),
+                palette.accentSecondary.copy(alpha = 0.20f)
             )
         )
     } else {
         Brush.horizontalGradient(
             colors = listOf(
-                Color(0x88162945),
-                Color(0x700D1A2E)
+                palette.glassTop.copy(alpha = 0.72f),
+                palette.glassMid.copy(alpha = 0.60f)
             )
         )
     }
-    val borderColor = if (selected) AdminPalette.AccentCyan.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f)
-    val fg = if (selected) Color.White else AdminPalette.TextSecondary
+    val borderColor = if (selected) palette.accentPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f)
+    val fg = if (selected) Color.White else palette.textSecondary
     Box(
         modifier = modifier
             .clip(shape)

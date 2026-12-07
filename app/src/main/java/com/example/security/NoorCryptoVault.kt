@@ -226,6 +226,152 @@ object NoorCryptoVault {
     }
 
     /**
+     * Derives a domain-separated subkey using RFC-5869 HKDF-Expand (HMAC-SHA256)
+     * anchored on the device's AndroidKeyStore/StrongBox HMAC-SHA256 root key.
+     * Ensures cryptographic isolation between independent NOOR subsystems (audit chain, caches, sessions).
+     */
+    fun deriveSubkeyBytes(domainInfo: String, lengthBytes: Int = 32): ByteArray {
+        require(lengthBytes in 16..64) { "Derived subkey length must be 16..64 bytes" }
+        val prk = getOrCreateHmacKey()
+        val infoBytes = domainInfo.toByteArray(Charsets.UTF_8)
+        val out = ByteArray(lengthBytes)
+        var offset = 0
+        var prevT = ByteArray(0)
+        var counter = 1
+        while (offset < lengthBytes) {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(prk)
+            if (prevT.isNotEmpty()) mac.update(prevT)
+            mac.update(infoBytes)
+            mac.update(counter.toByte())
+            prevT = mac.doFinal()
+            val copyLen = minOf(prevT.size, lengthBytes - offset)
+            System.arraycopy(prevT, 0, out, offset, copyLen)
+            offset += copyLen
+            counter++
+        }
+        prevT.fill(0)
+        return out
+    }
+
+    /**
+     * Computes a domain-isolated HMAC-SHA256 hex digest using a derived HKDF subkey.
+     */
+    fun computeDomainHmac(domain: String, data: String): String {
+        val subkey = deriveSubkeyBytes(domainInfo = "noor:hkdf:v1:$domain", lengthBytes = 32)
+        return try {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(subkey, "HmacSHA256"))
+            bytesToHex(mac.doFinal(data.toByteArray(Charsets.UTF_8)))
+        } finally {
+            subkey.fill(0)
+        }
+    }
+
+    fun verifyDomainHmac(domain: String, data: String, expectedHex: String): Boolean {
+        if (expectedHex.isBlank()) return false
+        val actual = computeDomainHmac(domain, data)
+        return MessageDigest.isEqual(
+            actual.toByteArray(Charsets.UTF_8),
+            expectedHex.trim().lowercase().toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    data class ChainedAuditLink(
+        val entryId: String,
+        val actorUid: String,
+        val action: String,
+        val category: String,
+        val details: String,
+        val timestampMillis: Long,
+        val prevHashHex: String,
+        val hashHex: String
+    )
+
+    /**
+     * Computes a sequential tamper-evident HMAC-SHA256 chain link for audit logs.
+     * Modifying, deleting, or reordering any historic record invalidates all subsequent links.
+     */
+    fun computeChainedAuditHash(
+        prevHashHex: String,
+        entryId: String,
+        actorUid: String,
+        action: String,
+        category: String,
+        details: String,
+        timestampMillis: Long
+    ): String {
+        val canonical = buildString {
+            append(prevHashHex).append('|')
+            append(entryId).append('|')
+            append(actorUid).append('|')
+            append(action).append('|')
+            append(category).append('|')
+            append(details).append('|')
+            append(timestampMillis)
+        }
+        return computeDomainHmac("audit_chain_v1", canonical)
+    }
+
+    fun verifyAuditChain(
+        links: List<ChainedAuditLink>,
+        expectedStartPrevHash: String = "GENESIS"
+    ): Boolean {
+        if (links.isEmpty()) return true
+        var expectedPrev = expectedStartPrevHash
+        for (link in links) {
+            if (!MessageDigest.isEqual(
+                    link.prevHashHex.lowercase().toByteArray(Charsets.UTF_8),
+                    expectedPrev.lowercase().toByteArray(Charsets.UTF_8)
+                )
+            ) {
+                return false
+            }
+            val expectedHash = computeChainedAuditHash(
+                prevHashHex = link.prevHashHex,
+                entryId = link.entryId,
+                actorUid = link.actorUid,
+                action = link.action,
+                category = link.category,
+                details = link.details,
+                timestampMillis = link.timestampMillis
+            )
+            if (!MessageDigest.isEqual(
+                    expectedHash.toByteArray(Charsets.UTF_8),
+                    link.hashHex.lowercase().toByteArray(Charsets.UTF_8)
+                )
+            ) {
+                return false
+            }
+            expectedPrev = link.hashHex
+        }
+        return true
+    }
+
+    fun writeEncryptedTextFile(file: File, plaintext: String, aad: String = "noor_text_file"): Boolean {
+        return runCatching {
+            file.parentFile?.mkdirs()
+            val enc = encryptString(plaintext, aad)
+            val tmp = File(file.parentFile, "${file.name}.enc.tmp")
+            tmp.writeText(enc, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(enc, Charsets.UTF_8)
+                tmp.delete()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    fun readEncryptedTextFile(file: File, aad: String = "noor_text_file"): String? {
+        if (!file.exists() || !file.isFile) return null
+        return runCatching {
+            val raw = file.readText(Charsets.UTF_8)
+            decryptStringOrPlaintext(raw, aad, onTamperFallback = "")
+                .takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /**
      * Encrypts binary bytes with Master AES-256-GCM key (`ENCF1` header + IV length + IV + ciphertext+tag).
      */
     fun encryptBytes(plainBytes: ByteArray, aad: String = "noor_file"): ByteArray {

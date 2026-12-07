@@ -13,6 +13,7 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.local.catalog.DailyNoorCalligraphyCatalog
 import com.example.domain.model.AppLanguage
+import com.example.security.NoorEncryptedPrefs
 
 /**
  * Manages the silent persistent Lock-Screen Ayah & Dhikr banner notification
@@ -27,18 +28,13 @@ object LockScreenAyahController {
     private const val NOTIFICATION_ID = 94102
 
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ENABLED, false)
+        NoorEncryptedPrefs.open(context, PREFS_NAME).getBoolean(KEY_ENABLED, false)
 
     fun getSelectedIndex(context: Context): Int =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getInt(KEY_INDEX, -1)
+        NoorEncryptedPrefs.open(context, PREFS_NAME).getInt(KEY_INDEX, -1)
 
     fun setEnabled(context: Context, enabled: Boolean, lang: AppLanguage): Boolean {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_ENABLED, enabled)
-            .apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putBoolean(KEY_ENABLED, enabled)
         return if (enabled) {
             showBanner(context, lang)
         } else {
@@ -51,10 +47,7 @@ object LockScreenAyahController {
         setEnabled(context, enabled, if (isArabic) AppLanguage.ARABIC else AppLanguage.ENGLISH)
 
     fun selectWisdomAndRefresh(context: Context, index: Int, lang: AppLanguage) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_INDEX, index)
-            .apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putInt(KEY_INDEX, index)
         if (isEnabled(context)) {
             showBanner(context, lang)
         }

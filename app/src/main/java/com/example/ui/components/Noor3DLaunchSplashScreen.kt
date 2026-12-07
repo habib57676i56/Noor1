@@ -127,14 +127,14 @@ internal fun paletteForLauncherIcon(preset: NoorLauncherIconPreset): SplashIconP
         bevelDark = Color(0xFF040D21)
     )
     NoorLauncherIconPreset.IMPERIAL_GOLD -> SplashIconPalette(
-        bgTop = Color(0xFF422907),
-        bgMid = Color(0xFF211303),
-        bgDeep = Color(0xFF0D0701),
+        bgTop = Color(0xFF3E1F5E),
+        bgMid = Color(0xFF231435),
+        bgDeep = Color(0xFF0E0718),
         primaryAccent = Color(0xFFF5B727),
         brightAccent = Color(0xFFFFF3C4),
-        secondaryGlow = Color(0xFFD97706),
-        badgeBg = Color(0xFF2E1B04),
-        bevelDark = Color(0xFF140B02)
+        secondaryGlow = Color(0xFF2DD4BF),
+        badgeBg = Color(0xFF2C1744),
+        bevelDark = Color(0xFF140921)
     )
 }
 

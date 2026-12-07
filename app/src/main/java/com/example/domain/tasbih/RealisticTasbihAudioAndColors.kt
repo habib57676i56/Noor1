@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import androidx.compose.ui.graphics.Color
+import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -384,18 +385,14 @@ object RealisticTasbihCatalog {
     private const val KEY_THEME_ID = "selected_bead_theme_id"
 
     fun loadSelectedThemeId(context: Context): String {
-        return context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return NoorEncryptedPrefs.open(context, PREFS_NAME)
             .getString(KEY_THEME_ID, themes.first().id)
             ?: themes.first().id
     }
 
     fun saveSelectedThemeId(context: Context, id: String) {
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        NoorEncryptedPrefs.open(context, PREFS_NAME)
             .putString(KEY_THEME_ID, id)
-            .apply()
     }
 }
 

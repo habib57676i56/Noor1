@@ -70,6 +70,7 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IvoryInk
 import com.example.ui.theme.LiquidAuroraJade
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorShapeStyle
 import com.example.ui.theme.LocalNoorVisualSettings
 import kotlin.math.PI
 import kotlin.math.cos
@@ -402,7 +403,7 @@ fun MosqueHorizonSilhouette(
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
+    shape: Shape = LocalNoorShapeStyle.current.cardShape,
     strong: Boolean = false,
     goldBorder: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(18.dp),
@@ -522,7 +523,7 @@ fun LiquidGlassCard(
 @Composable
 fun WarmIvoryParchmentCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(26.dp),
+    shape: Shape = LocalNoorShapeStyle.current.cardShape,
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -561,7 +562,7 @@ fun LiquidGlassChip(
     icon: ImageVector? = null
 ) {
     val noorColors = LocalNoorColors.current
-    val chipShape = RoundedCornerShape(50)
+    val chipShape = LocalNoorShapeStyle.current.chipShape
     val bgBrush = when {
         selected -> Brush.horizontalGradient(
             colors = listOf(

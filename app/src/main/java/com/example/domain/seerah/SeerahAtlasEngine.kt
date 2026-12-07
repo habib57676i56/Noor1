@@ -1,6 +1,7 @@
 package com.example.domain.seerah
 
 import android.content.Context
+import com.example.security.NoorEncryptedPrefs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.pow
@@ -273,21 +274,15 @@ object SeerahAtlasEngine {
     private const val PREFS_NAME = "noor_seerah_sunnah_revival_v1"
 
     fun loadCompletedSunnahs(context: Context): Set<String> {
-        return context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return NoorEncryptedPrefs.open(context, PREFS_NAME)
             .getStringSet("completed_sunnah_ids", emptySet())
-            ?.toSet()
-            ?: emptySet()
     }
 
     fun toggleSunnahCompleted(context: Context, id: String): Set<String> {
         val current = loadCompletedSunnahs(context).toMutableSet()
         if (!current.add(id)) current.remove(id)
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
+        NoorEncryptedPrefs.open(context, PREFS_NAME)
             .putStringSet("completed_sunnah_ids", current)
-            .apply()
         return current
     }
 }

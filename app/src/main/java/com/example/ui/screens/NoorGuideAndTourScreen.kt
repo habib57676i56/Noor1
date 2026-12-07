@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.security.NoorEncryptedPrefs
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -87,20 +88,14 @@ object NoorTourPreferences {
     private const val KEY_COMPLETED = "welcome_tour_completed_v1"
 
     fun hasCompletedTour(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_COMPLETED, false)
+        NoorEncryptedPrefs.open(context, PREFS_NAME).getBoolean(KEY_COMPLETED, false)
 
     fun markCompleted(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_COMPLETED, true)
-            .apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putBoolean(KEY_COMPLETED, true)
     }
 
     fun reset(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_COMPLETED, false)
-            .apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putBoolean(KEY_COMPLETED, false)
     }
 }
 

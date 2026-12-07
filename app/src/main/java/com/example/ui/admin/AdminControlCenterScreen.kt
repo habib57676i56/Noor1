@@ -113,6 +113,29 @@ fun AdminControlCenterScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val feedback by adminViewModel.adminFeedback.collectAsStateWithLifecycle()
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
+    val globalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
+    val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(context) {
+        AdminConsoleDesignPrefs.ensureLoaded(context)
+    }
+
+    val activeAdminTheme = remember(localDesign.adminThemeKey, globalConfig.adminThemePreset) {
+        val key = if (localDesign.adminThemeKey != AdminThemePreset.CELESTIAL_GLASS.key) {
+            localDesign.adminThemeKey
+        } else {
+            globalConfig.adminThemePreset.ifBlank { localDesign.adminThemeKey }
+        }
+        AdminThemePreset.fromKey(key)
+    }
+    val activeAdminCardStyle = remember(localDesign.adminCardStyleKey, globalConfig.adminCardStyle) {
+        val key = if (localDesign.adminCardStyleKey != AdminCardStyle.GLASS_PILL.key) {
+            localDesign.adminCardStyleKey
+        } else {
+            globalConfig.adminCardStyle.ifBlank { localDesign.adminCardStyleKey }
+        }
+        AdminCardStyle.fromKey(key)
+    }
 
     DisposableEffect(context) {
         NoorSecurityGuard.setScreenCaptureProtected(context, true)
@@ -149,7 +172,12 @@ fun AdminControlCenterScreen(
         }
     }
 
-    NoorAdminTheme {
+    NoorAdminTheme(
+        themePreset = activeAdminTheme,
+        cardStyle = activeAdminCardStyle
+    ) {
+        val adminPalette = LocalAdminThemeColors.current
+        val adminBarShape = LocalAdminCardStyle.current.barShape
         AdminLiquidGlassBackground {
             if (!resolvedRole.isPrivileged) {
                 Box(
@@ -197,7 +225,7 @@ fun AdminControlCenterScreen(
                                 .fillMaxHeight()
                                 .statusBarsPadding()
                                 .navigationBarsPadding(),
-                            containerColor = Color(0x990B172B)
+                            containerColor = adminPalette.dockMid.copy(alpha = 0.78f)
                         ) {
                             adminDestinations.forEach { dest ->
                                 NavigationRailItem(
@@ -226,13 +254,13 @@ fun AdminControlCenterScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(24.dp))
+                                        .clip(adminBarShape)
                                         .background(
                                             Brush.horizontalGradient(
                                                 colors = listOf(
-                                                    Color(0xCC122844),
-                                                    Color(0xBA0C1C33),
-                                                    Color(0xCC0D2336)
+                                                    adminPalette.headerStart,
+                                                    adminPalette.headerMid,
+                                                    adminPalette.headerEnd
                                                 )
                                             )
                                         )
@@ -241,11 +269,11 @@ fun AdminControlCenterScreen(
                                             brush = Brush.linearGradient(
                                                 colors = listOf(
                                                     Color.White.copy(alpha = 0.42f),
-                                                    AdminPalette.AccentCyan.copy(alpha = 0.65f),
-                                                    AdminPalette.GoldLuxe.copy(alpha = 0.48f)
+                                                    adminPalette.accentPrimary.copy(alpha = 0.65f),
+                                                    adminPalette.accentGold.copy(alpha = 0.48f)
                                                 )
                                             ),
-                                            shape = RoundedCornerShape(24.dp)
+                                            shape = adminBarShape
                                         )
                                         .padding(horizontal = 8.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -343,13 +371,13 @@ fun AdminControlCenterScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(26.dp))
+                                            .clip(adminBarShape)
                                             .background(
                                                 Brush.horizontalGradient(
                                                     colors = listOf(
-                                                        Color(0xD90E223A),
-                                                        Color(0xD4081526),
-                                                        Color(0xD90C2034)
+                                                        adminPalette.dockStart,
+                                                        adminPalette.dockMid,
+                                                        adminPalette.dockEnd
                                                     )
                                                 )
                                             )
@@ -358,11 +386,11 @@ fun AdminControlCenterScreen(
                                                 brush = Brush.linearGradient(
                                                     colors = listOf(
                                                         Color.White.copy(alpha = 0.36f),
-                                                        AdminPalette.AccentCyan.copy(alpha = 0.55f),
-                                                        AdminPalette.GoldLuxe.copy(alpha = 0.32f)
+                                                        adminPalette.accentPrimary.copy(alpha = 0.55f),
+                                                        adminPalette.accentGold.copy(alpha = 0.32f)
                                                     )
                                                 ),
-                                                shape = RoundedCornerShape(26.dp)
+                                                shape = adminBarShape
                                             )
                                             .horizontalScroll(rememberScrollState())
                                             .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -375,13 +403,13 @@ fun AdminControlCenterScreen(
                                             Column(
                                                 modifier = Modifier
                                                     .width(64.dp)
-                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .clip(LocalAdminCardStyle.current.pillShape)
                                                     .background(
                                                         if (isSelected) {
                                                             Brush.verticalGradient(
                                                                 listOf(
-                                                                    (if (isContests) AdminPalette.GoldLuxe else AdminPalette.AccentCyan).copy(alpha = 0.28f),
-                                                                    AdminPalette.AccentEmerald.copy(alpha = 0.14f)
+                                                                    (if (isContests) adminPalette.accentGold else adminPalette.accentPrimary).copy(alpha = 0.28f),
+                                                                    adminPalette.accentSecondary.copy(alpha = 0.14f)
                                                                 )
                                                             )
                                                         } else {
@@ -397,10 +425,10 @@ fun AdminControlCenterScreen(
                                                     imageVector = dest.icon,
                                                     contentDescription = dest.labelEn,
                                                     tint = when {
-                                                        isSelected && isContests -> AdminPalette.GoldLuxe
-                                                        isSelected -> AdminPalette.AccentCyan
-                                                        isContests -> AdminPalette.GoldLuxe.copy(alpha = 0.8f)
-                                                        else -> AdminPalette.TextMuted
+                                                        isSelected && isContests -> adminPalette.accentGold
+                                                        isSelected -> adminPalette.accentPrimary
+                                                        isContests -> adminPalette.accentGold.copy(alpha = 0.8f)
+                                                        else -> adminPalette.textMuted
                                                     },
                                                     modifier = Modifier.size(20.dp)
                                                 )
@@ -409,7 +437,7 @@ fun AdminControlCenterScreen(
                                                     text = L10n.pick(lang, dest.labelAr, dest.labelEn),
                                                     fontSize = 10.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) Color.White else AdminPalette.TextMuted,
+                                                    color = if (isSelected) Color.White else adminPalette.textMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )

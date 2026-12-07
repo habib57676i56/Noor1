@@ -5,6 +5,7 @@ import com.example.data.local.catalog.IslamicVideoCatalog
 import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.data.local.catalog.IslamicVideoCollection
 import com.example.data.local.catalog.IslamicVideoItem
+import com.example.security.NoorCryptoVault
 import com.example.security.NoorEncryptedPrefs
 import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +51,9 @@ class IslamicVideoRepository(private val context: Context) {
         forceRefresh: Boolean = false
     ): VideoEpisodesResult = withContext(Dispatchers.IO) {
         val cacheFile = File(cacheDir, "${collection.archiveItemId}.json")
+        val cacheAad = "video_cache:${collection.archiveItemId}"
         if (!forceRefresh && cacheFile.exists()) {
-            val cached = runCatching { cacheFile.readText() }.getOrNull()
+            val cached = NoorCryptoVault.readEncryptedTextFile(cacheFile, cacheAad)
             if (!cached.isNullOrBlank()) {
                 val parsed = parseArchiveMetadataJson(collection.archiveItemId, cached, collection)
                 if (parsed.isNotEmpty()) {
@@ -76,14 +78,14 @@ class IslamicVideoRepository(private val context: Context) {
         if (!responseBody.isNullOrBlank()) {
             val episodes = parseArchiveMetadataJson(collection.archiveItemId, responseBody, collection)
             if (episodes.isNotEmpty()) {
-                runCatching { cacheFile.writeText(responseBody) }
+                NoorCryptoVault.writeEncryptedTextFile(cacheFile, responseBody, cacheAad)
                 return@withContext VideoEpisodesResult.Success(episodes, fromCache = false)
             }
         }
 
         // Fall back to cache even on force refresh if offline
         if (cacheFile.exists()) {
-            val cached = runCatching { cacheFile.readText() }.getOrNull()
+            val cached = NoorCryptoVault.readEncryptedTextFile(cacheFile, cacheAad)
             if (!cached.isNullOrBlank()) {
                 val parsed = parseArchiveMetadataJson(collection.archiveItemId, cached, collection)
                 if (parsed.isNotEmpty()) {

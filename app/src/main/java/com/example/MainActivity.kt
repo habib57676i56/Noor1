@@ -52,6 +52,7 @@ import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.shortcuts.NoorShortcutManager
+import com.example.ui.admin.AdminConsoleDesignPrefs
 import com.example.ui.admin.AdminControlCenterScreen
 import com.example.ui.components.Noor3DLaunchSplashOverlay
 import com.example.ui.i18n.L10n
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
+        AdminConsoleDesignPrefs.ensureLoaded(this)
         incomingShortcutRoute = intent?.getStringExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE)
         setContent {
             val viewModel: NoorViewModel = viewModel()
@@ -91,6 +93,7 @@ class MainActivity : ComponentActivity() {
             val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
             val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
             val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
+            val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
             val layoutDirection = if (prefs.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             var allowOfflineLocalMode by remember { mutableStateOf(false) }
             var adminBypassMaintenance by remember { mutableStateOf(false) }
@@ -104,8 +107,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val effectiveThemePreset = localDesign.localAppThemeKey.ifBlank { globalConfig.themePreset }
+            val effectiveShapeStyle = localDesign.localAppShapeKey.ifBlank { globalConfig.uiShapeStyle }
+
             val liveVisualSettings = remember(
-                globalConfig.themePreset,
+                effectiveThemePreset,
+                effectiveShapeStyle,
                 globalConfig.glassOpacity,
                 globalConfig.effectsStarlightEnabled,
                 globalConfig.effectsAuroraEnabled,
@@ -115,7 +122,8 @@ class MainActivity : ComponentActivity() {
                 prefs.backgroundAuroraEnabled
             ) {
                 NoorVisualSettings(
-                    themePreset = globalConfig.themePreset,
+                    themePreset = effectiveThemePreset,
+                    uiShapeStyle = effectiveShapeStyle,
                     glassOpacity = globalConfig.glassOpacity.toFloat().coerceIn(0.45f, 1.0f),
                     effectsStarlightEnabled = globalConfig.effectsStarlightEnabled && prefs.backgroundStarsEnabled,
                     effectsAuroraEnabled = globalConfig.effectsAuroraEnabled && prefs.backgroundAuroraEnabled,

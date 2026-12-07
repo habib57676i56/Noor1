@@ -55,12 +55,15 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.layout.heightIn
 import com.example.data.cloud.AdminRole
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.data.cloud.SupportTicketDoc
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.NoorShapeStyle
 import com.example.ui.theme.NoorThemePreset
 import com.example.viewmodel.AdminViewModel
 import kotlin.math.roundToInt
@@ -79,11 +82,13 @@ fun AdminSettingsAndSupportTab(
     onOpenAdsAndMessaging: (Int) -> Unit = {},
     onOpenRecitersStudio: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
     val liveConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
     val announcements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
     val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
+    val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
 
     var subTab by remember { mutableIntStateOf(0) } // 0 = Global Config, 1 = Announcements, 2 = Support Inbox
     var showNewAnnouncementDialog by remember { mutableStateOf(false) }
@@ -444,7 +449,7 @@ fun AdminSettingsAndSupportTab(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Text(
-                            text = L10n.pick(lang, "لوحة الألوان الملكية (٦ ثيمات حية)", "Royal Theme Palette (6 Live Presets)"),
+                            text = L10n.pick(lang, "لوحة الألوان الملكية (١٠ ثيمات حية)", "Royal Theme Palette (10 Live Presets)"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -466,8 +471,14 @@ fun AdminSettingsAndSupportTab(
                                         )
                                         .clickable(enabled = isSuperAdmin) {
                                             draftConfig = draftConfig.copy(themePreset = preset.key)
+                                            AdminConsoleDesignPrefs.setLocalAppVisualOverride(
+                                                context = context,
+                                                themeKey = preset.key,
+                                                shapeKey = draftConfig.uiShapeStyle
+                                            )
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("admin_app_theme_${preset.key}"),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Box(
@@ -486,6 +497,66 @@ fun AdminSettingsAndSupportTab(
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) Color.White else AdminPalette.TextSecondary
                                     )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = L10n.pick(lang, "هندسة وشكل بطاقات التطبيق (٤ أشكال)", "App UI Shape Geometry (4 Live Styles)"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(NoorShapeStyle.entries, key = { it.key }) { style ->
+                                val selected = draftConfig.uiShapeStyle.equals(style.key, ignoreCase = true)
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(style.cardShape)
+                                        .background(
+                                            if (selected) AdminPalette.AccentCyan.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.05f)
+                                        )
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) AdminPalette.AccentCyan else Color.White.copy(alpha = 0.16f),
+                                            shape = style.cardShape
+                                        )
+                                        .clickable(enabled = isSuperAdmin) {
+                                            draftConfig = draftConfig.copy(uiShapeStyle = style.key)
+                                            AdminConsoleDesignPrefs.setLocalAppVisualOverride(
+                                                context = context,
+                                                themeKey = draftConfig.themePreset,
+                                                shapeKey = style.key
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("admin_app_shape_${style.key}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(style.cardShape)
+                                            .background(AdminPalette.GoldLuxe.copy(alpha = 0.28f))
+                                            .border(1.2.dp, AdminPalette.GoldLuxe, style.cardShape)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = L10n.pick(lang, style.labelAr, style.labelEn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color.White else AdminPalette.TextPrimary
+                                        )
+                                        Text(
+                                            text = L10n.pick(lang, style.descAr, style.descEn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AdminPalette.TextSecondary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -559,6 +630,182 @@ fun AdminSettingsAndSupportTab(
                             enabled = isSuperAdmin,
                             onCheckedChange = { draftConfig = draftConfig.copy(effects3DSplashEnabled = it) }
                         )
+                    }
+                }
+
+                // Super Admin Console Own Theme & Card Geometry Studio
+                item {
+                    val isSuperAdmin = currentRole.canControlGlobalFeatures
+                    val activeAdminThemeKey = localDesign.adminThemeKey
+                    val activeAdminCardKey = localDesign.adminCardStyleKey
+                    val consoleColors = LocalAdminThemeColors.current
+
+                    AdminPanelCard(accentBorder = consoleColors.accentGold.copy(alpha = 0.6f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "تصميم وشكل لوحة السوبر أدمن", "Super Admin Console Design Studio"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = consoleColors.accentGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AdminStatusBadge(
+                                label = L10n.pick(lang, "تخصيص فوري", "LIVE UI"),
+                                color = consoleColors.accentPrimary
+                            )
+                        }
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "اختر ثيم وشكل بطاقات لوحة التحكم نفسها (تُحفظ مشفّرة وتتزامن عبر السحابة).",
+                                "Customize the Super Admin console's own color theme & card geometry (encrypted + synced)."
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = consoleColors.textSecondary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = L10n.pick(lang, "ثيم لوحة التحكم (٥ ثيمات):", "Console Palette (5 Themes):"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(AdminThemePreset.entries, key = { it.key }) { preset ->
+                                val selected = activeAdminThemeKey.equals(preset.key, ignoreCase = true) ||
+                                    draftConfig.adminThemePreset.equals(preset.key, ignoreCase = true)
+                                Column(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (selected) preset.swatchPrimary.copy(alpha = 0.24f)
+                                            else Color.White.copy(alpha = 0.05f)
+                                        )
+                                        .border(
+                                            width = if (selected) 1.6.dp else 1.dp,
+                                            color = if (selected) preset.swatchAccent else Color.White.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable(enabled = isSuperAdmin) {
+                                            draftConfig = draftConfig.copy(adminThemePreset = preset.key)
+                                            AdminConsoleDesignPrefs.setAdminConsoleDesign(
+                                                context = context,
+                                                themeKey = preset.key,
+                                                cardStyleKey = activeAdminCardKey
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("admin_console_theme_${preset.key}"),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(preset.swatchPrimary, preset.swatchAccent)))
+                                            .border(1.2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = L10n.pick(lang, preset.labelAr, preset.labelEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else consoleColors.textSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = L10n.pick(lang, "شكل بطاقات وقوائم الإدارة:", "Console Card & Bar Geometry:"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(AdminCardStyle.entries, key = { it.key }) { style ->
+                                val selected = activeAdminCardKey.equals(style.key, ignoreCase = true) ||
+                                    draftConfig.adminCardStyle.equals(style.key, ignoreCase = true)
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(style.cardShape)
+                                        .background(
+                                            if (selected) consoleColors.accentPrimary.copy(alpha = 0.24f)
+                                            else Color.White.copy(alpha = 0.05f)
+                                        )
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) consoleColors.accentGold else Color.White.copy(alpha = 0.16f),
+                                            shape = style.cardShape
+                                        )
+                                        .clickable(enabled = isSuperAdmin) {
+                                            draftConfig = draftConfig.copy(adminCardStyle = style.key)
+                                            AdminConsoleDesignPrefs.setAdminConsoleDesign(
+                                                context = context,
+                                                themeKey = activeAdminThemeKey,
+                                                cardStyleKey = style.key
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        .testTag("admin_card_style_${style.key}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clip(style.cardShape)
+                                            .background(consoleColors.accentGold.copy(alpha = 0.25f))
+                                            .border(1.dp, consoleColors.accentGold, style.cardShape)
+                                    )
+                                    Text(
+                                        text = L10n.pick(lang, style.labelAr, style.labelEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else consoleColors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isSuperAdmin) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = {
+                                    AdminConsoleDesignPrefs.setLocalAppVisualOverride(
+                                        context = context,
+                                        themeKey = draftConfig.themePreset,
+                                        shapeKey = draftConfig.uiShapeStyle
+                                    )
+                                    AdminConsoleDesignPrefs.setAdminConsoleDesign(
+                                        context = context,
+                                        themeKey = draftConfig.adminThemePreset,
+                                        cardStyleKey = draftConfig.adminCardStyle
+                                    )
+                                    adminViewModel.saveGlobalConfig(draftConfig)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("admin_publish_design_btn"),
+                                shape = LocalAdminCardStyle.current.pillShape
+                            ) {
+                                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = L10n.pick(lang, "حفظ ونشر الثيمات والأشكال فوراً", "Apply & Publish Themes & Shapes"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 

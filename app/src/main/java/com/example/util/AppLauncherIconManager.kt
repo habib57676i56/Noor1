@@ -5,9 +5,10 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.annotation.DrawableRes
 import com.example.R
+import com.example.security.NoorEncryptedPrefs
 
 /**
- * Curated luxury Islamic Android Launcher Icon presets controllable live by the Super Admin.
+ * Curated luxury colorful 3D Islamic Android Launcher Icon presets controllable live by the Super Admin.
  * Each preset maps 1-to-1 to an `<activity-alias>` in `AndroidManifest.xml` pointing to `.MainActivity`.
  */
 enum class NoorLauncherIconPreset(
@@ -22,47 +23,47 @@ enum class NoorLauncherIconPreset(
     CLASSIC_EMERALD(
         key = "classic_emerald",
         aliasClassName = "com.example.LauncherClassicEmerald",
-        labelAr = "نور الكلاسيكي",
-        labelEn = "Classic Emerald",
-        subtitleAr = "زمردي وذهبي أصيل",
-        subtitleEn = "Emerald & Gold",
-        previewDrawableRes = R.drawable.img_noor_launcher_fg_1795289373225
+        labelAr = "نور 3D الملوّن",
+        labelEn = "NOOR 3D Prism",
+        subtitleAr = "زمردي وفيروزي وياقوتي 3D",
+        subtitleEn = "Colorful 3D Emerald",
+        previewDrawableRes = R.drawable.ic_noor_3d_classic
     ),
     ROYAL_KAABA(
         key = "royal_kaaba",
         aliasClassName = "com.example.LauncherRoyalKaaba",
-        labelAr = "الكعبة الملكي",
-        labelEn = "Royal Kaaba",
-        subtitleAr = "أسود ملكي وذهبي",
-        subtitleEn = "Obsidian & Gold",
-        previewDrawableRes = R.drawable.ic_noor_icon_kaaba
+        labelAr = "الكعبة 3D الملكي",
+        labelEn = "Royal Kaaba 3D",
+        subtitleAr = "أونيكس وزمرد وذهب 3D",
+        subtitleEn = "3D Obsidian & Gold",
+        previewDrawableRes = R.drawable.ic_noor_3d_kaaba
     ),
     MADINAH_DOME(
         key = "madinah_dome",
         aliasClassName = "com.example.LauncherMadinahDome",
-        labelAr = "القبة الخضراء",
-        labelEn = "Madinah Dome",
-        subtitleAr = "أخضر المسجد النبوي",
-        subtitleEn = "Prophet's Mosque",
-        previewDrawableRes = R.drawable.ic_noor_icon_madinah
+        labelAr = "المدينة 3D الفيروزي",
+        labelEn = "Madinah Dome 3D",
+        subtitleAr = "قبة فيروزية ورخام 3D",
+        subtitleEn = "3D Turquoise Mosque",
+        previewDrawableRes = R.drawable.ic_noor_3d_madinah
     ),
     RAMADAN_CRESCENT(
         key = "ramadan_crescent",
         aliasClassName = "com.example.LauncherRamadanCrescent",
-        labelAr = "هلال رمضان",
-        labelEn = "Ramadan Night",
-        subtitleAr = "أزرق ليلي وفانوس ذهبي",
-        subtitleEn = "Midnight Crescent",
-        previewDrawableRes = R.drawable.ic_noor_icon_ramadan
+        labelAr = "فانوس وهلال 3D",
+        labelEn = "Celestial Lantern 3D",
+        subtitleAr = "فانوس ملوّن وهلال ذهبي 3D",
+        subtitleEn = "3D Stained-Glass",
+        previewDrawableRes = R.drawable.ic_noor_3d_ramadan
     ),
     IMPERIAL_GOLD(
         key = "imperial_gold",
         aliasClassName = "com.example.LauncherImperialGold",
-        labelAr = "المصحف الذهبي",
-        labelEn = "Imperial Mushaf",
-        subtitleAr = "مصحف منير فخم",
-        subtitleEn = "Illuminated Gold",
-        previewDrawableRes = R.drawable.ic_noor_icon_gold
+        labelAr = "المصحف المنير 3D",
+        labelEn = "Royal Mushaf 3D",
+        subtitleAr = "رحلة مرصّعة ومصحف 3D",
+        subtitleEn = "3D Jeweled Mushaf",
+        previewDrawableRes = R.drawable.ic_noor_3d_gold
     );
 
     companion object {
@@ -160,11 +161,6 @@ enum class NoorLaunchAnimationStyle(
 /**
  * Dynamically switches the external Android Home Screen Launcher Icon via `PackageManager`
  * `<activity-alias>` toggling whenever the Super Admin updates `GlobalAppConfigDoc.launcherIconPreset`.
- *
- * Safety rules:
- * - Always enables the target alias BEFORE disabling previous aliases so the launcher icon never disappears.
- * - Uses `PackageManager.DONT_KILL_APP` so the user's current session isn't abruptly terminated.
- * - Persists the applied preset & animation style in SharedPreferences for instant cold-start matching.
  */
 object AppLauncherIconManager {
 
@@ -173,21 +169,18 @@ object AppLauncherIconManager {
     private const val KEY_ACTIVE_ANIMATION = "active_launch_splash_animation"
 
     fun getStoredPreset(context: Context): NoorLauncherIconPreset {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
         return NoorLauncherIconPreset.fromKey(prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key))
     }
 
     fun getStoredAnimationStyle(context: Context): NoorLaunchAnimationStyle {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
         return NoorLaunchAnimationStyle.fromKey(prefs.getString(KEY_ACTIVE_ANIMATION, NoorLaunchAnimationStyle.AUTO_MATCH_ICON.key))
     }
 
     fun saveAnimationStyle(context: Context, styleKey: String?) {
         val normalized = NoorLaunchAnimationStyle.fromKey(styleKey).key
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_ACTIVE_ANIMATION, normalized)
-            .apply()
+        NoorEncryptedPrefs.open(context, PREFS_NAME).putString(KEY_ACTIVE_ANIMATION, normalized)
     }
 
     /**
@@ -197,7 +190,7 @@ object AppLauncherIconManager {
     fun applyPresetIfChanged(context: Context, presetKey: String?): Boolean {
         val target = NoorLauncherIconPreset.fromKey(presetKey)
         val appContext = context.applicationContext
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = NoorEncryptedPrefs.open(appContext, PREFS_NAME)
         val currentKey = prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key)
         if (currentKey.equals(target.key, ignoreCase = true)) {
             return false
@@ -229,10 +222,8 @@ object AppLauncherIconManager {
                 )
             }
 
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
+            NoorEncryptedPrefs.open(appContext, PREFS_NAME)
                 .putString(KEY_ACTIVE_PRESET, target.key)
-                .apply()
             true
         }.getOrDefault(false)
     }

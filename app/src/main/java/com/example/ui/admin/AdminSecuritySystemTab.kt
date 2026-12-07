@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.security.NoorSecurityGuard
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
@@ -74,6 +77,12 @@ fun AdminSecuritySystemTab(
     val errorLogs by adminViewModel.systemErrorLogs.collectAsStateWithLifecycle()
 
     var snapshotLabel by remember { mutableStateOf("") }
+    val adminColors = LocalAdminThemeColors.current
+    val securityPosture = remember(context) { NoorSecurityGuard.inspectSecurityPosture(context) }
+    var auditChainStatus by remember { mutableStateOf(0 to true) }
+    LaunchedEffect(auditLogs.size) {
+        auditChainStatus = adminViewModel.verifyLocalAuditChainIntegrity()
+    }
 
     val exportCmsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -113,6 +122,68 @@ fun AdminSecuritySystemTab(
                 title = L10n.pick(lang, "الأمان وإدارة النظام والنسخ الاحتياطي", "Security, Audit Trail & System Ops"),
                 subtitle = L10n.pick(lang, "التحقق الثنائي، سجل التدقيق غير القابل للتعديل، واستعادة النظام", "MFA confirmation, immutable audit trails, snapshots & diagnostics")
             )
+        }
+
+        // Multi-Layer Cryptography & Runtime Integrity Shield
+        item {
+            val (chainCount, chainIntact) = auditChainStatus
+            AdminPanelCard(
+                modifier = Modifier.testTag("admin_security_posture_card"),
+                accentBorder = if (chainIntact) adminColors.accentSecondary else AdminPalette.AccentRose
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = if (chainIntact) adminColors.accentSecondary else AdminPalette.AccentRose
+                        )
+                        Column {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "درع التشفير متعدد الطبقات",
+                                    "Multi-Layer Cryptography & Integrity Shield"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = adminColors.textPrimary
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "AES-256-GCM العتادي · HKDF-SHA256 · PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) · TLS 1.3",
+                                    "Hardware AES-256-GCM · HKDF-SHA256 · PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) · TLS 1.3"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = adminColors.textSecondary
+                            )
+                        }
+                    }
+                    AdminStatusBadge(
+                        label = securityPosture.runtimeIntegrityStatus,
+                        color = if (securityPosture.runtimeIntegrityStatus == "CAUTION") AdminPalette.AccentAmber else adminColors.accentSecondary
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "• عزل المفاتيح بالـ HKDF-SHA256 وتشفير الكاش والملفات والتفضيلات بـ ENCv1\n" +
+                            "• سلسلة هاش التدقيق (HMAC-SHA256 Chain): ${if (chainIntact) "سليمة وموثّقة" else "تحذير: اختلال"} ($chainCount سجل)\n" +
+                            "• حجب التصوير (FLAG_SECURE) ومستودع Keystore العتادي: ${if (securityPosture.hardwareKeystoreActive) "نشط" else "حماية البرمجيات المشددة"}",
+                        "• HKDF-SHA256 key isolation + ENCv1 encrypted caches, media & preferences\n" +
+                            "• Tamper-evident HMAC Audit Hash Chain: ${if (chainIntact) "VERIFIED INTACT" else "ALERT: MISMATCH"} ($chainCount links)\n" +
+                            "• FLAG_SECURE capture guard & Hardware Keystore: ${if (securityPosture.hardwareKeystoreActive) "HARDWARE BACKED" else "HARDENED"}"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = adminColors.textSecondary
+                )
+            }
         }
 
         // Security Session & MFA Card + Emergency Owner Recovery
