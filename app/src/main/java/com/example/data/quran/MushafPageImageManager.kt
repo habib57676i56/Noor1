@@ -8,6 +8,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +46,8 @@ sealed class MushafPageLoadResult {
         val bitmap: Bitmap,
         val fromOfflineCache: Boolean,
         val originalWidth: Int = bitmap.width,
-        val originalHeight: Int = bitmap.height
+        val originalHeight: Int = bitmap.height,
+        val imageBitmap: ImageBitmap = bitmap.asImageBitmap()
     ) : MushafPageLoadResult()
     data class Unavailable(val pageNumber: Int, val reasonAr: String, val reasonEn: String) : MushafPageLoadResult()
 }
@@ -57,7 +60,7 @@ sealed class MushafPageLoadResult {
  *   and validates binary PNG/JPEG/WebP signatures before persisting locally.
  * - Stores cached pages permanently in app-private storage (`filesDir/mushaf_pages/page_001.png`..`page_604.png`)
  *   for 100% offline reading after download or local ZIP import.
- * - Low-RAM safe bounded LRU Bitmap cache (max 6 pages, downsampled cleanly for Syria/budget devices).
+ * - Bounded LRU Bitmap cache (max 10 pages with GPU `prepareToDraw()` pre-warmed on IO).
  * - Supports zero-internet local ZIP archive import via Android Storage Access Framework (SAF).
  */
 class MushafPageImageManager(private val appContext: Context) {
@@ -66,13 +69,32 @@ class MushafPageImageManager(private val appContext: Context) {
 
     private data class CachedDecodedPage(
         val bitmap: Bitmap,
+        val imageBitmap: ImageBitmap,
         val originalWidth: Int,
         val originalHeight: Int
     )
 
-    // Memory-safe LRU cache capped at 6 decoded Mushaf pages (~6-10 MB) for low-RAM compatibility
-    private val memoryCache = object : LruCache<Int, CachedDecodedPage>(6) {
+    // Bounded LRU cache capped at 10 decoded & GPU-prepared Mushaf pages for zero-stutter page turns
+    private val memoryCache = object : LruCache<Int, CachedDecodedPage>(10) {
         override fun sizeOf(key: Int, value: CachedDecodedPage): Int = 1
+    }
+
+    /**
+     * Synchronous main-thread-safe cache peek so HorizontalPager displays already pre-decoded pages
+     * on Frame 0 with zero loading spinner flicker.
+     */
+    fun getCachedPageImmediate(pageNumber: Int): MushafPageLoadResult.Ready? {
+        val clamped = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+        val cached = memoryCache.get(clamped) ?: return null
+        if (cached.bitmap.isRecycled) return null
+        return MushafPageLoadResult.Ready(
+            pageNumber = clamped,
+            bitmap = cached.bitmap,
+            fromOfflineCache = true,
+            originalWidth = cached.originalWidth,
+            originalHeight = cached.originalHeight,
+            imageBitmap = cached.imageBitmap
+        )
     }
 
     private val _progress = MutableStateFlow(scanCacheSnapshot())
@@ -133,7 +155,8 @@ class MushafPageImageManager(private val appContext: Context) {
                     bitmap = cached.bitmap,
                     fromOfflineCache = true,
                     originalWidth = cached.originalWidth,
-                    originalHeight = cached.originalHeight
+                    originalHeight = cached.originalHeight,
+                    imageBitmap = cached.imageBitmap
                 )
             }
         }
@@ -147,7 +170,8 @@ class MushafPageImageManager(private val appContext: Context) {
                     bitmap = decoded.bitmap,
                     fromOfflineCache = true,
                     originalWidth = decoded.originalWidth,
-                    originalHeight = decoded.originalHeight
+                    originalHeight = decoded.originalHeight,
+                    imageBitmap = decoded.imageBitmap
                 )
             } ?: run {
                 // Corrupt file on disk -> remove and retry download
@@ -174,7 +198,8 @@ class MushafPageImageManager(private val appContext: Context) {
                     bitmap = decoded.bitmap,
                     fromOfflineCache = false,
                     originalWidth = decoded.originalWidth,
-                    originalHeight = decoded.originalHeight
+                    originalHeight = decoded.originalHeight,
+                    imageBitmap = decoded.imageBitmap
                 )
             }
         }
@@ -187,19 +212,39 @@ class MushafPageImageManager(private val appContext: Context) {
     }
 
     /**
-     * Prefetches adjacent pages quietly into offline storage when reading online.
+     * Prefetches & pre-decodes adjacent pages on IO both OFFLINE (into LRU memoryCache for zero-lag page flips)
+     * and ONLINE (downloading uncached neighbors first).
      */
-    suspend fun prefetchNeighborPages(centerPage: Int) = withContext(Dispatchers.IO) {
-        if (isDeviceDefinitelyOffline()) return@withContext
-        val neighbors = listOf(centerPage + 1, centerPage + 2, centerPage - 1)
+    suspend fun prefetchNeighborPages(centerPage: Int, maxWidthPx: Int = 1080) = withContext(Dispatchers.IO) {
+        val neighbors = listOf(centerPage + 1, centerPage - 1, centerPage + 2)
             .filter { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+        val isOffline = isDeviceDefinitelyOffline()
+        var downloadedAny = false
+
         for (p in neighbors) {
-            if (!isActive || isDeviceDefinitelyOffline()) break
-            if (!isPageCachedOffline(p)) {
-                downloadSinglePage(p)
+            if (!isActive) break
+            val memHit = memoryCache.get(p)
+            if (memHit != null && !memHit.bitmap.isRecycled) continue
+
+            val file = pageFile(p)
+            if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
+                decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
+                    memoryCache.put(p, decoded)
+                }
+            } else if (!isOffline) {
+                if (downloadSinglePage(p)) {
+                    downloadedAny = true
+                    if (file.exists() && file.length() >= MIN_VALID_IMAGE_BYTES) {
+                        decodeSafeBitmap(file, maxWidthPx)?.let { decoded ->
+                            memoryCache.put(p, decoded)
+                        }
+                    }
+                }
             }
         }
-        refreshCacheStats()
+        if (downloadedAny) {
+            refreshCacheStats()
+        }
     }
 
     private fun isDeviceDefinitelyOffline(): Boolean {
@@ -422,7 +467,15 @@ class MushafPageImageManager(private val appContext: Context) {
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
             val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
-            CachedDecodedPage(bitmap = bmp, originalWidth = origW, originalHeight = origH)
+            val imageBmp = runCatching {
+                bmp.asImageBitmap().apply { prepareToDraw() }
+            }.getOrElse { bmp.asImageBitmap() }
+            CachedDecodedPage(
+                bitmap = bmp,
+                imageBitmap = imageBmp,
+                originalWidth = origW,
+                originalHeight = origH
+            )
         } catch (_: OutOfMemoryError) {
             memoryCache.evictAll()
             null

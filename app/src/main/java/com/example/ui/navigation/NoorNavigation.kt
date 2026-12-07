@@ -421,7 +421,7 @@ fun NoorAppShell(
         }
     }
 
-    IslamicGeometricBackground {
+    IslamicGeometricBackground(pauseAnimation = isReaderFullScreen || isReaderRoute) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
 

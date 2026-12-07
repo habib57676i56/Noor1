@@ -585,6 +585,13 @@ fun QuranReaderScreen(
                         ?: L10n.pick(lang, prefs.quranReciter.nameAr, prefs.quranReciter.nameEn)
                 }
 
+                var pendingMushafSaveTarget by remember(surahNumber) { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+                LaunchedEffect(pendingMushafSaveTarget) {
+                    val targetSave = pendingMushafSaveTarget ?: return@LaunchedEffect
+                    delay(220L)
+                    viewModel.saveLastRead(targetSave.first, targetSave.second, pageNumber = targetSave.third)
+                }
+
                 androidx.compose.runtime.key(surahNumber, openAtLastReadPage) {
                     MadinahMushafReaderView(
                         imageManager = viewModel.mushafPageImageManager,
@@ -666,7 +673,7 @@ fun QuranReaderScreen(
                                 ?.numberInSurah ?: 1
                             lastVisibleAyah = firstAyahOnPage
                             userHasInteractedWithSurah = true
-                            viewModel.saveLastRead(primarySurah, firstAyahOnPage, pageNumber = pageNum)
+                            pendingMushafSaveTarget = Triple(primarySurah, firstAyahOnPage, pageNum)
                         }
                     },
                     onToggleAudio = {

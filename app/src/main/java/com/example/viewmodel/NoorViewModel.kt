@@ -1396,6 +1396,39 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Electronic Tasbih & Custom Dhikr ---
+    private val pendingTasbihDelta = java.util.concurrent.atomic.AtomicInteger(0)
+    private var tasbihPersistJob: Job? = null
+
+    private fun scheduleTasbihPersist(
+        presetId: String,
+        latestCount: Int,
+        target: Int,
+        completedTarget: Int? = null,
+        prefsSnapshot: UserPreferences
+    ) {
+        tasbihPersistJob?.cancel()
+        tasbihPersistJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(110L)
+            val delta = pendingTasbihDelta.getAndSet(0)
+            repo.recordTasbihTap(
+                presetId = presetId,
+                newCount = latestCount,
+                target = target,
+                delta = delta
+            )
+            if (completedTarget != null) {
+                val (labelAr, labelEn) = resolveActiveTasbihLabels(prefsSnapshot)
+                repo.saveCompletedTasbihSession(
+                    presetId = presetId,
+                    labelAr = labelAr,
+                    labelEn = labelEn,
+                    count = completedTarget,
+                    target = target
+                )
+            }
+        }
+    }
+
     fun incrementTasbih(
         timbre: com.example.domain.tasbih.BeadMaterialTimbre = com.example.domain.tasbih.BeadMaterialTimbre.AMBER
     ) {
@@ -1412,20 +1445,15 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             playClickTone(isMilestone = nextCount % target == 0, timbre = timbre, isReverse = false)
         }
 
-        viewModelScope.launch {
-            repo.recordTasbihTap(prefs.activeTasbihPresetId, nextCount, target)
-
-            if (nextCount == target) {
-                val (labelAr, labelEn) = resolveActiveTasbihLabels(prefs)
-                repo.saveCompletedTasbihSession(
-                    presetId = prefs.activeTasbihPresetId,
-                    labelAr = labelAr,
-                    labelEn = labelEn,
-                    count = nextCount,
-                    target = target
-                )
-            }
-        }
+        pendingTasbihDelta.incrementAndGet()
+        val completedTarget = if (nextCount > 0 && nextCount % target == 0) target else null
+        scheduleTasbihPersist(
+            presetId = prefs.activeTasbihPresetId,
+            latestCount = nextCount,
+            target = target,
+            completedTarget = completedTarget,
+            prefsSnapshot = prefs
+        )
     }
 
     fun decrementTasbih(
@@ -1445,9 +1473,13 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             playClickTone(isMilestone = false, timbre = timbre, isReverse = true)
         }
 
-        viewModelScope.launch {
-            repo.prefs.saveActiveTasbih(prefs.activeTasbihPresetId, prevCount, prefs.activeTasbihTarget)
-        }
+        scheduleTasbihPersist(
+            presetId = prefs.activeTasbihPresetId,
+            latestCount = prevCount,
+            target = prefs.activeTasbihTarget.coerceAtLeast(1),
+            completedTarget = null,
+            prefsSnapshot = prefs
+        )
     }
 
     private fun resolveActiveTasbihLabels(prefs: UserPreferences): Pair<String, String> {

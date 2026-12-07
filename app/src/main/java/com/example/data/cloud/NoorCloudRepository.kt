@@ -507,6 +507,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "featureTajweedCoachEnabled" to config.featureTajweedCoachEnabled,
                 "featureVoiceClarityMeterEnabled" to config.featureVoiceClarityMeterEnabled,
                 "uiShapeStyle" to config.uiShapeStyle.trim().ifBlank { "liquid_glass" }.take(40),
+                "icon3dShapeStyle" to config.icon3dShapeStyle.trim().ifBlank { "floating_gem" }.take(40),
                 "adminThemePreset" to config.adminThemePreset.trim().ifBlank { "celestial_glass" }.take(40),
                 "adminCardStyle" to config.adminCardStyle.trim().ifBlank { "glass_pill" }.take(40),
                 "defaultCalcMethod" to config.defaultCalcMethod,

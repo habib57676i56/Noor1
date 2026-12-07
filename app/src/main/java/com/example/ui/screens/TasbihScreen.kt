@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -57,27 +59,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,6 +106,8 @@ import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
@@ -130,6 +142,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     //  0f..+1f  = forward bead gliding LEFT -> RIGHT (count +1 at +1f)
     // -1f..0f   = backward bead gliding RIGHT -> LEFT (count -1 at -1f)
     val beadGlideAnim = remember { Animatable(0f) }
+    var activeGlideJob by remember { mutableStateOf<Job?>(null) }
     var isDraggingBead by remember { mutableStateOf(false) }
     var arenaWidthPx by remember { mutableFloatStateOf(1080f) }
 
@@ -138,31 +151,29 @@ fun TasbihScreen(viewModel: NoorViewModel) {
 
     fun triggerForwardBead() {
         if (isDraggingBead) return
-        scope.launch {
-            // If an animation was already mid-flight, finish it cleanly before starting next bead
-            if (beadGlideAnim.value > 0.05f) {
-                beadGlideAnim.snapTo(0f)
-            }
+        // Instant haptic, clack audio & counter increment with zero artificial animation delay!
+        viewModel.incrementTasbih(latestBeadTheme.timbre)
+        activeGlideJob?.cancel()
+        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            beadGlideAnim.snapTo(0f)
             beadGlideAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 100, easing = FastOutSlowInEasing)
             )
-            viewModel.incrementTasbih(latestBeadTheme.timbre)
             beadGlideAnim.snapTo(0f)
         }
     }
 
     fun triggerBackwardBead() {
         if (isDraggingBead || latestLiveCount <= 0) return
-        scope.launch {
-            if (beadGlideAnim.value < -0.05f) {
-                beadGlideAnim.snapTo(0f)
-            }
+        viewModel.decrementTasbih(latestBeadTheme.timbre)
+        activeGlideJob?.cancel()
+        activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            beadGlideAnim.snapTo(0f)
             beadGlideAnim.animateTo(
                 targetValue = -1f,
-                animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
             )
-            viewModel.decrementTasbih(latestBeadTheme.timbre)
             beadGlideAnim.snapTo(0f)
         }
     }
@@ -309,7 +320,8 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                         detectHorizontalDragGestures(
                             onDragStart = {
                                 isDraggingBead = true
-                                scope.launch { beadGlideAnim.stop() }
+                                activeGlideJob?.cancel()
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { beadGlideAnim.stop() }
                             },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
@@ -317,7 +329,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                 val gapSpanPx = (arenaWidthPx * 0.34f).coerceAtLeast(160f)
                                 val deltaProgress = dragAmount / gapSpanPx
                                 val rawNext = beadGlideAnim.value + deltaProgress
-                                scope.launch {
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     when {
                                         // Continuous drag forward past 92% -> commit bead seamlessly & keep dragging!
                                         rawNext >= 0.92f -> {
@@ -341,27 +353,29 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                             },
                             onDragCancel = {
                                 isDraggingBead = false
-                                scope.launch {
-                                    beadGlideAnim.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                                activeGlideJob?.cancel()
+                                activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    beadGlideAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
                                 }
                             },
                             onDragEnd = {
                                 isDraggingBead = false
                                 val current = beadGlideAnim.value
-                                scope.launch {
+                                activeGlideJob?.cancel()
+                                activeGlideJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                     when {
                                         current >= 0.36f -> {
-                                            beadGlideAnim.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
                                             viewModel.incrementTasbih(latestBeadTheme.timbre)
+                                            beadGlideAnim.animateTo(1f, tween(95, easing = FastOutSlowInEasing))
                                             beadGlideAnim.snapTo(0f)
                                         }
                                         current <= -0.36f && latestLiveCount > 0 -> {
-                                            beadGlideAnim.animateTo(-1f, tween(130, easing = FastOutSlowInEasing))
                                             viewModel.decrementTasbih(latestBeadTheme.timbre)
+                                            beadGlideAnim.animateTo(-1f, tween(95, easing = FastOutSlowInEasing))
                                             beadGlideAnim.snapTo(0f)
                                         }
                                         else -> {
-                                            beadGlideAnim.animateTo(0f, tween(160, easing = FastOutSlowInEasing))
+                                            beadGlideAnim.animateTo(0f, tween(120, easing = FastOutSlowInEasing))
                                         }
                                     }
                                 }
@@ -428,7 +442,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 // 3. HYPER-REALISTIC 3D HORIZONTAL SLIGHTLY-ANGLED PHYSICAL MISBAHA STRING
                 HorizontalPhysical3DMisbahaString(
                     beadCount = liveCount,
-                    glideFraction = beadGlideAnim.value,
+                    glideProgressProvider = { beadGlideAnim.value },
                     theme = beadTheme,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -569,13 +583,17 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                                         )
                                         .padding(if (isSelected) 3.dp else 1.dp)
                                 ) {
+                                    val density = LocalDensity.current
+                                    val layoutDir = LocalLayoutDirection.current
                                     Canvas(modifier = Modifier.fillMaxSize()) {
-                                        drawRealistic3DBead(
+                                        drawCachedOrDirect3DBead(
                                             center = Offset(size.width * 0.5f, size.height * 0.5f),
                                             radius = size.minDimension * 0.48f,
                                             theme = itemTheme,
                                             seed = itemTheme.id.hashCode(),
-                                            showCordHoles = false
+                                            showCordHoles = false,
+                                            density = density,
+                                            layoutDirection = layoutDir
                                         )
                                     }
                                 }
@@ -1064,18 +1082,109 @@ internal fun computeTasbihBeadSlots(
     return slots.sortedBy { it.t }
 }
 
+private data class CachedTasbihBeadSprite(
+    val imageBitmap: ImageBitmap,
+    val halfSizePx: Float
+)
+
+private object TasbihBeadSpriteCache {
+    private val cache = LruCache<String, CachedTasbihBeadSprite>(64)
+
+    fun getOrRender(
+        theme: TasbihBeadTheme,
+        radius: Float,
+        seedVariant: Int,
+        showCordHoles: Boolean,
+        density: Density,
+        layoutDirection: LayoutDirection
+    ): CachedTasbihBeadSprite? {
+        val radiusKey = kotlin.math.round(radius).toInt().coerceAtLeast(8)
+        val key = "${theme.id}|$seedVariant|$radiusKey|$showCordHoles"
+        cache.get(key)?.let { return it }
+
+        return runCatching {
+            val pad = kotlin.math.ceil(radius * 0.34f).toInt().coerceAtLeast(6)
+            val drawSide = kotlin.math.ceil(radius * 2f).toInt().coerceAtLeast(16) + pad * 2
+            val androidBitmap = Bitmap.createBitmap(drawSide, drawSide, Bitmap.Config.ARGB_8888)
+            val composeBitmap = androidBitmap.asImageBitmap()
+            val canvas = androidx.compose.ui.graphics.Canvas(composeBitmap)
+            val drawContext = CanvasDrawScope()
+            drawContext.draw(
+                density = density,
+                layoutDirection = layoutDirection,
+                canvas = canvas,
+                size = Size(drawSide.toFloat(), drawSide.toFloat())
+            ) {
+                drawRealistic3DBead(
+                    center = Offset(drawSide * 0.5f, drawSide * 0.5f),
+                    radius = radius,
+                    theme = theme,
+                    seed = seedVariant,
+                    showCordHoles = showCordHoles
+                )
+            }
+            composeBitmap.prepareToDraw()
+            CachedTasbihBeadSprite(
+                imageBitmap = composeBitmap,
+                halfSizePx = drawSide * 0.5f
+            ).also { cache.put(key, it) }
+        }.getOrNull()
+    }
+}
+
+private fun DrawScope.drawCachedOrDirect3DBead(
+    center: Offset,
+    radius: Float,
+    theme: TasbihBeadTheme,
+    seed: Int,
+    showCordHoles: Boolean,
+    density: Density,
+    layoutDirection: LayoutDirection,
+    spherePath: Path = Path(),
+    texturePath: Path = Path()
+) {
+    val variant = ((seed % 4) + 4) % 4
+    val sprite = TasbihBeadSpriteCache.getOrRender(
+        theme = theme,
+        radius = radius,
+        seedVariant = variant,
+        showCordHoles = showCordHoles,
+        density = density,
+        layoutDirection = layoutDirection
+    )
+    if (sprite != null) {
+        drawImage(
+            image = sprite.imageBitmap,
+            topLeft = Offset(center.x - sprite.halfSizePx, center.y - sprite.halfSizePx)
+        )
+    } else {
+        drawRealistic3DBead(
+            center = center,
+            radius = radius,
+            theme = theme,
+            seed = seed,
+            showCordHoles = showCordHoles,
+            spherePath = spherePath,
+            texturePath = texturePath
+        )
+    }
+}
+
 /**
  * Full-width hyper-realistic 3D Physical Horizontal Slightly-Angled Tasbih String:
  * - Taut luminous white/ivory silk thread gently ascending left-to-right across the entire viewport
  * - Zero-collision continuous bead conveyor: smooth finger hold-and-drag forward (+1) or backward (-1)
+ * - Reads `glideProgressProvider()` strictly inside Canvas draw phase -> zero recompositions during drag/slide!
  */
 @Composable
 private fun HorizontalPhysical3DMisbahaString(
     beadCount: Int,
-    glideFraction: Float,
+    glideProgressProvider: () -> Float,
     theme: TasbihBeadTheme,
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val stringPath = remember { Path() }
     val scratchBeadPath = remember { Path() }
     val scratchTexturePath = remember { Path() }
@@ -1084,6 +1193,8 @@ private fun HorizontalPhysical3DMisbahaString(
         val w = size.width
         val h = size.height
         if (w <= 0f || h <= 0f) return@Canvas
+
+        val glideFraction = glideProgressProvider().coerceIn(-1f, 1f)
 
         // Gentle upward-arching taut white silk string across the full screen width
         val stringSpanX = w * 1.12f
@@ -1097,7 +1208,7 @@ private fun HorizontalPhysical3DMisbahaString(
 
         // 1. Taut White Silk String with subtle upper highlight & drop shadow (Path reused per frame)
         stringPath.reset()
-        val steps = 40
+        val steps = 32
         for (i in 0..steps) {
             val p = pointOnString(i.toFloat() / steps.toFloat())
             if (i == 0) stringPath.moveTo(p.x, p.y) else stringPath.lineTo(p.x, p.y)
@@ -1129,28 +1240,32 @@ private fun HorizontalPhysical3DMisbahaString(
             gapEndT = 0.66f
         )
 
-        // Draw non-active beads first, then active dragged/gliding bead cleanly on top
+        // Draw non-active beads first via cached GPU sprites, then active dragged/gliding bead cleanly on top
         for (slot in slots) {
             if (slot.isActive) continue
             if (slot.t < -0.14f || slot.t > 1.14f) continue
-            drawRealistic3DBead(
+            drawCachedOrDirect3DBead(
                 center = pointOnString(slot.t),
                 radius = beadRadius,
                 theme = theme,
                 seed = (beadCount + slot.seedOffset) * 31 + 17,
                 showCordHoles = true,
+                density = density,
+                layoutDirection = layoutDirection,
                 spherePath = scratchBeadPath,
                 texturePath = scratchTexturePath
             )
         }
         slots.firstOrNull { it.isActive }?.let { active ->
-            val liftScale = 1f + 0.045f * sin(kotlin.math.abs(glideFraction).coerceIn(0f, 1f) * PI).toFloat()
-            drawRealistic3DBead(
+            val liftScale = 1f + 0.045f * sin(kotlin.math.abs(glideFraction) * PI).toFloat()
+            drawCachedOrDirect3DBead(
                 center = pointOnString(active.t),
                 radius = beadRadius * liftScale,
                 theme = theme,
                 seed = (beadCount + active.seedOffset) * 31 + 17,
                 showCordHoles = true,
+                density = density,
+                layoutDirection = layoutDirection,
                 spherePath = scratchBeadPath,
                 texturePath = scratchTexturePath
             )

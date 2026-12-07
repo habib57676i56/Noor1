@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
@@ -36,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,8 @@ import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.ui.components.Noor3DLaunchSplashOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.LocalNoor3DIconShape
+import com.example.ui.theme.Noor3DIconShape
 import com.example.util.AppLauncherIconManager
 import com.example.util.NoorLaunchAnimationStyle
 import com.example.util.NoorLauncherIconPreset
@@ -87,6 +91,9 @@ fun AdminProStudioCard(
     }
     val selectedAnimStyle = remember(draftConfig.launchSplashAnimationStyle) {
         NoorLaunchAnimationStyle.fromKey(draftConfig.launchSplashAnimationStyle)
+    }
+    val selectedInternal3DShape = remember(draftConfig.icon3dShapeStyle) {
+        Noor3DIconShape.fromKey(draftConfig.icon3dShapeStyle)
     }
     val effectivePreviewAnimStyle = remember(selectedAnimStyle, selectedIconPreset) {
         NoorLaunchAnimationStyle.resolveEffective(selectedAnimStyle.key, selectedIconPreset)
@@ -292,6 +299,80 @@ fun AdminProStudioCard(
                 color = AdminPalette.AccentCyan
             )
 
+            Spacer(Modifier.height(12.dp))
+
+            // Multi-Shape 3D Internal App Icon Geometry Picker (6 selectable 3D icon shapes)
+            Text(
+                text = L10n.pick(
+                    lang,
+                    "أشكال الأيقونات ثلاثية الأبعاد داخل التطبيق (٦ أشكال هندسية):",
+                    "In-App 3D Icon Geometry Styles (6 Shapes):"
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = AdminPalette.GoldLuxe
+            )
+            Spacer(Modifier.height(6.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_internal_3d_icon_shape_row")
+            ) {
+                items(Noor3DIconShape.entries, key = { it.key }) { shapePreset ->
+                    val isSel = selectedInternal3DShape == shapePreset
+                    Surface(
+                        modifier = Modifier
+                            .width(122.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = isSuperAdmin) {
+                                onUpdateDraft(draftConfig.copy(icon3dShapeStyle = shapePreset.key))
+                                AdminConsoleDesignPrefs.setLocal3DIconShape(context, shapePreset.key)
+                                appliedFeedback = null
+                            }
+                            .testTag("admin_3d_icon_shape_${shapePreset.key}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSel) AdminPalette.GoldLuxe.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
+                        border = BorderStroke(
+                            width = if (isSel) 1.8.dp else 1.dp,
+                            color = if (isSel) AdminPalette.GoldLuxe else AdminPalette.BorderSubtle
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CompositionLocalProvider(LocalNoor3DIconShape provides shapePreset) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MenuBook,
+                                    contentDescription = L10n.pick(lang, shapePreset.labelAr, shapePreset.labelEn),
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                            Text(
+                                text = L10n.pick(lang, shapePreset.labelAr, shapePreset.labelEn),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isSel) AdminPalette.GoldLuxe else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = L10n.pick(lang, shapePreset.descAr, shapePreset.descEn),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AdminPalette.TextSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -321,16 +402,18 @@ fun AdminProStudioCard(
                     onClick = {
                         val updated = draftConfig.copy(
                             launcherIconPreset = selectedIconPreset.key,
-                            launchSplashAnimationStyle = selectedAnimStyle.key
+                            launchSplashAnimationStyle = selectedAnimStyle.key,
+                            icon3dShapeStyle = selectedInternal3DShape.key
                         )
                         onUpdateDraft(updated)
                         onPublishNow(updated)
+                        AdminConsoleDesignPrefs.setLocal3DIconShape(context, selectedInternal3DShape.key)
                         AppLauncherIconManager.applyPresetForce(context, selectedIconPreset)
                         AppLauncherIconManager.saveAnimationStyle(context, selectedAnimStyle.key)
                         appliedFeedback = L10n.pick(
                             lang,
-                            "تم تفعيل أيقونة «${selectedIconPreset.labelAr}» مع أنيميشن «${effectivePreviewAnimStyle.labelAr}» وتعميمها!",
-                            "Applied '${selectedIconPreset.labelEn}' icon with '${effectivePreviewAnimStyle.labelEn}' animation!"
+                            "تم تفعيل أيقونة «${selectedIconPreset.labelAr}» وشكل «${selectedInternal3DShape.labelAr}» وتعميمهما!",
+                            "Applied '${selectedIconPreset.labelEn}' with '${selectedInternal3DShape.labelEn}' 3D icons!"
                         )
                     },
                     enabled = isSuperAdmin,

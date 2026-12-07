@@ -109,10 +109,12 @@ class MainActivity : ComponentActivity() {
 
             val effectiveThemePreset = localDesign.localAppThemeKey.ifBlank { globalConfig.themePreset }
             val effectiveShapeStyle = localDesign.localAppShapeKey.ifBlank { globalConfig.uiShapeStyle }
+            val effectiveIcon3dShape = localDesign.localIcon3dShapeKey.ifBlank { globalConfig.icon3dShapeStyle }
 
             val liveVisualSettings = remember(
                 effectiveThemePreset,
                 effectiveShapeStyle,
+                effectiveIcon3dShape,
                 globalConfig.glassOpacity,
                 globalConfig.effectsStarlightEnabled,
                 globalConfig.effectsAuroraEnabled,
@@ -124,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 NoorVisualSettings(
                     themePreset = effectiveThemePreset,
                     uiShapeStyle = effectiveShapeStyle,
+                    icon3dShapeStyle = effectiveIcon3dShape,
                     glassOpacity = globalConfig.glassOpacity.toFloat().coerceIn(0.45f, 1.0f),
                     effectsStarlightEnabled = globalConfig.effectsStarlightEnabled && prefs.backgroundStarsEnabled,
                     effectsAuroraEnabled = globalConfig.effectsAuroraEnabled && prefs.backgroundAuroraEnabled,

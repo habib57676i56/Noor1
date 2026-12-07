@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.noorislamic.slcwho"
     minSdk = 24
     targetSdk = 36
-    versionCode = 76
-    versionName = "4.2.33"
+    versionCode = 77
+    versionName = "4.2.34"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

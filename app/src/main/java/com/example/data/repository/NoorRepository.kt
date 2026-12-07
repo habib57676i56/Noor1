@@ -120,12 +120,16 @@ class NoorRepository(
         presetId: String,
         newCount: Int,
         target: Int,
-        customText: String? = null
+        customText: String? = null,
+        delta: Int = 1
     ) {
         prefs.saveActiveTasbih(presetId, newCount, target, customText)
-        val dateKey = todayDateKey()
-        val current = dao.getDailyActivityOnce(dateKey) ?: DailyActivityEntity(dateKey = dateKey)
-        dao.upsertDailyActivity(current.copy(tasbihCount = current.tasbihCount + 1))
+        val safeDelta = delta.coerceAtLeast(0)
+        if (safeDelta > 0) {
+            val dateKey = todayDateKey()
+            val current = dao.getDailyActivityOnce(dateKey) ?: DailyActivityEntity(dateKey = dateKey)
+            dao.upsertDailyActivity(current.copy(tasbihCount = current.tasbihCount + safeDelta))
+        }
     }
 
     suspend fun saveCompletedTasbihSession(

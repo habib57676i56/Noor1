@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -171,8 +172,9 @@ fun Ios27LiquidGlassBottomDock(
         )
     }
 
-    // Smooth elastic spring when resting/snapping; direct finger tracking when dragging liquid
-    val animatedCenterPx by animateFloatAsState(
+    // Smooth elastic spring when resting/snapping; direct finger tracking when dragging liquid.
+    // Stored as State<Float> (never delegated via `by`) so animation ticks never recompose the dock tree.
+    val animatedCenterPxState = animateFloatAsState(
         targetValue = if (isDraggingLiquid) dragCenterPx else restingCenterPx,
         animationSpec = if (isDraggingLiquid) {
             spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessHigh)
@@ -183,13 +185,13 @@ fun Ios27LiquidGlassBottomDock(
     )
 
     // Liquid glass droplet bloom when held/dragged (just like iOS 27 Photos magnifying pill)
-    val liquidBloom by animateFloatAsState(
+    val liquidBloomState = animateFloatAsState(
         targetValue = if (isDraggingLiquid) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium),
         label = "ios27_liquid_bloom"
     )
 
-    val velocityStretch by animateFloatAsState(
+    val velocityStretchState = animateFloatAsState(
         targetValue = if (isDraggingLiquid) {
             (abs(dragVelocityPx) / 26f).coerceIn(0f, 0.22f)
         } else {
@@ -199,7 +201,7 @@ fun Ios27LiquidGlassBottomDock(
         label = "ios27_liquid_stretch"
     )
 
-    val refractionShift by animateFloatAsState(
+    val refractionShiftState = animateFloatAsState(
         targetValue = if (isDraggingLiquid) {
             (dragVelocityPx / 18f).coerceIn(-1f, 1f)
         } else {
@@ -463,6 +465,10 @@ fun Ios27LiquidGlassBottomDock(
             )
 
             // 6. MOVING iOS 27 LIQUID GLASS MAGNIFYING DROPLET
+            val animatedCenterPx = animatedCenterPxState.value
+            val liquidBloom = liquidBloomState.value
+            val velocityStretch = velocityStretchState.value
+            val refractionShift = refractionShiftState.value
             val slotW = w / tabs.size.toFloat()
             val centerX = if (animatedCenterPx > 0f) {
                 animatedCenterPx
@@ -589,11 +595,6 @@ fun Ios27LiquidGlassBottomDock(
         }
 
         // Layer 3: Tab Icons & Labels with real-time convex optical lens magnification
-        val currentDropletCenter = if (animatedCenterPx > 0f) {
-            animatedCenterPx
-        } else {
-            restingCenterPx
-        }
         val slotWidthPx = if (dockWidthPx > 0f) dockWidthPx / tabs.size.toFloat() else 0f
 
         Row(
@@ -604,26 +605,39 @@ fun Ios27LiquidGlassBottomDock(
         ) {
             tabs.forEachIndexed { index, tab ->
                 val isSelected = if (isDraggingLiquid) hoveredTabIndex == index else selectedIndex == index
-                val tabCenterX = Ios27LiquidGlassDockMath.visualCenterXForTab(
-                    tabIndex = index,
-                    tabCount = tabs.size,
-                    dockWidthPx = dockWidthPx,
-                    isRtl = isRtl
-                )
-                val proximity = if (slotWidthPx > 0f) {
-                    Ios27LiquidGlassDockMath.lensProximity(
-                        tabCenterX = tabCenterX,
-                        dropletCenterX = currentDropletCenter,
-                        slotWidthPx = slotWidthPx
+                val tabCenterX = remember(index, tabs.size, dockWidthPx, isRtl) {
+                    Ios27LiquidGlassDockMath.visualCenterXForTab(
+                        tabIndex = index,
+                        tabCount = tabs.size,
+                        dockWidthPx = dockWidthPx,
+                        isRtl = isRtl
                     )
-                } else {
-                    if (isSelected) 1f else 0f
                 }
-
-                // Optical magnification boost as the liquid glass lens passes over this tab
-                val scale = 1f + 0.10f * proximity + (0.14f * proximity * liquidBloom)
-                val liftPx = -(2.5f * proximity + 3.5f * proximity * liquidBloom)
-                val tintColor = lerp(inactiveIconColor, activeIconColor, proximity)
+                val isHighlighted by remember(
+                    tabCenterX,
+                    slotWidthPx,
+                    restingCenterPx,
+                    isSelected
+                ) {
+                    derivedStateOf {
+                        val currentDropletCenter = if (animatedCenterPxState.value > 0f) {
+                            animatedCenterPxState.value
+                        } else {
+                            restingCenterPx
+                        }
+                        val proximity = if (slotWidthPx > 0f) {
+                            Ios27LiquidGlassDockMath.lensProximity(
+                                tabCenterX = tabCenterX,
+                                dropletCenterX = currentDropletCenter,
+                                slotWidthPx = slotWidthPx
+                            )
+                        } else {
+                            if (isSelected) 1f else 0f
+                        }
+                        proximity > 0.55f
+                    }
+                }
+                val tintColor = if (isHighlighted) activeIconColor else inactiveIconColor
 
                 Column(
                     modifier = Modifier
@@ -640,6 +654,23 @@ fun Ios27LiquidGlassBottomDock(
                             }
                         }
                         .graphicsLayer {
+                            val currentDropletCenter = if (animatedCenterPxState.value > 0f) {
+                                animatedCenterPxState.value
+                            } else {
+                                restingCenterPx
+                            }
+                            val proximity = if (slotWidthPx > 0f) {
+                                Ios27LiquidGlassDockMath.lensProximity(
+                                    tabCenterX = tabCenterX,
+                                    dropletCenterX = currentDropletCenter,
+                                    slotWidthPx = slotWidthPx
+                                )
+                            } else {
+                                if (isSelected) 1f else 0f
+                            }
+                            val bloom = liquidBloomState.value
+                            val scale = 1f + 0.10f * proximity + (0.14f * proximity * bloom)
+                            val liftPx = -(2.5f * proximity + 3.5f * proximity * bloom)
                             scaleX = scale
                             scaleY = scale
                             translationY = liftPx
@@ -648,7 +679,7 @@ fun Ios27LiquidGlassBottomDock(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = if (proximity > 0.55f) tab.selectedIcon else tab.unselectedIcon,
+                        imageVector = if (isHighlighted) tab.selectedIcon else tab.unselectedIcon,
                         contentDescription = null,
                         tint = tintColor,
                         modifier = Modifier.size(23.dp)
@@ -661,7 +692,7 @@ fun Ios27LiquidGlassBottomDock(
                             fontSize = 10.5.sp,
                             lineHeight = 13.sp
                         ),
-                        fontWeight = if (proximity > 0.55f) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

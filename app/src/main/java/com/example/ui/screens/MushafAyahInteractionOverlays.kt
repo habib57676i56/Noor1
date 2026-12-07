@@ -354,17 +354,21 @@ fun MushafAyahHighlightOverlay(
 ) {
     if (layout == null || !layout.hasVerifiedCoordinates || imageWidth <= 0 || imageHeight <= 0) return
 
-    val pulseTransition = rememberInfiniteTransition(label = "mushaf_highlight_pulse")
-    val pulseFactor by pulseTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
-    val effectivePulse = if (highlightStyle.pulseAnimated && activeRecitedAyah != null) pulseFactor else 1f
+    val pulseState: androidx.compose.runtime.State<Float>? =
+        if (highlightStyle.pulseAnimated && activeRecitedAyah != null) {
+            val pulseTransition = rememberInfiniteTransition(label = "mushaf_highlight_pulse")
+            pulseTransition.animateFloat(
+                initialValue = 0.88f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "pulse_alpha"
+            )
+        } else {
+            null
+        }
     val baseAlpha = highlightStyle.alpha.coerceIn(0.16f, 0.50f)
     val preset = highlightStyle.colorPreset
 
@@ -454,6 +458,7 @@ fun MushafAyahHighlightOverlay(
             imageHeight = imageHeight.toFloat()
         )
         val cornerPx = (fitted.width * 0.004f).coerceIn(2f, 5f)
+        val effectivePulse = if (highlightStyle.pulseAnimated && activeRecitedAyah != null) (pulseState?.value ?: 1f) else 1f
         val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.12f else 0.96f)).coerceIn(0.16f, 0.42f)
         val p = transitionProgress.value.coerceIn(0f, 1f)
         val outProgress = (p / 0.48f).coerceIn(0f, 1f)

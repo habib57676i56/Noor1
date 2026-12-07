@@ -34,7 +34,9 @@ import com.example.ui.theme.DarkInk
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LightInk
+import com.example.ui.theme.Noor3DIconShape
 import com.example.ui.theme.NoorTheme
+import com.example.ui.theme.NoorVisualSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -234,6 +236,51 @@ class Noor3DIconSystemTest {
         assertTrue(first != null && first === second)
         assertEquals(48, first!!.width)
         assertEquals(48, first.height)
+    }
+
+    @Test
+    fun multiShape3DIcons_resolveAll6PresetsAndRenderIconsAndTilesCleanly() {
+        assertEquals(6, Noor3DIconShape.entries.size)
+        assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey(null))
+        assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey("unknown_shape"))
+        Noor3DIconShape.entries.forEach { shape ->
+            assertEquals(shape, Noor3DIconShape.fromKey(shape.key))
+        }
+
+        com.example.ui.components.Noor3DIconSpriteCache.clearForTests()
+        composeRule.setContent {
+            Column {
+                Noor3DIconShape.entries.forEachIndexed { idx, shape ->
+                    NoorTheme(
+                        themeMode = if (idx % 2 == 0) ThemeMode.DARK else ThemeMode.LIGHT,
+                        visualSettings = NoorVisualSettings(icon3dShapeStyle = shape.key)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mosque,
+                            contentDescription = "Icon ${shape.key}",
+                            modifier = Modifier
+                                .size(32.dp)
+                                .testTag("shape_icon_${shape.key}")
+                        )
+                        Noor3DFeatureIconTile(
+                            icon = Icons.AutoMirrored.Rounded.MenuBook,
+                            contentDescription = "Tile ${shape.key}",
+                            modifier = Modifier.testTag("shape_tile_${shape.key}")
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        Noor3DIconShape.entries.forEach { shape ->
+            composeRule.onNodeWithTag("shape_icon_${shape.key}")
+                .assertWidthIsAtLeast(32.dp)
+                .assertHeightIsAtLeast(32.dp)
+            composeRule.onNodeWithTag("shape_tile_${shape.key}")
+                .assertWidthIsAtLeast(44.dp)
+                .assertHeightIsAtLeast(44.dp)
+        }
     }
 }
 

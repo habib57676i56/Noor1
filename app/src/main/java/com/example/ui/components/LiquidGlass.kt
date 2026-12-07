@@ -85,50 +85,58 @@ import kotlin.math.sin
 @Composable
 fun IslamicGeometricBackground(
     modifier: Modifier = Modifier,
+    pauseAnimation: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val noorColors = LocalNoorColors.current
     val visualSettings = LocalNoorVisualSettings.current
     val intensity = visualSettings.effectsIntensity.coerceIn(0.2f, 1.5f)
-    val baseGradient = Brush.verticalGradient(
-        colors = listOf(
-            noorColors.bgTop,
-            noorColors.bgMid,
-            noorColors.bgBottom,
-            noorColors.bgMid
+    val baseGradient = remember(noorColors.bgTop, noorColors.bgMid, noorColors.bgBottom) {
+        Brush.verticalGradient(
+            colors = listOf(
+                noorColors.bgTop,
+                noorColors.bgMid,
+                noorColors.bgBottom,
+                noorColors.bgMid
+            )
         )
-    )
+    }
     val patternColor = noorColors.patternTint
-    val orbPrimary = noorColors.glassOrbPrimary.copy(alpha = (noorColors.glassOrbPrimary.alpha * intensity).coerceAtMost(0.85f))
-    val orbSecondary = noorColors.glassOrbSecondary.copy(alpha = (noorColors.glassOrbSecondary.alpha * intensity).coerceAtMost(0.85f))
-    val orbAccent = noorColors.glassOrbAccent.copy(alpha = (noorColors.glassOrbAccent.alpha * intensity).coerceAtMost(0.85f))
+    val orbPrimary = remember(noorColors.glassOrbPrimary, intensity) {
+        noorColors.glassOrbPrimary.copy(alpha = (noorColors.glassOrbPrimary.alpha * intensity).coerceAtMost(0.85f))
+    }
+    val orbSecondary = remember(noorColors.glassOrbSecondary, intensity) {
+        noorColors.glassOrbSecondary.copy(alpha = (noorColors.glassOrbSecondary.alpha * intensity).coerceAtMost(0.85f))
+    }
+    val orbAccent = remember(noorColors.glassOrbAccent, intensity) {
+        noorColors.glassOrbAccent.copy(alpha = (noorColors.glassOrbAccent.alpha * intensity).coerceAtMost(0.85f))
+    }
     val lowerJade = remember(noorColors.isDark, noorColors.emeraldGlow, intensity) {
         (if (noorColors.isDark) noorColors.emeraldGlow.copy(alpha = 0.24f) else noorColors.emeraldGlow.copy(alpha = 0.14f))
             .let { it.copy(alpha = (it.alpha * intensity).coerceAtMost(0.65f)) }
     }
 
-    val needsAmbientAnimation = visualSettings.effectsAuroraEnabled || visualSettings.effectsStarlightEnabled
-    val auroraPhase: Float
-    val moteProgress: Float
+    val needsAmbientAnimation = !pauseAnimation &&
+        (visualSettings.effectsAuroraEnabled || visualSettings.effectsStarlightEnabled)
+    val auroraPhaseState: androidx.compose.runtime.State<Float>?
+    val moteProgressState: androidx.compose.runtime.State<Float>?
     if (needsAmbientAnimation) {
         val ambientTransition = rememberInfiniteTransition(label = "noor_living_atmosphere")
-        val ap by ambientTransition.animateFloat(
+        auroraPhaseState = ambientTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
             label = "aurora_drift_phase"
         )
-        val mp by ambientTransition.animateFloat(
+        moteProgressState = ambientTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
             label = "starlight_motes"
         )
-        auroraPhase = ap
-        moteProgress = mp
     } else {
-        auroraPhase = 0f
-        moteProgress = 0f
+        auroraPhaseState = null
+        moteProgressState = null
     }
 
     Box(
@@ -175,9 +183,11 @@ fun IslamicGeometricBackground(
                 }
         )
 
-        // Layer 2: Lightweight flowing auroras & starlight motes (zero Path allocations per frame)
+        // Layer 2: Lightweight flowing auroras & starlight motes (read inside Canvas draw scope only — zero recomposition!)
         if (needsAmbientAnimation) {
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val auroraPhase = auroraPhaseState?.value ?: 0f
+                val moteProgress = moteProgressState?.value ?: 0f
                 val driftX = if (visualSettings.effectsAuroraEnabled) sin(auroraPhase.toDouble()).toFloat() * size.width * 0.06f else 0f
                 val driftY = if (visualSettings.effectsAuroraEnabled) cos(auroraPhase.toDouble()).toFloat() * size.height * 0.04f else 0f
 

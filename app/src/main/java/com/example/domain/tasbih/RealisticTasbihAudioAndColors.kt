@@ -8,8 +8,11 @@ import androidx.compose.ui.graphics.Color
 import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -384,13 +387,20 @@ object RealisticTasbihCatalog {
     private const val PREFS_NAME = "noor_tasbih_bead_theme_v2"
     private const val KEY_THEME_ID = "selected_bead_theme_id"
 
+    @Volatile
+    private var cachedSelectedThemeId: String? = null
+
     fun loadSelectedThemeId(context: Context): String {
-        return NoorEncryptedPrefs.open(context, PREFS_NAME)
+        cachedSelectedThemeId?.let { return it }
+        val loaded = NoorEncryptedPrefs.open(context, PREFS_NAME)
             .getString(KEY_THEME_ID, themes.first().id)
             ?: themes.first().id
+        cachedSelectedThemeId = loaded
+        return loaded
     }
 
     fun saveSelectedThemeId(context: Context, id: String) {
+        cachedSelectedThemeId = id
         NoorEncryptedPrefs.open(context, PREFS_NAME)
             .putString(KEY_THEME_ID, id)
     }
@@ -400,24 +410,36 @@ object RealisticTasbihCatalog {
  * Synthesizes authentic physical wooden/amber/stone/crystal Misbaha bead clack PCM audio in real time
  * so sliding beads forward, backward, or completing a round sounds genuinely like colliding physical beads.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 object RealisticBeadSoundPlayer {
 
     private const val SAMPLE_RATE = 22050
-    private val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val audioDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val audioScope = CoroutineScope(SupervisorJob() + audioDispatcher)
+    private val pcmCache = ConcurrentHashMap<String, ShortArray>()
+    private val latestRequestToken = AtomicInteger(0)
+
+    @Volatile
+    private var activeTrack: AudioTrack? = null
 
     fun playBeadClick(
         timbre: BeadMaterialTimbre = BeadMaterialTimbre.STONE,
         isReverse: Boolean = false,
         isMilestone: Boolean = false
     ) {
+        val token = latestRequestToken.incrementAndGet()
         audioScope.launch {
+            if (token != latestRequestToken.get()) return@launch
             runCatching {
-                val pcm = when {
-                    isMilestone -> synthesizeMilestoneChime()
-                    isReverse -> synthesizeBeadImpact(timbre, pitchFactor = 0.80, gain = 0.68)
-                    else -> synthesizeBeadImpact(timbre, pitchFactor = 1.0, gain = 0.94)
+                val cacheKey = "${timbre.name}_${isReverse}_${isMilestone}"
+                val pcm = pcmCache.getOrPut(cacheKey) {
+                    when {
+                        isMilestone -> synthesizeMilestoneChime()
+                        isReverse -> synthesizeBeadImpact(timbre, pitchFactor = 0.80, gain = 0.68)
+                        else -> synthesizeBeadImpact(timbre, pitchFactor = 1.0, gain = 0.94)
+                    }
                 }
-                playPcmBuffer(pcm)
+                playPcmBuffer(pcm, token)
             }
         }
     }
@@ -492,7 +514,15 @@ object RealisticBeadSoundPlayer {
         return out
     }
 
-    private fun playPcmBuffer(pcm: ShortArray) {
+    private fun playPcmBuffer(pcm: ShortArray, token: Int) {
+        // Preempt any ringing previous bead track cleanly so rapid bursts never build audio lag
+        activeTrack?.let { prev ->
+            runCatching {
+                prev.stop()
+                prev.release()
+            }
+            activeTrack = null
+        }
         val byteSize = pcm.size * 2
         val track = AudioTrack.Builder()
             .setAudioAttributes(
@@ -512,14 +542,24 @@ object RealisticBeadSoundPlayer {
             .setBufferSizeInBytes(byteSize)
             .build()
 
+        activeTrack = track
         try {
             track.write(pcm, 0, pcm.size)
             track.play()
-            val durationMs = ((pcm.size.toLong() * 1000L) / SAMPLE_RATE) + 35L
-            Thread.sleep(durationMs)
+            val totalDurationMs = ((pcm.size.toLong() * 1000L) / SAMPLE_RATE) + 30L
+            val stepMs = 15L
+            var waited = 0L
+            while (waited < totalDurationMs) {
+                if (token != latestRequestToken.get()) break
+                Thread.sleep(stepMs)
+                waited += stepMs
+            }
         } finally {
             runCatching { track.stop() }
             runCatching { track.release() }
+            if (activeTrack === track) {
+                activeTrack = null
+            }
         }
     }
 

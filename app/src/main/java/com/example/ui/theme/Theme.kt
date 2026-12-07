@@ -373,11 +373,71 @@ enum class NoorShapeStyle(
 }
 
 /**
+ * Selectable 3D Icon Geometry Styles controlled live by Super Admin.
+ */
+enum class Noor3DIconShape(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String,
+    val descAr: String,
+    val descEn: String
+) {
+    FLOATING_GEM(
+        key = "floating_gem",
+        labelAr = "جوهرة حرة 3D",
+        labelEn = "Floating Gem",
+        descAr = "أيقونة ثلاثية الأبعاد بارزة بلا إطار",
+        descEn = "Pure beveled 3D sculpture"
+    ),
+    SQUIRCLE_3D(
+        key = "squircle_3d",
+        labelAr = "مكعب زجاجي 3D",
+        labelEn = "3D Squircle Cube",
+        descAr = "مربع زجاجي مجسّم بقاعدة ثلاثية الأبعاد",
+        descEn = "Raised 3D enameled squircle"
+    ),
+    LIQUID_ORB_3D(
+        key = "liquid_orb_3d",
+        labelAr = "كرة زجاجية 3D",
+        labelEn = "3D Liquid Orb",
+        descAr = "كرة كريستالية لامعة بإضاءة قبة",
+        descEn = "Spherical liquid crystal dome"
+    ),
+    RUB_EL_HIZB_3D(
+        key = "rub_el_hizb_3d",
+        labelAr = "نجمة إسلامية 3D",
+        labelEn = "3D Islamic Star",
+        descAr = "نجمة ربع الحزب الثمانية المنحوتة",
+        descEn = "8-pointed Rub el Hizb emblem"
+    ),
+    OCTAGON_CREST_3D(
+        key = "octagon_crest_3d",
+        labelAr = "درع مثمّن 3D",
+        labelEn = "3D Octagon Crest",
+        descAr = "درع ملكي مشطوف بحافة معدنية",
+        descEn = "Chamfered royal jewel shield"
+    ),
+    CARVED_MEDALLION_3D(
+        key = "carved_medallion_3d",
+        labelAr = "ميدالية محفورة 3D",
+        labelEn = "3D Carved Coin",
+        descAr = "ميدالية دائرية محفورة بإطار مزدوج",
+        descEn = "Embossed dual-ring medallion"
+    );
+
+    companion object {
+        fun fromKey(key: String?): Noor3DIconShape =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: FLOATING_GEM
+    }
+}
+
+/**
  * Real-time visual tuning controlled by Super Admin.
  */
 data class NoorVisualSettings(
     val themePreset: String = NoorThemePreset.EMERALD_GOLD.key,
     val uiShapeStyle: String = NoorShapeStyle.LIQUID_GLASS.key,
+    val icon3dShapeStyle: String = Noor3DIconShape.FLOATING_GEM.key,
     val glassOpacity: Float = 0.85f,
     val effectsStarlightEnabled: Boolean = true,
     val effectsAuroraEnabled: Boolean = true,
@@ -387,6 +447,7 @@ data class NoorVisualSettings(
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }
 val LocalNoorShapeStyle = staticCompositionLocalOf { NoorShapeStyle.LIQUID_GLASS }
+val LocalNoor3DIconShape = staticCompositionLocalOf { Noor3DIconShape.FLOATING_GEM }
 
 val NoorShapes = NoorShapeStyle.LIQUID_GLASS.toMaterialShapes()
 
@@ -453,6 +514,7 @@ fun NoorTheme(
     }
     val preset = NoorThemePreset.fromKey(visualSettings.themePreset)
     val shapeStyle = NoorShapeStyle.fromKey(visualSettings.uiShapeStyle)
+    val icon3dShape = Noor3DIconShape.fromKey(visualSettings.icon3dShapeStyle)
     val opacityScale = visualSettings.glassOpacity.coerceIn(0.45f, 1.0f)
 
     val colorScheme = if (isDark) {
@@ -562,7 +624,8 @@ fun NoorTheme(
     CompositionLocalProvider(
         LocalNoorColors provides extendedColors,
         LocalNoorVisualSettings provides visualSettings,
-        LocalNoorShapeStyle provides shapeStyle
+        LocalNoorShapeStyle provides shapeStyle,
+        LocalNoor3DIconShape provides icon3dShape
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

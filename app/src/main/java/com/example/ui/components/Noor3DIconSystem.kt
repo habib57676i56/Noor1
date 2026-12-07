@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,10 +26,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -43,10 +46,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.LocalNoor3DIconShape
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.Noor3DIconShape
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Bounded GPU-ready sprite cache storing pre-extruded colorful 3D vector icon bitmaps.
@@ -365,6 +373,7 @@ fun Icon(
             isDark = noorColors.isDark
         )
     }
+    val iconShape = LocalNoor3DIconShape.current
     val effectiveAlpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f)
     val token = imageVector.name.ifBlank { "iv_${imageVector.hashCode()}" }
     Noor3DPainterIcon(
@@ -372,6 +381,7 @@ fun Icon(
         contentDescription = contentDescription,
         modifier = modifier,
         palette = palette,
+        iconShape = iconShape,
         alpha = effectiveAlpha,
         preserveOriginalColors = false,
         cacheKeyToken = token
@@ -388,6 +398,7 @@ fun Icon(
     val painter = remember(bitmap) { BitmapPainter(bitmap) }
     val noorColors = LocalNoorColors.current
     val cs = MaterialTheme.colorScheme
+    val iconShape = LocalNoor3DIconShape.current
     val palette = resolveNoor3DIconPalette(
         iconName = "bitmap_${bitmap.width}x${bitmap.height}",
         tint = tint,
@@ -404,6 +415,7 @@ fun Icon(
         contentDescription = contentDescription,
         modifier = modifier,
         palette = palette,
+        iconShape = iconShape,
         alpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f),
         preserveOriginalColors = (tint == Color.Unspecified),
         cacheKeyToken = null
@@ -419,6 +431,7 @@ fun Icon(
 ) {
     val noorColors = LocalNoorColors.current
     val cs = MaterialTheme.colorScheme
+    val iconShape = LocalNoor3DIconShape.current
     val palette = resolveNoor3DIconPalette(
         iconName = painter.javaClass.simpleName,
         tint = tint,
@@ -435,6 +448,7 @@ fun Icon(
         contentDescription = contentDescription,
         modifier = modifier,
         palette = palette,
+        iconShape = iconShape,
         alpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f),
         preserveOriginalColors = (tint == Color.Unspecified),
         cacheKeyToken = null
@@ -447,6 +461,7 @@ private fun Noor3DPainterIcon(
     contentDescription: String?,
     modifier: Modifier,
     palette: Noor3DIconPalette,
+    iconShape: Noor3DIconShape,
     alpha: Float,
     preserveOriginalColors: Boolean,
     cacheKeyToken: String?
@@ -488,7 +503,7 @@ private fun Noor3DPainterIcon(
                 val pxW = dstSize.width.roundToInt()
                 val pxH = dstSize.height.roundToInt()
                 if (!preserveOriginalColors && cacheKeyToken != null && pxW in 4..384 && pxH in 4..384) {
-                    val key = "$cacheKeyToken|${palette.key}|${pxW}x${pxH}|${layoutDirection.name}"
+                    val key = "$cacheKeyToken|${palette.key}|${iconShape.key}|${pxW}x${pxH}|${layoutDirection.name}"
                     val cached = Noor3DIconSpriteCache.getOrRender(key, pxW, pxH) { scope, canvas, bitmapSize ->
                         scope.draw(
                             density = this,
@@ -500,6 +515,7 @@ private fun Noor3DPainterIcon(
                                 painter = painter,
                                 dstSize = bitmapSize,
                                 palette = palette,
+                                iconShape = iconShape,
                                 alpha = 1f
                             )
                         }
@@ -565,9 +581,60 @@ private fun DrawScope.drawExtruded3DPainterLayers(
     painter: Painter,
     dstSize: Size,
     palette: Noor3DIconPalette,
+    iconShape: Noor3DIconShape,
     alpha: Float
 ) {
     val minDim = min(dstSize.width, dstSize.height)
+    if (iconShape != Noor3DIconShape.FLOATING_GEM && minDim >= 18f) {
+        drawShaped3DIconHousing(
+            dstSize = dstSize,
+            palette = palette,
+            iconShape = iconShape,
+            alpha = alpha,
+            shadowAlpha = 0.34f
+        )
+
+        val glyphScale = when (iconShape) {
+            Noor3DIconShape.RUB_EL_HIZB_3D -> 0.50f
+            Noor3DIconShape.LIQUID_ORB_3D -> 0.56f
+            Noor3DIconShape.CARVED_MEDALLION_3D -> 0.55f
+            Noor3DIconShape.OCTAGON_CREST_3D -> 0.56f
+            else -> 0.58f
+        }
+        val gw = (dstSize.width * glyphScale).coerceAtLeast(4f)
+        val gh = (dstSize.height * glyphScale).coerceAtLeast(4f)
+        val glyphSize = Size(gw, gh)
+        val gx = (dstSize.width - gw) * 0.5f
+        val gy = (dstSize.height - gh) * 0.5f - minDim * 0.025f
+        val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
+
+        val (glyphFaceColor, glyphShadowColor) = when (palette) {
+            Noor3DIconPalettes.PearlGoldSculpted -> Color(0xFF0A3A2B) to Color.White.copy(alpha = 0.72f)
+            Noor3DIconPalettes.ObsidianEmeraldSculpted -> Color(0xFFFFF4CE) to Color(0xFF020C09)
+            else -> Color.White to palette.deepExtrusion
+        }
+
+        translate(left = gx, top = gy) {
+            translate(left = 0.45f * unit, top = 0.75f * unit) {
+                with(painter) {
+                    draw(
+                        size = glyphSize,
+                        alpha = 0.65f * alpha,
+                        colorFilter = ColorFilter.tint(glyphShadowColor)
+                    )
+                }
+            }
+            with(painter) {
+                draw(
+                    size = glyphSize,
+                    alpha = alpha,
+                    colorFilter = ColorFilter.tint(glyphFaceColor)
+                )
+            }
+        }
+        return
+    }
+
     val unit = (minDim / 24f).coerceIn(0.65f, 4.5f)
     // Add slight safe inset so 3D extrusion/shadow stays crisp inside bitmap bounds
     val pad = (1.6f * unit).coerceAtMost(minDim * 0.08f)
@@ -656,6 +723,169 @@ private fun DrawScope.drawExtruded3DPainterLayers(
     }
 }
 
+internal fun build3DIconShapePath(
+    iconShape: Noor3DIconShape,
+    w: Float,
+    h: Float,
+    topOffset: Float = 0f,
+    inset: Float = 0f
+): Path {
+    val path = Path()
+    val x0 = inset
+    val y0 = topOffset + inset
+    val x1 = (w - inset).coerceAtLeast(x0 + 1f)
+    val y1 = (topOffset + h - inset).coerceAtLeast(y0 + 1f)
+    val bw = x1 - x0
+    val bh = y1 - y0
+    val cx = (x0 + x1) * 0.5f
+    val cy = (y0 + y1) * 0.5f
+
+    when (iconShape) {
+        Noor3DIconShape.LIQUID_ORB_3D,
+        Noor3DIconShape.CARVED_MEDALLION_3D -> {
+            path.addOval(Rect(x0, y0, x1, y1))
+        }
+        Noor3DIconShape.OCTAGON_CREST_3D -> {
+            val cutX = bw * 0.27f
+            val cutY = bh * 0.27f
+            path.moveTo(x0 + cutX, y0)
+            path.lineTo(x1 - cutX, y0)
+            path.lineTo(x1, y0 + cutY)
+            path.lineTo(x1, y1 - cutY)
+            path.lineTo(x1 - cutX, y1)
+            path.lineTo(x0 + cutX, y1)
+            path.lineTo(x0, y1 - cutY)
+            path.lineTo(x0, y0 + cutY)
+            path.close()
+        }
+        Noor3DIconShape.RUB_EL_HIZB_3D -> {
+            // Concave-pinched 8-pointed Rub el Hizb Islamic star contour (16 alternating outer/inner vertices)
+            val outerR = min(bw, bh) * 0.50f
+            val innerR = outerR * 0.77f
+            val totalPts = 16
+            for (i in 0 until totalPts) {
+                val r = if (i % 2 == 0) outerR else innerR
+                val angle = (i * 22.5 - 90.0) * PI / 180.0
+                val px = cx + (r * cos(angle)).toFloat()
+                val py = cy + (r * sin(angle)).toFloat()
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            path.close()
+        }
+        Noor3DIconShape.FLOATING_GEM,
+        Noor3DIconShape.SQUIRCLE_3D -> {
+            val cr = min(bw, bh) * 0.29f
+            path.addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    rect = Rect(x0, y0, x1, y1),
+                    cornerRadius = CornerRadius(cr, cr)
+                )
+            )
+        }
+    }
+    return path
+}
+
+private fun DrawScope.drawShaped3DIconHousing(
+    dstSize: Size,
+    palette: Noor3DIconPalette,
+    iconShape: Noor3DIconShape,
+    alpha: Float,
+    shadowAlpha: Float
+) {
+    val w = dstSize.width
+    val h = dstSize.height
+    val minDim = min(w, h)
+    val lip = (minDim * 0.085f).coerceIn(1.5f, 5.dp.toPx())
+    val bodyH = (h - lip).coerceAtLeast(4f)
+    val margin = (minDim * 0.04f).coerceAtLeast(1f)
+
+    val depthPath = build3DIconShapePath(iconShape, w, bodyH, topOffset = lip, inset = margin)
+    val facePath = build3DIconShapePath(iconShape, w, bodyH, topOffset = 0f, inset = margin)
+
+    // Soft cast shadow beneath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(palette.shadowColor.copy(alpha = shadowAlpha * alpha), Color.Transparent),
+            center = Offset(w * 0.5f, h * 0.74f),
+            radius = minDim * 0.62f
+        ),
+        radius = minDim * 0.60f,
+        center = Offset(w * 0.5f, h * 0.74f)
+    )
+
+    // 3D bottom extrusion ledge
+    drawPath(
+        path = depthPath,
+        color = palette.deepExtrusion.copy(alpha = 0.96f * alpha)
+    )
+
+    // Top sculpted face fill
+    val faceBrush = when (iconShape) {
+        Noor3DIconShape.LIQUID_ORB_3D -> Brush.radialGradient(
+            colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
+            center = Offset(w * 0.34f, bodyH * 0.28f),
+            radius = minDim * 0.78f
+        )
+        else -> Brush.linearGradient(
+            colors = listOf(palette.lightTop, palette.midFace, palette.darkBottom),
+            start = Offset(0f, 0f),
+            end = Offset(w, bodyH)
+        )
+    }
+    drawPath(
+        path = facePath,
+        brush = faceBrush,
+        alpha = alpha
+    )
+
+    // Crisp upper gloss crescent clipped strictly inside the 3D shape
+    clipPath(facePath) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.56f * alpha),
+                    Color.White.copy(alpha = 0.12f * alpha),
+                    Color.Transparent
+                ),
+                startY = 0f,
+                endY = bodyH * 0.55f
+            ),
+            topLeft = Offset(0f, 0f),
+            size = Size(w, bodyH * 0.55f)
+        )
+        if (iconShape == Noor3DIconShape.CARVED_MEDALLION_3D) {
+            val innerRing = build3DIconShapePath(
+                iconShape = Noor3DIconShape.CARVED_MEDALLION_3D,
+                w = w,
+                h = bodyH,
+                topOffset = 0f,
+                inset = margin + minDim * 0.105f
+            )
+            drawPath(
+                path = innerRing,
+                color = palette.specularRim.copy(alpha = 0.55f * alpha),
+                style = Stroke(width = (minDim * 0.042f).coerceIn(1f, 2.2.dp.toPx()))
+            )
+        }
+    }
+
+    // Specular beveled outer rim stroke
+    drawPath(
+        path = facePath,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.88f * alpha),
+                palette.specularRim.copy(alpha = 0.45f * alpha),
+                palette.deepExtrusion.copy(alpha = 0.70f * alpha)
+            ),
+            start = Offset.Zero,
+            end = Offset(w, bodyH)
+        ),
+        style = Stroke(width = (minDim * 0.048f).coerceIn(1f, 2.4.dp.toPx()))
+    )
+}
+
 /**
  * Tactile 3D Enameled Glass Jewel Tile for feature cards, Home Quick Access, and Hub grids.
  * Uses `drawWithCache` so gradients, bevels, and strokes allocate zero objects during scroll/animation.
@@ -672,6 +902,7 @@ fun Noor3DFeatureIconTile(
 ) {
     val noorColors = LocalNoorColors.current
     val cs = MaterialTheme.colorScheme
+    val iconShape = LocalNoor3DIconShape.current
     val tilePalette = remember(
         icon.name,
         accentHint,
@@ -711,11 +942,8 @@ fun Noor3DFeatureIconTile(
                 .drawWithCache {
                     val w = this.size.width
                     val h = this.size.height
-                    val cr = cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
-                    val corner = CornerRadius(cr, cr)
                     val lipOffset = 2.dp.toPx()
                     val bodyH = h - lipOffset * 0.65f
-
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(
                             tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.45f else 0.34f),
@@ -724,11 +952,19 @@ fun Noor3DFeatureIconTile(
                         center = Offset(w * 0.5f, h * 0.76f),
                         radius = w * 0.72f
                     )
-                    val bodyBrush = Brush.linearGradient(
-                        colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
-                        start = Offset.Zero,
-                        end = Offset(w, bodyH)
-                    )
+                    val bodyBrush = if (iconShape == Noor3DIconShape.LIQUID_ORB_3D) {
+                        Brush.radialGradient(
+                            colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
+                            center = Offset(w * 0.34f, bodyH * 0.28f),
+                            radius = min(w, h) * 0.76f
+                        )
+                    } else {
+                        Brush.linearGradient(
+                            colors = listOf(tilePalette.lightTop, tilePalette.midFace, tilePalette.darkBottom),
+                            start = Offset.Zero,
+                            end = Offset(w, bodyH)
+                        )
+                    }
                     val glossBrush = Brush.verticalGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.56f),
@@ -748,52 +984,91 @@ fun Noor3DFeatureIconTile(
                         end = Offset(w, bodyH)
                     )
                     val rimStroke = Stroke(width = 1.15.dp.toPx())
-                    val glossCorner = CornerRadius(cr * 0.75f, cr * 0.75f)
 
-                    onDrawBehind {
-                        drawRoundRect(
-                            brush = glowBrush,
-                            topLeft = Offset(-w * 0.08f, h * 0.14f),
-                            size = Size(w * 1.16f, h * 1.04f),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            color = tilePalette.deepExtrusion,
-                            topLeft = Offset(0f, lipOffset),
-                            size = Size(w, h - lipOffset * 0.35f),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            brush = bodyBrush,
-                            topLeft = Offset.Zero,
-                            size = Size(w, bodyH),
-                            cornerRadius = corner
-                        )
-                        drawRoundRect(
-                            brush = glossBrush,
-                            topLeft = Offset(w * 0.07f, 1.5.dp.toPx()),
-                            size = Size(w * 0.86f, bodyH * 0.50f),
-                            cornerRadius = glossCorner
-                        )
-                        drawRoundRect(
-                            brush = rimBrush,
-                            topLeft = Offset.Zero,
-                            size = Size(w, bodyH),
-                            cornerRadius = corner,
-                            style = rimStroke
-                        )
+                    if (iconShape == Noor3DIconShape.FLOATING_GEM || iconShape == Noor3DIconShape.SQUIRCLE_3D) {
+                        val cr = cornerRadius.toPx().coerceAtMost(min(w, h) * 0.5f)
+                        val corner = CornerRadius(cr, cr)
+                        val glossCorner = CornerRadius(cr * 0.75f, cr * 0.75f)
+                        onDrawBehind {
+                            drawRoundRect(
+                                brush = glowBrush,
+                                topLeft = Offset(-w * 0.08f, h * 0.14f),
+                                size = Size(w * 1.16f, h * 1.04f),
+                                cornerRadius = corner
+                            )
+                            drawRoundRect(
+                                color = tilePalette.deepExtrusion,
+                                topLeft = Offset(0f, lipOffset),
+                                size = Size(w, h - lipOffset * 0.35f),
+                                cornerRadius = corner
+                            )
+                            drawRoundRect(
+                                brush = bodyBrush,
+                                topLeft = Offset.Zero,
+                                size = Size(w, bodyH),
+                                cornerRadius = corner
+                            )
+                            drawRoundRect(
+                                brush = glossBrush,
+                                topLeft = Offset(w * 0.07f, 1.5.dp.toPx()),
+                                size = Size(w * 0.86f, bodyH * 0.50f),
+                                cornerRadius = glossCorner
+                            )
+                            drawRoundRect(
+                                brush = rimBrush,
+                                topLeft = Offset.Zero,
+                                size = Size(w, bodyH),
+                                cornerRadius = corner,
+                                style = rimStroke
+                            )
+                        }
+                    } else {
+                        val depthPath = build3DIconShapePath(iconShape, w, bodyH, topOffset = lipOffset, inset = 0f)
+                        val facePath = build3DIconShapePath(iconShape, w, bodyH, topOffset = 0f, inset = 0f)
+                        val innerRing = if (iconShape == Noor3DIconShape.CARVED_MEDALLION_3D) {
+                            build3DIconShapePath(iconShape, w, bodyH, topOffset = 0f, inset = 4.dp.toPx())
+                        } else {
+                            null
+                        }
+                        onDrawBehind {
+                            drawCircle(
+                                brush = glowBrush,
+                                radius = w * 0.62f,
+                                center = Offset(w * 0.5f, h * 0.74f)
+                            )
+                            drawPath(path = depthPath, color = tilePalette.deepExtrusion)
+                            drawPath(path = facePath, brush = bodyBrush)
+                            clipPath(facePath) {
+                                drawRect(
+                                    brush = glossBrush,
+                                    topLeft = Offset.Zero,
+                                    size = Size(w, bodyH * 0.56f)
+                                )
+                                if (innerRing != null) {
+                                    drawPath(
+                                        path = innerRing,
+                                        color = tilePalette.specularRim.copy(alpha = 0.52f),
+                                        style = Stroke(width = 1.25.dp.toPx())
+                                    )
+                                }
+                            }
+                            drawPath(path = facePath, brush = rimBrush, style = rimStroke)
+                        }
                     }
                 }
         )
 
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier
-                .padding(bottom = 1.dp)
-                .size(iconSize)
-        )
+        // Keep inner glyph sculpted without double-nesting a second framed badge inside the tile
+        CompositionLocalProvider(LocalNoor3DIconShape provides Noor3DIconShape.FLOATING_GEM) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier
+                    .padding(bottom = 1.dp)
+                    .size(iconSize)
+            )
+        }
     }
 }
 

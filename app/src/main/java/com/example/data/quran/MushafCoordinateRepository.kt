@@ -52,12 +52,36 @@ class MushafCoordinateRepository(private val appContext: Context) {
 
     private val coordsDir: File = File(appContext.filesDir, "mushaf_coords").apply { mkdirs() }
     private val glyphDbFile: File = File(coordsDir, "ayahinfo_1024.db")
-    private val layoutCache = LruCache<String, MushafPageLayout>(32)
+    private val layoutCache = LruCache<String, MushafPageLayout>(64)
 
     private val _packStatus = MutableStateFlow(scanStatus())
     val packStatus: StateFlow<MushafCoordinatePackStatus> = _packStatus.asStateFlow()
     private val lastAutoDownloadAttemptMs = java.util.concurrent.atomic.AtomicLong(0L)
     private val glyphDbLock = Any()
+    @Volatile
+    private var cachedReadOnlyDb: SQLiteDatabase? = null
+
+    private fun closeCachedReadOnlyDb() {
+        synchronized(glyphDbLock) {
+            runCatching { cachedReadOnlyDb?.close() }
+            cachedReadOnlyDb = null
+        }
+    }
+
+    private fun getOrOpenReadOnlyDb(): SQLiteDatabase? {
+        val current = cachedReadOnlyDb
+        if (current != null && current.isOpen) return current
+        return synchronized(glyphDbLock) {
+            val existing = cachedReadOnlyDb
+            if (existing != null && existing.isOpen) return@synchronized existing
+            if (!hasExactGlyphDb()) return@synchronized null
+            runCatching {
+                SQLiteDatabase.openDatabase(glyphDbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            }.getOrNull()?.also { opened ->
+                cachedReadOnlyDb = opened
+            }
+        }
+    }
 
     fun hasExactGlyphDb(): Boolean = glyphDbFile.exists() && glyphDbFile.length() > 100_000L
 
@@ -68,19 +92,18 @@ class MushafCoordinateRepository(private val appContext: Context) {
      */
     fun findPagesForSurahOffline(surahNumber: Int): Map<Int, Int> {
         if (!hasExactGlyphDb() && !ensureBundledGlyphDbInstalled()) return emptyMap()
+        val db = getOrOpenReadOnlyDb() ?: return emptyMap()
         return runCatching {
             val map = HashMap<Int, Int>()
-            SQLiteDatabase.openDatabase(glyphDbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                db.rawQuery(
-                    "SELECT ayah_number, MIN(page_number) FROM glyphs WHERE sura_number = ? AND ayah_number > 0 GROUP BY ayah_number",
-                    arrayOf(surahNumber.toString())
-                ).use { c ->
-                    while (c.moveToNext()) {
-                        val ayah = c.getInt(0)
-                        val page = c.getInt(1)
-                        if (ayah > 0 && page in 1..604) {
-                            map[ayah] = page
-                        }
+            db.rawQuery(
+                "SELECT ayah_number, MIN(page_number) FROM glyphs WHERE sura_number = ? AND ayah_number > 0 GROUP BY ayah_number",
+                arrayOf(surahNumber.toString())
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val ayah = c.getInt(0)
+                    val page = c.getInt(1)
+                    if (ayah > 0 && page in 1..604) {
+                        map[ayah] = page
                     }
                 }
             }
@@ -150,6 +173,32 @@ class MushafCoordinateRepository(private val appContext: Context) {
             hasExactGlyphDb = snap.hasExactGlyphDb,
             cachedApiPagesCount = snap.cachedApiPagesCount
         )
+    }
+
+    fun getCachedLayoutImmediate(
+        pageNumber: Int,
+        actualImageWidth: Int = 0,
+        actualImageHeight: Int = 0
+    ): MushafPageLayout? {
+        val page = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+        if (actualImageWidth > 0 && actualImageHeight > 0) {
+            layoutCache.get("${page}_${actualImageWidth}x${actualImageHeight}_bmp")?.let { return it }
+            layoutCache.get("${page}_${actualImageWidth}x${actualImageHeight}")?.let { return it }
+        }
+        return layoutCache.get("${page}_0x0")
+    }
+
+    suspend fun prefetchLayouts(centerPage: Int) = withContext(Dispatchers.IO) {
+        if (!hasExactGlyphDb()) return@withContext
+        val neighbors = listOf(centerPage + 1, centerPage - 1, centerPage + 2)
+            .filter { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+        for (p in neighbors) {
+            if (layoutCache.get("${p}_0x0") == null) {
+                queryGlyphDatabaseForPage(p, 0, 0)?.let { layout ->
+                    layoutCache.put("${p}_0x0", layout)
+                }
+            }
+        }
     }
 
     /**
@@ -355,6 +404,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
                 tmp.delete()
                 return false
             }
+            closeCachedReadOnlyDb()
             if (glyphDbFile.exists()) glyphDbFile.delete()
             return tmp.renameTo(glyphDbFile)
         } catch (_: Exception) {
@@ -373,8 +423,9 @@ class MushafCoordinateRepository(private val appContext: Context) {
         actualImageWidth: Int = 0,
         actualImageHeight: Int = 0
     ): MushafPageLayout? {
+        val db = getOrOpenReadOnlyDb() ?: return null
         return runCatching {
-            SQLiteDatabase.openDatabase(glyphDbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            run {
                 data class RawGlyph(
                     val line: Int,
                     val surah: Int,
@@ -420,7 +471,7 @@ class MushafCoordinateRepository(private val appContext: Context) {
                         )
                     }
                 }
-                if (glyphs.isEmpty()) return@use null
+                if (glyphs.isEmpty()) return@run null
 
                 // Normalize `ayahinfo_1024.db` pixel coordinates against the true aspect-proportional
                 // height of the loaded `width_1024` PNG (`1024x1656`).

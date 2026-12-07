@@ -783,7 +783,8 @@ fun AdminSettingsAndSupportTab(
                                     AdminConsoleDesignPrefs.setLocalAppVisualOverride(
                                         context = context,
                                         themeKey = draftConfig.themePreset,
-                                        shapeKey = draftConfig.uiShapeStyle
+                                        shapeKey = draftConfig.uiShapeStyle,
+                                        icon3dShapeKey = draftConfig.icon3dShapeStyle
                                     )
                                     AdminConsoleDesignPrefs.setAdminConsoleDesign(
                                         context = context,

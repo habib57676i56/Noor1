@@ -369,7 +369,8 @@ data class AdminDesignSnapshot(
     val adminThemeKey: String = AdminThemePreset.CELESTIAL_GLASS.key,
     val adminCardStyleKey: String = AdminCardStyle.GLASS_PILL.key,
     val localAppThemeKey: String = "",
-    val localAppShapeKey: String = ""
+    val localAppShapeKey: String = "",
+    val localIcon3dShapeKey: String = ""
 )
 
 /**
@@ -381,6 +382,7 @@ object AdminConsoleDesignPrefs {
     private const val KEY_ADMIN_CARD_STYLE = "admin_card_style"
     private const val KEY_APP_THEME_OVERRIDE = "app_theme_override"
     private const val KEY_APP_SHAPE_OVERRIDE = "app_shape_override"
+    private const val KEY_ICON_3D_SHAPE_OVERRIDE = "icon_3d_shape_override"
 
     private val _state = MutableStateFlow(AdminDesignSnapshot())
     val state: StateFlow<AdminDesignSnapshot> = _state.asStateFlow()
@@ -397,7 +399,8 @@ object AdminConsoleDesignPrefs {
             adminCardStyleKey = prefs.getString(KEY_ADMIN_CARD_STYLE, AdminCardStyle.GLASS_PILL.key)
                 ?: AdminCardStyle.GLASS_PILL.key,
             localAppThemeKey = prefs.getString(KEY_APP_THEME_OVERRIDE, "") ?: "",
-            localAppShapeKey = prefs.getString(KEY_APP_SHAPE_OVERRIDE, "") ?: ""
+            localAppShapeKey = prefs.getString(KEY_APP_SHAPE_OVERRIDE, "") ?: "",
+            localIcon3dShapeKey = prefs.getString(KEY_ICON_3D_SHAPE_OVERRIDE, "") ?: ""
         )
         _state.value = snap
         loaded = true
@@ -417,15 +420,29 @@ object AdminConsoleDesignPrefs {
         )
     }
 
-    fun setLocalAppVisualOverride(context: Context, themeKey: String, shapeKey: String) {
+    fun setLocalAppVisualOverride(
+        context: Context,
+        themeKey: String,
+        shapeKey: String,
+        icon3dShapeKey: String = _state.value.localIcon3dShapeKey
+    ) {
         ensureLoaded(context)
         val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         prefs.putString(KEY_APP_THEME_OVERRIDE, themeKey)
         prefs.putString(KEY_APP_SHAPE_OVERRIDE, shapeKey)
+        prefs.putString(KEY_ICON_3D_SHAPE_OVERRIDE, icon3dShapeKey)
         _state.value = _state.value.copy(
             localAppThemeKey = themeKey,
-            localAppShapeKey = shapeKey
+            localAppShapeKey = shapeKey,
+            localIcon3dShapeKey = icon3dShapeKey
         )
+    }
+
+    fun setLocal3DIconShape(context: Context, icon3dShapeKey: String) {
+        ensureLoaded(context)
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putString(KEY_ICON_3D_SHAPE_OVERRIDE, icon3dShapeKey)
+        _state.value = _state.value.copy(localIcon3dShapeKey = icon3dShapeKey)
     }
 }
 
@@ -475,34 +492,37 @@ fun AdminLiquidGlassBackground(
 ) {
     val palette = LocalAdminThemeColors.current
     val transition = rememberInfiniteTransition(label = "admin_liquid_aurora")
-    val phase by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
         label = "admin_aurora_phase"
     )
-    val moteProgress by transition.animateFloat(
+    val moteProgressState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(20000, easing = LinearEasing), RepeatMode.Restart),
         label = "admin_starlight_motes"
     )
+    val bgBrush = androidx.compose.runtime.remember(palette) {
+        Brush.verticalGradient(
+            colors = listOf(
+                palette.bgGrad1,
+                palette.bgGrad2,
+                palette.bgGrad3,
+                palette.bgGrad4
+            )
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        palette.bgGrad1,
-                        palette.bgGrad2,
-                        palette.bgGrad3,
-                        palette.bgGrad4
-                    )
-                )
-            )
+            .background(bgBrush)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val phase = phaseState.value
+            val moteProgress = moteProgressState.value
             val dx = sin(phase.toDouble()).toFloat() * size.width * 0.08f
             val dy = cos(phase.toDouble()).toFloat() * size.height * 0.05f
 
