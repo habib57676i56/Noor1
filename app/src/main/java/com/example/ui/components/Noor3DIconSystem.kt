@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import android.graphics.Bitmap as AndroidBitmap
 import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
@@ -376,6 +378,27 @@ fun Icon(
     }
     val iconShape = LocalNoor3DIconShape.current
     val effectiveAlpha = if (tint == Color.Unspecified) 1f else tint.alpha.coerceIn(0f, 1f)
+    if (iconShape == Noor3DIconShape.EMERALD_GOLD_PACK_3D &&
+        palette != Noor3DIconPalettes.PearlGoldSculpted &&
+        palette != Noor3DIconPalettes.ObsidianEmeraldSculpted
+    ) {
+        val packAssetPath = remember(imageVector.name) {
+            NoorPremium3DIconPackCatalog.resolveInlineIconAssetPath(imageVector.name)
+        }
+        if (packAssetPath != null) {
+            val packBitmap = NoorPremium3DIconPackCatalog.rememberPackIconBitmap(packAssetPath, sampleSize = 2)
+            if (packBitmap != null) {
+                Image(
+                    bitmap = packBitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    alpha = effectiveAlpha,
+                    modifier = modifier.defaultIconSizeFor(painter)
+                )
+                return
+            }
+        }
+    }
     val token = imageVector.name.ifBlank { "iv_${imageVector.hashCode()}" }
     Noor3DPainterIcon(
         painter = painter,
@@ -1055,7 +1078,8 @@ internal fun build3DIconShapePath(
         Noor3DIconShape.FLOATING_GEM,
         Noor3DIconShape.LIQUID_CHROME_3D,
         Noor3DIconShape.NEON_PRISM_3D,
-        Noor3DIconShape.SQUIRCLE_3D -> {
+        Noor3DIconShape.SQUIRCLE_3D,
+        Noor3DIconShape.EMERALD_GOLD_PACK_3D -> {
             val cr = min(bw, bh) * 0.29f
             path.addRoundRect(
                 androidx.compose.ui.geometry.RoundRect(
@@ -1181,6 +1205,26 @@ fun Noor3DFeatureIconTile(
     val noorColors = LocalNoorColors.current
     val cs = MaterialTheme.colorScheme
     val iconShape = LocalNoor3DIconShape.current
+    if (iconShape == Noor3DIconShape.EMERALD_GOLD_PACK_3D) {
+        val packAssetPath = remember(icon.name) {
+            NoorPremium3DIconPackCatalog.resolveFeatureTileAssetPath(icon.name)
+        }
+        val packBitmap = NoorPremium3DIconPackCatalog.rememberPackIconBitmap(packAssetPath, sampleSize = 2)
+        if (packBitmap != null) {
+            Box(
+                modifier = modifier.size(size),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = packBitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            return
+        }
+    }
     val tilePalette = remember(
         icon.name,
         accentHint,

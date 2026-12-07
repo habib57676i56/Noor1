@@ -496,8 +496,8 @@ class NoorProgressiveTasmiaAndVideosTest {
     }
 
     @Test
-    fun appLauncherIconManager_mapsAllFiveLuxuryPresetsAndPersistsSwitchCleanly() {
-        assertEquals(5, com.example.util.NoorLauncherIconPreset.entries.size)
+    fun appLauncherIconManager_mapsAllSixLuxuryPresetsAndPersistsSwitchCleanly() {
+        assertEquals(6, com.example.util.NoorLauncherIconPreset.entries.size)
         assertEquals(
             com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
             com.example.util.NoorLauncherIconPreset.fromKey("unknown_key")
@@ -517,6 +517,10 @@ class NoorProgressiveTasmiaAndVideosTest {
         assertEquals(
             com.example.util.NoorLauncherIconPreset.IMPERIAL_GOLD,
             com.example.util.NoorLauncherIconPreset.fromKey("imperial_gold")
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO,
+            com.example.util.NoorLauncherIconPreset.fromKey("emerald_gold_studio")
         )
 
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -554,6 +558,10 @@ class NoorProgressiveTasmiaAndVideosTest {
         assertEquals(
             com.example.util.NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP,
             com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.IMPERIAL_GOLD)
+        )
+        assertEquals(
+            com.example.util.NoorLaunchAnimationStyle.SACRED_MANDALA,
+            com.example.util.NoorLaunchAnimationStyle.resolveEffective("auto_icon", com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO)
         )
 
         // Verify explicit animation override & cold-start persistence

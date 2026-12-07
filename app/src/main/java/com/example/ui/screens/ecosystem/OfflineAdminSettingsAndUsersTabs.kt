@@ -14,6 +14,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
@@ -74,6 +76,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import com.example.ui.admin.AdminConsoleDesignPrefs
+import com.example.ui.admin.NoorPackGalleryDialog
+import com.example.ui.theme.LocalNoor3DIconShape
+import com.example.ui.theme.Noor3DIconShape
 import com.example.ui.theme.NoorShapeStyle
 import com.example.ui.theme.NoorThemePreset
 import com.example.util.AppLauncherIconManager
@@ -257,7 +262,9 @@ fun LazyListScope.adminAdvancedSettingsTabItems(
         val designSnap = remember(designTick) { AdminConsoleDesignPrefs.ensureLoaded(context) }
         val activeTheme = designSnap.localAppThemeKey.ifBlank { NoorThemePreset.EMERALD_GOLD.key }
         val activeShape = designSnap.localAppShapeKey.ifBlank { NoorShapeStyle.LIQUID_GLASS.key }
+        val active3dIcon = designSnap.localIcon3dShapeKey.ifBlank { Noor3DIconShape.FLOATING_GEM.key }
         var activeIcon by remember { mutableStateOf(AppLauncherIconManager.getStoredPreset(context).key) }
+        var showOfflinePackGallery by remember { mutableStateOf(false) }
 
         LiquidGlassCard(strong = true, goldBorder = true) {
             Text(
@@ -341,6 +348,64 @@ fun LazyListScope.adminAdvancedSettingsTabItems(
                     }
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+            Text("أنواع الأيقونات 3D داخل التطبيق (${Noor3DIconShape.entries.size}):", style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(Noor3DIconShape.entries, key = { it.key }) { iconShapePreset ->
+                    val sel = active3dIcon.equals(iconShapePreset.key, ignoreCase = true)
+                    Column(
+                        modifier = Modifier
+                            .width(102.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (sel) noorColors.goldAccent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+                            .border(if (sel) 1.6.dp else 1.dp, if (sel) noorColors.goldAccent else Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                AdminConsoleDesignPrefs.setLocal3DIconShape(context, iconShapePreset.key)
+                                designTick++
+                            }
+                            .padding(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalNoor3DIconShape provides iconShapePreset) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = iconShapePreset.labelAr,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(iconShapePreset.labelAr, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { showOfflinePackGallery = true },
+                modifier = Modifier.fillMaxWidth().testTag("offline_admin_open_56_pack_btn"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = noorColors.goldAccent)
+                Spacer(Modifier.width(6.dp))
+                Text("استعراض وتفعيل حزمة ٥٦ أيقونة الزمرد والذهب (512×512 PNG)", color = noorColors.goldAccent)
+            }
+        }
+
+        if (showOfflinePackGallery) {
+            NoorPackGalleryDialog(
+                isPackCurrentlyActive = active3dIcon.equals(Noor3DIconShape.EMERALD_GOLD_PACK_3D.key, ignoreCase = true) &&
+                    activeIcon == NoorLauncherIconPreset.EMERALD_GOLD_STUDIO.key,
+                canModify = true,
+                onActivatePack = {
+                    AdminConsoleDesignPrefs.setLocal3DIconShape(context, Noor3DIconShape.EMERALD_GOLD_PACK_3D.key)
+                    AppLauncherIconManager.applyPresetForce(context, NoorLauncherIconPreset.EMERALD_GOLD_STUDIO)
+                    activeIcon = NoorLauncherIconPreset.EMERALD_GOLD_STUDIO.key
+                    designTick++
+                },
+                onDismiss = { showOfflinePackGallery = false }
+            )
         }
     }
 

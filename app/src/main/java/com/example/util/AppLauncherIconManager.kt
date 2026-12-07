@@ -64,6 +64,15 @@ enum class NoorLauncherIconPreset(
         subtitleAr = "رحلة مرصّعة ومصحف 3D",
         subtitleEn = "3D Jeweled Mushaf",
         previewDrawableRes = R.drawable.ic_noor_3d_gold
+    ),
+    EMERALD_GOLD_STUDIO(
+        key = "emerald_gold_studio",
+        aliasClassName = "com.example.LauncherEmeraldGoldStudio",
+        labelAr = "الزمرد والذهب CGI 3D",
+        labelEn = "Emerald & Gold 3D",
+        subtitleAr = "هلال زجاجي ونجمة ذهبية 3D",
+        subtitleEn = "3D Glass Crescent & Star",
+        previewDrawableRes = R.drawable.ic_noor_3d_emerald_gold
     );
 
     companion object {
@@ -153,6 +162,7 @@ enum class NoorLaunchAnimationStyle(
                 NoorLauncherIconPreset.MADINAH_DOME -> MIHRAB_LOTUS_BLOOM
                 NoorLauncherIconPreset.RAMADAN_CRESCENT -> CELESTIAL_ORBIT
                 NoorLauncherIconPreset.IMPERIAL_GOLD -> IMPERIAL_COIN_FLIP
+                NoorLauncherIconPreset.EMERALD_GOLD_STUDIO -> SACRED_MANDALA
             }
         }
     }

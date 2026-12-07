@@ -1,0 +1,568 @@
+{
+  "packName": "NOOR Emerald & Gold CGI 3D Icon Pack",
+  "resolution": "512x512",
+  "format": "PNG RGBA Transparent",
+  "count": 56,
+  "icons": [
+    {
+      "id": "quran",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_01_quran.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_01_quran.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "القرآن الكريم",
+      "titleEn": "Holy Quran"
+    },
+    {
+      "id": "prayer_times",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_02_prayer_times.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_02_prayer_times.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "مواقيت الصلاة",
+      "titleEn": "Prayer Times"
+    },
+    {
+      "id": "qibla_compass",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_03_qibla_compass.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_03_qibla_compass.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "اتجاه القبلة",
+      "titleEn": "Qibla Compass"
+    },
+    {
+      "id": "tasbih",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_04_tasbih.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_04_tasbih.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "المسبحة ٣D",
+      "titleEn": "Tasbih Beads"
+    },
+    {
+      "id": "adhkar",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_05_adhkar.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_05_adhkar.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "حصن المسلم والأذكار",
+      "titleEn": "Daily Adhkar"
+    },
+    {
+      "id": "morning_adhkar",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_06_morning_adhkar.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_06_morning_adhkar.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "أذكار الصباح",
+      "titleEn": "Morning Adhkar"
+    },
+    {
+      "id": "evening_adhkar",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_07_evening_adhkar.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_07_evening_adhkar.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "أذكار المساء",
+      "titleEn": "Evening Adhkar"
+    },
+    {
+      "id": "adhan_alerts",
+      "folder": "01_core_worship",
+      "fileName": "ic_pack_08_adhan_alerts.png",
+      "assetPath": "noor_3d_icon_pack/01_core_worship/ic_pack_08_adhan_alerts.png",
+      "categoryAr": "العبادة اليومية",
+      "categoryEn": "Core Worship",
+      "titleAr": "تنبيهات الأذان",
+      "titleEn": "Adhan & Alerts"
+    },
+    {
+      "id": "tafseer",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_09_tafseer.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_09_tafseer.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "التفسير الميسر",
+      "titleEn": "Quran Tafseer"
+    },
+    {
+      "id": "tajweed",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_10_tajweed.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_10_tajweed.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "أحكام التجويد",
+      "titleEn": "Tajweed Rules"
+    },
+    {
+      "id": "hifz_ai",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_11_hifz_ai.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_11_hifz_ai.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "الحفظ والتسميع الذكي",
+      "titleEn": "Smart Hifz"
+    },
+    {
+      "id": "hifz_sm2",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_12_hifz_sm2.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_12_hifz_sm2.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "المراجعة المتباعدة SM-2",
+      "titleEn": "Spaced Repetition"
+    },
+    {
+      "id": "makharij",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_13_makharij.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_13_makharij.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "مخارج الحروف",
+      "titleEn": "Makharij Lab"
+    },
+    {
+      "id": "maqamat",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_14_maqamat.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_14_maqamat.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "أكاديمية المقامات",
+      "titleEn": "Maqamat Academy"
+    },
+    {
+      "id": "waqf_breath",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_15_waqf_breath.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_15_waqf_breath.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "معمل الوقف والنَّفَس",
+      "titleEn": "Waqf & Breath Lab"
+    },
+    {
+      "id": "mutashabihat",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_16_mutashabihat.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_16_mutashabihat.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "متشابهات القرآن",
+      "titleEn": "Mutashabihat"
+    },
+    {
+      "id": "irab_sarf",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_17_irab_sarf.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_17_irab_sarf.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "إعراب وصرف القرآن",
+      "titleEn": "Quran I'rab & Sarf"
+    },
+    {
+      "id": "asbab_nuzul",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_18_asbab_nuzul.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_18_asbab_nuzul.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "أسباب النزول",
+      "titleEn": "Asbab al-Nuzul"
+    },
+    {
+      "id": "sanad_tree",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_19_sanad_tree.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_19_sanad_tree.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "الإسناد والقراءات العشر",
+      "titleEn": "Sanad & 10 Qira'at"
+    },
+    {
+      "id": "global_search",
+      "folder": "02_quran_sciences",
+      "fileName": "ic_pack_20_global_search.png",
+      "assetPath": "noor_3d_icon_pack/02_quran_sciences/ic_pack_20_global_search.png",
+      "categoryAr": "علوم القرآن",
+      "categoryEn": "Quran Sciences",
+      "titleAr": "الباحث القرآني الشامل",
+      "titleEn": "Global Quran Search"
+    },
+    {
+      "id": "hadith",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_21_hadith.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_21_hadith.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "الأحاديث النبوية",
+      "titleEn": "Authentic Hadith"
+    },
+    {
+      "id": "sahihain",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_22_sahihain.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_22_sahihain.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "صحيح البخاري ومسلم",
+      "titleEn": "Sahihain Vault"
+    },
+    {
+      "id": "duaa",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_23_duaa.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_23_duaa.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "الأدعية المأثورة",
+      "titleEn": "Prophetic Duas"
+    },
+    {
+      "id": "asma_ul_husna",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_24_asma_ul_husna.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_24_asma_ul_husna.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "أسماء الله الحسنى",
+      "titleEn": "99 Names of Allah"
+    },
+    {
+      "id": "islamic_library",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_25_islamic_library.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_25_islamic_library.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "المكتبة الإسلامية",
+      "titleEn": "Islamic Library"
+    },
+    {
+      "id": "seerah_atlas",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_26_seerah_atlas.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_26_seerah_atlas.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "أطلس السيرة النبوية",
+      "titleEn": "Seerah Atlas"
+    },
+    {
+      "id": "prophets_miracles",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_27_prophets_miracles.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_27_prophets_miracles.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "الآيات الكونية والأنبياء",
+      "titleEn": "Prophets & Signs"
+    },
+    {
+      "id": "local_ai",
+      "folder": "03_hadith_knowledge",
+      "fileName": "ic_pack_28_local_ai.png",
+      "assetPath": "noor_3d_icon_pack/03_hadith_knowledge/ic_pack_28_local_ai.png",
+      "categoryAr": "الحديث والمعرفة",
+      "categoryEn": "Hadith & Knowledge",
+      "titleAr": "نور الذكي المحلي",
+      "titleEn": "Offline Smart AI"
+    },
+    {
+      "id": "mosques",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_29_mosques.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_29_mosques.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "المساجد القريبة",
+      "titleEn": "Nearby Mosques"
+    },
+    {
+      "id": "haramain_live",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_30_haramain_live.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_30_haramain_live.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "البث المباشر للحرمين",
+      "titleEn": "Live Haramain"
+    },
+    {
+      "id": "hijri_calendar",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_31_hijri_calendar.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_31_hijri_calendar.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "التقويم الهجري",
+      "titleEn": "Hijri Calendar"
+    },
+    {
+      "id": "crescent_moon",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_32_crescent_moon.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_32_crescent_moon.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "مرصد الهلال والكسوف",
+      "titleEn": "Crescent & Eclipse"
+    },
+    {
+      "id": "sundial_shadow",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_33_sundial_shadow.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_33_sundial_shadow.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "المزولة الشمسية النبوية",
+      "titleEn": "Prophetic Sundial"
+    },
+    {
+      "id": "astrolabe",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_34_astrolabe.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_34_astrolabe.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "الأسطرلاب الذهبي",
+      "titleEn": "Golden Astrolabe"
+    },
+    {
+      "id": "cosmic_globe",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_35_cosmic_globe.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_35_cosmic_globe.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "الكرة الأرضية ٣D",
+      "titleEn": "3D Satellite Qibla"
+    },
+    {
+      "id": "sacred_meeqat",
+      "folder": "04_astronomy_places",
+      "fileName": "ic_pack_36_sacred_meeqat.png",
+      "assetPath": "noor_3d_icon_pack/04_astronomy_places/ic_pack_36_sacred_meeqat.png",
+      "categoryAr": "الفلك والمشاعر",
+      "categoryEn": "Astronomy & Places",
+      "titleAr": "مقياس الثلث الأخير",
+      "titleEn": "Sacred Meeqat"
+    },
+    {
+      "id": "audio_library",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_37_audio_library.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_37_audio_library.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "المكتبة الصوتية",
+      "titleEn": "Audio Recitations"
+    },
+    {
+      "id": "quran_radio",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_38_quran_radio.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_38_quran_radio.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "إذاعة القرآن الكريم",
+      "titleEn": "Quran Radio"
+    },
+    {
+      "id": "sanctuary_audio",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_39_sanctuary_audio.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_39_sanctuary_audio.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "واحة السكينة الصوتية",
+      "titleEn": "Acoustic Sanctuary"
+    },
+    {
+      "id": "halaqat",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_40_halaqat.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_40_halaqat.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "حلقات نور القرآنية",
+      "titleEn": "Quran Circles"
+    },
+    {
+      "id": "shared_khatm",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_41_shared_khatm.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_41_shared_khatm.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "الختمة الجماعية",
+      "titleEn": "Family Khatm"
+    },
+    {
+      "id": "khatm_fasting",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_42_khatm_fasting.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_42_khatm_fasting.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "الختمة وصيام السنة",
+      "titleEn": "Khatm & Fasting"
+    },
+    {
+      "id": "zakat_calc",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_43_zakat_calc.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_43_zakat_calc.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "حاسبة الزكاة",
+      "titleEn": "Zakat Calculator"
+    },
+    {
+      "id": "mirath_calc",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_44_mirath_calc.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_44_mirath_calc.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "حاسبة المواريث",
+      "titleEn": "Mirath Calculator"
+    },
+    {
+      "id": "kids_noor",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_45_kids_noor.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_45_kids_noor.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "نور للأطفال",
+      "titleEn": "NOOR Kids"
+    },
+    {
+      "id": "videos_noor",
+      "folder": "05_media_tools_community",
+      "fileName": "ic_pack_46_videos_noor.png",
+      "assetPath": "noor_3d_icon_pack/05_media_tools_community/ic_pack_46_videos_noor.png",
+      "categoryAr": "الصوتيات والمجتمع",
+      "categoryEn": "Media & Community",
+      "titleAr": "مرئيات نور",
+      "titleEn": "NOOR Videos"
+    },
+    {
+      "id": "qada_prayers",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_47_qada_prayers.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_47_qada_prayers.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "قضاء الصلوات",
+      "titleEn": "Missed Prayers"
+    },
+    {
+      "id": "worship_guides",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_48_worship_guides.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_48_worship_guides.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "الوضوء والعمرة والرقية",
+      "titleEn": "Worship Guides"
+    },
+    {
+      "id": "soul_remedy",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_49_soul_remedy.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_49_soul_remedy.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "دواء القلوب",
+      "titleEn": "Soul Remedy"
+    },
+    {
+      "id": "muhasabah",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_50_muhasabah.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_50_muhasabah.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "محاسبة النفس",
+      "titleEn": "Heart Muhasabah"
+    },
+    {
+      "id": "card_calligraphy",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_51_card_calligraphy.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_51_card_calligraphy.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "الخط العربي والبطاقات",
+      "titleEn": "Calligraphy Studio"
+    },
+    {
+      "id": "stats_wrapped",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_52_stats_wrapped.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_52_stats_wrapped.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "إحصائيات العبادة",
+      "titleEn": "Worship Analytics"
+    },
+    {
+      "id": "competitions",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_53_competitions.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_53_competitions.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "المسابقات والشهادات",
+      "titleEn": "Competitions"
+    },
+    {
+      "id": "notes_bookmarks",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_54_notes_bookmarks.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_54_notes_bookmarks.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "الملاحظات والمرجعيات",
+      "titleEn": "Notes & Bookmarks"
+    },
+    {
+      "id": "settings_security",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_55_settings_security.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_55_settings_security.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "الإعدادات والحماية",
+      "titleEn": "Settings & Security"
+    },
+    {
+      "id": "super_admin",
+      "folder": "06_worship_life_system",
+      "fileName": "ic_pack_56_super_admin.png",
+      "assetPath": "noor_3d_icon_pack/06_worship_life_system/ic_pack_56_super_admin.png",
+      "categoryAr": "التطوير والإدارة",
+      "categoryEn": "Life & System",
+      "titleAr": "استوديو السوبر أدمن",
+      "titleEn": "Super Admin Studio"
+    }
+  ]
+}

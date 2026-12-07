@@ -451,6 +451,13 @@ enum class Noor3DIconShape(
         labelEn = "3D Islamic Star",
         descAr = "نجمة ربع الحزب الثمانية المنحوتة",
         descEn = "8-pointed Rub el Hizb emblem"
+    ),
+    EMERALD_GOLD_PACK_3D(
+        key = "emerald_gold_pack_3d",
+        labelAr = "حزمة الزمرد والذهب 3D (٥٦)",
+        labelEn = "Emerald & Gold CGI Pack (56)",
+        descAr = "٥٦ أيقونة زجاجية مجسّمة 512×512 PNG",
+        descEn = "56 CGI 512x512 rounded-square icons"
     );
 
     companion object {

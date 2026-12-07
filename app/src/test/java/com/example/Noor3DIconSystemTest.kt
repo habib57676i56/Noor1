@@ -240,8 +240,8 @@ class Noor3DIconSystemTest {
     }
 
     @Test
-    fun multiShape3DIcons_resolveAll10PresetsAndRenderIconsAndTilesCleanly() {
-        assertEquals(10, Noor3DIconShape.entries.size)
+    fun multiShape3DIcons_resolveAll11PresetsAndRenderIconsAndTilesCleanly() {
+        assertEquals(11, Noor3DIconShape.entries.size)
         assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey(null))
         assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey("unknown_shape"))
         Noor3DIconShape.entries.forEach { shape ->
@@ -286,6 +286,49 @@ class Noor3DIconSystemTest {
             composeRule.onNodeWithTag("shape_tile_${shape.key}")
                 .assertWidthIsAtLeast(44.dp)
                 .assertHeightIsAtLeast(44.dp)
+        }
+    }
+
+    @Test
+    fun emeraldGold3DCgiPack_contains56Unique512pxPngAssetsAcrossCategorizedFolders() {
+        val icons = com.example.ui.components.NoorPremium3DIconPackCatalog.allIcons
+        assertEquals(56, icons.size)
+        assertEquals(56, icons.map { it.id }.toSet().size)
+        assertEquals(56, icons.map { it.assetPath }.toSet().size)
+        assertTrue(icons.all { it.assetPath.endsWith(".png") && it.assetPath.startsWith("noor_3d_icon_pack/") })
+        assertEquals(6, icons.map { it.folder }.toSet().size)
+        assertEquals(3, com.example.ui.components.NoorPremium3DIconPackCatalog.adaptiveLauncherAssets.size)
+
+        // Semantic icon routing maps core sections to bespoke pack icons & preserves tiny UI arrows
+        assertTrue(
+            com.example.ui.components.NoorPremium3DIconPackCatalog.resolveInlineIconAssetPath("Rounded.MenuBook")!!
+                .endsWith("ic_pack_01_quran.png")
+        )
+        assertTrue(
+            com.example.ui.components.NoorPremium3DIconPackCatalog.resolveFeatureTileAssetPath("Rounded.Mosque")
+                .endsWith("ic_pack_29_mosques.png")
+        )
+        assertEquals(
+            null,
+            com.example.ui.components.NoorPremium3DIconPackCatalog.resolveInlineIconAssetPath("AutoMirrored.Rounded.ArrowBack")
+        )
+
+        // Verify all 56 PNGs + 3 adaptive launcher assets actually open and decode from app assets cleanly
+        val appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        icons.forEach { spec ->
+            appContext.assets.open(spec.assetPath).use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream, null, opts)
+            }
+            assertEquals("Expected 512w for ${spec.fileName}", 512, opts.outWidth)
+            assertEquals("Expected 512h for ${spec.fileName}", 512, opts.outHeight)
+        }
+        com.example.ui.components.NoorPremium3DIconPackCatalog.adaptiveLauncherAssets.forEach { spec ->
+            appContext.assets.open(spec.assetPath).use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream, null, opts)
+            }
+            assertEquals("Expected 512w for ${spec.fileName}", 512, opts.outWidth)
+            assertEquals("Expected 512h for ${spec.fileName}", 512, opts.outHeight)
         }
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
@@ -85,6 +86,7 @@ fun AdminProStudioCard(
     val context = LocalContext.current
     var appliedFeedback by remember { mutableStateOf<String?>(null) }
     var showSplashPreview by remember { mutableStateOf(false) }
+    var showPackGallery by remember { mutableStateOf(false) }
 
     val selectedIconPreset = remember(draftConfig.launcherIconPreset) {
         NoorLauncherIconPreset.fromKey(draftConfig.launcherIconPreset)
@@ -301,12 +303,12 @@ fun AdminProStudioCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Multi-Style 3D Internal App Icon Picker (10 radically distinct 3D materials & geometric styles)
+            // Multi-Style 3D Internal App Icon Picker (11 radically distinct 3D materials & CGI 56-icon pack)
             Text(
                 text = L10n.pick(
                     lang,
-                    "أنواع الأيقونات ثلاثية الأبعاد داخل التطبيق (١٠ أنواع جذرية):",
-                    "In-App 3D Icon Styles (10 Radical Types):"
+                    "أنواع الأيقونات ثلاثية الأبعاد داخل التطبيق (١١ نوعاً جذرياً):",
+                    "In-App 3D Icon Styles (11 Radical Types):"
                 ),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
@@ -371,6 +373,37 @@ fun AdminProStudioCard(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            OutlinedButton(
+                onClick = { showPackGallery = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("admin_open_56_pack_gallery_btn"),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, AdminPalette.GoldLuxe.copy(alpha = 0.75f))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    tint = AdminPalette.GoldLuxe,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "استعراض حزمة الزمرد والذهب (٥٦ أيقونة 512×512 PNG)",
+                        "Browse Emerald & Gold 56-Icon 3D Pack (512x512)"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = AdminPalette.GoldLuxe,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -466,6 +499,30 @@ fun AdminProStudioCard(
                     onFinished = { showSplashPreview = false }
                 )
             }
+        }
+
+        if (showPackGallery) {
+            NoorPackGalleryDialog(
+                isPackCurrentlyActive = selectedInternal3DShape == Noor3DIconShape.EMERALD_GOLD_PACK_3D &&
+                    selectedIconPreset == NoorLauncherIconPreset.EMERALD_GOLD_STUDIO,
+                canModify = isSuperAdmin,
+                onActivatePack = {
+                    val updated = draftConfig.copy(
+                        launcherIconPreset = NoorLauncherIconPreset.EMERALD_GOLD_STUDIO.key,
+                        icon3dShapeStyle = Noor3DIconShape.EMERALD_GOLD_PACK_3D.key
+                    )
+                    onUpdateDraft(updated)
+                    onPublishNow(updated)
+                    AdminConsoleDesignPrefs.setLocal3DIconShape(context, Noor3DIconShape.EMERALD_GOLD_PACK_3D.key)
+                    AppLauncherIconManager.applyPresetForce(context, NoorLauncherIconPreset.EMERALD_GOLD_STUDIO)
+                    appliedFeedback = L10n.pick(
+                        lang,
+                        "تم تفعيل حزمة الزمرد والذهب 3D (٥٦ أيقونة 512×512) وأيقونة التشغيل!",
+                        "Activated Emerald & Gold 56-Icon 3D CGI Pack + Adaptive Launcher!"
+                    )
+                },
+                onDismiss = { showPackGallery = false }
+            )
         }
 
         // 2) Seasonal Islamic Event Mode & Urgent Live Top Announcement Ticker

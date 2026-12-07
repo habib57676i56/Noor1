@@ -406,8 +406,8 @@ class NoorEncryptionAndSecurityTest {
         assertEquals(AdminThemePreset.ROYAL_EMERALD_GOLD.key, AdminConsoleDesignPrefs.state.value.adminThemeKey)
         assertEquals(AdminCardStyle.FLOATING_CAPSULE.key, AdminConsoleDesignPrefs.state.value.adminCardStyleKey)
 
-        // Colorful 3D Launcher Icons (5 distinct presets)
-        assertEquals(5, NoorLauncherIconPreset.entries.size)
+        // Colorful 3D Launcher Icons (6 distinct presets including Emerald & Gold CGI 3D)
+        assertEquals(6, NoorLauncherIconPreset.entries.size)
         assertTrue(NoorLauncherIconPreset.entries.all { it.previewDrawableRes != 0 && it.labelAr.contains("3D") })
     }
 }
