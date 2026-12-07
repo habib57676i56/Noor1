@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.IslamicVideoItem
 import com.example.data.local.db.LocalAiKnowledgeEntity
 import com.example.security.LocalAdminRole
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorSecurityGuard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -83,6 +86,18 @@ fun OfflineSuperAdminScreen(
     val noorColors = LocalNoorColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(context) {
+        NoorSecurityGuard.setScreenCaptureProtected(context, true)
+        onDispose {
+            NoorSecurityGuard.setScreenCaptureProtected(context, false)
+        }
+    }
+
+    var showEcoExportPassDialog by remember { mutableStateOf(false) }
+    var pendingEcoExportPassphrase by remember { mutableStateOf("") }
+    var pendingEcoRestoreRaw by remember { mutableStateOf<String?>(null) }
+    var ecoRestorePassphraseInput by remember { mutableStateOf("") }
 
     val hasSuperAdmin by viewModel.hasSuperAdmin.collectAsStateWithLifecycle()
     val session by viewModel.adminSession.collectAsStateWithLifecycle()
@@ -142,10 +157,12 @@ fun OfflineSuperAdminScreen(
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        val pass = pendingEcoExportPassphrase
+        pendingEcoExportPassphrase = ""
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val json = viewModel.exportLocalBackupJson()
+                    val json = viewModel.exportEncryptedLocalBackupJson(pass)
                     context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
                 }
             }
@@ -155,8 +172,15 @@ fun OfflineSuperAdminScreen(
     val restoreBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (json.isNotBlank()) viewModel.restoreLocalBackupJson(json)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (raw.isNotBlank()) {
+                    if (NoorCryptoVault.requiresPassphraseForBackup(raw)) {
+                        ecoRestorePassphraseInput = ""
+                        pendingEcoRestoreRaw = raw
+                    } else {
+                        viewModel.restoreLocalBackupJson(raw)
+                    }
+                }
             }
         }
     }
@@ -468,23 +492,23 @@ fun OfflineSuperAdminScreen(
                 6 -> {
                     item {
                         LiquidGlassCard(strong = true, goldBorder = true) {
-                            Text("النسخ الاحتياطي ونقل الحزم بين الأجهزة (JSON)", fontWeight = FontWeight.Bold, color = noorColors.goldAccent)
+                            Text("النسخ الاحتياطي المشفّر (AES-256-GCM)", fontWeight = FontWeight.Bold, color = noorColors.goldAccent)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "صدّر نسخة كاملة من قاعدة المعرفة والحلقات والطلاب والكتب والمسابقات والملاحظات كملف JSON آمن لاستيراده على أي جهاز آخر دون خادم سحابي.",
+                                "صدّر نسخة كاملة ومشفّرة من قاعدة المعرفة والحلقات والطلاب والكتب والمسابقات والملاحظات لاستيرادها بأمان دون خادم سحابي.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    onClick = { exportBackupLauncher.launch("noor_ecosystem_backup_${viewModel.todayKey()}.json") },
+                                    onClick = { showEcoExportPassDialog = true },
                                     enabled = role.canBackupAndRestore(),
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep)
                                 ) {
                                     Icon(Icons.Rounded.Backup, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("تصدير JSON")
+                                    Text("تصدير مشفّر")
                                 }
                                 OutlinedButton(
                                     onClick = { restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
@@ -493,7 +517,7 @@ fun OfflineSuperAdminScreen(
                                 ) {
                                     Icon(Icons.Rounded.Download, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("استيراد JSON")
+                                    Text("استيراد مشفّر")
                                 }
                             }
                             if (backups.isNotEmpty()) {
@@ -658,6 +682,80 @@ fun OfflineSuperAdminScreen(
                         )
                     )
                     editingVideo = null
+                }
+            )
+        }
+
+        if (showEcoExportPassDialog) {
+            var passInput by remember(showEcoExportPassDialog) { mutableStateOf("") }
+            val cleanPass = passInput.trim()
+            val valid = cleanPass.isEmpty() || cleanPass.length >= 6
+            AlertDialog(
+                onDismissRequest = { showEcoExportPassDialog = false },
+                title = { Text("تصدير نسخة إدارية مشفّرة", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "أدخل كلمة مرور (6 أحرف فأكثر) لنقل النسخة بين الأجهزة، أو اتركها فارغة للتشفير المرتبط بعتاد هذا الجهاز.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = passInput,
+                            onValueChange = { passInput = it },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            label = { Text("كلمة المرور (اختياري)") },
+                            isError = !valid,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            pendingEcoExportPassphrase = cleanPass
+                            showEcoExportPassDialog = false
+                            exportBackupLauncher.launch("noor_ecosystem_encrypted_${viewModel.todayKey()}.json")
+                        },
+                        enabled = valid
+                    ) { Text("تصدير") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEcoExportPassDialog = false }) { Text("إلغاء") }
+                }
+            )
+        }
+
+        pendingEcoRestoreRaw?.let { encRaw ->
+            AlertDialog(
+                onDismissRequest = { pendingEcoRestoreRaw = null },
+                title = { Text("فك تشفير النسخة الإدارية", fontWeight = FontWeight.Bold) },
+                text = {
+                    OutlinedTextField(
+                        value = ecoRestorePassphraseInput,
+                        onValueChange = { ecoRestorePassphraseInput = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("كلمة مرور النسخة الاحتياطية") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val pass = ecoRestorePassphraseInput
+                            pendingEcoRestoreRaw = null
+                            ecoRestorePassphraseInput = ""
+                            viewModel.restoreLocalBackupJson(encRaw, pass)
+                        },
+                        enabled = ecoRestorePassphraseInput.isNotBlank()
+                    ) { Text("فك التشفير والاستعادة") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        pendingEcoRestoreRaw = null
+                        ecoRestorePassphraseInput = ""
+                    }) { Text("إلغاء") }
                 }
             )
         }

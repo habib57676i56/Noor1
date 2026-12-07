@@ -1,0 +1,263 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.db.HalaqahCircleEntity
+import com.example.data.local.db.HalaqahStudentEntity
+import com.example.data.local.db.HalaqahTeacherEntity
+import com.example.data.local.db.NoorDatabase
+import com.example.data.local.db.QuranPersonalNoteEntity
+import com.example.data.local.prefs.QadaPrayerStore
+import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.data.remote.QuranApiService
+import com.example.data.repository.EcosystemRepository
+import com.example.data.repository.NoorRepository
+import com.example.domain.qada.QadaPrayerType
+import com.example.security.LocalAdminSecurityManager
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
+import com.example.security.NoorSecurityGuard
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class NoorEncryptionAndSecurityTest {
+
+    @Test
+    fun aes256GcmVault_encryptsWithRandomizedIvsAndEnforcesAadAndTamperChecks() {
+        val secret = "ملاحظة شخصية سرية جداً للشيخ أحمد 123"
+        val enc1 = NoorCryptoVault.encryptString(secret, aad = "note:1")
+        val enc2 = NoorCryptoVault.encryptString(secret, aad = "note:1")
+
+        assertTrue(NoorCryptoVault.isEncryptedValue(enc1))
+        assertTrue(NoorCryptoVault.isEncryptedValue(enc2))
+        assertNotEquals("Same plaintext must produce unique random IV ciphertexts", enc1, enc2)
+        assertFalse("Ciphertext must not leak plaintext", enc1.contains("أحمد"))
+
+        // Valid strict decryption
+        assertEquals(secret, NoorCryptoVault.decryptStringStrict(enc1, aad = "note:1"))
+
+        // Wrong AAD (context transplantation attack) MUST be rejected
+        assertNull(NoorCryptoVault.decryptStringStrict(enc1, aad = "note:2"))
+
+        // Tampered ciphertext MUST be rejected by 128-bit GCM auth tag
+        val corrupted = enc1.dropLast(4) + "AAAA"
+        assertNull(NoorCryptoVault.decryptStringStrict(corrupted, aad = "note:1"))
+        assertEquals("FALLBACK", NoorCryptoVault.decryptStringOrPlaintext(corrupted, aad = "note:1", onTamperFallback = "FALLBACK"))
+
+        // Legacy pre-v4.2.30 plaintext reads transparently for zero-loss upgrade
+        assertEquals("legacy plain note", NoorCryptoVault.decryptStringOrPlaintext("legacy plain note", aad = "note:1"))
+    }
+
+    @Test
+    fun hmacSha256IntegritySeal_detectsSingleCharacterTampering() {
+        val payload = "{\"role\":\"SUPER_ADMIN\",\"version\":\"4.2.30\"}"
+        val seal = NoorCryptoVault.computeIntegritySeal(payload, contextTag = "admin_audit")
+        assertEquals(64, seal.length)
+        assertTrue(NoorCryptoVault.verifyIntegritySeal(payload, seal, contextTag = "admin_audit"))
+        assertFalse(NoorCryptoVault.verifyIntegritySeal(payload.replace("4.2.30", "4.2.29"), seal, contextTag = "admin_audit"))
+        assertFalse(NoorCryptoVault.verifyIntegritySeal(payload, seal, contextTag = "other_context"))
+    }
+
+    @Test
+    fun portableAndDeviceBackups_encryptAndRejectWrongPassphraseOrTampering() {
+        val sensitiveJson = "{\"app\":\"NOOR\",\"userName\":\"أسامة الحافظ\",\"notes\":[\"سري\"]}"
+
+        // 1. Portable PBKDF2-120k + AES-256-GCM passphrase-protected backup
+        val passEnvelope = NoorCryptoVault.encryptBackupWithPassphrase(sensitiveJson, "NoorStrongPass#2026")
+        assertTrue(NoorCryptoVault.requiresPassphraseForBackup(passEnvelope))
+        assertFalse("Encrypted backup must not contain plaintext name", passEnvelope.contains("أسامة"))
+
+        val envJson = JSONObject(passEnvelope)
+        assertEquals(NoorCryptoVault.BACKUP_ENVELOPE_PASSWORD_V2, envJson.getString("format"))
+        assertEquals(120_000, envJson.getInt("iterations"))
+
+        // Correct passphrase decrypts cleanly
+        assertEquals(sensitiveJson, NoorCryptoVault.decryptBackupEnvelopeIfNeeded(passEnvelope, "NoorStrongPass#2026"))
+
+        // Wrong passphrase or empty passphrase fails cleanly
+        assertNull(NoorCryptoVault.decryptBackupEnvelopeIfNeeded(passEnvelope, "WrongPassword123"))
+        assertNull(NoorCryptoVault.decryptBackupEnvelopeIfNeeded(passEnvelope, ""))
+
+        // Tampered envelope fails GCM tag check
+        val tamperedEnv = JSONObject(passEnvelope).apply { put("payload", "AAAA" + getString("payload").drop(4)) }.toString()
+        assertNull(NoorCryptoVault.decryptBackupEnvelopeIfNeeded(tamperedEnv, "NoorStrongPass#2026"))
+
+        // 2. Device Keystore + HMAC-SHA256 sealed backup
+        val vaultEnvelope = NoorCryptoVault.encryptBackupWithDeviceVault(sensitiveJson)
+        assertFalse(NoorCryptoVault.requiresPassphraseForBackup(vaultEnvelope))
+        assertFalse(vaultEnvelope.contains("أسامة"))
+        assertEquals(sensitiveJson, NoorCryptoVault.decryptBackupEnvelopeIfNeeded(vaultEnvelope))
+
+        // Tampered HMAC rejected
+        val tamperedVault = JSONObject(vaultEnvelope).apply { put("hmac", "0".repeat(64)) }.toString()
+        assertNull(NoorCryptoVault.decryptBackupEnvelopeIfNeeded(tamperedVault))
+    }
+
+    @Test
+    fun encryptedBinaryFileLifecycle_encryptsMaterializesAndSecurelyWipes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val recDir = File(context.filesDir, "test_enc_rec_${System.nanoTime()}").apply { mkdirs() }
+        val tmpDir = File(context.cacheDir, "test_enc_tmp_${System.nanoTime()}").apply { mkdirs() }
+        try {
+            val file = File(recDir, "sample.m4a")
+            val fakeAudioBytes = ByteArray(2048) { (it % 127).toByte() }
+            file.writeBytes(fakeAudioBytes)
+
+            assertTrue(NoorCryptoVault.encryptFileInPlace(file, aad = "noor_recording"))
+            assertTrue(NoorCryptoVault.isEncryptedFile(file))
+            assertNotEquals(fakeAudioBytes.toList(), file.readBytes().toList())
+
+            val materialized = NoorCryptoVault.materializeReadableTempFile(file, tmpDir, aad = "noor_recording")
+            assertNotNull(materialized)
+            assertEquals(fakeAudioBytes.toList(), materialized!!.readBytes().toList())
+
+            // Wrong AAD cannot decrypt audio file
+            assertNull(NoorCryptoVault.materializeReadableTempFile(file, tmpDir, aad = "wrong_aad"))
+
+            NoorCryptoVault.secureDeleteFile(materialized)
+            assertFalse(materialized.exists())
+            NoorCryptoVault.secureDeleteFile(file)
+            assertFalse(file.exists())
+        } finally {
+            recDir.deleteRecursively()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun encryptedPrefsAndStores_migrateLegacyPlaintextAndStoreCiphertext() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsName = "test_mig_prefs_${System.nanoTime()}"
+        val rawSp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        rawSp.edit()
+            .putString("legacy_token", "legacy_secret_val")
+            .putInt("legacy_count", 42)
+            .putFloat("legacy_alpha", 0.35f)
+            .putBoolean("legacy_flag", true)
+            .putStringSet("legacy_set", setOf("NR1122", "NR3344"))
+            .apply()
+
+        val encPrefs = NoorEncryptedPrefs.open(context, prefsName)
+        // First read transparently returns legacy values and migrates them to ENCv1 ciphertext
+        assertEquals("legacy_secret_val", encPrefs.getString("legacy_token"))
+        assertEquals(42, encPrefs.getInt("legacy_count", 0))
+        assertEquals(0.35f, encPrefs.getFloat("legacy_alpha", 0f), 0.001f)
+        assertTrue(encPrefs.getBoolean("legacy_flag", false))
+        assertEquals(setOf("NR1122", "NR3344"), encPrefs.getStringSet("legacy_set"))
+
+        val storedCipher = rawSp.getString("legacy_token", "")!!
+        assertTrue("Migrated value on disk must be ENCv1 encrypted", NoorCryptoVault.isEncryptedValue(storedCipher))
+        assertFalse(rawSp.contains("legacy_count")) // raw int key deleted after encryption
+
+        // QadaPrayerStore stores encrypted counts
+        val qada = QadaPrayerStore(context)
+        qada.setRemainingExact(QadaPrayerType.FAJR, 120)
+        assertEquals(120, qada.state.value.entries[QadaPrayerType.FAJR]?.remaining)
+    }
+
+    @Test
+    fun localAdminPbkdf2_uses120kIterationsAndVerifiesLegacy65kHashes() {
+        val digest = LocalAdminSecurityManager.hashPasscode("StrongPass@2026")
+        assertTrue(digest.hashHex.startsWith("v2\$120000\$"))
+        assertTrue(LocalAdminSecurityManager.verifyPasscode("StrongPass@2026", digest.hashHex, digest.saltHex))
+        assertFalse(LocalAdminSecurityManager.verifyPasscode("WrongPass@2026", digest.hashHex, digest.saltHex))
+
+        // Verify legacy v1 / 65,536-iteration hash (without v2 prefix) remains supported so admins aren't locked out
+        val saltBytes = ByteArray(16) { (it + 1).toByte() }
+        val saltHex = saltBytes.joinToString("") { "%02x".format(it) }
+        val spec = PBEKeySpec("LegacyAdmin123".toCharArray(), saltBytes, 65_536, 256)
+        val rawHash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val legacyHashHex = rawHash.joinToString("") { "%02x".format(it) }
+        assertTrue(LocalAdminSecurityManager.verifyPasscode("LegacyAdmin123", legacyHashHex, saltHex))
+    }
+
+    @Test
+    fun roomRepositories_storeCiphertextOnDiskAndDecryptCleanlyOnReadAndBackup() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, NoorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefs = UserPreferencesRepository(context)
+        val noorRepo = NoorRepository(db.noorDao(), prefs, QuranApiService.create())
+        val ecoRepo = EcosystemRepository(db.ecosystemDao(), db.noorDao(), context)
+
+        prefs.setUserName("عبدالرحمن المتقن")
+        assertEquals("عبدالرحمن المتقن", prefs.preferencesFlow.first().userName)
+
+        // Check DataStore/Room encryption at rest for personal notes, teachers, and students
+        ecoRepo.savePersonalNote(
+            QuranPersonalNoteEntity(surahNumber = 2, ayahNumber = 255, noteText = "آية الكرسي — ورد يومي خاص")
+        )
+        ecoRepo.addLibraryNote(bookId = "book1", noteText = "فائدة مهمة في النية")
+        val circleId = ecoRepo.saveCircle(HalaqahCircleEntity(name = "حلقة الفجر", description = "تثبيت", level = "متقدم", circleType = "HIFZ", scheduleText = "فجراً"))
+        ecoRepo.saveTeacher(HalaqahTeacherEntity(fullName = "الشيخ خالد", phone = "+966500001111", specialization = "حفص"))
+        ecoRepo.saveStudent(HalaqahStudentEntity(fullName = "يوسف", age = 13, guardianContact = "0555999888", circleId = circleId, memorizedJuz = 10, memorizedPages = 200))
+
+        // Raw SQLite DAO rows contain ciphertext instead of plaintext PII
+        val rawNote = db.ecosystemDao().observePersonalNotes().first().first().noteText
+        val rawLibNote = db.ecosystemDao().observeAllLibraryNotes().first().first().noteText
+        val rawPhone = db.ecosystemDao().observeTeachers().first().first().phone
+        val rawGuardian = db.ecosystemDao().observeStudents().first().first().guardianContact
+        assertTrue(NoorCryptoVault.isEncryptedValue(rawNote))
+        assertTrue(NoorCryptoVault.isEncryptedValue(rawLibNote))
+        assertTrue(NoorCryptoVault.isEncryptedValue(rawPhone))
+        assertTrue(NoorCryptoVault.isEncryptedValue(rawGuardian))
+
+        // Decrypted Flow streams return exact clean plaintext for UI
+        assertEquals("آية الكرسي — ورد يومي خاص", ecoRepo.personalNotes.first().first().noteText)
+        assertEquals("فائدة مهمة في النية", ecoRepo.libraryNotes.first().first().noteText)
+        assertEquals("+966500001111", ecoRepo.teachers.first().first().phone)
+        assertEquals("0555999888", ecoRepo.students.first().first().guardianContact)
+
+        // Rollback snapshot row in Room is ENCv1-encrypted at rest
+        noorRepo.createRollbackSnapshot("Before security upgrade")
+        val rawSnapshot = db.noorDao().observeBackupSnapshots().first().first().payloadJson
+        assertTrue(NoorCryptoVault.isEncryptedValue(rawSnapshot))
+        assertTrue(noorRepo.importBackupJson(rawSnapshot))
+
+        // Portable encrypted ecosystem backup roundtrip
+        val ecoEnc = ecoRepo.buildEncryptedEcosystemBackup("admin", "EcoPass2026!")
+        assertTrue(NoorCryptoVault.requiresPassphraseForBackup(ecoEnc))
+        assertFalse(ecoEnc.contains("0555999888"))
+        val ecoSummary = ecoRepo.restoreFromEcosystemBackupJson(ecoEnc, "admin", "EcoPass2026!")
+        assertTrue(ecoSummary.studentsImported >= 1)
+
+        db.close()
+    }
+
+    @Test
+    fun networkSecurityGuard_blocksCleartextHttpAndValidatesHttpsUrls() {
+        assertTrue(NoorSecurityGuard.isStrictHttpsUrl("https://api.alquran.cloud/v1/surah"))
+        assertFalse(NoorSecurityGuard.isStrictHttpsUrl("http://api.alquran.cloud/v1/surah"))
+        assertFalse(NoorSecurityGuard.isStrictHttpsUrl("javascript:alert(1)"))
+        assertFalse(NoorSecurityGuard.isStrictHttpsUrl("file:///etc/passwd"))
+
+        val client = NoorSecurityGuard.hardenOkHttpClient(OkHttpClient.Builder()).build()
+        var blockedCleartext = false
+        try {
+            client.newCall(Request.Builder().url("http://example.com/test").build()).execute()
+        } catch (_: SecurityException) {
+            blockedCleartext = true
+        }
+        assertTrue("Hardened OkHttpClient must throw SecurityException on http:// requests", blockedCleartext)
+    }
+}

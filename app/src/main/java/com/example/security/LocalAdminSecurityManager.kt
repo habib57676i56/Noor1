@@ -55,7 +55,9 @@ data class PasswordDigest(
  */
 object LocalAdminSecurityManager {
     private const val PBKDF2_ALGORITHM = "PBKDF2WithHmacSHA256"
-    private const val ITERATIONS = 65_536
+    private const val LEGACY_ITERATIONS = 65_536
+    const val CURRENT_PBKDF2_ITERATIONS = 120_000
+    private const val V2_PREFIX = "v2$120000$"
     private const val KEY_LENGTH_BITS = 256
     private const val SALT_BYTES = 16
     private const val MIN_PASSCODE_LENGTH = 6
@@ -70,9 +72,9 @@ object LocalAdminSecurityManager {
     fun hashPasscode(passcode: String): PasswordDigest {
         val salt = ByteArray(SALT_BYTES)
         secureRandom.nextBytes(salt)
-        val hash = pbkdf2(passcode.toCharArray(), salt)
+        val hash = pbkdf2(passcode.toCharArray(), salt, CURRENT_PBKDF2_ITERATIONS)
         return PasswordDigest(
-            hashHex = bytesToHex(hash),
+            hashHex = "$V2_PREFIX${bytesToHex(hash)}",
             saltHex = bytesToHex(salt)
         )
     }
@@ -80,8 +82,17 @@ object LocalAdminSecurityManager {
     fun verifyPasscode(passcode: String, storedHashHex: String, storedSaltHex: String): Boolean {
         if (passcode.isEmpty() || storedHashHex.isBlank() || storedSaltHex.isBlank()) return false
         val salt = hexToBytes(storedSaltHex) ?: return false
-        val expectedHash = hexToBytes(storedHashHex) ?: return false
-        val actualHash = pbkdf2(passcode.toCharArray(), salt)
+        val (iterations, rawHex) = when {
+            storedHashHex.startsWith("v2$") -> {
+                val parts = storedHashHex.split('$', limit = 3)
+                if (parts.size != 3) return false
+                val iter = parts[1].toIntOrNull()?.coerceIn(10_000, 1_000_000) ?: return false
+                iter to parts[2]
+            }
+            else -> LEGACY_ITERATIONS to storedHashHex
+        }
+        val expectedHash = hexToBytes(rawHex) ?: return false
+        val actualHash = pbkdf2(passcode.toCharArray(), salt, iterations)
         return MessageDigest.isEqual(actualHash, expectedHash)
     }
 
@@ -91,12 +102,13 @@ object LocalAdminSecurityManager {
         return bytesToHex(digest)
     }
 
-    private fun pbkdf2(password: CharArray, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(password, salt, ITERATIONS, KEY_LENGTH_BITS)
+    private fun pbkdf2(password: CharArray, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(password, salt, iterations, KEY_LENGTH_BITS)
         return try {
             SecretKeyFactory.getInstance(PBKDF2_ALGORITHM).generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
+            password.fill('\u0000')
         }
     }
 

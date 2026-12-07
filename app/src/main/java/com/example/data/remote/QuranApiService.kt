@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.security.NoorSecurityGuard
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
@@ -54,10 +55,12 @@ interface QuranApiService {
                 .add(KotlinJsonAdapterFactory())
                 .build()
 
-            val clientBuilder = OkHttpClient.Builder()
-                .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+            val clientBuilder = NoorSecurityGuard.hardenOkHttpClient(
+                OkHttpClient.Builder()
+                    .connectionPool(okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES))
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+            )
                 .addNetworkInterceptor { chain ->
                     val response = chain.proceed(chain.request())
                     if (response.isSuccessful) {

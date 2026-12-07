@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import com.example.domain.model.NearbyMosque
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -33,12 +34,13 @@ sealed class MosqueSearchResult {
  */
 class OverpassApiService {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(16, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .build()
+    private val client = NoorSecurityGuard.hardenOkHttpClient(
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(16, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+    ).build()
 
     suspend fun findNearbyMosques(
         latitude: Double,

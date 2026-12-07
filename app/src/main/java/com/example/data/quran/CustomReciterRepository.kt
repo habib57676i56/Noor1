@@ -5,6 +5,9 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.domain.model.AudioCategory
 import com.example.domain.model.AudioTrackItem
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +80,7 @@ data class CustomReciterItem(
  */
 class CustomReciterRepository(private val appContext: Context) {
 
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = NoorEncryptedPrefs.open(appContext, PREFS_NAME)
     private val audioDir = File(appContext.filesDir, "custom_reciters").apply { mkdirs() }
 
     private val _reciters = MutableStateFlow<List<CustomReciterItem>>(loadStoredReciters())
@@ -102,6 +105,9 @@ class CustomReciterRepository(private val appContext: Context) {
         val cleanRemoteUrl = remoteAudioUrl.trim()
         if (pickedAudioUri == null && cleanRemoteUrl.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("يرجى اختيار ملف صوتي من الهاتف أو إدخال رابط / Pick an audio file or enter URL"))
+        }
+        if (cleanRemoteUrl.isNotBlank() && !NoorSecurityGuard.isStrictHttpsUrl(cleanRemoteUrl)) {
+            return@withContext Result.failure(IllegalArgumentException("يجب أن يكون الرابط المشفّر بصيغة HTTPS فقط / Remote URL must use HTTPS"))
         }
 
         val id = "crec_${UUID.randomUUID().toString().take(10)}"
@@ -157,7 +163,7 @@ class CustomReciterRepository(private val appContext: Context) {
     suspend fun deleteCustomReciter(reciterId: String): Result<Unit> = withContext(Dispatchers.IO) {
         val existing = _reciters.value.firstOrNull { it.id == reciterId }
         if (existing != null && existing.localAudioPath.isNotBlank()) {
-            runCatching { File(existing.localAudioPath).delete() }
+            NoorCryptoVault.secureDeleteFile(File(existing.localAudioPath))
         }
         val updated = _reciters.value.filterNot { it.id == reciterId }
         saveStoredReciters(updated)
@@ -250,7 +256,7 @@ class CustomReciterRepository(private val appContext: Context) {
                 }
             )
         }
-        prefs.edit().putString(KEY_RECITERS_JSON, arr.toString()).apply()
+        prefs.putString(KEY_RECITERS_JSON, arr.toString())
     }
 
     companion object {

@@ -2,6 +2,7 @@ package com.example.data.cloud
 
 import android.content.Context
 import com.example.R
+import com.example.security.NoorEncryptedPrefs
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
@@ -61,7 +62,7 @@ class NoorCloudRepository(private val appContext: Context) {
     private val messageTargetTypeCache = ConcurrentHashMap<String, String>()
     private val localConfigUpdates = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
     private val competitionsPrefs by lazy {
-        appContext.getSharedPreferences("noor_official_competitions_cache", Context.MODE_PRIVATE)
+        NoorEncryptedPrefs.open(appContext, "noor_official_competitions_cache")
     }
     private val localCompetitionsOverride = MutableStateFlow<Map<String, CompetitionDoc>>(emptyMap())
     private val localDeletedCompetitionIds = MutableStateFlow<Set<String>>(emptySet())
@@ -145,7 +146,7 @@ class NoorCloudRepository(private val appContext: Context) {
                     }
                 )
             }
-            competitionsPrefs.edit().putString("items_json", arr.toString()).apply()
+            competitionsPrefs.putString("items_json", arr.toString())
         }
     }
 

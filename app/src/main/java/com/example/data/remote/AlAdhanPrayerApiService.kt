@@ -4,6 +4,7 @@ import com.example.domain.model.AsrMadhhab
 import com.example.domain.model.CalculationMethod
 import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.PrayerMinuteOffsets
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -33,10 +34,11 @@ data class OfficialScheduleResult(
 object AlAdhanPrayerApiService {
 
     private val client: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(6, TimeUnit.SECONDS)
-            .build()
+        NoorSecurityGuard.hardenOkHttpClient(
+            OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+        ).build()
     }
 
     private val cache = ConcurrentHashMap<String, OfficialScheduleResult>()

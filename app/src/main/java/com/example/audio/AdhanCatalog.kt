@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.domain.model.PrayerName
+import com.example.security.NoorSecurityGuard
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -137,11 +138,12 @@ object AdhanCatalog {
     )
 
     private val downloadClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        NoorSecurityGuard.hardenOkHttpClient(
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(true)
+        ).build()
     }
 
     val builtInVoices: List<AdhanVoiceOption> = listOf(

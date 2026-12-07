@@ -66,6 +66,8 @@ import com.example.domain.quran.VoiceClaritySnapshot
 import com.example.domain.competition.CompetitionGradeResult
 import com.example.domain.competition.CompetitionTemplate
 import com.example.security.LocalAdminRole
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -181,14 +183,14 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     // Shared Family & Friends Live Khatm Room Flows
     private val khatmRoomPrefs by lazy {
-        application.getSharedPreferences("noor_shared_khatm_prefs", android.content.Context.MODE_PRIVATE)
+        NoorEncryptedPrefs.open(application, "noor_shared_khatm_prefs")
     }
 
     private val _activeKhatmRoomCode = MutableStateFlow<String?>(null)
     val activeKhatmRoomCode: StateFlow<String?> = _activeKhatmRoomCode.asStateFlow()
 
     private val _savedKhatmInviteCodes = MutableStateFlow<List<String>>(
-        khatmRoomPrefs.getStringSet("joined_codes", emptySet()).orEmpty().sorted()
+        khatmRoomPrefs.getStringSet("joined_codes", emptySet()).sorted()
     )
     val savedKhatmInviteCodes: StateFlow<List<String>> = _savedKhatmInviteCodes.asStateFlow()
 
@@ -1624,14 +1626,18 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         return repo.buildFullEcosystemBackupJson(_adminSession.value.actorName)
     }
 
-    fun restoreLocalBackupJson(rawJson: String) = viewModelScope.launch {
+    suspend fun exportEncryptedLocalBackupJson(passphrase: String = ""): String {
+        return repo.buildEncryptedEcosystemBackup(_adminSession.value.actorName, passphrase)
+    }
+
+    fun restoreLocalBackupJson(rawJson: String, passphrase: String = "") = viewModelScope.launch {
         runCatching {
-            repo.restoreFromEcosystemBackupJson(rawJson, _adminSession.value.actorName)
+            repo.restoreFromEcosystemBackupJson(rawJson, _adminSession.value.actorName, passphrase)
         }.onSuccess { summary ->
             postStatus("تمت الاستعادة: ${summary.knowledgeImported} معرفة، ${summary.booksImported} كتاب، ${summary.studentsImported} طالب")
         }.onFailure { err ->
-            repo.logError("BACKUP_RESTORE", err.message ?: "Invalid JSON")
-            postStatus("فشل استيراد ملف النسخة الاحتياطية: تأكد من صحة ملف JSON")
+            repo.logError("BACKUP_RESTORE", err.message ?: "Invalid backup")
+            postStatus("فشل فك تشفير أو استيراد النسخة الاحتياطية: تحقق من كلمة المرور أو سلامة الملف")
         }
     }
 
@@ -1786,7 +1792,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         if (clean.length < 4) return
         val updated = (_savedKhatmInviteCodes.value + clean).distinct().takeLast(12)
         _savedKhatmInviteCodes.value = updated
-        khatmRoomPrefs.edit().putStringSet("joined_codes", updated.toSet()).apply()
+        khatmRoomPrefs.putStringSet("joined_codes", updated.toSet())
     }
 
     fun openSharedKhatmRoom(inviteCode: String) = viewModelScope.launch {
@@ -1844,7 +1850,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
             }
             val remaining = _savedKhatmInviteCodes.value.filterNot { it == roomId }
             _savedKhatmInviteCodes.value = remaining
-            khatmRoomPrefs.edit().putStringSet("joined_codes", remaining.toSet()).apply()
+            khatmRoomPrefs.putStringSet("joined_codes", remaining.toSet())
             _khatmRoomMessage.value = "تم حذف غرفة الختمة بنجاح"
         }.onFailure { err ->
             _khatmRoomMessage.value = err.message ?: "تعذّر حذف الغرفة"

@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.content.Context
 import com.example.domain.hadith.HadithCollection
 import com.example.domain.hadith.SahihHadithItem
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -281,6 +282,9 @@ object SheikhHadithAudioService {
                 return@runCatching target
             }
             val tmp = File(dir, "$safeKey.tmp")
+            if (!NoorSecurityGuard.isStrictHttpsUrl(track.streamUrl)) {
+                error("Blocked non-HTTPS audio stream URL")
+            }
             val conn = (URL(track.streamUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = 25_000

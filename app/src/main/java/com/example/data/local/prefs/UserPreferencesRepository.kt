@@ -26,6 +26,7 @@ import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
 import com.example.domain.model.ThemeMode
 import com.example.domain.prayer.CityCatalog
+import com.example.security.NoorCryptoVault
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -252,8 +253,8 @@ class UserPreferencesRepository(private val context: Context) {
             else -> storedMethod
         }
         UserPreferences(
-            userName = p[Keys.USER_NAME] ?: "",
-            customAvatarUri = p[Keys.CUSTOM_AVATAR_URI] ?: "",
+            userName = NoorCryptoVault.decryptStringOrPlaintext(p[Keys.USER_NAME] ?: "", "prefs:user_name"),
+            customAvatarUri = NoorCryptoVault.decryptStringOrPlaintext(p[Keys.CUSTOM_AVATAR_URI] ?: "", "prefs:custom_avatar_uri"),
             language = if (storedLang.isNullOrBlank()) {
                 AppLanguage.fromSystemLocale(resolveSystemLocale())
             } else {
@@ -283,7 +284,7 @@ class UserPreferencesRepository(private val context: Context) {
             ),
             iqamahDelays = IqamahDelays(
                 enabled = p[Keys.IQAMAH_ENABLED] ?: false,
-                mosqueName = p[Keys.IQAMAH_MOSQUE_NAME] ?: "",
+                mosqueName = NoorCryptoVault.decryptStringOrPlaintext(p[Keys.IQAMAH_MOSQUE_NAME] ?: "", "prefs:iqamah_mosque"),
                 fajr = p[Keys.IQAMAH_FAJR] ?: 20,
                 dhuhr = p[Keys.IQAMAH_DHUHR] ?: 15,
                 asr = p[Keys.IQAMAH_ASR] ?: 15,
@@ -320,7 +321,7 @@ class UserPreferencesRepository(private val context: Context) {
             activeTasbihPresetId = p[Keys.ACTIVE_TASBIH_PRESET] ?: "subhanallah",
             activeTasbihCount = p[Keys.ACTIVE_TASBIH_COUNT] ?: 0,
             activeTasbihTarget = p[Keys.ACTIVE_TASBIH_TARGET] ?: 33,
-            customTasbihText = p[Keys.CUSTOM_TASBIH_TEXT] ?: "سبحان الله وبحمده",
+            customTasbihText = NoorCryptoVault.decryptStringOrPlaintext(p[Keys.CUSTOM_TASBIH_TEXT] ?: "سبحان الله وبحمده", "prefs:custom_tasbih"),
             lastReadSurah = p[Keys.LAST_READ_SURAH] ?: 1,
             lastReadAyah = p[Keys.LAST_READ_AYAH] ?: 1,
             lastReadPage = p[Keys.LAST_READ_PAGE]
@@ -355,7 +356,9 @@ class UserPreferencesRepository(private val context: Context) {
                 maghribVoiceId = p[Keys.ADHAN_MAGHRIB_VOICE] ?: "",
                 ishaVoiceId = p[Keys.ADHAN_ISHA_VOICE] ?: ""
             ),
-            customAdhanRecords = AdhanCatalog.decodeCustomRecords(p[Keys.ADHAN_CUSTOM_RECORDS] ?: ""),
+            customAdhanRecords = AdhanCatalog.decodeCustomRecords(
+                NoorCryptoVault.decryptStringOrPlaintext(p[Keys.ADHAN_CUSTOM_RECORDS] ?: "", "prefs:custom_adhan_records")
+            ),
             persistentPrayerNotificationEnabled = p[Keys.PERSISTENT_PRAYER_NOTIF] ?: true,
             quranAutoScrollSpeed = p[Keys.QURAN_AUTO_SCROLL_SPEED] ?: 1.0f,
             backgroundStarsEnabled = p[Keys.BACKGROUND_STARS_ENABLED] ?: true,
@@ -366,11 +369,13 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun getPreferencesOnce(): UserPreferences = preferencesFlow.first()
 
     suspend fun setUserName(name: String) {
-        context.noorDataStore.edit { it[Keys.USER_NAME] = name.trim().take(48) }
+        val clean = name.trim().take(48)
+        context.noorDataStore.edit { it[Keys.USER_NAME] = NoorCryptoVault.encryptString(clean, "prefs:user_name") }
     }
 
     suspend fun setCustomAvatarUri(uri: String) {
-        context.noorDataStore.edit { it[Keys.CUSTOM_AVATAR_URI] = uri.trim() }
+        val clean = uri.trim()
+        context.noorDataStore.edit { it[Keys.CUSTOM_AVATAR_URI] = NoorCryptoVault.encryptString(clean, "prefs:custom_avatar_uri") }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -463,7 +468,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setIqamahDelays(delays: IqamahDelays) {
         context.noorDataStore.edit {
             it[Keys.IQAMAH_ENABLED] = delays.enabled
-            it[Keys.IQAMAH_MOSQUE_NAME] = delays.mosqueName.trim().take(60)
+            it[Keys.IQAMAH_MOSQUE_NAME] = NoorCryptoVault.encryptString(delays.mosqueName.trim().take(60), "prefs:iqamah_mosque")
             it[Keys.IQAMAH_FAJR] = delays.fajr.coerceIn(0, 60)
             it[Keys.IQAMAH_DHUHR] = delays.dhuhr.coerceIn(0, 60)
             it[Keys.IQAMAH_ASR] = delays.asr.coerceIn(0, 60)
@@ -556,7 +561,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.ACTIVE_TASBIH_PRESET] = presetId
             it[Keys.ACTIVE_TASBIH_COUNT] = count
             it[Keys.ACTIVE_TASBIH_TARGET] = target
-            if (customText != null) it[Keys.CUSTOM_TASBIH_TEXT] = customText
+            if (customText != null) it[Keys.CUSTOM_TASBIH_TEXT] = NoorCryptoVault.encryptString(customText, "prefs:custom_tasbih")
         }
     }
 
@@ -643,17 +648,19 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun addCustomAdhanRecord(record: CustomAdhanRecord) {
         context.noorDataStore.edit { prefs ->
-            val existing = AdhanCatalog.decodeCustomRecords(prefs[Keys.ADHAN_CUSTOM_RECORDS] ?: "")
+            val rawExisting = NoorCryptoVault.decryptStringOrPlaintext(prefs[Keys.ADHAN_CUSTOM_RECORDS] ?: "", "prefs:custom_adhan_records")
+            val existing = AdhanCatalog.decodeCustomRecords(rawExisting)
             val updated = existing.filterNot { it.id == record.id } + record
-            prefs[Keys.ADHAN_CUSTOM_RECORDS] = AdhanCatalog.encodeCustomRecords(updated)
+            prefs[Keys.ADHAN_CUSTOM_RECORDS] = NoorCryptoVault.encryptString(AdhanCatalog.encodeCustomRecords(updated), "prefs:custom_adhan_records")
         }
     }
 
     suspend fun removeCustomAdhanRecord(recordId: String) {
         context.noorDataStore.edit { prefs ->
-            val existing = AdhanCatalog.decodeCustomRecords(prefs[Keys.ADHAN_CUSTOM_RECORDS] ?: "")
+            val rawExisting = NoorCryptoVault.decryptStringOrPlaintext(prefs[Keys.ADHAN_CUSTOM_RECORDS] ?: "", "prefs:custom_adhan_records")
+            val existing = AdhanCatalog.decodeCustomRecords(rawExisting)
             val updated = existing.filterNot { it.id == recordId }
-            prefs[Keys.ADHAN_CUSTOM_RECORDS] = AdhanCatalog.encodeCustomRecords(updated)
+            prefs[Keys.ADHAN_CUSTOM_RECORDS] = NoorCryptoVault.encryptString(AdhanCatalog.encodeCustomRecords(updated), "prefs:custom_adhan_records")
             if (prefs[Keys.ADHAN_DEFAULT_VOICE] == recordId) {
                 prefs[Keys.ADHAN_DEFAULT_VOICE] = AdhanCatalog.DEFAULT_VOICE_ID
             }
@@ -714,8 +721,8 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun restoreFromPreferences(prefs: UserPreferences) {
         context.noorDataStore.edit {
-            it[Keys.USER_NAME] = prefs.userName
-            it[Keys.CUSTOM_AVATAR_URI] = prefs.customAvatarUri
+            it[Keys.USER_NAME] = NoorCryptoVault.encryptString(prefs.userName, "prefs:user_name")
+            it[Keys.CUSTOM_AVATAR_URI] = NoorCryptoVault.encryptString(prefs.customAvatarUri, "prefs:custom_avatar_uri")
             it[Keys.LANGUAGE] = prefs.language.code
             it[Keys.THEME_MODE] = prefs.themeMode.key
             it[Keys.CITY_ID] = prefs.cityId
@@ -736,7 +743,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.OFFSET_MAGHRIB] = prefs.offsets.maghrib
             it[Keys.OFFSET_ISHA] = prefs.offsets.isha
             it[Keys.IQAMAH_ENABLED] = prefs.iqamahDelays.enabled
-            it[Keys.IQAMAH_MOSQUE_NAME] = prefs.iqamahDelays.mosqueName
+            it[Keys.IQAMAH_MOSQUE_NAME] = NoorCryptoVault.encryptString(prefs.iqamahDelays.mosqueName, "prefs:iqamah_mosque")
             it[Keys.IQAMAH_FAJR] = prefs.iqamahDelays.fajr
             it[Keys.IQAMAH_DHUHR] = prefs.iqamahDelays.dhuhr
             it[Keys.IQAMAH_ASR] = prefs.iqamahDelays.asr

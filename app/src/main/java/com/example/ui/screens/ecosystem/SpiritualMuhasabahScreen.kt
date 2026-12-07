@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.security.NoorEncryptedPrefs
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.i18n.L10n
@@ -207,7 +208,7 @@ fun SpiritualMuhasabahScreen(
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences(MUHASABAH_PREFS, Context.MODE_PRIVATE) }
+    val prefs = remember(context) { NoorEncryptedPrefs.open(context, MUHASABAH_PREFS) }
     val todayKey = remember { todayMuhasabahKey() }
 
     val scores = remember {
@@ -221,10 +222,8 @@ fun SpiritualMuhasabahScreen(
     fun updateScore(axisId: String, value: Int) {
         val clamped = value.coerceIn(0, 10)
         scores[axisId] = clamped
-        prefs.edit()
-            .putInt("${todayKey}_$axisId", clamped)
-            .putInt("${todayKey}_index", SpiritualMuhasabahEngine.computeHeartNoorIndex(scores))
-            .apply()
+        prefs.putInt("${todayKey}_$axisId", clamped)
+        prefs.putInt("${todayKey}_index", SpiritualMuhasabahEngine.computeHeartNoorIndex(scores))
     }
 
     val heartIndex = SpiritualMuhasabahEngine.computeHeartNoorIndex(scores)

@@ -100,6 +100,8 @@ import com.example.location.LocationHelper
 import com.example.notifications.NoorAlarmScheduler
 import com.example.notifications.NoorNotificationHelper
 import com.example.notifications.PrayerNotificationController
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
 import com.example.shortcuts.NoorShortcutManager
 import com.example.widgets.PrayerTimesWidgetProvider
 import com.example.widgets.QuranPlayerWidgetProvider
@@ -196,8 +198,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     val quranLinguisticRepository: QuranLinguisticRepository = (application as NoorApplication).quranLinguisticRepository
     private val liveRecitationListener = QuranLiveRecitationListener(application)
     private val dhikrTtsHelper = DhikrTtsHelper(application)
-    private val notifPrefs = application.getSharedPreferences("noor_notif_prefs", android.content.Context.MODE_PRIVATE)
-    private val mushafPrefs = application.getSharedPreferences("noor_mushaf_prefs", android.content.Context.MODE_PRIVATE)
+    private val notifPrefs = NoorEncryptedPrefs.open(application, "noor_notif_prefs")
+    private val mushafPrefs = NoorEncryptedPrefs.open(application, "noor_mushaf_prefs")
 
     private val _mushafHighlightStyle = MutableStateFlow(
         MushafHighlightStyle(
@@ -1742,11 +1744,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     fun updateMushafHighlightStyle(style: MushafHighlightStyle) {
         val clamped = style.copy(alpha = style.alpha.coerceIn(0.15f, 0.50f))
         _mushafHighlightStyle.value = clamped
-        mushafPrefs.edit()
-            .putString("highlight_color", clamped.colorPreset.key)
-            .putFloat("highlight_alpha", clamped.alpha)
-            .putBoolean("highlight_pulse", clamped.pulseAnimated)
-            .apply()
+        mushafPrefs.putString("highlight_color", clamped.colorPreset.key)
+        mushafPrefs.putFloat("highlight_alpha", clamped.alpha)
+        mushafPrefs.putBoolean("highlight_pulse", clamped.pulseAnimated)
     }
 
     /**
@@ -2306,13 +2306,22 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     // --- Backup, Restore & Reset ---
     suspend fun buildBackupJson(): String = repo.exportBackupJson()
 
-    fun restoreBackupJson(json: String) = viewModelScope.launch {
-        val ok = repo.importBackupJson(json)
+    suspend fun buildEncryptedBackup(passphrase: String = ""): String =
+        repo.exportEncryptedBackup(passphrase)
+
+    fun requiresBackupPassphrase(rawContent: String): Boolean =
+        NoorCryptoVault.requiresPassphraseForBackup(rawContent)
+
+    fun restoreBackupJson(json: String, passphrase: String = "") = viewModelScope.launch {
+        val needsPass = NoorCryptoVault.requiresPassphraseForBackup(json)
+        val ok = repo.importBackupJson(json, passphrase)
         val isAr = preferences.value.language == AppLanguage.ARABIC
         _statusBanner.value = if (ok) {
             if (isAr) "تمت استعادة النسخة الاحتياطية بنجاح" else "Backup restored successfully"
+        } else if (needsPass) {
+            if (isAr) "كلمة مرور النسخة الاحتياطية غير صحيحة أو الملف تالف" else "Incorrect backup passphrase or corrupted file"
         } else {
-            if (isAr) "ملف النسخة الاحتياطية غير صالح" else "Invalid backup file format"
+            if (isAr) "ملف النسخة الاحتياطية غير صالح أو تم العبث به" else "Invalid or tampered backup file"
         }
     }
 
@@ -2644,7 +2653,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNonEssentialNotificationsEnabled(enabled: Boolean) {
         _nonEssentialNotificationsEnabled.value = enabled
-        notifPrefs.edit().putBoolean("non_essential_notifications", enabled).apply()
+        notifPrefs.putBoolean("non_essential_notifications", enabled)
     }
 
     fun recordAdImpression(adId: String) = viewModelScope.launch {

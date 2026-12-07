@@ -50,6 +50,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cloud.AdminRole
 import com.example.data.cloud.UserAccountDoc
+import com.example.security.NoorSecurityGuard
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
@@ -106,9 +109,17 @@ fun AdminControlCenterScreen(
     onExitToApp: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val feedback by adminViewModel.adminFeedback.collectAsStateWithLifecycle()
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
+
+    DisposableEffect(context) {
+        NoorSecurityGuard.setScreenCaptureProtected(context, true)
+        onDispose {
+            NoorSecurityGuard.setScreenCaptureProtected(context, false)
+        }
+    }
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var adsMessagingSubTab by rememberSaveable { mutableIntStateOf(0) }

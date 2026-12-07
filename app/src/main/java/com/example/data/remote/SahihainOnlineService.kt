@@ -6,6 +6,7 @@ import com.example.domain.hadith.HadithMemorizationTrack
 import com.example.domain.hadith.SahihHadithItem
 import com.example.domain.hadith.SahihainHadithCatalog
 import com.example.domain.model.AppLanguage
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,11 +34,12 @@ object SahihainOnlineService {
     private val memoryCache = ConcurrentHashMap<String, CachedEntry>()
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(18, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
+        NoorSecurityGuard.hardenOkHttpClient(
+            OkHttpClient.Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(18, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+        ).build()
     }
 
     private fun fetchPathWithFallback(relativePath: String): String {

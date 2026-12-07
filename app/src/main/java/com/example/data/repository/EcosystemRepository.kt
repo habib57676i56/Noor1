@@ -39,8 +39,10 @@ import com.example.domain.ai.ImportedKnowledgeBatch
 import com.example.domain.ai.NoorLocalAiEngine
 import com.example.security.LocalAdminRole
 import com.example.security.LocalAdminSecurityManager
+import com.example.security.NoorCryptoVault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,12 +85,28 @@ class EcosystemRepository(
     private val noorDao: NoorDao,
     private val appContext: Context
 ) {
-    // Reactive Flows
+    // Reactive Flows (transparently decrypt sensitive AES-256-GCM fields on read)
     val circles: Flow<List<HalaqahCircleEntity>> = dao.observeCircles()
-    val teachers: Flow<List<HalaqahTeacherEntity>> = dao.observeTeachers()
-    val students: Flow<List<HalaqahStudentEntity>> = dao.observeStudents()
+    val teachers: Flow<List<HalaqahTeacherEntity>> = dao.observeTeachers().map { list ->
+        list.map { it.copy(phone = NoorCryptoVault.decryptStringOrPlaintext(it.phone, "room:teacher_phone", it.phone)) }
+    }
+    val students: Flow<List<HalaqahStudentEntity>> = dao.observeStudents().map { list ->
+        list.map {
+            it.copy(
+                guardianContact = NoorCryptoVault.decryptStringOrPlaintext(it.guardianContact, "room:student_guardian", it.guardianContact),
+                teacherFeedback = NoorCryptoVault.decryptStringOrPlaintext(it.teacherFeedback, "room:student_feedback", it.teacherFeedback)
+            )
+        }
+    }
     val attendance: Flow<List<HalaqahAttendanceEntity>> = dao.observeAttendance()
-    val assessments: Flow<List<RecitationAssessmentEntity>> = dao.observeAssessments()
+    val assessments: Flow<List<RecitationAssessmentEntity>> = dao.observeAssessments().map { list ->
+        list.map {
+            it.copy(
+                mistakesToRevise = NoorCryptoVault.decryptStringOrPlaintext(it.mistakesToRevise, "room:assessment_notes", it.mistakesToRevise),
+                teacherComments = NoorCryptoVault.decryptStringOrPlaintext(it.teacherComments, "room:assessment_notes", it.teacherComments)
+            )
+        }
+    }
 
     val hifzPlans: Flow<List<HifzPlanEntity>> = dao.observeHifzPlans()
     val hifzRevisionLogs: Flow<List<HifzRevisionLogEntity>> = dao.observeHifzRevisionLogs()
@@ -98,7 +116,9 @@ class EcosystemRepository(
     val approvedAiKnowledge: Flow<List<LocalAiKnowledgeEntity>> = dao.observeApprovedAiKnowledge()
 
     val libraryBooks: Flow<List<LibraryBookEntity>> = dao.observeLibraryBooks()
-    val libraryNotes: Flow<List<LibraryNoteEntity>> = dao.observeAllLibraryNotes()
+    val libraryNotes: Flow<List<LibraryNoteEntity>> = dao.observeAllLibraryNotes().map { list ->
+        list.map { it.copy(noteText = NoorCryptoVault.decryptStringOrPlaintext(it.noteText, "room:library_note", it.noteText)) }
+    }
 
     val adminAdCards: Flow<List<AdminAdCardEntity>> = dao.observeAllAdCards()
     val enabledAdCards: Flow<List<AdminAdCardEntity>> = dao.observeEnabledAdCards()
@@ -116,17 +136,32 @@ class EcosystemRepository(
     val quizAttempts: Flow<List<QuizAttemptEntity>> = dao.observeQuizAttempts()
 
     val noteCollections: Flow<List<QuranNoteCollectionEntity>> = dao.observeNoteCollections()
-    val personalNotes: Flow<List<QuranPersonalNoteEntity>> = dao.observePersonalNotes()
+    val personalNotes: Flow<List<QuranPersonalNoteEntity>> = dao.observePersonalNotes().map { list ->
+        list.map { it.copy(noteText = NoorCryptoVault.decryptStringOrPlaintext(it.noteText, "room:quran_note", it.noteText)) }
+    }
 
     val localAdmins: Flow<List<LocalAdminAccountEntity>> = dao.observeLocalAdmins()
-    val localAuditLogs: Flow<List<AdminAuditLogLocalEntity>> = noorDao.observeLocalAuditLogs()
+    val localAuditLogs: Flow<List<AdminAuditLogLocalEntity>> = noorDao.observeLocalAuditLogs().map { list ->
+        list.map { it.copy(details = NoorCryptoVault.decryptStringOrPlaintext(it.details, "room:audit_log", it.details)) }
+    }
     val systemErrorLogs: Flow<List<SystemErrorLogEntity>> = noorDao.observeSystemErrorLogs()
     val backupSnapshots: Flow<List<BackupSnapshotEntity>> = noorDao.observeBackupSnapshots()
 
     // v5 Reactive Flows
-    val recitationRecordings: Flow<List<StudentRecitationRecordingEntity>> = dao.observeRecitationRecordings()
+    val recitationRecordings: Flow<List<StudentRecitationRecordingEntity>> = dao.observeRecitationRecordings().map { list ->
+        list.map {
+            it.copy(
+                recognizedTranscript = NoorCryptoVault.decryptStringOrPlaintext(it.recognizedTranscript, "room:recitation_recording", it.recognizedTranscript),
+                teacherComment = NoorCryptoVault.decryptStringOrPlaintext(it.teacherComment, "room:recitation_recording", it.teacherComment)
+            )
+        }
+    }
     val importedAiDocuments: Flow<List<ImportedAiDocumentEntity>> = dao.observeImportedAiDocuments()
-    val adminConfigEntries: Flow<List<AdminConfigEntryEntity>> = dao.observeAdminConfigEntries()
+    val adminConfigEntries: Flow<List<AdminConfigEntryEntity>> = dao.observeAdminConfigEntries().map { list ->
+        list.map {
+            it.copy(configValue = NoorCryptoVault.decryptStringOrPlaintext(it.configValue, "room:admin_config:${it.configKey}", it.configValue))
+        }
+    }
 
     fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
@@ -155,13 +190,20 @@ class EcosystemRepository(
     suspend fun deleteCircle(id: Long) = withContext(Dispatchers.IO) { dao.deleteCircle(id) }
 
     suspend fun saveTeacher(teacher: HalaqahTeacherEntity): Long = withContext(Dispatchers.IO) {
-        dao.upsertTeacher(teacher)
+        dao.upsertTeacher(
+            teacher.copy(phone = NoorCryptoVault.encryptString(teacher.phone, "room:teacher_phone"))
+        )
     }
 
     suspend fun deleteTeacher(id: Long) = withContext(Dispatchers.IO) { dao.deleteTeacher(id) }
 
     suspend fun saveStudent(student: HalaqahStudentEntity): Long = withContext(Dispatchers.IO) {
-        dao.upsertStudent(student)
+        dao.upsertStudent(
+            student.copy(
+                guardianContact = NoorCryptoVault.encryptString(student.guardianContact, "room:student_guardian"),
+                teacherFeedback = NoorCryptoVault.encryptString(student.teacherFeedback, "room:student_feedback")
+            )
+        )
     }
 
     suspend fun deleteStudent(id: Long) = withContext(Dispatchers.IO) { dao.deleteStudent(id) }
@@ -171,7 +213,12 @@ class EcosystemRepository(
     }
 
     suspend fun saveAssessment(assessment: RecitationAssessmentEntity): Long = withContext(Dispatchers.IO) {
-        dao.upsertAssessment(assessment)
+        dao.upsertAssessment(
+            assessment.copy(
+                mistakesToRevise = NoorCryptoVault.encryptString(assessment.mistakesToRevise, "room:assessment_notes"),
+                teacherComments = NoorCryptoVault.encryptString(assessment.teacherComments, "room:assessment_notes")
+            )
+        )
     }
 
     suspend fun setAssessmentApproval(id: Long, approved: Boolean) = withContext(Dispatchers.IO) {
@@ -314,11 +361,17 @@ class EcosystemRepository(
     // ======================== RECITATION RECORDINGS (v5) ========================
 
     suspend fun saveRecitationRecording(entity: StudentRecitationRecordingEntity): Long = withContext(Dispatchers.IO) {
-        dao.upsertRecitationRecording(entity)
+        dao.upsertRecitationRecording(
+            entity.copy(
+                recognizedTranscript = NoorCryptoVault.encryptString(entity.recognizedTranscript, "room:recitation_recording"),
+                teacherComment = NoorCryptoVault.encryptString(entity.teacherComment, "room:recitation_recording")
+            )
+        )
     }
 
     suspend fun reviewRecitationRecording(id: Long, status: String, comment: String) = withContext(Dispatchers.IO) {
-        dao.updateRecordingTeacherReview(id, status, comment.trim())
+        val encryptedComment = NoorCryptoVault.encryptString(comment.trim(), "room:recitation_recording")
+        dao.updateRecordingTeacherReview(id, status, encryptedComment)
     }
 
     suspend fun deleteRecitationRecording(id: Long) = withContext(Dispatchers.IO) {
@@ -331,7 +384,7 @@ class EcosystemRepository(
         dao.upsertAdminConfigEntry(
             AdminConfigEntryEntity(
                 configKey = key,
-                configValue = value,
+                configValue = NoorCryptoVault.encryptString(value, "room:admin_config:$key"),
                 updatedBy = actorName,
                 updatedAtMillis = System.currentTimeMillis()
             )
@@ -339,7 +392,9 @@ class EcosystemRepository(
     }
 
     suspend fun getAllAdminConfigOnce(): Map<String, String> = withContext(Dispatchers.IO) {
-        dao.getAllAdminConfigEntriesOnce().associate { it.configKey to it.configValue }
+        dao.getAllAdminConfigEntriesOnce().associate {
+            it.configKey to NoorCryptoVault.decryptStringOrPlaintext(it.configValue, "room:admin_config:${it.configKey}", it.configValue)
+        }
     }
 
     suspend fun calculateStorageUsage(): StorageUsageSummary = withContext(Dispatchers.IO) {
@@ -432,7 +487,12 @@ class EcosystemRepository(
     }
 
     suspend fun addLibraryNote(bookId: String, noteText: String) = withContext(Dispatchers.IO) {
-        dao.insertLibraryNote(LibraryNoteEntity(bookId = bookId, noteText = noteText.trim()))
+        dao.insertLibraryNote(
+            LibraryNoteEntity(
+                bookId = bookId,
+                noteText = NoorCryptoVault.encryptString(noteText.trim(), "room:library_note")
+            )
+        )
     }
 
     suspend fun deleteLibraryNote(id: Long) = withContext(Dispatchers.IO) {
@@ -567,7 +627,12 @@ class EcosystemRepository(
     }
 
     suspend fun savePersonalNote(note: QuranPersonalNoteEntity): Long = withContext(Dispatchers.IO) {
-        dao.upsertPersonalNote(note.copy(updatedAtMillis = System.currentTimeMillis()))
+        dao.upsertPersonalNote(
+            note.copy(
+                noteText = NoorCryptoVault.encryptString(note.noteText, "room:quran_note"),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun deletePersonalNote(id: Long) = withContext(Dispatchers.IO) {
@@ -645,7 +710,7 @@ class EcosystemRepository(
                     action = action,
                     category = category,
                     severity = severity,
-                    details = details
+                    details = NoorCryptoVault.encryptString(details, "room:audit_log")
                 )
             )
         }
@@ -707,7 +772,7 @@ class EcosystemRepository(
                 put(JSONObject().apply {
                     put("id", t.id)
                     put("fullName", t.fullName)
-                    put("phone", t.phone)
+                    put("phone", NoorCryptoVault.decryptStringOrPlaintext(t.phone, "room:teacher_phone", t.phone))
                     put("specialization", t.specialization)
                     put("scheduleNotes", t.scheduleNotes)
                 })
@@ -734,7 +799,7 @@ class EcosystemRepository(
                     put("id", s.id)
                     put("fullName", s.fullName)
                     put("age", s.age)
-                    put("guardianContact", s.guardianContact)
+                    put("guardianContact", NoorCryptoVault.decryptStringOrPlaintext(s.guardianContact, "room:student_guardian", s.guardianContact))
                     put("circleId", s.circleId ?: JSONObject.NULL)
                     put("teacherId", s.teacherId ?: JSONObject.NULL)
                     put("memorizedJuz", s.memorizedJuz)
@@ -742,7 +807,7 @@ class EcosystemRepository(
                     put("revisionPages", s.revisionPages)
                     put("currentSurahNumber", s.currentSurahNumber)
                     put("currentAyahNumber", s.currentAyahNumber)
-                    put("teacherFeedback", s.teacherFeedback)
+                    put("teacherFeedback", NoorCryptoVault.decryptStringOrPlaintext(s.teacherFeedback, "room:student_feedback", s.teacherFeedback))
                 })
             }
         })
@@ -771,7 +836,7 @@ class EcosystemRepository(
                 put(JSONObject().apply {
                     put("surahNumber", n.surahNumber)
                     put("ayahNumber", n.ayahNumber)
-                    put("noteText", n.noteText)
+                    put("noteText", NoorCryptoVault.decryptStringOrPlaintext(n.noteText, "room:quran_note", n.noteText))
                     put("isFavorite", n.isFavorite)
                 })
             }
@@ -793,21 +858,38 @@ class EcosystemRepository(
         })
 
         val jsonStr = root.toString(2)
+        val encryptedSnapshot = NoorCryptoVault.encryptString(jsonStr, aad = "room:backup_snapshot")
         noorDao.insertBackupSnapshot(
             BackupSnapshotEntity(
                 label = "NOOR Ecosystem Backup (${todayKey()})",
-                payloadJson = jsonStr,
-                sizeBytes = jsonStr.toByteArray(Charsets.UTF_8).size.toLong()
+                payloadJson = encryptedSnapshot,
+                sizeBytes = encryptedSnapshot.toByteArray(Charsets.UTF_8).size.toLong()
             )
         )
         logAudit(actorName, "EXPORT_LOCAL_BACKUP", "BACKUP", "INFO", "Size=${jsonStr.length} chars")
         jsonStr
     }
 
-    suspend fun restoreFromEcosystemBackupJson(rawJson: String, actorName: String): RestoreSummary =
+    suspend fun buildEncryptedEcosystemBackup(actorName: String, passphrase: String = ""): String =
         withContext(Dispatchers.IO) {
-            require(rawJson.length <= 8_000_000) { "Backup file exceeds 8MB safety limit" }
-            val root = JSONObject(rawJson)
+            val rawJson = buildFullEcosystemBackupJson(actorName)
+            if (passphrase.trim().length >= 6) {
+                NoorCryptoVault.encryptBackupWithPassphrase(rawJson, passphrase.trim())
+            } else {
+                NoorCryptoVault.encryptBackupWithDeviceVault(rawJson)
+            }
+        }
+
+    suspend fun restoreFromEcosystemBackupJson(
+        rawJson: String,
+        actorName: String,
+        passphrase: String = ""
+    ): RestoreSummary =
+        withContext(Dispatchers.IO) {
+            require(rawJson.length <= 12_000_000) { "Backup file exceeds safety limit" }
+            val decrypted = NoorCryptoVault.decryptBackupEnvelopeIfNeeded(rawJson, passphrase)
+                ?: throw SecurityException("فشل فك تشفير النسخة الاحتياطية: كلمة المرور غير صحيحة أو الملف تالف")
+            val root = JSONObject(decrypted)
 
             var kbCount = 0
             root.optJSONArray("aiKnowledge")?.let { arr ->
@@ -875,7 +957,7 @@ class EcosystemRepository(
                         HalaqahTeacherEntity(
                             id = o.optLong("id", 0L),
                             fullName = name,
-                            phone = o.optString("phone", ""),
+                            phone = NoorCryptoVault.encryptString(o.optString("phone", ""), "room:teacher_phone"),
                             specialization = o.optString("specialization", "حفظ وتجويد"),
                             scheduleNotes = o.optString("scheduleNotes", "")
                         )
@@ -916,7 +998,7 @@ class EcosystemRepository(
                             id = o.optLong("id", 0L),
                             fullName = name,
                             age = o.optInt("age", 12),
-                            guardianContact = o.optString("guardianContact", ""),
+                            guardianContact = NoorCryptoVault.encryptString(o.optString("guardianContact", ""), "room:student_guardian"),
                             circleId = if (o.isNull("circleId")) null else o.optLong("circleId"),
                             teacherId = if (o.isNull("teacherId")) null else o.optLong("teacherId"),
                             memorizedJuz = o.optInt("memorizedJuz", 0),
@@ -924,7 +1006,7 @@ class EcosystemRepository(
                             revisionPages = o.optInt("revisionPages", 0),
                             currentSurahNumber = o.optInt("currentSurahNumber", 1),
                             currentAyahNumber = o.optInt("currentAyahNumber", 1),
-                            teacherFeedback = o.optString("teacherFeedback", "")
+                            teacherFeedback = NoorCryptoVault.encryptString(o.optString("teacherFeedback", ""), "room:student_feedback")
                         )
                     )
                     studentCount++
@@ -968,7 +1050,7 @@ class EcosystemRepository(
                         QuranPersonalNoteEntity(
                             surahNumber = o.optInt("surahNumber", 1),
                             ayahNumber = o.optInt("ayahNumber", 1),
-                            noteText = text,
+                            noteText = NoorCryptoVault.encryptString(text, "room:quran_note"),
                             isFavorite = o.optBoolean("isFavorite", false)
                         )
                     )

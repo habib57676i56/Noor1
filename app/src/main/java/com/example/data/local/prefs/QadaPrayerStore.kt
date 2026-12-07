@@ -5,17 +5,18 @@ import com.example.domain.qada.QadaPrayerEntry
 import com.example.domain.qada.QadaPrayerType
 import com.example.domain.qada.QadaState
 import com.example.domain.qada.QadaTrackerEngine
+import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Offline-first persistent store for Missed Prayers (قضاء الصلوات الفائتة).
- * Saves every single tap immediately to local SharedPreferences so records survive restarts.
+ * Saves every single tap immediately to local AES-256-GCM encrypted preferences so records survive restarts.
  */
 class QadaPrayerStore(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = NoorEncryptedPrefs.open(context.applicationContext, PREFS_NAME)
     private val _state = MutableStateFlow(loadFromPrefs())
     val state: StateFlow<QadaState> = _state.asStateFlow()
 
@@ -32,14 +33,12 @@ class QadaPrayerStore(context: Context) {
 
     private fun save(next: QadaState) {
         _state.value = next
-        val editor = prefs.edit()
         next.entries.forEach { (type, entry) ->
-            editor.putInt("rem_${type.key}", entry.remaining.coerceAtLeast(0))
-            editor.putInt("done_${type.key}", entry.completed.coerceAtLeast(0))
+            prefs.putInt("rem_${type.key}", entry.remaining.coerceAtLeast(0))
+            prefs.putInt("done_${type.key}", entry.completed.coerceAtLeast(0))
         }
-        editor.putInt(KEY_DAILY_PACE, next.dailyPacePrayers.coerceIn(1, 50))
-        editor.putLong(KEY_LAST_UPDATED, next.lastUpdatedEpochMs)
-        editor.apply()
+        prefs.putInt(KEY_DAILY_PACE, next.dailyPacePrayers.coerceIn(1, 50))
+        prefs.putLong(KEY_LAST_UPDATED, next.lastUpdatedEpochMs)
     }
 
     fun markPrayed(type: QadaPrayerType) {

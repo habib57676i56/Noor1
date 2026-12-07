@@ -5,6 +5,8 @@ import com.example.data.local.catalog.IslamicVideoCatalog
 import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.data.local.catalog.IslamicVideoCollection
 import com.example.data.local.catalog.IslamicVideoItem
+import com.example.security.NoorEncryptedPrefs
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,13 +33,14 @@ sealed class VideoEpisodesResult {
  */
 class IslamicVideoRepository(private val context: Context) {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .build()
+    private val client = NoorSecurityGuard.hardenOkHttpClient(
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+    ).build()
 
     private val cacheDir = File(context.filesDir, "video_catalog_cache").apply { mkdirs() }
-    private val prefs = context.getSharedPreferences("noor_videos_prefs", Context.MODE_PRIVATE)
+    private val prefs = NoorEncryptedPrefs.open(context, "noor_videos_prefs")
 
     private val _publishedVideos = MutableStateFlow<List<IslamicVideoItem>>(loadUserVideosFromPrefs())
     val publishedVideos: StateFlow<List<IslamicVideoItem>> = _publishedVideos.asStateFlow()
@@ -191,7 +194,7 @@ class IslamicVideoRepository(private val context: Context) {
                 }
             )
         }
-        prefs.edit().putString("user_videos_json", arr.toString()).apply()
+        prefs.putString("user_videos_json", arr.toString())
         _publishedVideos.value = items
     }
 

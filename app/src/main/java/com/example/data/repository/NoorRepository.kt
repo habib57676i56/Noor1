@@ -36,6 +36,8 @@ import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
 import com.example.domain.model.QuranVerse
 import com.example.domain.model.ThemeMode
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -62,10 +64,11 @@ class NoorRepository(
     private val appContext: Context? = null
 ) {
 
-    private val downloadClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val downloadClient = NoorSecurityGuard.hardenOkHttpClient(
+        OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+    ).build()
 
     fun todayDateKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -699,9 +702,25 @@ class NoorRepository(
         root.toString(2)
     }
 
-    suspend fun importBackupJson(jsonString: String): Boolean = withContext(Dispatchers.IO) {
+    /**
+     * Exports a cryptographically protected backup envelope:
+     * - If [passphrase] is >= 6 chars: portable PBKDF2-HMAC-SHA256 (120k) + AES-256-GCM (`NOOR_ENC_BACKUP_V2`).
+     * - Otherwise: device-bound AndroidKeyStore AES-256-GCM + HMAC-SHA256 seal (`NOOR_VAULT_BACKUP_V1`).
+     */
+    suspend fun exportEncryptedBackup(passphrase: String = ""): String = withContext(Dispatchers.IO) {
+        val rawJson = exportBackupJson()
+        if (passphrase.trim().length >= 6) {
+            NoorCryptoVault.encryptBackupWithPassphrase(rawJson, passphrase.trim())
+        } else {
+            NoorCryptoVault.encryptBackupWithDeviceVault(rawJson)
+        }
+    }
+
+    suspend fun importBackupJson(jsonString: String, passphrase: String = ""): Boolean = withContext(Dispatchers.IO) {
         try {
-            val root = JSONObject(jsonString)
+            val decryptedJson = NoorCryptoVault.decryptBackupEnvelopeIfNeeded(jsonString, passphrase)
+                ?: return@withContext false
+            val root = JSONObject(decryptedJson)
             if (root.optString("app") != "NOOR") return@withContext false
 
             root.optJSONObject("preferences")?.let { pj ->
@@ -912,11 +931,12 @@ class NoorRepository(
 
     suspend fun createRollbackSnapshot(label: String): Long = withContext(Dispatchers.IO) {
         val json = exportBackupJson()
-        val bytes = json.toByteArray(Charsets.UTF_8).size.toLong()
+        val encryptedPayload = NoorCryptoVault.encryptString(json, aad = "room:backup_snapshot")
+        val bytes = encryptedPayload.toByteArray(Charsets.UTF_8).size.toLong()
         dao.insertBackupSnapshot(
             com.example.data.local.db.BackupSnapshotEntity(
                 label = label.trim().ifBlank { "Snapshot ${todayDateKey()}" },
-                payloadJson = json,
+                payloadJson = encryptedPayload,
                 sizeBytes = bytes,
                 createdAtMillis = System.currentTimeMillis()
             )

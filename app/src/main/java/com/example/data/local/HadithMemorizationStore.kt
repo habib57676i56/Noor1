@@ -6,6 +6,7 @@ import com.example.domain.hadith.HadithDifficulty
 import com.example.domain.hadith.HadithMemorizationTrack
 import com.example.domain.hadith.HadithScheduleEngine
 import com.example.domain.hadith.SahihHadithItem
+import com.example.security.NoorEncryptedPrefs
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -69,13 +70,16 @@ object HadithMemorizationStore {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
+    private fun openPrefs(context: Context): NoorEncryptedPrefs =
+        NoorEncryptedPrefs.open(context.applicationContext, PREFS_NAME)
+
     fun load(context: Context, nowMillis: Long = System.currentTimeMillis()): HadithHifzProgress {
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val memIds = sp.getStringSet(KEY_MEMORIZED_IDS, emptySet()).orEmpty().toSet()
+        val sp = openPrefs(context)
+        val memIds = sp.getStringSet(KEY_MEMORIZED_IDS, emptySet()).toSet()
         val stars = decodeIntMap(sp.getString(KEY_STARS_JSON, "{}").orEmpty())
         val levels = decodeIntMap(sp.getString(KEY_LEVELS_JSON, "{}").orEmpty())
         val nextReviews = decodeLongMap(sp.getString(KEY_NEXT_REVIEW_JSON, "{}").orEmpty())
-        val weakIds = sp.getStringSet(KEY_WEAK_IDS, emptySet()).orEmpty().toSet()
+        val weakIds = sp.getStringSet(KEY_WEAK_IDS, emptySet()).toSet()
         val reviews = decodeIntMap(sp.getString(KEY_REVIEWS_JSON, "{}").orEmpty())
         val lastDay = sp.getString(KEY_LAST_ACTIVE_DAY, "").orEmpty()
         val today = todayKey(nowMillis)
@@ -120,7 +124,7 @@ object HadithMemorizationStore {
         nowMillis: Long = System.currentTimeMillis()
     ): HadithHifzProgress {
         val current = load(context, nowMillis)
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = openPrefs(context)
         val today = todayKey(nowMillis)
         val yesterday = yesterdayKey(nowMillis)
         val lastDay = sp.getString(KEY_LAST_ACTIVE_DAY, "").orEmpty()
@@ -152,18 +156,16 @@ object HadithMemorizationStore {
         val xpGain = if (wasAlreadyMemorized) 15 else hadith.difficulty.xpReward
         val nextXp = current.totalXp + xpGain
 
-        sp.edit()
-            .putStringSet(KEY_MEMORIZED_IDS, updatedIds)
-            .putString(KEY_STARS_JSON, encodeIntMap(updatedStars))
-            .putString(KEY_LEVELS_JSON, encodeIntMap(updatedLevels))
-            .putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
-            .putStringSet(KEY_WEAK_IDS, updatedWeak)
-            .putString(KEY_REVIEWS_JSON, encodeIntMap(updatedReviews))
-            .putInt(KEY_STREAK_DAYS, nextStreak)
-            .putString(KEY_LAST_ACTIVE_DAY, today)
-            .putInt(KEY_TODAY_COUNT, nextTodayCount)
-            .putInt(KEY_TOTAL_XP, nextXp)
-            .apply()
+        sp.putStringSet(KEY_MEMORIZED_IDS, updatedIds)
+        sp.putString(KEY_STARS_JSON, encodeIntMap(updatedStars))
+        sp.putString(KEY_LEVELS_JSON, encodeIntMap(updatedLevels))
+        sp.putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
+        sp.putStringSet(KEY_WEAK_IDS, updatedWeak)
+        sp.putString(KEY_REVIEWS_JSON, encodeIntMap(updatedReviews))
+        sp.putInt(KEY_STREAK_DAYS, nextStreak)
+        sp.putString(KEY_LAST_ACTIVE_DAY, today)
+        sp.putInt(KEY_TODAY_COUNT, nextTodayCount)
+        sp.putInt(KEY_TOTAL_XP, nextXp)
 
         return load(context, nowMillis)
     }
@@ -180,7 +182,7 @@ object HadithMemorizationStore {
         nowMillis: Long = System.currentTimeMillis()
     ): HadithHifzProgress {
         val current = load(context, nowMillis)
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = openPrefs(context)
         val prevLevel = current.masteryLevels[hadithId] ?: 1
         val nextLevel = if (rememberedWell) (prevLevel + 1).coerceAtMost(5) else 1
         val nextAt = if (rememberedWell) {
@@ -194,13 +196,11 @@ object HadithMemorizationStore {
         val updatedReviews = current.reviewCounts + (hadithId to ((current.reviewCounts[hadithId] ?: 0) + 1))
         val xpGain = if (rememberedWell) 20 else 5
 
-        sp.edit()
-            .putString(KEY_LEVELS_JSON, encodeIntMap(updatedLevels))
-            .putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
-            .putStringSet(KEY_WEAK_IDS, updatedWeak)
-            .putString(KEY_REVIEWS_JSON, encodeIntMap(updatedReviews))
-            .putInt(KEY_TOTAL_XP, current.totalXp + xpGain)
-            .apply()
+        sp.putString(KEY_LEVELS_JSON, encodeIntMap(updatedLevels))
+        sp.putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
+        sp.putStringSet(KEY_WEAK_IDS, updatedWeak)
+        sp.putString(KEY_REVIEWS_JSON, encodeIntMap(updatedReviews))
+        sp.putInt(KEY_TOTAL_XP, current.totalXp + xpGain)
 
         return load(context, nowMillis)
     }
@@ -214,25 +214,23 @@ object HadithMemorizationStore {
         nowMillis: Long = System.currentTimeMillis()
     ): HadithHifzProgress {
         val current = load(context, nowMillis)
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = openPrefs(context)
         val updatedWeak = current.weakIds + missedHadithIds
         val updatedNextReview = current.nextReviewAtMillis.toMutableMap()
         missedHadithIds.forEach { id -> updatedNextReview[id] = nowMillis }
 
-        sp.edit()
-            .putInt(KEY_BEST_HARD_EXAM, maxOf(current.bestHardExamScore, scorePercent))
-            .putInt(KEY_HARD_EXAMS_PASSED, current.hardExamsPassed + if (passed) 1 else 0)
-            .putInt(KEY_TOTAL_XP, current.totalXp + xpEarned)
-            .putStringSet(KEY_WEAK_IDS, updatedWeak)
-            .putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
-            .apply()
+        sp.putInt(KEY_BEST_HARD_EXAM, maxOf(current.bestHardExamScore, scorePercent))
+        sp.putInt(KEY_HARD_EXAMS_PASSED, current.hardExamsPassed + if (passed) 1 else 0)
+        sp.putInt(KEY_TOTAL_XP, current.totalXp + xpEarned)
+        sp.putStringSet(KEY_WEAK_IDS, updatedWeak)
+        sp.putString(KEY_NEXT_REVIEW_JSON, encodeLongMap(updatedNextReview))
 
         return load(context, nowMillis)
     }
 
     fun setDailyGoal(context: Context, goal: Int): HadithHifzProgress {
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit().putInt(KEY_DAILY_GOAL, goal.coerceIn(1, 5)).apply()
+        val sp = openPrefs(context)
+        sp.putInt(KEY_DAILY_GOAL, goal.coerceIn(1, 5))
         return load(context)
     }
 
@@ -243,13 +241,11 @@ object HadithMemorizationStore {
         studyMinute: Int,
         reminderEnabled: Boolean
     ): HadithHifzProgress {
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit()
-            .putInt(KEY_DAILY_GOAL, dailyGoal.coerceIn(1, 5))
-            .putInt(KEY_STUDY_HOUR, studyHour.coerceIn(0, 23))
-            .putInt(KEY_STUDY_MINUTE, studyMinute.coerceIn(0, 59))
-            .putBoolean(KEY_STUDY_REMINDER_ENABLED, reminderEnabled)
-            .apply()
+        val sp = openPrefs(context)
+        sp.putInt(KEY_DAILY_GOAL, dailyGoal.coerceIn(1, 5))
+        sp.putInt(KEY_STUDY_HOUR, studyHour.coerceIn(0, 23))
+        sp.putInt(KEY_STUDY_MINUTE, studyMinute.coerceIn(0, 59))
+        sp.putBoolean(KEY_STUDY_REMINDER_ENABLED, reminderEnabled)
         return load(context)
     }
 
@@ -295,21 +291,19 @@ object HadithMemorizationStore {
     fun saveToPersonalMemorizationList(context: Context, hadith: SahihHadithItem): HadithHifzProgress {
         val current = load(context)
         val updated = (listOf(hadith) + current.customSavedHadiths.filterNot { it.id == hadith.id }).take(80)
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit().putString(KEY_CUSTOM_SAVED, encodeCustomHadiths(updated)).apply()
+        openPrefs(context).putString(KEY_CUSTOM_SAVED, encodeCustomHadiths(updated))
         return load(context)
     }
 
     fun removeFromPersonalMemorizationList(context: Context, hadithId: String): HadithHifzProgress {
         val current = load(context)
         val updated = current.customSavedHadiths.filterNot { it.id == hadithId }
-        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        sp.edit().putString(KEY_CUSTOM_SAVED, encodeCustomHadiths(updated)).apply()
+        openPrefs(context).putString(KEY_CUSTOM_SAVED, encodeCustomHadiths(updated))
         return load(context)
     }
 
     fun clearAll(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        openPrefs(context).clear()
     }
 
     private fun encodeIntMap(map: Map<String, Int>): String {

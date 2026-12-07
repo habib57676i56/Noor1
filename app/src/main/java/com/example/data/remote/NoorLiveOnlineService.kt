@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import com.example.data.cloud.CloudScaleManager
+import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -163,20 +164,21 @@ object NoorLiveOnlineService {
             maxRequests = 64
             maxRequestsPerHost = 16
         }
-        return OkHttpClient.Builder()
-            .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .apply {
-                if (cacheDir != null) {
-                    runCatching {
-                        cache(Cache(cacheDir, CloudScaleManager.HTTP_DISK_CACHE_BYTES))
+        return NoorSecurityGuard.hardenOkHttpClient(
+            OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .apply {
+                    if (cacheDir != null) {
+                        runCatching {
+                            cache(Cache(cacheDir, CloudScaleManager.HTTP_DISK_CACHE_BYTES))
+                        }
                     }
                 }
-            }
-            .build()
+        ).build()
     }
 
     private fun getClient(): OkHttpClient {

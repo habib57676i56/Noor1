@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.example.security.NoorCryptoVault
 import java.io.File
 
 enum class RecitationRecordingStatus {
@@ -77,6 +78,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
     private var mediaRecorder: MediaRecorder? = null
     private var mediaPlayer: MediaPlayer? = null
     private var activeFile: File? = null
+    private var activeTempPlaybackFile: File? = null
 
     private var recordTimerJob: Job? = null
     private var playbackProgressJob: Job? = null
@@ -301,7 +303,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
         }
 
         if (!stoppedCleanly || !file.exists() || file.length() < 1024L) {
-            runCatching { file.delete() }
+            NoorCryptoVault.secureDeleteFile(file)
             _recordingState.value = _recordingState.value.copy(
                 status = RecitationRecordingStatus.ERROR,
                 elapsedMs = 0L,
@@ -311,6 +313,9 @@ class QuranRecitationRecorder(private val appContext: Context) {
             )
             return null
         }
+
+        // Encrypt finished recording at rest with AES-256-GCM while keeping the persistent path unchanged
+        NoorCryptoVault.encryptFileInPlace(file, aad = "noor_recording")
 
         _recordingState.value = RecitationRecordingState(
             status = RecitationRecordingStatus.STOPPED,
@@ -342,6 +347,19 @@ class QuranRecitationRecorder(private val appContext: Context) {
         stopPlayback()
         requestPlaybackAudioFocus()
 
+        val tempDir = File(appContext.cacheDir, "noor_rec_play_tmp")
+        val readableFile = NoorCryptoVault.materializeReadableTempFile(file, tempDir, aad = "noor_recording")
+        if (readableFile == null || !readableFile.exists()) {
+            abandonPlaybackAudioFocus()
+            _playbackState.value = RecordingPlaybackState(
+                errorAr = "تعذّر فك تشفير ملف التسجيل أو أنه تالف.",
+                errorEn = "Unable to decrypt recording file or file is corrupted."
+            )
+            return false
+        }
+        val createdTempFile = if (readableFile.absolutePath != file.absolutePath) readableFile else null
+        activeTempPlaybackFile = createdTempFile
+
         return try {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -350,7 +368,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                setDataSource(file.absolutePath)
+                setDataSource(readableFile.absolutePath)
                 setOnPreparedListener { player ->
                     player.start()
                     _playbackState.value = RecordingPlaybackState(
@@ -364,6 +382,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
                 setOnCompletionListener {
                     playbackProgressJob?.cancel()
                     abandonPlaybackAudioFocus()
+                    cleanupTempPlaybackFile()
                     _playbackState.value = _playbackState.value.copy(
                         isPlaying = false,
                         currentPositionMs = _playbackState.value.durationMs
@@ -372,6 +391,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
                 setOnErrorListener { _, _, _ ->
                     playbackProgressJob?.cancel()
                     abandonPlaybackAudioFocus()
+                    cleanupTempPlaybackFile()
                     _playbackState.value = RecordingPlaybackState(
                         errorAr = "تعذّر تشغيل التسجيل الصوتي.",
                         errorEn = "Unable to play recording file."
@@ -384,6 +404,7 @@ class QuranRecitationRecorder(private val appContext: Context) {
             true
         } catch (_: Exception) {
             abandonPlaybackAudioFocus()
+            cleanupTempPlaybackFile()
             _playbackState.value = RecordingPlaybackState(
                 errorAr = "تعذّر فتح ملف التسجيل للتشغيل.",
                 errorEn = "Unable to open recording for playback."
@@ -428,14 +449,24 @@ class QuranRecitationRecorder(private val appContext: Context) {
         } finally {
             mediaPlayer = null
         }
+        cleanupTempPlaybackFile()
         _playbackState.value = RecordingPlaybackState()
+    }
+
+    private fun cleanupTempPlaybackFile() {
+        val tmp = activeTempPlaybackFile
+        activeTempPlaybackFile = null
+        NoorCryptoVault.secureDeleteFile(tmp)
     }
 
     fun deleteRecordingFile(filePath: String): Boolean {
         if (_playbackState.value.playingFilePath == filePath) {
             stopPlayback()
         }
-        val deleted = runCatching { File(filePath).delete() }.getOrDefault(false)
+        val target = File(filePath)
+        val existed = target.exists()
+        NoorCryptoVault.secureDeleteFile(target)
+        val deleted = existed && !target.exists()
         if (_recordingState.value.lastSavedFilePath == filePath) {
             _recordingState.value = _recordingState.value.copy(
                 lastSavedFilePath = null,

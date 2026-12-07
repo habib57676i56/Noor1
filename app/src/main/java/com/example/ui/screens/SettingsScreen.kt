@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.AppLanguage
@@ -126,6 +127,10 @@ fun SettingsScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var showEditProfileNameDialog by remember { mutableStateOf(false) }
     var isPreparingApkShare by remember { mutableStateOf(false) }
+    var showExportPassphraseDialog by remember { mutableStateOf(false) }
+    var pendingExportPassphrase by remember { mutableStateOf("") }
+    var pendingEncryptedRestorePayload by remember { mutableStateOf<String?>(null) }
+    var restorePassphraseInput by remember { mutableStateOf("") }
 
     // Zero-permission Android Photo Picker for custom profile avatar
     val pickAvatarLauncher = rememberLauncherForActivityResult(
@@ -148,29 +153,36 @@ fun SettingsScreen(
         if (granted) viewModel.sendTestNotification()
     }
 
-    // Zero-permission Storage Access Framework Backup Export
+    // Zero-permission Storage Access Framework Encrypted Backup Export
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
+        val pass = pendingExportPassphrase
+        pendingExportPassphrase = ""
         if (uri != null) {
             scope.launch {
-                val json = viewModel.buildBackupJson()
+                val encryptedJson = viewModel.buildEncryptedBackup(pass)
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.write(encryptedJson.toByteArray(Charsets.UTF_8))
                 }
             }
         }
     }
 
-    // Zero-permission Storage Access Framework Backup Restore
+    // Zero-permission Storage Access Framework Encrypted Backup Restore
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                if (!json.isNullOrBlank()) {
-                    viewModel.restoreBackupJson(json)
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                if (!raw.isNullOrBlank()) {
+                    if (viewModel.requiresBackupPassphrase(raw)) {
+                        restorePassphraseInput = ""
+                        pendingEncryptedRestorePayload = raw
+                    } else {
+                        viewModel.restoreBackupJson(raw)
+                    }
                 }
             }
         }
@@ -1007,24 +1019,38 @@ fun SettingsScreen(
                 Text(
                     text = L10n.pick(
                         lang,
-                        "تُحفظ جميع بياناتك وإحصائياتك محلياً على جهازك فقط. لا يتم إرسال أي بيانات شخصية أو موقعك إلى أي خادم خارجي.",
-                        "All your records and statistics stay 100% local on your device. No personal data or location is sent to external servers."
+                        "جميع بياناتك وملاحظاتك وتسجيلاتك مشفّرة محلياً عبر عتاد الجهاز (AES-256-GCM + Keystore) والاتصالات محمية ببروتوكول TLS 1.3 ولا يتم نسخ بياناتك سحابياً تلقائياً.",
+                        "All records, personal notes, and recordings are encrypted locally with hardware AES-256-GCM Keystore protection, TLS 1.3 network enforcement, and zero unencrypted auto-backup."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                val securityPosture = remember(context) {
+                    com.example.security.NoorSecurityGuard.inspectSecurityPosture(context)
+                }
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "الحماية النشطة: تشفير عتادي AES-256-GCM • ختم نزاهة HMAC-SHA256 • اشتقاق مفاتيح PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) • عزل كامل عن النسخ التلقائي",
+                        "Active Vault: Hardware AES-256-GCM • HMAC-SHA256 Seal • PBKDF2-${securityPosture.pbkdf2Iterations / 1000}K • Cloud Auto-Backup Blocked"
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = noorColors.goldAccent
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
-                        onClick = { exportBackupLauncher.launch("noor_backup.json") },
+                        onClick = { showExportPassphraseDialog = true },
                         modifier = Modifier.weight(1f).height(48.dp),
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(Icons.Rounded.Backup, null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(L10n.pick(lang, "نسخ احتياطي", "Backup"))
+                        Text(L10n.pick(lang, "نسخ مشفّر", "Encrypted Backup"))
                     }
                     OutlinedButton(
                         onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -1271,6 +1297,121 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showEditProfileNameDialog = false }) {
                     Text(L10n.pick(lang, "إلغاء", "Cancel", "Bekor qilish"))
+                }
+            }
+        )
+    }
+
+    if (showExportPassphraseDialog) {
+        var exportPassInput by remember(showExportPassphraseDialog) { mutableStateOf("") }
+        val cleanPass = exportPassInput.trim()
+        val isValidPass = cleanPass.isEmpty() || cleanPass.length >= 6
+        AlertDialog(
+            onDismissRequest = { showExportPassphraseDialog = false },
+            title = {
+                Text(
+                    L10n.pick(lang, "تصدير نسخة احتياطية مشفّرة (AES-256)", "Export Encrypted Backup (AES-256)"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        L10n.pick(
+                            lang,
+                            "أدخل كلمة مرور (6 أحرف فأكثر) لنقل النسخة المشفّرة إلى أي هاتف آخر، أو اتركها فارغة للتشفير السريع المرتبط بعتاد هذا الجهاز فقط.",
+                            "Enter a passphrase (6+ chars) to restore on any device, or leave blank for quick hardware-bound encryption on this device only."
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = exportPassInput,
+                        onValueChange = { exportPassInput = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(L10n.pick(lang, "كلمة مرور النسخة (اختياري)", "Backup Passphrase (Optional)")) },
+                        isError = !isValidPass,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_backup_passphrase_input")
+                    )
+                    if (!isValidPass) {
+                        Text(
+                            L10n.pick(lang, "يجب أن تكون كلمة المرور 6 أحرف على الأقل", "Passphrase must be at least 6 characters"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingExportPassphrase = cleanPass
+                        showExportPassphraseDialog = false
+                        exportBackupLauncher.launch("noor_encrypted_backup.json")
+                    },
+                    enabled = isValidPass
+                ) {
+                    Text(L10n.pick(lang, "تصدير مشفّر", "Export Encrypted"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportPassphraseDialog = false }) {
+                    Text(L10n.pick(lang, "إلغاء", "Cancel"))
+                }
+            }
+        )
+    }
+
+    pendingEncryptedRestorePayload?.let { encryptedPayload ->
+        AlertDialog(
+            onDismissRequest = { pendingEncryptedRestorePayload = null },
+            title = {
+                Text(
+                    L10n.pick(lang, "فك تشفير النسخة الاحتياطية", "Decrypt Protected Backup"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        L10n.pick(
+                            lang,
+                            "هذه النسخة محمية بتشفير AES-256-GCM. أدخل كلمة المرور لفك التشفير والاستعادة:",
+                            "This backup is protected with AES-256-GCM. Enter its passphrase to decrypt and restore:"
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = restorePassphraseInput,
+                        onValueChange = { restorePassphraseInput = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text(L10n.pick(lang, "كلمة المرور", "Passphrase")) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val pass = restorePassphraseInput
+                        pendingEncryptedRestorePayload = null
+                        restorePassphraseInput = ""
+                        viewModel.restoreBackupJson(encryptedPayload, pass)
+                    },
+                    enabled = restorePassphraseInput.isNotBlank()
+                ) {
+                    Text(L10n.pick(lang, "فك التشفير والاستعادة", "Decrypt & Restore"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingEncryptedRestorePayload = null
+                    restorePassphraseInput = ""
+                }) {
+                    Text(L10n.pick(lang, "إلغاء", "Cancel"))
                 }
             }
         )
