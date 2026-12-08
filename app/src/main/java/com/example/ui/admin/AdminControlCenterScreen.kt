@@ -73,7 +73,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cloud.AdminRole
 import com.example.data.cloud.UserAccountDoc
+import com.example.security.NoorBiometricLockManager
 import com.example.security.NoorSecurityGuard
+import com.example.ui.components.NoorBiometricGateOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
@@ -115,9 +117,12 @@ fun AdminControlCenterScreen(
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
     val globalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
     val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
+    val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+    var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         AdminConsoleDesignPrefs.ensureLoaded(context)
+        NoorBiometricLockManager.ensureLoaded(context)
     }
 
     val activeAdminTheme = remember(localDesign.adminThemeKey, globalConfig.adminThemePreset) {
@@ -208,6 +213,16 @@ fun AdminControlCenterScreen(
                         }
                     }
                 }
+                return@AdminLiquidGlassBackground
+            }
+
+            if (biometricSettings.requireBiometricAdmin && !biometricUnlocked) {
+                NoorBiometricGateOverlay(
+                    sectionTitleAr = "مركز تحكم السوبر أدمن",
+                    sectionTitleEn = "Super Admin Control Center",
+                    onUnlocked = { biometricUnlocked = true },
+                    onCancel = onExitToApp
+                )
                 return@AdminLiquidGlassBackground
             }
 

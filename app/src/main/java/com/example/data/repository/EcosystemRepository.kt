@@ -74,6 +74,16 @@ data class RestoreSummary(
     val khatmPlansImported: Int
 )
 
+data class RoomSecurityAuditReport(
+    val auditedFields: Int,
+    val encryptedFields: Int,
+    val legacyPlaintextFields: Int,
+    val auditChainLinks: Int,
+    val auditChainIntact: Boolean,
+    val appCheckConfigured: Boolean,
+    val hardwareKeystoreActive: Boolean
+)
+
 /**
  * Offline-first Repository for the NOOR Complete Islamic Ecosystem.
  * Handles idempotent local catalog seeding, Halaqat CRUD, Hifz AI tracking,
@@ -781,6 +791,56 @@ class EcosystemRepository(
             val valid = NoorCryptoVault.verifyAuditChain(links, expectedStartPrevHash = anchorHash)
             links.size to valid
         }
+    }
+
+    /**
+     * Audits every sensitive encrypted field stored in Room + HMAC audit chain + App Check & Keystore.
+     * Non-empty fields that were not encrypted with `ENCv1:` are flagged cleanly under [legacyPlaintextFields].
+     */
+    suspend fun runFullDatabaseEncryptionAudit(): RoomSecurityAuditReport = withContext(Dispatchers.IO) {
+        var total = 0
+        var encrypted = 0
+        var plaintext = 0
+
+        fun inspectField(value: String?) {
+            if (value.isNullOrBlank()) return
+            total++
+            if (NoorCryptoVault.isEncryptedValue(value)) {
+                encrypted++
+            } else {
+                plaintext++
+            }
+        }
+
+        dao.getAllTeachersOnce().forEach { inspectField(it.phone) }
+        dao.getAllStudentsOnce().forEach {
+            inspectField(it.guardianContact)
+            inspectField(it.teacherFeedback)
+        }
+        dao.getAllAssessmentsOnce().forEach {
+            inspectField(it.mistakesToRevise)
+            inspectField(it.teacherComments)
+        }
+        dao.getAllLibraryNotesOnce().forEach { inspectField(it.noteText) }
+        dao.getAllPersonalNotesOnce().forEach { inspectField(it.noteText) }
+        noorDao.getAllLocalAuditLogsOnce().forEach { inspectField(it.details) }
+        dao.getAllRecitationRecordingsOnce().forEach {
+            inspectField(it.recognizedTranscript)
+            inspectField(it.teacherComment)
+        }
+        dao.getAllAdminConfigEntriesOnce().forEach { inspectField(it.configValue) }
+        noorDao.getAllBackupSnapshotsOnce().forEach { inspectField(it.payloadJson) }
+
+        val (chainLinks, chainIntact) = verifyLocalAuditChainIntegrity()
+        RoomSecurityAuditReport(
+            auditedFields = total,
+            encryptedFields = encrypted,
+            legacyPlaintextFields = plaintext,
+            auditChainLinks = chainLinks,
+            auditChainIntact = chainIntact,
+            appCheckConfigured = com.example.security.NoorAppCheckState.isConfigured,
+            hardwareKeystoreActive = NoorCryptoVault.isHardwareKeystoreActive()
+        )
     }
 
     private fun parseAuditChainLinks(json: String): List<NoorCryptoVault.ChainedAuditLink> {

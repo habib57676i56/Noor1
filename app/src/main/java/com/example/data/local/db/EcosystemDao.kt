@@ -168,6 +168,9 @@ interface EcosystemDao {
     @Query("SELECT * FROM library_notes ORDER BY createdAtMillis DESC")
     fun observeAllLibraryNotes(): Flow<List<LibraryNoteEntity>>
 
+    @Query("SELECT * FROM library_notes ORDER BY createdAtMillis DESC")
+    suspend fun getAllLibraryNotesOnce(): List<LibraryNoteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLibraryNote(note: LibraryNoteEntity): Long
 

@@ -1098,6 +1098,24 @@ object RussianTranslations {
         "27th Night (Laylat al-Qadr)" to "Ночь Предопределения (27-я ночь)",
         "Eid al-Fitr" to "Ураза-байрам (Ид аль-Фитр)",
         "Day of Arafah" to "День Арафа",
-        "Eid al-Adha" to "Курбан-байрам (Ид аль-Адха)"
+        "Eid al-Adha" to "Курбан-байрам (Ид аль-Адха)",
+        // Progressive Hifz, Videos, Biometric Lock, Security Audit & Offline Pack Manager
+        "By Page (1–604)" to "По страницам (1–604)",
+        "By Surah (1–114)" to "По сурам (1–114)",
+        "Write-As-Recite" to "Письмо по голосу",
+        "NOOR Islamic Videos" to "Исламские видео NOOR",
+        "Islamic Cartoons" to "Исламские мультфильмы",
+        "Biometric & Device Lock" to "Биометрия и блокировка",
+        "Require Fingerprint / Biometric Lock for Notes" to "Блокировать заметки отпечатком / биометрией",
+        "Require Biometric Unlock for Super Admin" to "Биометрическая защита Супер-Админа",
+        "Unlock with Biometrics" to "Разблокировать биометрией",
+        "Locked for Privacy" to "Заблокировано для защиты",
+        "Verify your identity using fingerprint, face, or device PIN to access this protected section." to "Подтвердите личность отпечатком пальца, лицом или PIN-кодом устройства для доступа к этому разделу.",
+        "Firebase App Check" to "Firebase App Check",
+        "Run Integrity & Room Encryption Audit" to "Проверить шифрование и целостность БД",
+        "Complete Offline Readiness Manager" to "Менеджер полной офлайн-готовности",
+        "Download Full Offline Pack" to "Скачать полный офлайн-пакет",
+        "Import Local Mushaf ZIP Pack" to "Импортировать локальный ZIP Мусхафа",
+        "Stop Download" to "Остановить загрузку"
     )
 }

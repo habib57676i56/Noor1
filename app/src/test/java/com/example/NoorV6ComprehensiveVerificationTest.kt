@@ -215,7 +215,7 @@ class NoorV6ComprehensiveVerificationTest {
 
     @Test
     fun speechErrorRecoveryPolicy_fixesError10WithExponentialBackoffAndCleanPause() {
-        // 1st Error 10 -> destroy recognizer & cool down 3.5s
+        // 1st Error 10 -> destroy recognizer & cool down 2.5s
         val d0 = SpeechErrorRecoveryPolicy.decide(
             errorCode = SpeechErrorRecoveryPolicy.ERROR_TOO_MANY_REQUESTS,
             consecutiveSilence = 0,
@@ -224,11 +224,11 @@ class NoorV6ComprehensiveVerificationTest {
             sessionOfflineFlag = true
         )
         assertEquals(SpeechErrorAction.RESTART_AFTER_DELAY, d0.action)
-        assertEquals(3500L, d0.delayMs)
+        assertEquals(2500L, d0.delayMs)
         assertTrue(d0.destroyRecognizerFirst)
         assertTrue(d0.isRateLimited)
 
-        // 2nd Error 10 -> destroy recognizer & cool down 7.0s
+        // 2nd Error 10 -> destroy recognizer & cool down 5.0s
         val d1 = SpeechErrorRecoveryPolicy.decide(
             errorCode = SpeechErrorRecoveryPolicy.ERROR_TOO_MANY_REQUESTS,
             consecutiveSilence = 0,
@@ -237,7 +237,7 @@ class NoorV6ComprehensiveVerificationTest {
             sessionOfflineFlag = true
         )
         assertEquals(SpeechErrorAction.RESTART_AFTER_DELAY, d1.action)
-        assertEquals(7000L, d1.delayMs)
+        assertEquals(5000L, d1.delayMs)
         assertTrue(d1.destroyRecognizerFirst)
         assertTrue(d1.isRateLimited)
 

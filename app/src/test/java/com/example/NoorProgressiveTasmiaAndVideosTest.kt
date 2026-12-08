@@ -499,7 +499,7 @@ class NoorProgressiveTasmiaAndVideosTest {
     fun appLauncherIconManager_mapsAllSixLuxuryPresetsAndPersistsSwitchCleanly() {
         assertEquals(6, com.example.util.NoorLauncherIconPreset.entries.size)
         assertEquals(
-            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
+            com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO,
             com.example.util.NoorLauncherIconPreset.fromKey("unknown_key")
         )
         assertEquals(

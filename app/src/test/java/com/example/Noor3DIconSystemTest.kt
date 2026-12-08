@@ -242,8 +242,8 @@ class Noor3DIconSystemTest {
     @Test
     fun multiShape3DIcons_resolveAll11PresetsAndRenderIconsAndTilesCleanly() {
         assertEquals(11, Noor3DIconShape.entries.size)
-        assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey(null))
-        assertEquals(Noor3DIconShape.FLOATING_GEM, Noor3DIconShape.fromKey("unknown_shape"))
+        assertEquals(Noor3DIconShape.EMERALD_GOLD_PACK_3D, Noor3DIconShape.fromKey(null))
+        assertEquals(Noor3DIconShape.EMERALD_GOLD_PACK_3D, Noor3DIconShape.fromKey("unknown_shape"))
         Noor3DIconShape.entries.forEach { shape ->
             assertEquals(shape, Noor3DIconShape.fromKey(shape.key))
         }

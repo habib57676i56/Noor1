@@ -77,12 +77,14 @@ import com.example.domain.model.QuranReciter
 import com.example.domain.model.ThemeMode
 import com.example.audio.AdhanCatalog
 import com.example.notifications.NoorNotificationHelper
+import com.example.security.NoorBiometricLockManager
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
+import com.example.ui.components.OfflinePackManagerCard
 import com.example.ui.components.SpiritualRemindersStudioSection
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
@@ -825,6 +827,15 @@ fun SettingsScreen(
             }
         }
 
+        // 2d. Unified Full-Offline Pack Manager (604 Mushaf pages, Glyph DB, Core DB, Adhan voices)
+        item {
+            OfflinePackManagerCard(
+                prefs = prefs,
+                viewModel = viewModel,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
         // 3. Notifications & Reminders
         item {
             NoorSectionHeader(
@@ -1030,15 +1041,32 @@ fun SettingsScreen(
                 val securityPosture = remember(context) {
                     com.example.security.NoorSecurityGuard.inspectSecurityPosture(context)
                 }
+                val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+                androidx.compose.runtime.LaunchedEffect(context) {
+                    NoorBiometricLockManager.ensureLoaded(context)
+                }
                 Text(
                     text = L10n.pick(
                         lang,
-                        "الحماية النشطة: تشفير عتادي AES-256-GCM • ختم نزاهة HMAC-SHA256 • اشتقاق مفاتيح PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) • عزل كامل عن النسخ التلقائي",
-                        "Active Vault: Hardware AES-256-GCM • HMAC-SHA256 Seal • PBKDF2-${securityPosture.pbkdf2Iterations / 1000}K • Cloud Auto-Backup Blocked"
+                        "الحماية النشطة: تشفير عتادي AES-256-GCM • ختم نزاهة HMAC-SHA256 • اشتقاق مفاتيح PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) • App Check (${securityPosture.appCheckProvider})",
+                        "Active Vault: Hardware AES-256-GCM • HMAC-SHA256 Seal • PBKDF2-${securityPosture.pbkdf2Iterations / 1000}K • App Check (${securityPosture.appCheckProvider})"
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = noorColors.goldAccent
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                SettingsToggleRow(
+                    title = L10n.pick(lang, "قفل البصمة لملاحظات القرآن الشخصية", "Biometric Lock for Personal Notes"),
+                    checked = biometricSettings.requireBiometricNotes,
+                    onCheckedChange = { NoorBiometricLockManager.setRequireBiometricNotes(context, it) }
+                )
+                if (resolvedRole.isPrivileged) {
+                    SettingsToggleRow(
+                        title = L10n.pick(lang, "قفل البصمة للوحة السوبر أدمن", "Biometric Lock for Super Admin"),
+                        checked = biometricSettings.requireBiometricAdmin,
+                        onCheckedChange = { NoorBiometricLockManager.setRequireBiometricAdmin(context, it) }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 

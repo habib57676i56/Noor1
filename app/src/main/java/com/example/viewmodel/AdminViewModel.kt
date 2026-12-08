@@ -1140,6 +1140,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun verifyLocalAuditChainIntegrity(): Pair<Int, Boolean> =
         ecosystemRepo.verifyLocalAuditChainIntegrity()
+
+    suspend fun runFullDatabaseEncryptionAudit(): com.example.data.repository.RoomSecurityAuditReport =
+        ecosystemRepo.runFullDatabaseEncryptionAudit()
 }
 
 

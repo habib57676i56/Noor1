@@ -42,11 +42,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,10 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.IslamicVideoItem
 import com.example.data.local.db.LocalAiKnowledgeEntity
 import com.example.security.LocalAdminRole
+import com.example.security.NoorBiometricLockManager
 import com.example.security.NoorCryptoVault
 import com.example.security.NoorSecurityGuard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.NoorBiometricGateOverlay
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.PublishOrEditVideoDialog
@@ -101,6 +105,12 @@ fun OfflineSuperAdminScreen(
 
     val hasSuperAdmin by viewModel.hasSuperAdmin.collectAsStateWithLifecycle()
     val session by viewModel.adminSession.collectAsStateWithLifecycle()
+    val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+    var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        NoorBiometricLockManager.ensureLoaded(context)
+    }
     val allKb by viewModel.allAiKnowledge.collectAsStateWithLifecycle()
     val importedDocs by viewModel.importedAiDocuments.collectAsStateWithLifecycle()
     val indexStats by viewModel.aiIndexStats.collectAsStateWithLifecycle()
@@ -208,6 +218,16 @@ fun OfflineSuperAdminScreen(
                 isFirstRunSetup = hasSuperAdmin == false,
                 onSetupSuperAdmin = { user, name, pass -> viewModel.setupInitialSuperAdmin(user, name, pass) },
                 onSignIn = { user, pass -> viewModel.signInLocalAdmin(user, pass) }
+            )
+            return
+        }
+
+        if (biometricSettings.requireBiometricAdmin && !biometricUnlocked) {
+            NoorBiometricGateOverlay(
+                sectionTitleAr = "لوحة إدارة نور المحلية (Super Admin)",
+                sectionTitleEn = "Offline Super Admin Console",
+                onUnlocked = { biometricUnlocked = true },
+                onCancel = onBack
             )
             return
         }

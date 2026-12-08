@@ -18,10 +18,11 @@
         android:orientation="horizontal">
 
         <ImageView
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:id="@+id/widget_quran_emblem"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
             android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_shortcut_quran" />
+            android:src="@drawable/ic_noor_3d_emerald_gold" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -36,7 +37,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#FFF7E6"
+                android:textColor="#FFF8EA"
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
@@ -47,7 +48,7 @@
                 android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#B8D4C7"
+                android:textColor="#CBE5D8"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -61,7 +62,7 @@
             android:paddingTop="3dp"
             android:paddingEnd="8dp"
             android:paddingBottom="3dp"
-            android:textColor="#E8C973"
+            android:textColor="#F3CF7A"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -75,7 +76,7 @@
         android:max="100"
         android:progress="0"
         android:progressBackgroundTint="#33FFFFFF"
-        android:progressTint="#E8C973" />
+        android:progressTint="#F3CF7A" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -86,19 +87,19 @@
 
         <ImageButton
             android:id="@+id/widget_quran_btn_prev"
-            android:layout_width="42dp"
-            android:layout_height="34dp"
+            android:layout_width="46dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_widget_pill"
             android:contentDescription="@string/widget_prev_cd"
             android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@android:drawable/ic_media_previous"
-            android:tint="#FFF7E6" />
+            android:tint="#FFF8EA" />
 
         <ImageButton
             android:id="@+id/widget_quran_btn_play"
-            android:layout_width="56dp"
-            android:layout_height="36dp"
+            android:layout_width="60dp"
+            android:layout_height="38dp"
             android:layout_marginStart="14dp"
             android:layout_marginEnd="14dp"
             android:background="@drawable/bg_widget_pill"
@@ -106,18 +107,18 @@
             android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@android:drawable/ic_media_play"
-            android:tint="#E8C973" />
+            android:tint="#F3CF7A" />
 
         <ImageButton
             android:id="@+id/widget_quran_btn_next"
-            android:layout_width="42dp"
-            android:layout_height="34dp"
+            android:layout_width="46dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_widget_pill"
             android:contentDescription="@string/widget_next_cd"
             android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@android:drawable/ic_media_next"
-            android:tint="#FFF7E6" />
+            android:tint="#FFF8EA" />
     </LinearLayout>
 
 </LinearLayout>

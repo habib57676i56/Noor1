@@ -290,7 +290,7 @@ fun HifzAiScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             LiquidGlassChip(
-                label = L10n.pick(lang, "حسب الصفحة (١–٦٠٤)", "By Page (1–604)", "Sahifa (1–604)"),
+                label = L10n.pick(lang, "حسب الصفحة (١–٦٠٤)", "By Page (1–604)", "Sahifa bo'yicha (1–604)"),
                 selected = isPageMode,
                 onClick = { viewModel.toggleHifzScopeMode(pageMode = true, currentSurah = selectedSurah) },
                 modifier = Modifier

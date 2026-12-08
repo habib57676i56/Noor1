@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.36"
-    const val APP_VERSION_TAG = "v4.2.36"
+    const val APP_VERSION_NAME = "4.2.37"
+    const val APP_VERSION_TAG = "v4.2.37"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -237,7 +237,7 @@ data class GlobalAppConfigDoc(
     val featureZakatMirathEnabled: Boolean = true,
     val featureMutashabihatSeerahEnabled: Boolean = true,
     // Super Admin Pro Controls: Live External App Icon, Launch Animation, Seasonal Mode, Urgent Ticker & Tajweed Studio
-    val launcherIconPreset: String = "classic_emerald",
+    val launcherIconPreset: String = "emerald_gold_studio",
     val launchSplashAnimationStyle: String = "auto_icon",
     val seasonalEventMode: String = "none",
     val urgentTickerEnabled: Boolean = false,
@@ -246,7 +246,7 @@ data class GlobalAppConfigDoc(
     val featureTajweedCoachEnabled: Boolean = true,
     val featureVoiceClarityMeterEnabled: Boolean = true,
     val uiShapeStyle: String = "liquid_glass",
-    val icon3dShapeStyle: String = "floating_gem",
+    val icon3dShapeStyle: String = "emerald_gold_pack_3d",
     val adminThemePreset: String = "celestial_glass",
     val adminCardStyle: String = "glass_pill",
     val defaultCalcMethod: String = "umm_al_qura",

@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.NoorPlatformConstants
+import com.example.security.configureAppCheck
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.admin.AdminConsoleDesignPrefs
 import com.example.ui.admin.AdminControlCenterScreen
@@ -80,6 +81,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)

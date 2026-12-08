@@ -462,7 +462,7 @@ enum class Noor3DIconShape(
 
     companion object {
         fun fromKey(key: String?): Noor3DIconShape =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: FLOATING_GEM
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: EMERALD_GOLD_PACK_3D
     }
 }
 
@@ -472,7 +472,7 @@ enum class Noor3DIconShape(
 data class NoorVisualSettings(
     val themePreset: String = NoorThemePreset.EMERALD_GOLD.key,
     val uiShapeStyle: String = NoorShapeStyle.LIQUID_GLASS.key,
-    val icon3dShapeStyle: String = Noor3DIconShape.FLOATING_GEM.key,
+    val icon3dShapeStyle: String = Noor3DIconShape.EMERALD_GOLD_PACK_3D.key,
     val glassOpacity: Float = 0.85f,
     val effectsStarlightEnabled: Boolean = true,
     val effectsAuroraEnabled: Boolean = true,
@@ -482,7 +482,7 @@ data class NoorVisualSettings(
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }
 val LocalNoorShapeStyle = staticCompositionLocalOf { NoorShapeStyle.LIQUID_GLASS }
-val LocalNoor3DIconShape = staticCompositionLocalOf { Noor3DIconShape.FLOATING_GEM }
+val LocalNoor3DIconShape = staticCompositionLocalOf { Noor3DIconShape.EMERALD_GOLD_PACK_3D }
 
 val NoorShapes = NoorShapeStyle.LIQUID_GLASS.toMaterialShapes()
 

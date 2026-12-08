@@ -239,6 +239,9 @@ interface NoorDao {
     @Query("SELECT * FROM admin_audit_logs_local ORDER BY createdAtMillis DESC LIMIT 100")
     fun observeLocalAuditLogs(): Flow<List<AdminAuditLogLocalEntity>>
 
+    @Query("SELECT * FROM admin_audit_logs_local ORDER BY createdAtMillis DESC")
+    suspend fun getAllLocalAuditLogsOnce(): List<AdminAuditLogLocalEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLocalAuditLog(log: AdminAuditLogLocalEntity)
 
@@ -253,6 +256,9 @@ interface NoorDao {
 
     @Query("SELECT * FROM backup_snapshots ORDER BY createdAtMillis DESC LIMIT 20")
     fun observeBackupSnapshots(): Flow<List<BackupSnapshotEntity>>
+
+    @Query("SELECT * FROM backup_snapshots ORDER BY createdAtMillis DESC")
+    suspend fun getAllBackupSnapshotsOnce(): List<BackupSnapshotEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBackupSnapshot(snapshot: BackupSnapshotEntity): Long

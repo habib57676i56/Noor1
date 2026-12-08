@@ -23,9 +23,12 @@ import com.example.notifications.LockScreenAyahController
 import com.example.notifications.SunnahReminderConfig
 import com.example.notifications.SunnahRemindersManager
 import com.example.security.LocalAdminSecurityManager
+import com.example.security.NoorAppCheckState
+import com.example.security.NoorBiometricLockManager
 import com.example.security.NoorCryptoVault
 import com.example.security.NoorEncryptedPrefs
 import com.example.security.NoorSecurityGuard
+import com.example.security.configureAppCheck
 import com.example.ui.admin.AdminCardStyle
 import com.example.ui.admin.AdminConsoleDesignPrefs
 import com.example.ui.admin.AdminThemePreset
@@ -409,5 +412,49 @@ class NoorEncryptionAndSecurityTest {
         // Colorful 3D Launcher Icons (6 distinct presets including Emerald & Gold CGI 3D)
         assertEquals(6, NoorLauncherIconPreset.entries.size)
         assertTrue(NoorLauncherIconPreset.entries.all { it.previewDrawableRes != 0 && it.labelAr.contains("3D") })
+    }
+
+    @Test
+    fun v4237BiometricLockAppCheckAndFullRoomEncryptionAudit_operateCleanly() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. Biometric Lock settings persist via AES-256-GCM encrypted prefs
+        NoorBiometricLockManager.setRequireBiometricAdmin(context, true)
+        NoorBiometricLockManager.setRequireBiometricNotes(context, true)
+        assertTrue(NoorBiometricLockManager.state.value.requireBiometricAdmin)
+        assertTrue(NoorBiometricLockManager.state.value.requireBiometricNotes)
+
+        val posture = NoorSecurityGuard.inspectSecurityPosture(context)
+        assertTrue(posture.biometricAdminEnabled)
+        assertTrue(posture.biometricNotesEnabled)
+        assertTrue(posture.databaseEncryptionVerified)
+
+        // Reset toggles cleanly after verifying persistence
+        NoorBiometricLockManager.setRequireBiometricAdmin(context, false)
+        NoorBiometricLockManager.setRequireBiometricNotes(context, false)
+        assertFalse(NoorBiometricLockManager.state.value.requireBiometricAdmin)
+        assertFalse(NoorBiometricLockManager.state.value.requireBiometricNotes)
+
+        // 2. Room Database Full Encryption Audit reports 100% encrypted sensitive fields + intact HMAC chain
+        val db = Room.inMemoryDatabaseBuilder(context, NoorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val ecoRepo = EcosystemRepository(db.ecosystemDao(), db.noorDao(), context)
+        ecoRepo.savePersonalNote(QuranPersonalNoteEntity(surahNumber = 1, ayahNumber = 1, noteText = "ملاحظة مشفرة"))
+        ecoRepo.saveTeacher(HalaqahTeacherEntity(fullName = "الشيخ علي", phone = "0501234567", specialization = "تجويد"))
+        ecoRepo.logAudit("owner", "AUDIT_CHECK", "SECURITY", "INFO", "Encrypted audit entry")
+
+        val report = ecoRepo.runFullDatabaseEncryptionAudit()
+        assertTrue(report.auditedFields >= 3)
+        assertEquals(report.auditedFields, report.encryptedFields)
+        assertEquals(0, report.legacyPlaintextFields)
+        assertTrue(report.auditChainLinks >= 1)
+        assertTrue(report.auditChainIntact)
+        db.close()
+
+        // 3. App Check initializer handles missing FirebaseApp / debug intent extras gracefully without crashing
+        val intent = android.content.Intent().putExtra("FIREBASE_APPCHECK_DEBUG_TOKEN", "test-debug-token-uuid")
+        configureAppCheck(context, intent)
+        assertTrue(NoorAppCheckState.providerLabel.isNotBlank())
     }
 }

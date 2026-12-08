@@ -21,6 +21,8 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
@@ -35,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +53,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.repository.RoomSecurityAuditReport
+import com.example.security.BiometricCapability
+import com.example.security.NoorBiometricLockManager
 import com.example.security.NoorSecurityGuard
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -79,7 +85,15 @@ fun AdminSecuritySystemTab(
     var snapshotLabel by remember { mutableStateOf("") }
     val adminColors = LocalAdminThemeColors.current
     val securityPosture = remember(context) { NoorSecurityGuard.inspectSecurityPosture(context) }
+    val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+    val biometricCapability = remember(context) { NoorBiometricLockManager.checkCapability(context) }
     var auditChainStatus by remember { mutableStateOf(0 to true) }
+    var roomAuditReport by remember { mutableStateOf<RoomSecurityAuditReport?>(null) }
+    var isRunningRoomAudit by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        NoorBiometricLockManager.ensureLoaded(context)
+    }
     LaunchedEffect(auditLogs.size) {
         auditChainStatus = adminViewModel.verifyLocalAuditChainIntegrity()
     }
@@ -175,14 +189,59 @@ fun AdminSecuritySystemTab(
                         lang,
                         "• عزل المفاتيح بالـ HKDF-SHA256 وتشفير الكاش والملفات والتفضيلات بـ ENCv1\n" +
                             "• سلسلة هاش التدقيق (HMAC-SHA256 Chain): ${if (chainIntact) "سليمة وموثّقة" else "تحذير: اختلال"} ($chainCount سجل)\n" +
-                            "• حجب التصوير (FLAG_SECURE) ومستودع Keystore العتادي: ${if (securityPosture.hardwareKeystoreActive) "نشط" else "حماية البرمجيات المشددة"}",
+                            "• حجب التصوير (FLAG_SECURE) ومستودع Keystore العتادي: ${if (securityPosture.hardwareKeystoreActive) "نشط" else "حماية البرمجيات المشددة"}\n" +
+                            "• حماية واجهة التطبيق السحابية (Firebase App Check): ${if (securityPosture.appCheckConfigured) "مفعّل (${securityPosture.appCheckProvider})" else "وضع الاستعداد (${securityPosture.appCheckProvider})"}",
                         "• HKDF-SHA256 key isolation + ENCv1 encrypted caches, media & preferences\n" +
                             "• Tamper-evident HMAC Audit Hash Chain: ${if (chainIntact) "VERIFIED INTACT" else "ALERT: MISMATCH"} ($chainCount links)\n" +
-                            "• FLAG_SECURE capture guard & Hardware Keystore: ${if (securityPosture.hardwareKeystoreActive) "HARDWARE BACKED" else "HARDENED"}"
+                            "• FLAG_SECURE capture guard & Hardware Keystore: ${if (securityPosture.hardwareKeystoreActive) "HARDWARE BACKED" else "HARDENED"}\n" +
+                            "• Firebase App Check Guard: ${if (securityPosture.appCheckConfigured) "ACTIVE (${securityPosture.appCheckProvider})" else "STANDBY (${securityPosture.appCheckProvider})"}"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = adminColors.textSecondary
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (!isRunningRoomAudit) {
+                            isRunningRoomAudit = true
+                            scope.launch {
+                                roomAuditReport = adminViewModel.runFullDatabaseEncryptionAudit()
+                                auditChainStatus = adminViewModel.verifyLocalAuditChainIntegrity()
+                                isRunningRoomAudit = false
+                            }
+                        }
+                    },
+                    enabled = !isRunningRoomAudit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("run_room_security_audit_button"),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Rounded.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            if (isRunningRoomAudit) "جارٍ فحص التشفير وسجلات قاعدة البيانات..." else "فحص نزاهة التشفير وقاعدة البيانات",
+                            if (isRunningRoomAudit) "Auditing Room Encryption..." else "Run Integrity & Room Encryption Audit"
+                        ),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                roomAuditReport?.let { report ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "✓ تم فحص ${report.auditedFields} حقل حساس: ${report.encryptedFields} مشفّر بـ AES-256-GCM · غير مشفّر: ${report.legacyPlaintextFields} · روابط HMAC: ${report.auditChainLinks} (${if (report.auditChainIntact) "سليمة" else "مختلّة"})",
+                            "✓ Audited ${report.auditedFields} sensitive fields: ${report.encryptedFields} AES-256-GCM encrypted · Plaintext: ${report.legacyPlaintextFields} · HMAC Links: ${report.auditChainLinks} (${if (report.auditChainIntact) "INTACT" else "ALERT"})"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (report.auditChainIntact && report.legacyPlaintextFields == 0) AdminPalette.AccentEmerald else AdminPalette.AccentAmber,
+                        modifier = Modifier.testTag("room_security_audit_result")
+                    )
+                }
             }
         }
 
@@ -237,6 +296,44 @@ fun AdminSecuritySystemTab(
                     ) {
                         Text(L10n.pick(lang, "استرداد المالك الطارئ", "Owner Recovery"), style = MaterialTheme.typography.labelMedium)
                     }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = adminColors.accentPrimary)
+                        Column {
+                            Text(
+                                text = L10n.pick(lang, "قفل البصمة للوحة السوبر أدمن", "Require Biometric Unlock for Super Admin"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = adminColors.textPrimary
+                            )
+                            Text(
+                                text = if (biometricCapability == BiometricCapability.UNAVAILABLE) {
+                                    L10n.pick(lang, "فعّل قفل الشاشة في نظام الجهاز أولاً", "Enable device lockscreen in system settings first")
+                                } else {
+                                    L10n.pick(lang, "تأمين لوحة التحكم عبر البصمة أو رمز القفل", "Protect Admin consoles with fingerprint or device PIN")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = adminColors.textSecondary
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = biometricSettings.requireBiometricAdmin,
+                        onCheckedChange = { enabled ->
+                            NoorBiometricLockManager.setRequireBiometricAdmin(context, enabled)
+                        },
+                        modifier = Modifier.testTag("admin_biometric_lock_switch")
+                    )
                 }
             }
         }

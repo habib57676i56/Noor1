@@ -19,6 +19,8 @@ import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,19 +33,24 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.SurahCatalog
+import com.example.security.NoorBiometricLockManager
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.NoorBiometricGateOverlay
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -60,7 +67,15 @@ fun NoorNotesScreen(
     onOpenSurah: (Int) -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val context = LocalContext.current
     val noorColors = LocalNoorColors.current
+
+    val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+    var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        NoorBiometricLockManager.ensureLoaded(context)
+    }
 
     val collections by viewModel.noteCollections.collectAsStateWithLifecycle()
     val notes by viewModel.personalNotes.collectAsStateWithLifecycle()
@@ -84,11 +99,37 @@ fun NoorNotesScreen(
             subtitle = L10n.pick(lang, "دوّن خواطرك ومراجعك على الآيات — النص القرآني العثماني محمي للقراءة فقط", "Attach Personal Notes to Ayahs — Uthmani Text Remains Strictly Read-Only"),
             onBack = onBack,
             trailing = {
-                IconButton(onClick = { showAddCollectionDialog = true }) {
-                    Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New Collection", tint = noorColors.goldAccent)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val nextEnabled = !biometricSettings.requireBiometricNotes
+                            if (nextEnabled) biometricUnlocked = true
+                            NoorBiometricLockManager.setRequireBiometricNotes(context, nextEnabled)
+                        },
+                        modifier = Modifier.testTag("notes_biometric_lock_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (biometricSettings.requireBiometricNotes) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            contentDescription = L10n.pick(lang, "قفل البصمة للملاحظات", "Biometric Notes Lock"),
+                            tint = if (biometricSettings.requireBiometricNotes) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { showAddCollectionDialog = true }) {
+                        Icon(Icons.Rounded.CreateNewFolder, contentDescription = "New Collection", tint = noorColors.goldAccent)
+                    }
                 }
             }
         )
+
+        if (biometricSettings.requireBiometricNotes && !biometricUnlocked) {
+            NoorBiometricGateOverlay(
+                sectionTitleAr = "ملاحظات القرآن الشخصية",
+                sectionTitleEn = "Personal Quran Notes",
+                onUnlocked = { biometricUnlocked = true },
+                onCancel = onBack
+            )
+            return
+        }
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),

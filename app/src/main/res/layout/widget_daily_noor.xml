@@ -10,12 +10,20 @@
     android:paddingEnd="14dp"
     android:paddingBottom="10dp">
 
-    <!-- Top bar: Category badge + Refresh next wisdom -->
+    <!-- Top bar: 3D Emblem + Category badge + Refresh next wisdom -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_daily_emblem"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginEnd="7dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_noor_3d_emerald_gold" />
 
         <TextView
             android:id="@+id/widget_daily_badge"
@@ -24,20 +32,20 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#E8C973"
+            android:textColor="#F3CF7A"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <ImageButton
             android:id="@+id/widget_daily_next_btn"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:background="@drawable/bg_widget_pill"
             android:contentDescription="@string/widget_daily_next_cd"
-            android:padding="5dp"
+            android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@android:drawable/ic_popup_sync"
-            android:tint="#E8C973" />
+            android:tint="#F3CF7A" />
     </LinearLayout>
 
     <!-- Main Ayah / Hadith Calligraphy Text -->
@@ -70,7 +78,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#B8D4C7"
+            android:textColor="#CBE5D8"
             android:textSize="10sp" />
 
         <TextView
@@ -82,7 +90,7 @@
             android:paddingTop="5dp"
             android:paddingEnd="12dp"
             android:paddingBottom="5dp"
-            android:textColor="#E8C973"
+            android:textColor="#F3CF7A"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

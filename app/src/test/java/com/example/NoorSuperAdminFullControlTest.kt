@@ -15,7 +15,7 @@ class NoorSuperAdminFullControlTest {
 
     @Test
     fun themePresets_allSixResolveAccuratelyWithFallback() {
-        assertEquals(6, NoorThemePreset.entries.size)
+        assertEquals(10, NoorThemePreset.entries.size)
         assertEquals(NoorThemePreset.EMERALD_GOLD, NoorThemePreset.fromKey("emerald_gold"))
         assertEquals(NoorThemePreset.SAPPHIRE_GOLD, NoorThemePreset.fromKey("sapphire_gold"))
         assertEquals(NoorThemePreset.ROYAL_AMETHYST, NoorThemePreset.fromKey("royal_amethyst"))

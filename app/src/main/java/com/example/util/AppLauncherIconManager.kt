@@ -77,7 +77,7 @@ enum class NoorLauncherIconPreset(
 
     companion object {
         fun fromKey(key: String?): NoorLauncherIconPreset =
-            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: CLASSIC_EMERALD
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) } ?: EMERALD_GOLD_STUDIO
     }
 }
 
@@ -187,7 +187,7 @@ object AppLauncherIconManager {
     fun getStoredPreset(context: Context): NoorLauncherIconPreset {
         cachedPreset?.let { return it }
         val prefs = NoorEncryptedPrefs.open(context, PREFS_NAME)
-        val resolved = NoorLauncherIconPreset.fromKey(prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.CLASSIC_EMERALD.key))
+        val resolved = NoorLauncherIconPreset.fromKey(prefs.getString(KEY_ACTIVE_PRESET, NoorLauncherIconPreset.EMERALD_GOLD_STUDIO.key))
         cachedPreset = resolved
         return resolved
     }

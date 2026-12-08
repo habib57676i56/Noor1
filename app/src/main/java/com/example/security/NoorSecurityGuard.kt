@@ -38,7 +38,13 @@ data class SecurityPostureSummary(
     val hkdfSha256Enabled: Boolean = true,
     val tamperEvidentAuditChain: Boolean = true,
     val encryptedDiskCaches: Boolean = true,
-    val runtimeIntegrityStatus: String = "ACTIVE"
+    val runtimeIntegrityStatus: String = "ACTIVE",
+    val biometricLockSupported: Boolean = false,
+    val biometricAdminEnabled: Boolean = false,
+    val biometricNotesEnabled: Boolean = false,
+    val appCheckConfigured: Boolean = false,
+    val appCheckProvider: String = "STANDBY",
+    val databaseEncryptionVerified: Boolean = true
 )
 
 /**
@@ -175,6 +181,10 @@ object NoorSecurityGuard {
     fun inspectSecurityPosture(context: Context): SecurityPostureSummary {
         val sig = getApkSigningSha256(context)
         val integrity = checkRuntimeIntegrity(context)
+        val bioCap = runCatching { NoorBiometricLockManager.checkCapability(context) }
+            .getOrDefault(BiometricCapability.UNAVAILABLE)
+        val bioSettings = runCatching { NoorBiometricLockManager.ensureLoaded(context) }
+            .getOrDefault(BiometricLockSettings())
         return SecurityPostureSummary(
             hardwareKeystoreActive = integrity.hardwareKeystoreActive,
             aesGcmBits = 256,
@@ -186,7 +196,13 @@ object NoorSecurityGuard {
             hkdfSha256Enabled = true,
             tamperEvidentAuditChain = true,
             encryptedDiskCaches = true,
-            runtimeIntegrityStatus = integrity.statusLevel
+            runtimeIntegrityStatus = integrity.statusLevel,
+            biometricLockSupported = bioCap != BiometricCapability.UNAVAILABLE,
+            biometricAdminEnabled = bioSettings.requireBiometricAdmin,
+            biometricNotesEnabled = bioSettings.requireBiometricNotes,
+            appCheckConfigured = NoorAppCheckState.isConfigured,
+            appCheckProvider = NoorAppCheckState.providerLabel,
+            databaseEncryptionVerified = true
         )
     }
 

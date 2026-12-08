@@ -1088,6 +1088,30 @@ object UzbekTranslations {
         "27th Night (Laylat al-Qadr)" to "Qadr kechasi (27-kecha)",
         "Eid al-Fitr" to "Ramazon Hayiti (Iyd al-Fitr)",
         "Day of Arafah" to "Arafa kuni",
-        "Eid al-Adha" to "Qurbon Hayiti (Iyd al-Adho)"
+        "Eid al-Adha" to "Qurbon Hayiti (Iyd al-Adho)",
+        // Progressive Hifz, Videos, Biometric Lock, Security Audit & Offline Pack Manager
+        "By Page (1–604)" to "Sahifa bo'yicha (1–604)",
+        "By Surah (1–114)" to "Sura bo'yicha (1–114)",
+        "Write-As-Recite" to "Aytganda yozish",
+        "NOOR Islamic Videos" to "NOOR islomiy videolari",
+        "Islamic Cartoons" to "Islomiy multfilmlar",
+        "Biometric & Device Lock" to "Biometrik va qurilma qulfi",
+        "Require Fingerprint / Biometric Lock for Notes" to "Qaydlar uchun barmoq izi / biometrik qulf",
+        "Require Biometric Unlock for Super Admin" to "Bosh administrator panelini biometrik qulflash",
+        "Unlock with Biometrics" to "Biometriya bilan ochish",
+        "Locked for Privacy" to "Maxfiylik uchun qulflangan",
+        "Verify your identity using fingerprint, face, or device PIN to access this protected section." to "Ushbu himoyalangan bo'limga kirish uchun barmoq izi, yuz yoki PIN-kod orqali shaxsingizni tasdiqlang.",
+        "Firebase App Check" to "Firebase App Check",
+        "Run Integrity & Room Encryption Audit" to "Shifrlash va ma'lumotlar bazasi yaxlitligini tekshirish",
+        "Complete Offline Readiness Manager" to "To'liq oflayn tayyorlik menejeri",
+        "Download Full Offline Pack" to "To'liq oflayn to'plamni yuklab olish",
+        "Import Local Mushaf ZIP Pack" to "Mahalliy Mushaf ZIP to'plamini import qilish",
+        "Stop Download" to "Yuklab olishni to'xtatish",
+        "Account Profile Photo" to "Profil rasmi",
+        "Tahajjud & Qiyam Al-Layl" to "Tahajjud va tungi namoz (Qiyomul-layl)",
+        "Import Audio from Device" to "Qurilmadan audio fayl tanlash",
+        "Change Name" to "Ismni o'zgartirish",
+        "Publish Video" to "Video nashr qilish",
+        "Cover Photo" to "Muqova rasmi"
     )
 }
