@@ -67,7 +67,7 @@ enum class NoorLauncherIconPreset(
     ),
     EMERALD_GOLD_STUDIO(
         key = "emerald_gold_studio",
-        aliasClassName = "com.example.LauncherEmeraldGoldStudio",
+        aliasClassName = "com.example.MainActivity",
         labelAr = "الزمرد والذهب CGI 3D",
         labelEn = "Emerald & Gold 3D",
         subtitleAr = "هلال زجاجي ونجمة ذهبية 3D",
@@ -221,11 +221,37 @@ object AppLauncherIconManager {
         return applyPresetForce(appContext, target)
     }
 
+    /**
+     * Ensures the primary `.MainActivity` launchable component is always enabled on cold start / upgrade
+     * so package installers and launchers can always open the app reliably.
+     */
+    fun ensureLaunchableEntryPoint(context: Context) {
+        val appContext = context.applicationContext
+        val pm = appContext.packageManager ?: return
+        runCatching {
+            val mainComp = ComponentName(appContext.packageName, MAIN_ACTIVITY_CLASS)
+            if (pm.getComponentEnabledSetting(mainComp) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(
+                    mainComp,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+        }
+    }
+
     fun applyPresetForce(context: Context, target: NoorLauncherIconPreset): Boolean {
         val appContext = context.applicationContext
         val pm = appContext.packageManager ?: return false
         val pkgName = appContext.packageName
         return runCatching {
+            // Never disable MainActivity itself because all <activity-alias> entries target it
+            pm.setComponentEnabledSetting(
+                ComponentName(pkgName, MAIN_ACTIVITY_CLASS),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+
             val targetComponent = ComponentName(pkgName, target.aliasClassName)
             pm.setComponentEnabledSetting(
                 targetComponent,
@@ -234,7 +260,7 @@ object AppLauncherIconManager {
             )
 
             for (preset in NoorLauncherIconPreset.entries) {
-                if (preset == target) continue
+                if (preset == target || preset.aliasClassName == MAIN_ACTIVITY_CLASS) continue
                 val otherComponent = ComponentName(pkgName, preset.aliasClassName)
                 pm.setComponentEnabledSetting(
                     otherComponent,
@@ -248,5 +274,12 @@ object AppLauncherIconManager {
                 .putString(KEY_ACTIVE_PRESET, target.key)
             true
         }.getOrDefault(false)
+    }
+
+    private const val MAIN_ACTIVITY_CLASS = "com.example.MainActivity"
+
+    internal fun resetMemoryCache() {
+        cachedPreset = null
+        cachedAnimationStyle = null
     }
 }

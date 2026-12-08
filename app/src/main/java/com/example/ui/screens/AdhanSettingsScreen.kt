@@ -166,8 +166,8 @@ fun AdhanSettingsScreen(
                 title = L10n.pick(lang, "نظام الأذان التلقائي", "Automatic Adhan System"),
                 subtitle = L10n.pick(
                     lang,
-                    "الافتراضي: الشيخ ناصر القطامي · تنزيل للعمل بدون إنترنت · تخصيص كل صلاة",
-                    "Default: Sheikh Nasser Al-Qatami · Verified offline download · Per-prayer control"
+                    "الافتراضي مُدمج داخل التطبيق (ناصر القطامي) بدون تنزيل · إيقاف فوري بزر الصوت",
+                    "Default preloaded offline inside app · Press Volume Up/Down to silence Adhan"
                 ),
                 onBack = onBack
             )
@@ -278,7 +278,7 @@ fun AdhanSettingsScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = L10n.pick(lang, "يعمل في الخلفية وبلا إنترنت بعد تنزيل الصوت", "Works in background & offline after download"),
+                                text = L10n.pick(lang, "الأذان الافتراضي مُدمج داخل التطبيق · يمكنك إيقافه بزر رفع أو خفض الصوت", "Built-in offline Adhan ready · Press Volume Up or Down to silence"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -460,30 +460,64 @@ fun AdhanSettingsScreen(
             }
         }
 
-        // Default Highlighted Banner: Sheikh Nasser Al-Qatami Offline Download
+        // Default Highlighted Banner: Built-in Preloaded Sheikh Nasser Al-Qatami Offline Adhan
         item {
             val qatami = AdhanCatalog.builtInVoices.first()
             val qState = downloadStates[qatami.id] ?: AdhanDownloadState.Idle
+            val isBundled = qatami.isBundledOffline || qatami.rawResId != 0
             LiquidGlassCard(modifier = Modifier.padding(horizontal = 16.dp), strong = true, goldBorder = true) {
                 Text(
-                    text = L10n.pick(lang, "المؤذن الافتراضي: الشيخ ناصر القطامي", "Default Reciter: Sheikh Nasser Al-Qatami"),
+                    text = L10n.pick(lang, "المؤذن الافتراضي المُدمج: الشيخ ناصر القطامي", "Built-in Default Reciter: Sheikh Nasser Al-Qatami"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = noorColors.goldAccent
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = L10n.pick(
-                        lang,
-                        "نزّل التسجيل الكامل للشيخ ناصر القطامي محلياً للتحقق من سلامته وضمان عمله التلقائي بدون إنترنت عند دخول وقت الصلاة.",
-                        "Download Sheikh Nasser Al-Qatami's full Adhan locally with integrity verification for reliable offline prayer playback."
-                    ),
+                    text = if (isBundled) {
+                        L10n.pick(
+                            lang,
+                            "هذا الأذان محمّل ومُدمج مسبقاً داخل التطبيق ويعمل تلقائياً بدون إنترنت وبدون أي تنزيل. يمكنك إيقاف الصوت عند سماع الأذان بالضغط على زر خفض أو رفع الصوت.",
+                            "This Adhan is preloaded inside NOOR and works offline automatically with zero downloads. Press Volume Down or Volume Up anytime to silence an active Adhan."
+                        )
+                    } else {
+                        L10n.pick(
+                            lang,
+                            "نزّل التسجيل الكامل للشيخ ناصر القطامي محلياً للتحقق من سلامته وضمان عمله التلقائي بدون إنترنت عند دخول وقت الصلاة.",
+                            "Download Sheikh Nasser Al-Qatami's full Adhan locally with integrity verification for reliable offline prayer playback."
+                        )
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                when (qState) {
-                    is AdhanDownloadState.Downloading -> {
+                when {
+                    isBundled || qState is AdhanDownloadState.VerifiedOffline -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isBundled) {
+                                    L10n.pick(
+                                        lang,
+                                        "مُدمج داخل التطبيق · جاهز للعمل بدون إنترنت ✓",
+                                        "Preloaded Inside App · Offline Ready ✓"
+                                    )
+                                } else {
+                                    val sizeKb = (qState as? AdhanDownloadState.VerifiedOffline)?.sizeBytes?.div(1024L) ?: 0L
+                                    L10n.pick(
+                                        lang,
+                                        "جاهز للعمل بدون إنترنت ✓ ($sizeKb ك.ب — تم التحقق من صلاحية الملف)",
+                                        "Verified Offline Ready ✓ ($sizeKb KB)"
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SemanticSuccess,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    qState is AdhanDownloadState.Downloading -> {
                         LinearProgressIndicator(
                             progress = { qState.progress },
                             modifier = Modifier.fillMaxWidth(),
@@ -495,22 +529,6 @@ fun AdhanSettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = noorColors.goldAccent
                         )
-                    }
-                    is AdhanDownloadState.VerifiedOffline -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "جاهز للعمل بدون إنترنت ✓ (${qState.sizeBytes / 1024} ك.ب — تم التحقق من صلاحية الملف)",
-                                    "Verified Offline Ready ✓ (${qState.sizeBytes / 1024} KB)"
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = SemanticSuccess,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
                     }
                     else -> {
                         Button(
@@ -609,6 +627,7 @@ fun AdhanSettingsScreen(
             val isSelected = prefs.adhanConfig.defaultVoiceId == voice.id
             val isPlaying = playingVoiceId == voice.id
             val dState = downloadStates[voice.id] ?: AdhanDownloadState.Idle
+            val isBundled = voice.isBundledOffline || voice.rawResId != 0
             AdhanVoiceCard(
                 voice = voice,
                 isAr = isAr,
@@ -618,8 +637,8 @@ fun AdhanSettingsScreen(
                 downloadState = dState,
                 onSelect = { viewModel.setDefaultAdhanVoice(voice.id) },
                 onPreviewToggle = { viewModel.previewOrStopAdhan(voice) },
-                onDownload = if (!voice.isSystemDefault) ({ viewModel.downloadAdhanForOffline(voice) }) else null,
-                onDelete = if (dState is AdhanDownloadState.VerifiedOffline) ({ viewModel.deleteOfflineAdhanDownload(voice.id) }) else null
+                onDownload = if (!voice.isSystemDefault && !isBundled) ({ viewModel.downloadAdhanForOffline(voice) }) else null,
+                onDelete = if (!isBundled && dState is AdhanDownloadState.VerifiedOffline) ({ viewModel.deleteOfflineAdhanDownload(voice.id) }) else null
             )
         }
 
@@ -994,7 +1013,14 @@ private fun AdhanVoiceCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (downloadState is AdhanDownloadState.VerifiedOffline && !voice.isCustomImported) {
+                if (voice.isBundledOffline || voice.rawResId != 0) {
+                    Text(
+                        text = L10n.pick(lang, "مُدمج داخل التطبيق بدون إنترنت ✓", "Built-in Offline Ready ✓", "Oflayn o‘rnatilgan ✓", "Встроено офлайн ✓"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SemanticSuccess,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (downloadState is AdhanDownloadState.VerifiedOffline && !voice.isCustomImported) {
                     Text(
                         text = L10n.pick(lang, "محفوظ بدون إنترنت ✓", "Offline Verified ✓", "Oflayn saqlangan ✓", "Сохранено офлайн ✓"),
                         style = MaterialTheme.typography.labelSmall,

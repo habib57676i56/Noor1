@@ -125,9 +125,9 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x14031711),
-                        Color(0x24041A13),
-                        Color(0x52020F0B)
+                        Color(0x1007281E),
+                        Color(0x1A082A20),
+                        Color(0x2807261C)
                     )
                 )
             )

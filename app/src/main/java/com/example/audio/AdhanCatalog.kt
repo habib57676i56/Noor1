@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.annotation.RawRes
+import com.example.R
 import com.example.domain.model.PrayerName
 import com.example.security.NoorEncryptedPrefs
 import com.example.security.NoorSecurityGuard
@@ -24,6 +26,8 @@ data class AdhanVoiceOption(
     val audioUrl: String = "",
     val fallbackUrl: String = "",
     val localFilePath: String? = null,
+    @RawRes val rawResId: Int = 0,
+    val isBundledOffline: Boolean = false,
     val attribution: String = "",
     val isSystemDefault: Boolean = false,
     val isCustomImported: Boolean = false,
@@ -150,13 +154,16 @@ object AdhanCatalog {
     val builtInVoices: List<AdhanVoiceOption> = listOf(
         AdhanVoiceOption(
             id = "adhan_qatami",
-            nameAr = "أذان الشيخ ناصر القطامي (الافتراضي)",
-            nameEn = "Sheikh Nasser Al-Qatami Adhan (Default)",
-            muezzinAr = "الشيخ ناصر القطامي · أذان كامل عالي الجودة",
-            muezzinEn = "Sheikh Nasser Al-Qatami · Full High-Quality Adhan",
+            nameAr = "أذان الشيخ ناصر القطامي (مُدمج داخل التطبيق · الافتراضي)",
+            nameEn = "Sheikh Nasser Al-Qatami Adhan (Built-in Offline · Default)",
+            muezzinAr = "الشيخ ناصر القطامي · أذان خاشع محمّل مع التطبيق (لا يحتاج تنزيل)",
+            muezzinEn = "Sheikh Nasser Al-Qatami · Preloaded Inside App (No Download Needed)",
             audioUrl = "https://www.islamcan.com/audio/adhan/azan19.mp3",
             fallbackUrl = "https://cdn.aladhan.com/audio/adhans/a7.mp3",
-            attribution = "IslamCan Authorized Islamic Audio Archive"
+            rawResId = R.raw.adhan_default_bundled,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "Preloaded Offline Adhan Archive"
         ),
         AdhanVoiceOption(
             id = "adhan_maher_muaiqly",
@@ -338,14 +345,25 @@ object AdhanCatalog {
     fun scanOfflineDownloadStates(context: Context): Map<String, AdhanDownloadState> {
         val map = mutableMapOf<String, AdhanDownloadState>()
         builtInVoices.filter { !it.isSystemDefault }.forEach { voice ->
-            val file = offlineFileFor(context, voice.id)
-            val dur = verifyAudioFile(file)
-            if (dur != null) {
+            if (voice.rawResId != 0) {
+                val rawBytes = runCatching {
+                    context.resources.openRawResourceFd(voice.rawResId)?.use { it.length }
+                }.getOrNull() ?: 2_600_000L
                 map[voice.id] = AdhanDownloadState.VerifiedOffline(
-                    filePath = file.absolutePath,
-                    sizeBytes = file.length(),
-                    durationMs = dur
+                    filePath = "raw://${voice.rawResId}",
+                    sizeBytes = rawBytes,
+                    durationMs = 0L
                 )
+            } else {
+                val file = offlineFileFor(context, voice.id)
+                val dur = verifyAudioFile(file)
+                if (dur != null) {
+                    map[voice.id] = AdhanDownloadState.VerifiedOffline(
+                        filePath = file.absolutePath,
+                        sizeBytes = file.length(),
+                        durationMs = dur
+                    )
+                }
             }
         }
         return map
@@ -356,6 +374,17 @@ object AdhanCatalog {
         voice: AdhanVoiceOption,
         onProgress: (Float) -> Unit
     ): AdhanDownloadState {
+        if (voice.rawResId != 0) {
+            val rawBytes = runCatching {
+                context.resources.openRawResourceFd(voice.rawResId)?.use { it.length }
+            }.getOrNull() ?: 2_600_000L
+            onProgress(1f)
+            return AdhanDownloadState.VerifiedOffline(
+                filePath = "raw://${voice.rawResId}",
+                sizeBytes = rawBytes,
+                durationMs = 0L
+            )
+        }
         if (voice.isSystemDefault || voice.audioUrl.isBlank()) {
             return AdhanDownloadState.Failed(
                 "لا يتطلب هذا الصوت تنزيلاً.",
@@ -434,7 +463,9 @@ object AdhanCatalog {
         context: Context? = null
     ): List<AdhanVoiceOption> {
         val enrichedBuiltIn = builtInVoices.map { voice ->
-            if (context != null && !voice.isSystemDefault) {
+            if (voice.rawResId != 0) {
+                voice.copy(isDownloadedOffline = true, isBundledOffline = true)
+            } else if (context != null && !voice.isSystemDefault) {
                 val offline = getVerifiedOfflineFile(context, voice.id)
                 if (offline != null) {
                     voice.copy(localFilePath = offline.absolutePath, isDownloadedOffline = true)

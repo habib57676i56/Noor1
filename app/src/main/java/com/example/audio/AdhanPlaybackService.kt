@@ -5,14 +5,21 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
+import android.media.VolumeProvider
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.prefs.UserPreferencesRepository
@@ -25,9 +32,27 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+object AdhanVolumeStopPolicy {
+    const val STARTUP_IGNORE_WINDOW_MS = 750L
+
+    fun shouldStopOnVolumeChange(
+        playbackStartedAtElapsedMs: Long,
+        nowElapsedMs: Long,
+        previousVolume: Int,
+        newVolume: Int
+    ): Boolean {
+        if (playbackStartedAtElapsedMs <= 0L) return false
+        if (nowElapsedMs - playbackStartedAtElapsedMs < STARTUP_IGNORE_WINDOW_MS) return false
+        return previousVolume < 0 || newVolume < 0 || previousVolume != newVolume
+    }
+}
 
 /**
  * Foreground Media Playback Service for reliable prayer-time Adhan playback
@@ -42,6 +67,10 @@ class AdhanPlaybackService : Service() {
     private lateinit var adhanPlayer: AdhanAudioPlayer
     private var wakeLock: PowerManager.WakeLock? = null
     private var safetyStopJob: Job? = null
+    private var mediaSession: MediaSession? = null
+    private var volumeReceiver: BroadcastReceiver? = null
+    @Volatile
+    private var playbackStartedAtElapsedMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -75,6 +104,86 @@ class AdhanPlaybackService : Service() {
         }
     }
 
+    private fun armVolumeButtonStopControls() {
+        playbackStartedAtElapsedMs = SystemClock.elapsedRealtime()
+        _isAdhanPlaying.value = true
+
+        if (volumeReceiver == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    if (intent?.action != ACTION_VOLUME_CHANGED) return
+                    val prevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+                    val newVol = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                    if (AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                            playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
+                            nowElapsedMs = SystemClock.elapsedRealtime(),
+                            previousVolume = prevVol,
+                            newVolume = newVol
+                        )
+                    ) {
+                        finishAndStop()
+                    }
+                }
+            }
+            val registered = runCatching {
+                ContextCompat.registerReceiver(
+                    this,
+                    receiver,
+                    IntentFilter(ACTION_VOLUME_CHANGED),
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+            }.isSuccess
+            if (registered) {
+                volumeReceiver = receiver
+            }
+        }
+
+        if (mediaSession == null) {
+            runCatching {
+                val session = MediaSession(this, "NOORAdhanVolumeStopSession").apply {
+                    setPlaybackToRemote(
+                        object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
+                            override fun onAdjustVolume(direction: Int) {
+                                if (direction != 0 && _isAdhanPlaying.value) {
+                                    scope.launch { finishAndStop() }
+                                }
+                            }
+                        }
+                    )
+                    setPlaybackState(
+                        PlaybackState.Builder()
+                            .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
+                            .setActions(PlaybackState.ACTION_STOP or PlaybackState.ACTION_PAUSE)
+                            .build()
+                    )
+                    isActive = true
+                }
+                mediaSession = session
+            }
+        }
+    }
+
+    private fun disarmVolumeButtonStopControls() {
+        _isAdhanPlaying.value = false
+        playbackStartedAtElapsedMs = 0L
+        volumeReceiver?.let { receiver ->
+            runCatching { unregisterReceiver(receiver) }
+            volumeReceiver = null
+        }
+        mediaSession?.let { session ->
+            runCatching {
+                session.setPlaybackState(
+                    PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_STOPPED, 0L, 0f)
+                        .build()
+                )
+                session.isActive = false
+                session.release()
+            }
+            mediaSession = null
+        }
+    }
+
     private fun armSafetyAutoStop() {
         safetyStopJob?.cancel()
         safetyStopJob = scope.launch {
@@ -86,6 +195,7 @@ class AdhanPlaybackService : Service() {
     private fun finishAndStop() {
         safetyStopJob?.cancel()
         safetyStopJob = null
+        disarmVolumeButtonStopControls()
         adhanPlayer.stop()
         releasePlaybackWakeLock()
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -219,6 +329,7 @@ class AdhanPlaybackService : Service() {
                             AdhanDuplicateGuard.markPlayed(applicationContext, prayer)
                         }
                         armSafetyAutoStop()
+                        armVolumeButtonStopControls()
 
                         adhanPlayer.playVoice(
                             voice = voice,
@@ -244,6 +355,7 @@ class AdhanPlaybackService : Service() {
                             AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
                         }.getOrNull()
                         armSafetyAutoStop()
+                        armVolumeButtonStopControls()
                         adhanPlayer.playVoice(
                             voice = fallbackVoice,
                             isAlarmPlayback = true,
@@ -303,6 +415,7 @@ class AdhanPlaybackService : Service() {
                         }
 
                         armSafetyAutoStop()
+                        armVolumeButtonStopControls()
                         adhanPlayer.playVoice(
                             voice = voice,
                             isAlarmPlayback = true,
@@ -321,6 +434,7 @@ class AdhanPlaybackService : Service() {
 
     override fun onDestroy() {
         safetyStopJob?.cancel()
+        disarmVolumeButtonStopControls()
         adhanPlayer.stop()
         releasePlaybackWakeLock()
         scope.cancel()
@@ -388,6 +502,13 @@ class AdhanPlaybackService : Service() {
         const val NOTIFICATION_ID = 4205
         private const val MAX_WAKE_LOCK_MS = 5L * 60L * 1000L
         private const val MAX_PLAYBACK_SAFETY_MS = 4L * 60L * 1000L
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+
+        private val _isAdhanPlaying = MutableStateFlow(false)
+        val isAdhanPlaying: StateFlow<Boolean> = _isAdhanPlaying.asStateFlow()
+
         const val ACTION_PLAY_ADHAN = "com.example.audio.ACTION_PLAY_ADHAN"
         const val ACTION_PLAY_REMINDER_SOUND = "com.example.audio.ACTION_PLAY_REMINDER_SOUND"
         const val ACTION_STOP_ADHAN = "com.example.audio.ACTION_STOP_ADHAN"

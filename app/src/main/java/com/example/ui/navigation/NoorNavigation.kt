@@ -504,11 +504,7 @@ fun NoorAppShell(
                             navController = navController,
                             startDestination = NoorRoutes.HOME,
                             enterTransition = {
-                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                                    scaleIn(
-                                        initialScale = 0.985f,
-                                        animationSpec = tween(170, easing = FastOutSlowInEasing)
-                                    )
+                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing))
                             },
                             exitTransition = {
                                 fadeOut(animationSpec = tween(130))

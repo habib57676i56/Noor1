@@ -1448,8 +1448,8 @@ private fun MadinahMushafSinglePageCard(
     ) {
         // Authentic subtle Mushaf book-spine edge shadow
         val spineGradient = remember(nightInvertEnabled, isRightPage) {
-            val darkEdge = if (nightInvertEnabled) Color(0x88000000) else Color(0x283D3428)
-            val midEdge = if (nightInvertEnabled) Color(0x33000000) else Color(0x0E3D3428)
+            val darkEdge = if (nightInvertEnabled) Color(0x36062018) else Color(0x283D3428)
+            val midEdge = if (nightInvertEnabled) Color(0x18062018) else Color(0x0E3D3428)
             if (isRightPage) {
                 Brush.horizontalGradient(listOf(darkEdge, midEdge, Color.Transparent))
             } else {

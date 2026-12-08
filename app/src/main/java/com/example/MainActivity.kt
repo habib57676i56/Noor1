@@ -1,9 +1,13 @@
 package com.example
 
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -82,7 +86,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureAppCheck(this, intent)
-        enableEdgeToEdge()
+        AppLauncherIconManager.ensureLaunchableEntryPoint(this)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        window.setBackgroundDrawable(ColorDrawable(0xFF07251C.toInt()))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         AdminConsoleDesignPrefs.ensureLoaded(this)
@@ -363,6 +376,24 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE)
+        ) {
+            val servicePlaying = com.example.audio.AdhanPlaybackService.isAdhanPlaying.value
+            val inAppPlayer = (application as? NoorApplication)?.adhanAudioPlayer
+            val playerPlaying = inAppPlayer?.isPlayingNow == true
+            if (servicePlaying || playerPlaying) {
+                com.example.audio.AdhanPlaybackService.stopAdhan(this)
+                inAppPlayer?.stop()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

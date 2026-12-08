@@ -123,4 +123,63 @@ class NoorBackgroundAdhanReliabilityTest {
         assertEquals(chosenVoiceId, startedService.getStringExtra(AdhanPlaybackService.EXTRA_VOICE_ID))
         assertEquals(offlineFile.absolutePath, startedService.getStringExtra(AdhanPlaybackService.EXTRA_CUSTOM_LOCAL_PATH))
     }
+
+    @Test
+    fun bundledDefaultAdhan_isPreloadedOfflineInsideAppWithoutNetworkDownload() {
+        val defaultVoice = AdhanCatalog.resolveVoice(AdhanCatalog.DEFAULT_VOICE_ID, emptyList(), context)
+        assertEquals(AdhanCatalog.DEFAULT_VOICE_ID, defaultVoice.id)
+        assertEquals(R.raw.adhan_default_bundled, defaultVoice.rawResId)
+        assertTrue(defaultVoice.isBundledOffline)
+        assertTrue(defaultVoice.isDownloadedOffline)
+
+        val scanStates = AdhanCatalog.scanOfflineDownloadStates(context)
+        val bundledState = scanStates[AdhanCatalog.DEFAULT_VOICE_ID]
+        assertTrue(bundledState is com.example.audio.AdhanDownloadState.VerifiedOffline)
+    }
+
+    @Test
+    fun adhanVolumeStopPolicy_silencesOnVolumeUpOrDownAfterStartupWindow() {
+        val t0 = 10_000L
+        // Ignore volume changes immediately during alarm startup warmup window
+        org.junit.Assert.assertFalse(
+            com.example.audio.AdhanVolumeStopPolicy.shouldStopOnVolumeChange(t0, t0 + 200L, 4, 5)
+        )
+        // Volume Down triggers immediate stop after warmup
+        assertTrue(
+            com.example.audio.AdhanVolumeStopPolicy.shouldStopOnVolumeChange(t0, t0 + 900L, 5, 4)
+        )
+        // Volume Up triggers immediate stop after warmup
+        assertTrue(
+            com.example.audio.AdhanVolumeStopPolicy.shouldStopOnVolumeChange(t0, t0 + 1_200L, 4, 5)
+        )
+    }
+
+    @Test
+    fun launcherEntryPoint_alwaysResolvesLaunchIntentAndNeverDisablesMainActivity() {
+        com.example.util.AppLauncherIconManager.ensureLaunchableEntryPoint(context)
+        com.example.util.AppLauncherIconManager.applyPresetForce(
+            context,
+            com.example.util.NoorLauncherIconPreset.ROYAL_KAABA
+        )
+        val mainComp = android.content.ComponentName(context.packageName, "com.example.MainActivity")
+        val mainState = context.packageManager.getComponentEnabledSetting(mainComp)
+        assertTrue(mainState != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        assertNotNull("Package launch intent must remain valid after install and preset changes", launchIntent)
+
+        com.example.util.AppLauncherIconManager.applyPresetForce(
+            context,
+            com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO
+        )
+        com.example.util.AppLauncherIconManager.resetMemoryCache()
+    }
+
+    @Test
+    fun emeraldGoldTheme_keepsRichEmeraldEdgesWithoutPitchBlackBands() {
+        val preset = com.example.ui.theme.NoorThemePreset.EMERALD_GOLD
+        assertTrue(preset.darkBgMid.green > 0.08f)
+        assertTrue(preset.darkBgTop.green > 0.12f)
+        assertTrue(preset.darkBgBottom.green > 0.14f)
+    }
 }

@@ -184,36 +184,38 @@ fun IslamicGeometricBackground(
                 }
         )
 
-        // Layer 2: Cached aurora gradients translated on GPU via graphicsLayer (zero shader allocation per frame!)
+        // Layer 2: Cached aurora gradients overscanned at 1.24x on GPU so drift never pulls away from edges
         if (needsAmbientAnimation && visualSettings.effectsAuroraEnabled) {
             Spacer(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val phase = auroraPhaseState?.value ?: 0f
-                        translationX = sin(phase.toDouble()).toFloat() * size.width * 0.06f
-                        translationY = cos(phase.toDouble()).toFloat() * size.height * 0.04f
+                        scaleX = 1.24f
+                        scaleY = 1.24f
+                        translationX = sin(phase.toDouble()).toFloat() * size.width * 0.025f
+                        translationY = cos(phase.toDouble()).toFloat() * size.height * 0.02f
                     }
                     .drawWithCache {
                         val orb1 = Brush.radialGradient(
                             colors = listOf(orbPrimary, Color.Transparent),
-                            center = Offset(size.width * 0.18f, size.height * 0.08f),
-                            radius = size.width * 0.94f
+                            center = Offset(size.width * 0.22f, size.height * 0.14f),
+                            radius = size.width * 1.15f
                         )
                         val orb2 = Brush.radialGradient(
                             colors = listOf(orbSecondary, Color.Transparent),
-                            center = Offset(size.width * 0.88f, size.height * 0.16f),
-                            radius = size.width * 0.80f
+                            center = Offset(size.width * 0.82f, size.height * 0.20f),
+                            radius = size.width * 1.02f
                         )
                         val orb3 = Brush.radialGradient(
                             colors = listOf(orbAccent, Color.Transparent),
-                            center = Offset(size.width * 0.10f, size.height * 0.56f),
-                            radius = size.width * 0.78f
+                            center = Offset(size.width * 0.16f, size.height * 0.56f),
+                            radius = size.width * 1.00f
                         )
                         val orb4 = Brush.radialGradient(
                             colors = listOf(lowerJade, Color.Transparent),
-                            center = Offset(size.width * 0.82f, size.height * 0.88f),
-                            radius = size.width * 0.88f
+                            center = Offset(size.width * 0.78f, size.height * 0.84f),
+                            radius = size.width * 1.12f
                         )
                         onDrawBehind {
                             drawRect(brush = orb1)

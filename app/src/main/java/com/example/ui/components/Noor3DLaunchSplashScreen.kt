@@ -88,9 +88,9 @@ internal data class SplashIconPalette(
 
 internal fun paletteForLauncherIcon(preset: NoorLauncherIconPreset): SplashIconPalette = when (preset) {
     NoorLauncherIconPreset.CLASSIC_EMERALD -> SplashIconPalette(
-        bgTop = Color(0xFF0E4535),
-        bgMid = Color(0xFF06251C),
-        bgDeep = Color(0xFF02110C),
+        bgTop = Color(0xFF12523F),
+        bgMid = Color(0xFF0A3326),
+        bgDeep = Color(0xFF08261B),
         primaryAccent = Color(0xFFD4AF37),
         brightAccent = Color(0xFFFCE38A),
         secondaryGlow = Color(0xFF1A7A5A),
@@ -139,8 +139,8 @@ internal fun paletteForLauncherIcon(preset: NoorLauncherIconPreset): SplashIconP
     )
     NoorLauncherIconPreset.EMERALD_GOLD_STUDIO -> SplashIconPalette(
         bgTop = Color(0xFF1D4835),
-        bgMid = Color(0xFF0E2B1E),
-        bgDeep = Color(0xFF04140D),
+        bgMid = Color(0xFF0F3223),
+        bgDeep = Color(0xFF09291C),
         primaryAccent = Color(0xFFD9AE48),
         brightAccent = Color(0xFFFFEEAA),
         secondaryGlow = Color(0xFF249468),

@@ -6,10 +6,12 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,9 @@ class AdhanAudioPlayer(private val appContext: Context) {
 
     private val _isBuffering = MutableStateFlow(false)
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
+
+    val isPlayingNow: Boolean
+        get() = _playingVoiceId.value != null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (isCurrentPlaybackAlarm) {
@@ -114,6 +119,18 @@ class AdhanAudioPlayer(private val appContext: Context) {
             return
         }
 
+        if (voice.rawResId != 0) {
+            startRawResourcePlayback(
+                voiceId = voice.id,
+                rawResId = voice.rawResId,
+                isAlarmPlayback = isAlarmPlayback,
+                volume = clampedVol,
+                onStarted = onStarted,
+                onCompleted = onCompleted
+            )
+            return
+        }
+
         val localPath = voice.localFilePath
         val verifiedLocal = localPath?.takeIf { File(it).exists() && File(it).length() > 0L }
         val verifiedFallbackLocal = fallbackOfflinePath
@@ -128,8 +145,14 @@ class AdhanAudioPlayer(private val appContext: Context) {
         }
 
         if (source == null) {
-            onFallbackNotice?.invoke("Selected Adhan file unavailable — playing default tone")
-            playSystemFallback(voice.id, isAlarmPlayback, clampedVol, onStarted, onCompleted)
+            startRawResourcePlayback(
+                voiceId = voice.id,
+                rawResId = R.raw.adhan_default_bundled,
+                isAlarmPlayback = isAlarmPlayback,
+                volume = clampedVol,
+                onStarted = onStarted,
+                onCompleted = onCompleted
+            )
             return
         }
 
@@ -151,6 +174,63 @@ class AdhanAudioPlayer(private val appContext: Context) {
             onCompleted = onCompleted,
             onFallbackNotice = onFallbackNotice
         )
+    }
+
+    private fun startRawResourcePlayback(
+        voiceId: String,
+        rawResId: Int,
+        isAlarmPlayback: Boolean,
+        volume: Float,
+        onStarted: (() -> Unit)?,
+        onCompleted: (() -> Unit)?
+    ) {
+        cancelWatchdogs()
+        releaseMediaPlayerOnly()
+        requestFocus(isAlarmPlayback)
+        _playingVoiceId.value = voiceId
+        _isBuffering.value = false
+        try {
+            val usage = if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+            val mp = MediaPlayer().apply {
+                if (isAlarmPlayback) {
+                    runCatching { setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK) }
+                }
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(usage)
+                        .build()
+                )
+                val afd = runCatching { appContext.resources.openRawResourceFd(rawResId) }.getOrNull()
+                if (afd != null) {
+                    afd.use {
+                        setDataSource(it.fileDescriptor, it.startOffset, it.length)
+                    }
+                } else {
+                    val uri = Uri.parse("android.resource://${appContext.packageName}/$rawResId")
+                    setDataSource(appContext, uri)
+                }
+                setOnPreparedListener { player ->
+                    player.setVolume(volume, volume)
+                    player.start()
+                    onStarted?.invoke()
+                }
+                setOnCompletionListener {
+                    cancelWatchdogs()
+                    stopOnMain()
+                    onCompleted?.invoke()
+                }
+                setOnErrorListener { _, _, _ ->
+                    cancelWatchdogs()
+                    playSystemFallback(voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        } catch (_: Exception) {
+            playSystemFallback(voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
+        }
     }
 
     private fun cancelWatchdogs() {
@@ -215,8 +295,14 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 )
             }
             else -> {
-                onFallbackNotice?.invoke("Unable to play selected Adhan — using default tone")
-                playSystemFallback(voice.id, isAlarmPlayback, volume, onStarted, onCompleted)
+                startRawResourcePlayback(
+                    voiceId = voice.id,
+                    rawResId = R.raw.adhan_default_bundled,
+                    isAlarmPlayback = isAlarmPlayback,
+                    volume = volume,
+                    onStarted = onStarted,
+                    onCompleted = onCompleted
+                )
             }
         }
     }

@@ -389,7 +389,7 @@ fun Ios27LiquidGlassBottomDock(
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.Black.copy(alpha = if (isDark) 0.46f else 0.14f),
+                        Color(0xFF082D22).copy(alpha = if (isDark) 0.24f else 0.10f),
                         Color.Transparent
                     ),
                     startY = capsuleInsetY + capsuleHeight * 0.55f,
