@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
@@ -38,6 +40,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
     private var prepareTimeoutRunnable: Runnable? = null
     private var fallbackAutoStopRunnable: Runnable? = null
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val playbackGeneration = AtomicInteger(0)
+    private val activePlaybackRequested = AtomicBoolean(false)
 
     private val _playingVoiceId = MutableStateFlow<String?>(null)
     val playingVoiceId: StateFlow<String?> = _playingVoiceId.asStateFlow()
@@ -46,7 +50,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
     val isBuffering: StateFlow<Boolean> = _isBuffering.asStateFlow()
 
     val isPlayingNow: Boolean
-        get() = _playingVoiceId.value != null
+        get() = activePlaybackRequested.get() || _playingVoiceId.value != null
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (isCurrentPlaybackAlarm) {
@@ -79,8 +83,19 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onCompleted: (() -> Unit)? = null,
         onFallbackNotice: ((String) -> Unit)? = null
     ) {
+        if (!isAlarmPlayback && activePlaybackRequested.get() && _playingVoiceId.value == voice.id) {
+            stop()
+            return
+        }
+        val requestGen = playbackGeneration.incrementAndGet()
+        activePlaybackRequested.set(true)
+        _playingVoiceId.value = voice.id
         runOnMain {
+            if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                return@runOnMain
+            }
             playVoiceOnMain(
+                requestGen = requestGen,
                 voice = voice,
                 isAlarmPlayback = isAlarmPlayback,
                 volume = volume,
@@ -93,6 +108,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
     }
 
     private fun playVoiceOnMain(
+        requestGen: Int,
         voice: AdhanVoiceOption,
         isAlarmPlayback: Boolean,
         volume: Float,
@@ -101,11 +117,11 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onCompleted: (() -> Unit)?,
         onFallbackNotice: ((String) -> Unit)?
     ) {
-        if (_playingVoiceId.value == voice.id && !isAlarmPlayback) {
-            stopOnMain()
+        if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
             return
         }
-        stopOnMain()
+        stopOnMain(clearPlaybackState = false)
+        _playingVoiceId.value = voice.id
 
         isCurrentPlaybackAlarm = isAlarmPlayback
         val clampedVol = volume.coerceIn(0.05f, 1.0f)
@@ -115,12 +131,13 @@ class AdhanAudioPlayer(private val appContext: Context) {
         }
 
         if (voice.isSystemDefault) {
-            playSystemFallback(voice.id, isAlarmPlayback, clampedVol, onStarted, onCompleted)
+            playSystemFallback(requestGen, voice.id, isAlarmPlayback, clampedVol, onStarted, onCompleted)
             return
         }
 
         if (voice.rawResId != 0) {
             startRawResourcePlayback(
+                requestGen = requestGen,
                 voiceId = voice.id,
                 rawResId = voice.rawResId,
                 isAlarmPlayback = isAlarmPlayback,
@@ -146,6 +163,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
 
         if (source == null) {
             startRawResourcePlayback(
+                requestGen = requestGen,
                 voiceId = voice.id,
                 rawResId = R.raw.adhan_default_bundled,
                 isAlarmPlayback = isAlarmPlayback,
@@ -163,6 +181,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         }
 
         startMediaSource(
+            requestGen = requestGen,
             voice = voice,
             source = source,
             secondaryUrl = secondaryUrl,
@@ -177,6 +196,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
     }
 
     private fun startRawResourcePlayback(
+        requestGen: Int,
         voiceId: String,
         rawResId: Int,
         isAlarmPlayback: Boolean,
@@ -184,6 +204,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onStarted: (() -> Unit)?,
         onCompleted: (() -> Unit)?
     ) {
+        if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return
         cancelWatchdogs()
         releaseMediaPlayerOnly()
         requestFocus(isAlarmPlayback)
@@ -211,25 +232,40 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     setDataSource(appContext, uri)
                 }
                 setOnPreparedListener { player ->
+                    if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get() || mediaPlayer !== player) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnPreparedListener
+                    }
                     player.setVolume(volume, volume)
                     player.start()
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
+                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
                     cancelWatchdogs()
-                    stopOnMain()
+                    stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
                 }
-                setOnErrorListener { _, _, _ ->
+                setOnErrorListener { player, _, _ ->
+                    if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnErrorListener true
+                    }
                     cancelWatchdogs()
-                    playSystemFallback(voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
+                    playSystemFallback(requestGen, voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
                     true
                 }
                 prepareAsync()
             }
+            if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                safelyDisposeDetachedPlayer(mp)
+                return
+            }
             mediaPlayer = mp
         } catch (_: Exception) {
-            playSystemFallback(voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
+            if (requestGen == playbackGeneration.get() && activePlaybackRequested.get()) {
+                playSystemFallback(requestGen, voiceId, isAlarmPlayback, volume, onStarted, onCompleted)
+            }
         }
     }
 
@@ -241,6 +277,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
     }
 
     private fun advanceAfterFailure(
+        requestGen: Int,
         voice: AdhanVoiceOption,
         secondaryUrl: String,
         fallbackOfflinePath: String?,
@@ -251,9 +288,11 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onCompleted: (() -> Unit)?,
         onFallbackNotice: ((String) -> Unit)?
     ) {
+        if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return
         when {
             secondaryUrl.isNotBlank() -> {
                 startMediaSource(
+                    requestGen = requestGen,
                     voice = voice,
                     source = secondaryUrl,
                     secondaryUrl = "",
@@ -268,6 +307,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
             }
             isLocal && voice.audioUrl.isNotBlank() -> {
                 startMediaSource(
+                    requestGen = requestGen,
                     voice = voice,
                     source = voice.audioUrl,
                     secondaryUrl = voice.fallbackUrl,
@@ -282,6 +322,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
             }
             !fallbackOfflinePath.isNullOrBlank() && File(fallbackOfflinePath).let { it.exists() && it.length() > 0L } -> {
                 startMediaSource(
+                    requestGen = requestGen,
                     voice = voice,
                     source = fallbackOfflinePath,
                     secondaryUrl = "",
@@ -296,6 +337,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
             }
             else -> {
                 startRawResourcePlayback(
+                    requestGen = requestGen,
                     voiceId = voice.id,
                     rawResId = R.raw.adhan_default_bundled,
                     isAlarmPlayback = isAlarmPlayback,
@@ -308,6 +350,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
     }
 
     private fun startMediaSource(
+        requestGen: Int,
         voice: AdhanVoiceOption,
         source: String,
         secondaryUrl: String,
@@ -319,6 +362,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onCompleted: (() -> Unit)?,
         onFallbackNotice: ((String) -> Unit)?
     ) {
+        if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return
         cancelWatchdogs()
         releaseMediaPlayerOnly()
         requestFocus(isAlarmPlayback)
@@ -352,7 +396,10 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     setDataSource(source)
                 }
                 setOnPreparedListener { player ->
-                    if (handledFailure) return@setOnPreparedListener
+                    if (handledFailure || requestGen != playbackGeneration.get() || !activePlaybackRequested.get() || mediaPlayer !== player) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnPreparedListener
+                    }
                     cancelWatchdogs()
                     _isBuffering.value = false
                     player.setVolume(volume, volume)
@@ -360,15 +407,20 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
+                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
                     cancelWatchdogs()
-                    stopOnMain()
+                    stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
                 }
-                setOnErrorListener { _, _, _ ->
-                    if (handledFailure) return@setOnErrorListener true
+                setOnErrorListener { player, _, _ ->
+                    if (handledFailure || requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnErrorListener true
+                    }
                     handledFailure = true
                     cancelWatchdogs()
                     advanceAfterFailure(
+                        requestGen = requestGen,
                         voice = voice,
                         secondaryUrl = secondaryUrl,
                         fallbackOfflinePath = fallbackOfflinePath,
@@ -383,6 +435,10 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 }
                 prepareAsync()
             }
+            if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                safelyDisposeDetachedPlayer(mp)
+                return
+            }
             mediaPlayer = mp
 
             // Watchdog for remote URLs: if Doze or captive Wi-Fi stalls prepareAsync() beyond 6 seconds,
@@ -390,9 +446,10 @@ class AdhanAudioPlayer(private val appContext: Context) {
             if (!isLocal) {
                 val timeoutMs = if (isAlarmPlayback) REMOTE_ALARM_PREPARE_TIMEOUT_MS else REMOTE_PREVIEW_PREPARE_TIMEOUT_MS
                 val watchdog = Runnable {
-                    if (mediaPlayer === mp && !handledFailure) {
+                    if (mediaPlayer === mp && !handledFailure && requestGen == playbackGeneration.get() && activePlaybackRequested.get()) {
                         handledFailure = true
                         advanceAfterFailure(
+                            requestGen = requestGen,
                             voice = voice,
                             secondaryUrl = secondaryUrl,
                             fallbackOfflinePath = fallbackOfflinePath,
@@ -409,27 +466,32 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 mainHandler.postDelayed(watchdog, timeoutMs)
             }
         } catch (_: Exception) {
-            advanceAfterFailure(
-                voice = voice,
-                secondaryUrl = secondaryUrl,
-                fallbackOfflinePath = fallbackOfflinePath,
-                isLocal = isLocal,
-                isAlarmPlayback = isAlarmPlayback,
-                volume = volume,
-                onStarted = onStarted,
-                onCompleted = onCompleted,
-                onFallbackNotice = onFallbackNotice
-            )
+            if (requestGen == playbackGeneration.get() && activePlaybackRequested.get()) {
+                advanceAfterFailure(
+                    requestGen = requestGen,
+                    voice = voice,
+                    secondaryUrl = secondaryUrl,
+                    fallbackOfflinePath = fallbackOfflinePath,
+                    isLocal = isLocal,
+                    isAlarmPlayback = isAlarmPlayback,
+                    volume = volume,
+                    onStarted = onStarted,
+                    onCompleted = onCompleted,
+                    onFallbackNotice = onFallbackNotice
+                )
+            }
         }
     }
 
     private fun playSystemFallback(
+        requestGen: Int,
         voiceId: String,
         isAlarmPlayback: Boolean,
         volume: Float = 1.0f,
         onStarted: (() -> Unit)?,
         onCompleted: (() -> Unit)?
     ) {
+        if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return
         cancelWatchdogs()
         releaseMediaPlayerOnly()
         requestFocus(isAlarmPlayback)
@@ -444,7 +506,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             }
             if (uri == null) {
-                stopOnMain()
+                stopOnMain(clearPlaybackState = true)
                 onCompleted?.invoke()
                 return
             }
@@ -460,36 +522,49 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 )
                 isLooping = false
                 setDataSource(appContext, uri)
-                setOnPreparedListener {
-                    it.setVolume(volume, volume)
-                    it.start()
+                setOnPreparedListener { player ->
+                    if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get() || mediaPlayer !== player) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnPreparedListener
+                    }
+                    player.setVolume(volume, volume)
+                    player.start()
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
+                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
                     cancelWatchdogs()
-                    stopOnMain()
+                    stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
                 }
-                setOnErrorListener { _, _, _ ->
+                setOnErrorListener { player, _, _ ->
+                    if (requestGen != playbackGeneration.get()) {
+                        safelyDisposeDetachedPlayer(player)
+                        return@setOnErrorListener true
+                    }
                     cancelWatchdogs()
-                    stopOnMain()
+                    stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
                     true
                 }
                 prepareAsync()
             }
+            if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
+                safelyDisposeDetachedPlayer(mp)
+                return
+            }
             mediaPlayer = mp
             // Safety cap so device alarm ringtones that ignore isLooping=false never ring forever
             val autoStop = Runnable {
-                if (mediaPlayer === mp) {
-                    stopOnMain()
+                if (mediaPlayer === mp && requestGen == playbackGeneration.get()) {
+                    stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
                 }
             }
             fallbackAutoStopRunnable = autoStop
             mainHandler.postDelayed(autoStop, SYSTEM_FALLBACK_MAX_MS)
         } catch (_: Exception) {
-            stopOnMain()
+            stopOnMain(clearPlaybackState = true)
             onCompleted?.invoke()
         }
     }
@@ -572,29 +647,42 @@ class AdhanAudioPlayer(private val appContext: Context) {
         }
     }
 
+    private fun safelyDisposeDetachedPlayer(mp: MediaPlayer?) {
+        if (mp == null) return
+        runCatching { mp.setOnPreparedListener(null) }
+        runCatching { mp.setOnCompletionListener(null) }
+        runCatching { mp.setOnErrorListener(null) }
+        runCatching { mp.stop() }
+        runCatching { mp.reset() }
+        runCatching { mp.release() }
+    }
+
     private fun releaseMediaPlayerOnly() {
-        try {
-            mediaPlayer?.stop()
-            mediaPlayer?.reset()
-            mediaPlayer?.release()
-        } catch (_: Exception) {
-        } finally {
-            mediaPlayer = null
-        }
+        val mp = mediaPlayer
+        mediaPlayer = null
+        safelyDisposeDetachedPlayer(mp)
     }
 
     fun stop() {
-        runOnMain { stopOnMain() }
+        playbackGeneration.incrementAndGet()
+        activePlaybackRequested.set(false)
+        isCurrentPlaybackAlarm = false
+        _playingVoiceId.value = null
+        _isBuffering.value = false
+        runOnMain { stopOnMain(clearPlaybackState = true) }
     }
 
-    private fun stopOnMain() {
+    private fun stopOnMain(clearPlaybackState: Boolean = true) {
         cancelWatchdogs()
         releaseMediaPlayerOnly()
         abandonFocus()
         restoreAlarmStreamIfAdjusted()
         isCurrentPlaybackAlarm = false
-        _playingVoiceId.value = null
-        _isBuffering.value = false
+        if (clearPlaybackState) {
+            activePlaybackRequested.set(false)
+            _playingVoiceId.value = null
+            _isBuffering.value = false
+        }
     }
 
     companion object {

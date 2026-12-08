@@ -197,6 +197,7 @@ service cloud.firestore {
         'featureHaramainLiveEnabled', 'featureZakatMirathEnabled', 'featureMutashabihatSeerahEnabled',
         'launcherIconPreset', 'launchSplashAnimationStyle', 'seasonalEventMode', 'urgentTickerEnabled', 'urgentTickerAr', 'urgentTickerEn',
         'featureTajweedCoachEnabled', 'featureVoiceClarityMeterEnabled',
+        'uiShapeStyle', 'icon3dShapeStyle', 'adminThemePreset', 'adminCardStyle',
         'defaultCalcMethod', 'defaultReciterId',
         'updatedBy', 'updatedAt'
       ])
@@ -240,6 +241,10 @@ service cloud.firestore {
       && (!('urgentTickerEn' in data) || (data.urgentTickerEn is string && data.urgentTickerEn.size() <= 280))
       && (!('featureTajweedCoachEnabled' in data) || data.featureTajweedCoachEnabled is bool)
       && (!('featureVoiceClarityMeterEnabled' in data) || data.featureVoiceClarityMeterEnabled is bool)
+      && (!('uiShapeStyle' in data) || (data.uiShapeStyle is string && data.uiShapeStyle.size() <= 40))
+      && (!('icon3dShapeStyle' in data) || (data.icon3dShapeStyle is string && data.icon3dShapeStyle.size() <= 40))
+      && (!('adminThemePreset' in data) || (data.adminThemePreset is string && data.adminThemePreset.size() <= 40))
+      && (!('adminCardStyle' in data) || (data.adminCardStyle is string && data.adminCardStyle.size() <= 40))
       && data.updatedBy == request.auth.uid
       && data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -571,7 +576,8 @@ service cloud.firestore {
     }
 
     match /app_config/{configId} {
-      allow get, list: if isAuthenticated();
+      allow get: if configId == 'global' || isAuthenticated();
+      allow list: if isAuthenticated();
       allow create, update: if isSuperAdmin() && isValidId(configId) && isValidAppConfig(request.resource.data);
       allow delete: if false;
     }

@@ -499,7 +499,7 @@ class NoorProgressiveTasmiaAndVideosTest {
     fun appLauncherIconManager_mapsAllSixLuxuryPresetsAndPersistsSwitchCleanly() {
         assertEquals(6, com.example.util.NoorLauncherIconPreset.entries.size)
         assertEquals(
-            com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO,
+            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
             com.example.util.NoorLauncherIconPreset.fromKey("unknown_key")
         )
         assertEquals(
@@ -535,6 +535,12 @@ class NoorProgressiveTasmiaAndVideosTest {
         assertTrue(com.example.util.AppLauncherIconManager.applyPresetIfChanged(context, "ramadan_crescent"))
         assertEquals(
             com.example.util.NoorLauncherIconPreset.RAMADAN_CRESCENT,
+            com.example.util.AppLauncherIconManager.getStoredPreset(context)
+        )
+        // Restoring Classic Emerald works cleanly and remains default
+        assertTrue(com.example.util.AppLauncherIconManager.applyPresetIfChanged(context, "classic_emerald"))
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
             com.example.util.AppLauncherIconManager.getStoredPreset(context)
         )
 
@@ -575,5 +581,6 @@ class NoorProgressiveTasmiaAndVideosTest {
             com.example.util.NoorLaunchAnimationStyle.SACRED_MANDALA,
             com.example.util.NoorLaunchAnimationStyle.resolveEffective("sacred_mandala", com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD)
         )
+        com.example.util.AppLauncherIconManager.resetMemoryCache()
     }
 }

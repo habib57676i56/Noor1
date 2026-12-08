@@ -170,9 +170,40 @@ class NoorBackgroundAdhanReliabilityTest {
 
         com.example.util.AppLauncherIconManager.applyPresetForce(
             context,
-            com.example.util.NoorLauncherIconPreset.EMERALD_GOLD_STUDIO
+            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD
+        )
+        assertEquals(
+            com.example.util.NoorLauncherIconPreset.CLASSIC_EMERALD,
+            com.example.util.AppLauncherIconManager.getStoredPreset(context)
         )
         com.example.util.AppLauncherIconManager.resetMemoryCache()
+    }
+
+    @Test
+    fun adhanImmediateStopAndStopBroadcast_silenceCleanlyWithZeroRaceOrErrors() {
+        val player = com.example.audio.AdhanAudioPlayer(context)
+        val bundledVoice = AdhanCatalog.resolveVoice(AdhanCatalog.DEFAULT_VOICE_ID, emptyList(), context)
+
+        // Start playback and immediately call stop() before main looper drains (mid-prepare race scenario)
+        player.playVoice(bundledVoice, isAlarmPlayback = true, volume = 1.0f)
+        player.stop()
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        org.junit.Assert.assertFalse(
+            "AdhanAudioPlayer must remain stopped after idling looper following immediate stop()",
+            player.isPlayingNow
+        )
+        org.junit.Assert.assertNull(player.playingVoiceId.value)
+        org.junit.Assert.assertFalse(player.isBuffering.value)
+
+        // Sending ACTION_STOP_ADHAN via broadcast receiver must silence cleanly without throwing
+        val receiver = NoorAlarmReceiver()
+        val stopIntent = Intent(context, NoorAlarmReceiver::class.java).apply {
+            action = AdhanPlaybackService.ACTION_STOP_ADHAN
+        }
+        receiver.onReceive(context, stopIntent)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        org.junit.Assert.assertFalse(AdhanPlaybackService.isAdhanPlaying.value)
     }
 
     @Test

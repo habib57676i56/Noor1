@@ -39,11 +39,13 @@ function dbFor(context) {
   return context.firestore(DATABASE_ID);
 }
 
-test("unauthenticated users cannot read or write any collection", async () => {
+test("unauthenticated users can read public app_config/global lock state but cannot read or write any protected collection", async () => {
   const unauth = dbFor(testEnv.unauthenticatedContext());
+  await assertSucceeds(unauth.collection("app_config").doc("global").get());
+  await assertFails(unauth.collection("app_config").doc("secret_other").get());
+  await assertFails(unauth.collection("app_config").get());
   await assertFails(unauth.collection("users").doc("u1").get());
   await assertFails(unauth.collection("cms_content").doc("c1").get());
-  await assertFails(unauth.collection("app_config").doc("global").get());
   await assertFails(unauth.collection("announcements").doc("a1").get());
   await assertFails(
     unauth.collection("support_tickets").doc("t1").set({
@@ -159,19 +161,38 @@ test("bootstrapped verified owner can manage admins, users, app_config, and cann
     })
   );
 
-  // Owner writes global live app_config
+  // Owner writes global live app_config including maintenanceMode, forceUpdate & studio design fields
   await assertSucceeds(
     ownerDb.collection("app_config").doc("global").set({
       appNameAr: "نور",
       appNameEn: "NOOR",
       themePreset: "emerald_gold",
       defaultLanguage: "ar",
-      maintenanceMode: false,
+      maintenanceMode: true,
+      minSupportedVersion: "99.0.0",
+      forceUpdateEnabled: true,
+      launcherIconPreset: "classic_emerald",
+      uiShapeStyle: "liquid_glass",
+      icon3dShapeStyle: "emerald_gold_pack_3d",
+      adminThemePreset: "celestial_glass",
+      adminCardStyle: "glass_pill",
       founderName: "Osama",
       supportEmail: "habiybullohy@gmail.com",
       supportWhatsApp: "+963 984 215 420",
       supportTelegram: "+963 984 215 420",
       updatedBy: "owner-uid",
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Unauthenticated devices can get app_config/global (for maintenance/app lock before sign-in),
+  // but cannot list app_config or read arbitrary docs or write anything
+  const guestDb = dbFor(testEnv.unauthenticatedContext());
+  await assertSucceeds(guestDb.collection("app_config").doc("global").get());
+  await assertFails(guestDb.collection("app_config").get());
+  await assertFails(
+    guestDb.collection("app_config").doc("global").update({
+      maintenanceMode: false,
       updatedAt: serverTimestamp(),
     })
   );

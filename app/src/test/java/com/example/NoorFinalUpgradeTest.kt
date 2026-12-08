@@ -38,7 +38,7 @@ class NoorFinalUpgradeTest {
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
         assertEquals("4.2.37", NoorPlatformConstants.APP_VERSION_NAME)
         assertEquals("v4.2.37", NoorPlatformConstants.APP_VERSION_TAG)
-        assertEquals("emerald_gold_studio", defaultConfig.launcherIconPreset)
+        assertEquals("classic_emerald", defaultConfig.launcherIconPreset)
         assertEquals("liquid_glass", defaultConfig.uiShapeStyle)
         assertEquals("emerald_gold_pack_3d", defaultConfig.icon3dShapeStyle)
         assertEquals("celestial_glass", defaultConfig.adminThemePreset)
@@ -54,6 +54,18 @@ class NoorFinalUpgradeTest {
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.35", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.34", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("3.9.0", defaultConfig))
+
+        // Global Total App Lock (maintenanceMode = true, forceUpdateEnabled = true, minSupportedVersion = "99.0.0")
+        // locks ALL app versions unconditionally (both old APKs and latest builds)!
+        val lockedAllVersionsConfig = defaultConfig.copy(
+            maintenanceMode = true,
+            forceUpdateEnabled = true,
+            minSupportedVersion = "99.0.0"
+        )
+        assertTrue(lockedAllVersionsConfig.maintenanceMode)
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.36", lockedAllVersionsConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.37", lockedAllVersionsConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.3.0", lockedAllVersionsConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
         // with minSupportedVersion = "4.2.37", the newly updated v4.2.37 (or v4.3.0) APK opens automatically

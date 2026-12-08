@@ -36,6 +36,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -82,6 +83,8 @@ class MainActivity : ComponentActivity() {
     private var incomingShortcutRoute by mutableStateOf<String?>(null)
     private var isSystem24HourFormat by mutableStateOf(false)
     private var installedAppVersion by mutableStateOf(NoorPlatformConstants.APP_VERSION_NAME)
+    private var resumeRefreshTick by mutableIntStateOf(0)
+    private var consumeNextVolumeKeyUp = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -161,13 +164,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Whenever the gate appears (or a signed-in user launches), verify against the live Firestore server
-            // (bypassing any stale offline disk cache) so newly updated APKs unlock instantaneously.
-            LaunchedEffect(isForceUpdateBlocked, currentUser?.uid) {
-                if (currentUser != null) {
-                    installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
-                    viewModel.refreshGlobalAppConfigFromServer()
-                }
+            // Unconditionally verify against the live Firestore server on launch, resume, or auth change
+            // (bypassing any stale disk cache) so Maintenance Mode & Full App Lock apply immediately to all versions.
+            LaunchedEffect(isForceUpdateBlocked, globalConfig.maintenanceMode, currentUser?.uid, resumeRefreshTick) {
+                installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
+                viewModel.refreshGlobalAppConfigFromServer()
             }
 
             // Live Super Admin External Android Launcher Icon & Launch Animation Sync:
@@ -216,7 +217,22 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val user = currentUser
-                        if (isForceUpdateBlocked && !(adminBypassMaintenance && resolvedRole.isPrivileged)) {
+                        val isRootBlockedByMaintenance = globalConfig.maintenanceMode
+                        val isRootBlocked = isRootBlockedByMaintenance || isForceUpdateBlocked
+                        val privilegedBypassActive = isRootBlocked && adminBypassMaintenance && resolvedRole.isPrivileged
+                        if (privilegedBypassActive) {
+                            AdminControlCenterScreen(
+                                adminViewModel = adminViewModel,
+                                resolvedRole = resolvedRole,
+                                onExitToApp = { adminBypassMaintenance = false }
+                            )
+                        } else if (isRootBlockedByMaintenance) {
+                            MaintenanceModeScreen(
+                                config = globalConfig,
+                                canBypassAsAdmin = resolvedRole.isPrivileged,
+                                onOpenAdminCenter = { adminBypassMaintenance = true }
+                            )
+                        } else if (isForceUpdateBlocked) {
                             ForceUpdateGateScreen(
                                 config = globalConfig,
                                 currentVersion = installedAppVersion,
@@ -226,19 +242,14 @@ class MainActivity : ComponentActivity() {
                                     installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
                                     viewModel.refreshGlobalAppConfigFromServer { latest ->
                                         val effectiveConfig = latest ?: globalConfig
-                                        val stillBlocked = AppVersionGate.isForceUpdateRequired(
-                                            currentVersion = installedAppVersion,
-                                            config = effectiveConfig
-                                        )
+                                        val stillBlocked = effectiveConfig.maintenanceMode ||
+                                            AppVersionGate.isForceUpdateRequired(
+                                                currentVersion = installedAppVersion,
+                                                config = effectiveConfig
+                                            )
                                         onFinished(!stillBlocked)
                                     }
                                 }
-                            )
-                        } else if (isForceUpdateBlocked && adminBypassMaintenance && resolvedRole.isPrivileged) {
-                            AdminControlCenterScreen(
-                                adminViewModel = adminViewModel,
-                                resolvedRole = resolvedRole,
-                                onExitToApp = { adminBypassMaintenance = false }
                             )
                         } else if (user == null && !allowOfflineLocalMode) {
                             NoorAuthGateScreen(
@@ -246,22 +257,7 @@ class MainActivity : ComponentActivity() {
                             )
                         } else {
                             key(user?.uid ?: "offline_local") {
-                                when {
-                                    globalConfig.maintenanceMode && adminBypassMaintenance && resolvedRole.isPrivileged -> {
-                                        AdminControlCenterScreen(
-                                            adminViewModel = adminViewModel,
-                                            resolvedRole = resolvedRole,
-                                            onExitToApp = { adminBypassMaintenance = false }
-                                        )
-                                    }
-                                    globalConfig.maintenanceMode -> {
-                                        MaintenanceModeScreen(
-                                            config = globalConfig,
-                                            canBypassAsAdmin = resolvedRole.isPrivileged,
-                                            onOpenAdminCenter = { adminBypassMaintenance = true }
-                                        )
-                                    }
-                                    else -> {
+                                run {
                                         var bannerDismissedKey by rememberSaveable { mutableStateOf("") }
                                         val tickerText = if (globalConfig.urgentTickerEnabled) {
                                             L10n.pick(
@@ -353,7 +349,6 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             }
                                         }
-                                    }
                                 }
                             }
                         }
@@ -376,20 +371,24 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
+        resumeRefreshTick++
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
-                event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE)
-        ) {
-            val servicePlaying = com.example.audio.AdhanPlaybackService.isAdhanPlaying.value
-            val inAppPlayer = (application as? NoorApplication)?.adhanAudioPlayer
-            val playerPlaying = inAppPlayer?.isPlayingNow == true
-            if (servicePlaying || playerPlaying) {
-                com.example.audio.AdhanPlaybackService.stopAdhan(this)
-                inAppPlayer?.stop()
+        val isStopKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE ||
+            event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+        if (isStopKey) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (com.example.audio.AdhanPlaybackService.isAnyAdhanActive(this)) {
+                    com.example.audio.AdhanPlaybackService.stopAdhan(this)
+                    consumeNextVolumeKeyUp = true
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP && consumeNextVolumeKeyUp) {
+                consumeNextVolumeKeyUp = false
                 return true
             }
         }

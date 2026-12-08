@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -312,6 +313,8 @@ fun MaintenanceModeScreen(
     canBypassAsAdmin: Boolean,
     onOpenAdminCenter: () -> Unit
 ) {
+    // Non-dismissible gate: back press cannot bypass global Maintenance Mode.
+    BackHandler(enabled = true) {}
     val lang = LocalAppLanguage.current
     IslamicGeometricBackground {
         Box(

@@ -189,9 +189,11 @@ fun AdminSettingsAndSupportTab(
                             AdminFilterPill(label = "Default: English", selected = draftConfig.defaultLanguage == "en", onClick = { draftConfig = draftConfig.copy(defaultLanguage = "en") })
                         }
                         Spacer(modifier = Modifier.height(10.dp))
+                        val isSuperAdmin = currentRole.canControlGlobalFeatures
                         AdminSwitchRow(
                             label = L10n.pick(lang, "تفعيل وضع الصيانة الشامل (Maintenance Mode)", "Enable Global Maintenance Mode"),
                             checked = draftConfig.maintenanceMode,
+                            enabled = isSuperAdmin,
                             onCheckedChange = { draftConfig = draftConfig.copy(maintenanceMode = it) }
                         )
                         if (draftConfig.maintenanceMode) {
@@ -200,6 +202,7 @@ fun AdminSettingsAndSupportTab(
                                 value = draftConfig.maintenanceMessageAr,
                                 onValueChange = { draftConfig = draftConfig.copy(maintenanceMessageAr = it) },
                                 label = { Text("رسالة الصيانة (عربي)") },
+                                enabled = isSuperAdmin,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -207,8 +210,69 @@ fun AdminSettingsAndSupportTab(
                                 value = draftConfig.maintenanceMessageEn,
                                 onValueChange = { draftConfig = draftConfig.copy(maintenanceMessageEn = it) },
                                 label = { Text("Maintenance Message (EN)") },
+                                enabled = isSuperAdmin,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                        if (isSuperAdmin) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            if (!liveConfig.maintenanceMode) {
+                                Button(
+                                    onClick = {
+                                        val locked = draftConfig.copy(maintenanceMode = true)
+                                        draftConfig = locked
+                                        adminViewModel.saveGlobalConfig(locked)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("admin_enable_maintenance_lock_btn"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AdminPalette.AccentRose,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "تفعيل الصيانة وقفل التطبيق الآن على جميع النسخ",
+                                            "Activate Maintenance & Lock ALL Versions Now"
+                                        ),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        val unlocked = draftConfig.copy(
+                                            maintenanceMode = false,
+                                            forceUpdateEnabled = false,
+                                            minSupportedVersion = "1.0.0"
+                                        )
+                                        draftConfig = unlocked
+                                        adminViewModel.saveGlobalConfig(unlocked)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("admin_disable_maintenance_lock_btn"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AdminPalette.AccentEmerald,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "إيقاف الصيانة وفتح التطبيق للجميع الآن",
+                                            "End Maintenance & Unlock App for Everyone"
+                                        ),
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -297,6 +361,36 @@ fun AdminSettingsAndSupportTab(
                                         "Require ${NoorPlatformConstants.APP_VERSION_TAG}+ (Auto-Unlocks After Update)"
                                     ),
                                     color = Color(0xFF031426),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    val lockedAll = draftConfig.copy(
+                                        maintenanceMode = true,
+                                        forceUpdateEnabled = true,
+                                        minSupportedVersion = "99.0.0",
+                                        updateChannelUrl = draftConfig.updateChannelUrl.ifBlank { NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL }
+                                    )
+                                    draftConfig = lockedAll
+                                    adminViewModel.saveGlobalConfig(lockedAll)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("admin_lock_all_versions_btn"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AdminPalette.AccentRose,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "قفل التطبيق بالكامل لجميع النسخ (لا يُفتح أبداً لأي نسخة)",
+                                        "Total App Lock for ALL Versions (Blocks Old & New Builds)"
+                                    ),
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
@@ -407,7 +501,8 @@ fun AdminSettingsAndSupportTab(
                                     onClick = {
                                         val unlockedAll = draftConfig.copy(
                                             forceUpdateEnabled = false,
-                                            minSupportedVersion = "1.0.0"
+                                            minSupportedVersion = "1.0.0",
+                                            maintenanceMode = false
                                         )
                                         draftConfig = unlockedAll
                                         adminViewModel.saveGlobalConfig(unlockedAll)
@@ -928,11 +1023,7 @@ fun AdminSettingsAndSupportTab(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = {
-                                if (draftConfig.maintenanceMode != liveConfig.maintenanceMode) {
-                                    onRequireMfa { adminViewModel.saveGlobalConfig(draftConfig) }
-                                } else {
-                                    adminViewModel.saveGlobalConfig(draftConfig)
-                                }
+                                adminViewModel.saveGlobalConfig(draftConfig)
                             },
                             enabled = currentRole == AdminRole.SUPER_ADMIN,
                             modifier = Modifier.fillMaxWidth().height(48.dp),

@@ -21,6 +21,10 @@ import java.io.File
 
 class NoorAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AdhanPlaybackService.ACTION_STOP_ADHAN) {
+            AdhanPlaybackService.stopAdhan(context)
+            return
+        }
         if (intent.action == PrayerNotificationController.ACTION_REFRESH_PERSISTENT_PRAYER) {
             val pendingResult = goAsync()
             CoroutineScope(Dispatchers.IO).launch {

@@ -61,6 +61,9 @@ class NoorCloudRepository(private val appContext: Context) {
     private val lastServerFetchMs = ConcurrentHashMap<String, Long>()
     private val messageTargetTypeCache = ConcurrentHashMap<String, String>()
     private val localConfigUpdates = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
+    private val globalGatePrefs by lazy {
+        NoorEncryptedPrefs.open(appContext, "noor_global_gate_cache")
+    }
     private val competitionsPrefs by lazy {
         NoorEncryptedPrefs.open(appContext, "noor_official_competitions_cache")
     }
@@ -405,19 +408,60 @@ class NoorCloudRepository(private val appContext: Context) {
     // Live Global App Config (App Name, Theme, Founder Profile, Contact, Flags)
     // -------------------------------------------------------------------------
 
+    private fun readPersistedGlobalGateConfig(): GlobalAppConfigDoc? = runCatching {
+        val raw = globalGatePrefs.getString("gate_json", null) ?: return null
+        val obj = JSONObject(raw)
+        val defaults = GlobalAppConfigDoc()
+        defaults.copy(
+            maintenanceMode = obj.optBoolean("maintenanceMode", false),
+            maintenanceMessageAr = obj.optString("maintenanceMessageAr", defaults.maintenanceMessageAr),
+            maintenanceMessageEn = obj.optString("maintenanceMessageEn", defaults.maintenanceMessageEn),
+            minSupportedVersion = obj.optString("minSupportedVersion", defaults.minSupportedVersion),
+            forceUpdateEnabled = obj.optBoolean("forceUpdateEnabled", false),
+            updateChannelUrl = obj.optString("updateChannelUrl", defaults.updateChannelUrl),
+            updateMessageAr = obj.optString("updateMessageAr", defaults.updateMessageAr),
+            updateMessageEn = obj.optString("updateMessageEn", defaults.updateMessageEn),
+            launcherIconPreset = obj.optString("launcherIconPreset", defaults.launcherIconPreset),
+            launchSplashAnimationStyle = obj.optString("launchSplashAnimationStyle", defaults.launchSplashAnimationStyle),
+            updatedBy = obj.optString("updatedBy", "")
+        )
+    }.getOrNull()
+
+    private fun writePersistedGlobalGateConfig(config: GlobalAppConfigDoc) {
+        runCatching {
+            val obj = JSONObject().apply {
+                put("maintenanceMode", config.maintenanceMode)
+                put("maintenanceMessageAr", config.maintenanceMessageAr)
+                put("maintenanceMessageEn", config.maintenanceMessageEn)
+                put("minSupportedVersion", config.minSupportedVersion)
+                put("forceUpdateEnabled", config.forceUpdateEnabled)
+                put("updateChannelUrl", config.updateChannelUrl)
+                put("updateMessageAr", config.updateMessageAr)
+                put("updateMessageEn", config.updateMessageEn)
+                put("launcherIconPreset", config.launcherIconPreset)
+                put("launchSplashAnimationStyle", config.launchSplashAnimationStyle)
+                put("updatedBy", config.updatedBy)
+            }
+            globalGatePrefs.putString("gate_json", obj.toString())
+        }
+    }
+
     fun observeGlobalAppConfig(): Flow<GlobalAppConfigDoc> = merge(
         localConfigUpdates,
         flow {
+            val persisted = readPersistedGlobalGateConfig()
             val docRef = db.collection("app_config").document("global")
             val cached = runCatching { docRef.get(Source.CACHE).await().toObject(GlobalAppConfigDoc::class.java) }.getOrNull()
-            if (cached != null) emit(cached)
+            val initial = cached ?: persisted
+            if (initial != null) emit(initial)
             while (true) {
                 val server = runCatching {
                     docRef.get(Source.SERVER).await().toObject(GlobalAppConfigDoc::class.java)
                 }.getOrNull()
                 if (server != null) {
+                    writePersistedGlobalGateConfig(server)
                     emit(server)
-                } else if (cached == null) {
+                } else if (initial == null) {
                     emit(GlobalAppConfigDoc())
                 }
                 delay(CloudScaleManager.jitteredIntervalMs(CloudScaleManager.TTL_APP_CONFIG_MS))
@@ -427,13 +471,15 @@ class NoorCloudRepository(private val appContext: Context) {
 
     /**
      * Fetches the freshest global app config directly from Firestore server (bypassing stale local cache)
-     * so updated apps verify minSupportedVersion instantaneously.
+     * so updated apps and locked/maintenance states take effect instantaneously.
      */
     suspend fun fetchGlobalAppConfigFromServer(): GlobalAppConfigDoc? = try {
         val snap = db.collection("app_config").document("global")
             .get(com.google.firebase.firestore.Source.SERVER)
             .await()
-        snap.toObject(GlobalAppConfigDoc::class.java)
+        snap.toObject(GlobalAppConfigDoc::class.java)?.also { fetched ->
+            writePersistedGlobalGateConfig(fetched)
+        }
     } catch (_: Exception) {
         null
     }
@@ -498,7 +544,7 @@ class NoorCloudRepository(private val appContext: Context) {
                 "featureHaramainLiveEnabled" to config.featureHaramainLiveEnabled,
                 "featureZakatMirathEnabled" to config.featureZakatMirathEnabled,
                 "featureMutashabihatSeerahEnabled" to config.featureMutashabihatSeerahEnabled,
-                "launcherIconPreset" to config.launcherIconPreset.trim().ifBlank { "emerald_gold_studio" }.take(40),
+                "launcherIconPreset" to config.launcherIconPreset.trim().ifBlank { "classic_emerald" }.take(40),
                 "launchSplashAnimationStyle" to config.launchSplashAnimationStyle.trim().ifBlank { "auto_icon" }.take(40),
                 "seasonalEventMode" to config.seasonalEventMode.trim().ifBlank { "none" }.take(40),
                 "urgentTickerEnabled" to config.urgentTickerEnabled,
@@ -516,7 +562,9 @@ class NoorCloudRepository(private val appContext: Context) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("app_config").document("global").set(payload).await()
-            localConfigUpdates.tryEmit(config.copy(minSupportedVersion = normalizedMinVer))
+            val savedConfig = config.copy(minSupportedVersion = normalizedMinVer, updatedBy = uid)
+            writePersistedGlobalGateConfig(savedConfig)
+            localConfigUpdates.tryEmit(savedConfig)
             recordAuditLog("UPDATE_GLOBAL_CONFIG", "SETTINGS", "WARNING", "Updated live global settings (icon=${config.launcherIconPreset}, season=${config.seasonalEventMode}, theme=${config.themePreset}, maintenance=${config.maintenanceMode})")
             Result.success(Unit)
         } catch (e: Exception) {

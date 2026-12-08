@@ -15,7 +15,9 @@ import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -25,6 +27,7 @@ import com.example.R
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.PrayerName
+import com.example.notifications.NoorAlarmReceiver
 import com.example.notifications.NoorNotificationHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,12 +38,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 object AdhanVolumeStopPolicy {
-    const val STARTUP_IGNORE_WINDOW_MS = 750L
+    const val STARTUP_IGNORE_WINDOW_MS = 350L
 
     fun shouldStopOnVolumeChange(
         playbackStartedAtElapsedMs: Long,
@@ -66,6 +71,7 @@ class AdhanPlaybackService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var adhanPlayer: AdhanAudioPlayer
     private var wakeLock: PowerManager.WakeLock? = null
+    private var activePlayJob: Job? = null
     private var safetyStopJob: Job? = null
     private var mediaSession: MediaSession? = null
     private var volumeReceiver: BroadcastReceiver? = null
@@ -74,6 +80,7 @@ class AdhanPlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeServiceInstance = this
         adhanPlayer = AdhanAudioPlayer(applicationContext)
     }
 
@@ -141,11 +148,19 @@ class AdhanPlaybackService : Service() {
         if (mediaSession == null) {
             runCatching {
                 val session = MediaSession(this, "NOORAdhanVolumeStopSession").apply {
+                    setCallback(object : MediaSession.Callback() {
+                        override fun onStop() {
+                            finishAndStop()
+                        }
+                        override fun onPause() {
+                            finishAndStop()
+                        }
+                    })
                     setPlaybackToRemote(
                         object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
                             override fun onAdjustVolume(direction: Int) {
                                 if (direction != 0 && _isAdhanPlaying.value) {
-                                    scope.launch { finishAndStop() }
+                                    Handler(Looper.getMainLooper()).post { finishAndStop() }
                                 }
                             }
                         }
@@ -193,13 +208,23 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun finishAndStop() {
+        servicePlayGeneration.incrementAndGet()
+        activePlayJob?.cancel()
+        activePlayJob = null
         safetyStopJob?.cancel()
         safetyStopJob = null
         disarmVolumeButtonStopControls()
         adhanPlayer.stop()
+        runCatching {
+            (applicationContext as? com.example.NoorApplication)?.adhanAudioPlayer?.stop()
+        }
         releasePlaybackWakeLock()
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(NOTIFICATION_ID)
+        }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        stopSelf()
+        runCatching { stopSelf() }
     }
 
     private fun promoteToForegroundSafely(notification: Notification): Boolean {
@@ -226,7 +251,10 @@ class AdhanPlaybackService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_PLAY_ADHAN -> {
+                val playGen = servicePlayGeneration.incrementAndGet()
+                activePlayJob?.cancel()
                 acquirePlaybackWakeLock()
+                _isAdhanPlaying.value = true
                 val prayerKey = intent.getStringExtra(EXTRA_PRAYER_KEY) ?: PrayerName.FAJR.name
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "حان وقت الأذان · Adhan"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: ""
@@ -249,7 +277,7 @@ class AdhanPlaybackService : Service() {
                     )
                 }
 
-                scope.launch {
+                activePlayJob = scope.launch {
                     val prayer = runCatching { PrayerName.valueOf(prayerKey) }.getOrDefault(PrayerName.FAJR)
                     try {
                         val prefs = withContext(Dispatchers.IO) {
@@ -325,6 +353,7 @@ class AdhanPlaybackService : Service() {
                             nm.notify(NOTIFICATION_ID, updatedNotif)
                         }
 
+                        if (!isActive || playGen != servicePlayGeneration.get()) return@launch
                         if (!isTestAlarm) {
                             AdhanDuplicateGuard.markPlayed(applicationContext, prayer)
                         }
@@ -338,7 +367,10 @@ class AdhanPlaybackService : Service() {
                             fallbackOfflinePath = anyOfflineAdhanPath,
                             onCompleted = { finishAndStop() }
                         )
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        // Stopped intentionally while resolving audio source
                     } catch (_: Exception) {
+                        if (!isActive || playGen != servicePlayGeneration.get()) return@launch
                         // Never silently die when DataStore or notification update fails — still play the scheduled voice!
                         val fallbackVoiceId = intentVoiceId.ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
                         var fallbackVoice = AdhanCatalog.resolveVoice(fallbackVoiceId, emptyList(), applicationContext)
@@ -367,7 +399,10 @@ class AdhanPlaybackService : Service() {
                 }
             }
             ACTION_PLAY_REMINDER_SOUND -> {
+                val playGen = servicePlayGeneration.incrementAndGet()
+                activePlayJob?.cancel()
                 acquirePlaybackWakeLock()
+                _isAdhanPlaying.value = true
                 val voiceId = intent.getStringExtra(EXTRA_VOICE_ID).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "تذكير نور · NOOR Reminder"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: ""
@@ -377,11 +412,12 @@ class AdhanPlaybackService : Service() {
                 val notification = buildNotification(title, body)
                 promoteToForegroundSafely(notification)
 
-                scope.launch {
+                activePlayJob = scope.launch {
                     try {
                         val prefs = withContext(Dispatchers.IO) {
                             UserPreferencesRepository(applicationContext).getPreferencesOnce()
                         }
+                        if (!isActive || playGen != servicePlayGeneration.get()) return@launch
                         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         val isSilentOrVibrate = audioManager != null &&
                             audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
@@ -406,6 +442,7 @@ class AdhanPlaybackService : Service() {
                         val anyOfflineAdhanPath = withContext(Dispatchers.IO) {
                             AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
                         }
+                        if (!isActive || playGen != servicePlayGeneration.get()) return@launch
                         val soundLabel = if (prefs.language == AppLanguage.ARABIC) voice.nameAr else voice.nameEn
                         val subText = if (body.isNotBlank()) "$soundLabel · $body" else soundLabel
                         runCatching {
@@ -423,6 +460,8 @@ class AdhanPlaybackService : Service() {
                             fallbackOfflinePath = anyOfflineAdhanPath,
                             onCompleted = { finishAndStop() }
                         )
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        // Stopped intentionally
                     } catch (_: Exception) {
                         finishAndStop()
                     }
@@ -433,6 +472,10 @@ class AdhanPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeServiceInstance === this) {
+            activeServiceInstance = null
+        }
+        activePlayJob?.cancel()
         safetyStopJob?.cancel()
         disarmVolumeButtonStopControls()
         adhanPlayer.stop()
@@ -471,10 +514,10 @@ class AdhanPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = Intent(this, AdhanPlaybackService::class.java).apply {
+        val stopIntent = Intent(this, NoorAlarmReceiver::class.java).apply {
             action = ACTION_STOP_ADHAN
         }
-        val stopPendingIntent = PendingIntent.getService(
+        val stopPendingIntent = PendingIntent.getBroadcast(
             this,
             5102,
             stopIntent,
@@ -508,6 +551,17 @@ class AdhanPlaybackService : Service() {
 
         private val _isAdhanPlaying = MutableStateFlow(false)
         val isAdhanPlaying: StateFlow<Boolean> = _isAdhanPlaying.asStateFlow()
+
+        @Volatile
+        private var activeServiceInstance: AdhanPlaybackService? = null
+
+        private val servicePlayGeneration = AtomicInteger(0)
+
+        fun isAnyAdhanActive(context: Context): Boolean {
+            if (_isAdhanPlaying.value || activeServiceInstance != null) return true
+            val appPlayer = (context.applicationContext as? com.example.NoorApplication)?.adhanAudioPlayer
+            return appPlayer?.isPlayingNow == true
+        }
 
         const val ACTION_PLAY_ADHAN = "com.example.audio.ACTION_PLAY_ADHAN"
         const val ACTION_PLAY_REMINDER_SOUND = "com.example.audio.ACTION_PLAY_REMINDER_SOUND"
@@ -582,12 +636,31 @@ class AdhanPlaybackService : Service() {
         }
 
         fun stopAdhan(context: Context) {
-            try {
+            servicePlayGeneration.incrementAndGet()
+            _isAdhanPlaying.value = false
+            runCatching {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                nm?.cancel(NOTIFICATION_ID)
+            }
+            runCatching {
+                (context.applicationContext as? com.example.NoorApplication)?.adhanAudioPlayer?.stop()
+            }
+            val instance = activeServiceInstance
+            if (instance != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    instance.finishAndStop()
+                } else {
+                    Handler(Looper.getMainLooper()).post {
+                        activeServiceInstance?.finishAndStop()
+                    }
+                }
+                return
+            }
+            runCatching {
                 val intent = Intent(context, AdhanPlaybackService::class.java).apply {
                     action = ACTION_STOP_ADHAN
                 }
                 context.startService(intent)
-            } catch (_: Exception) {
             }
         }
     }

@@ -237,9 +237,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val _serverRefreshedConfig = MutableSharedFlow<GlobalAppConfigDoc>(extraBufferCapacity = 4)
 
     val globalAppConfig: StateFlow<GlobalAppConfigDoc> = kotlinx.coroutines.flow.merge(
-        currentUser.flatMapLatest { user ->
-            if (user != null) cloudRepo.observeGlobalAppConfig() else flowOf(GlobalAppConfigDoc())
-        },
+        cloudRepo.observeGlobalAppConfig(),
         _serverRefreshedConfig
     ).stateIn(viewModelScope, SharingStarted.Eagerly, GlobalAppConfigDoc())
 
@@ -2561,6 +2559,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAdhanPreview() {
         adhanAudioPlayer.stop()
+        if (AdhanPlaybackService.isAnyAdhanActive(getApplication())) {
+            AdhanPlaybackService.stopAdhan(getApplication())
+        }
     }
 
     fun testAdhanPlaybackNow(prayer: PrayerName = PrayerName.FAJR) {
