@@ -54,12 +54,12 @@ enum class NoorThemePreset(
         darkContainer = EmeraldForest,
         darkGold = GoldPrimary,
         darkGoldSoft = GoldBright,
-        darkBgTop = Color(0xFF092A21),
-        darkBgMid = Color(0xFF061E17),
-        darkBgBottom = Color(0xFF0A2E23),
-        darkCardTop = Color(0xFF13352D),
-        darkCardMid = Color(0xFF0A211C),
-        darkCardBottom = Color(0xFF061511),
+        darkBgTop = Color(0xFF05221A),
+        darkBgMid = Color(0xFF031712),
+        darkBgBottom = Color(0xFF06251C),
+        darkCardTop = Color(0xFF0D2822),
+        darkCardMid = Color(0xFF071A15),
+        darkCardBottom = Color(0xFF04100D),
         darkOrbPrimary = LiquidAuroraEmerald,
         darkOrbSecondary = LiquidAuroraGold,
         darkOrbAccent = LiquidAuroraCyan,
@@ -503,14 +503,14 @@ data class NoorExtendedColors(
     val glassOrbPrimary: Color = LiquidAuroraEmerald,
     val glassOrbSecondary: Color = LiquidAuroraGold,
     val glassOrbAccent: Color = LiquidAuroraCyan,
-    val glassDockTop: Color = Color(0xDE0E2D26),
-    val glassDockBottom: Color = Color(0xEB051512),
-    val bgTop: Color = Color(0xFF092A21),
-    val bgMid: Color = Color(0xFF061E17),
-    val bgBottom: Color = Color(0xFF0A2E23),
-    val cardTopBase: Color = Color(0xFF13352D),
-    val cardMidBase: Color = Color(0xFF0A211C),
-    val cardBottomBase: Color = Color(0xFF061511)
+    val glassDockTop: Color = Color(0xE60A231D),
+    val glassDockBottom: Color = Color(0xF004120E),
+    val bgTop: Color = Color(0xFF05221A),
+    val bgMid: Color = Color(0xFF031712),
+    val bgBottom: Color = Color(0xFF06251C),
+    val cardTopBase: Color = Color(0xFF0D2822),
+    val cardMidBase: Color = Color(0xFF071A15),
+    val cardBottomBase: Color = Color(0xFF04100D)
 )
 
 val LocalNoorColors = staticCompositionLocalOf {
@@ -531,8 +531,8 @@ val LocalNoorColors = staticCompositionLocalOf {
         glassOrbPrimary = LiquidAuroraEmerald,
         glassOrbSecondary = LiquidAuroraGold,
         glassOrbAccent = LiquidAuroraCyan,
-        glassDockTop = Color(0xDE0E2D26),
-        glassDockBottom = Color(0xEB051512)
+        glassDockTop = Color(0xE60A231D),
+        glassDockBottom = Color(0xF004120E)
     )
 }
 

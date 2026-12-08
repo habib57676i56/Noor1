@@ -56,11 +56,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.NoorPlatformConstants
+import com.example.security.NoorBiometricLockManager
 import com.example.security.configureAppCheck
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.admin.AdminConsoleDesignPrefs
 import com.example.ui.admin.AdminControlCenterScreen
 import com.example.ui.components.Noor3DLaunchSplashOverlay
+import com.example.ui.components.NoorBiometricGateOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        window.setBackgroundDrawable(ColorDrawable(0xFF07251C.toInt()))
+        window.setBackgroundDrawable(ColorDrawable(0xFF031712.toInt()))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -102,6 +104,7 @@ class MainActivity : ComponentActivity() {
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         AdminConsoleDesignPrefs.ensureLoaded(this)
+        NoorBiometricLockManager.ensureLoaded(this)
         incomingShortcutRoute = intent?.getStringExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE)
         setContent {
             val viewModel: NoorViewModel = viewModel()
@@ -112,10 +115,22 @@ class MainActivity : ComponentActivity() {
             val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
             val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
             val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
+            val biometricLockSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+            val manualLockRequested by NoorBiometricLockManager.isManualLockRequested.collectAsStateWithLifecycle()
             val layoutDirection = if (prefs.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
             var allowOfflineLocalMode by remember { mutableStateOf(false) }
             var adminBypassMaintenance by remember { mutableStateOf(false) }
+            var appLockUnlocked by rememberSaveable {
+                mutableStateOf(!NoorBiometricLockManager.state.value.requireAppLock)
+            }
             var show3DLaunchSplash by rememberSaveable { mutableStateOf(true) }
+
+            LaunchedEffect(manualLockRequested) {
+                if (manualLockRequested) {
+                    appLockUnlocked = false
+                    NoorBiometricLockManager.clearManualLockRequest()
+                }
+            }
 
             val pendingRoute = incomingShortcutRoute
             LaunchedEffect(pendingRoute) {
@@ -250,6 +265,14 @@ class MainActivity : ComponentActivity() {
                                         onFinished(!stillBlocked)
                                     }
                                 }
+                            )
+                        } else if (biometricLockSettings.requireAppLock && !appLockUnlocked) {
+                            NoorBiometricGateOverlay(
+                                sectionTitleAr = "تطبيق نور الإسلامي (NOOR)",
+                                sectionTitleEn = "NOOR Islamic Companion",
+                                autoPromptOnMount = !show3DLaunchSplash || !globalConfig.effects3DSplashEnabled,
+                                onUnlocked = { appLockUnlocked = true },
+                                onCancel = null
                             )
                         } else if (user == null && !allowOfflineLocalMode) {
                             NoorAuthGateScreen(

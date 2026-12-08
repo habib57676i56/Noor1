@@ -312,6 +312,25 @@ fun OfflinePackManagerCard(
         Spacer(modifier = Modifier.height(8.dp))
 
         OutlinedButton(
+            onClick = { viewModel.downloadAllAppSoundsOffline() },
+            enabled = !isDownloadingAny,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("offline_pack_download_all_audio_button"),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = noorColors.goldAccent)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = L10n.pick(lang, "تنزيل جميع أصوات التطبيق والأذان كاملة", "Download All App & Adhan Sounds"),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
             onClick = {
                 zipImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
             },

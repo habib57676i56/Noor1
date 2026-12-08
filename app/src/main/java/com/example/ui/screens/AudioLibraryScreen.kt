@@ -44,13 +44,17 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.example.ui.components.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -114,6 +118,7 @@ fun AudioLibraryScreen(
     val playlistItems by viewModel.audioPlaylistItems.collectAsStateWithLifecycle()
     val downloadedIds by viewModel.downloadedAudioIds.collectAsStateWithLifecycle()
     val downloadingIds by viewModel.downloadingTrackIds.collectAsStateWithLifecycle()
+    val batchDownloadState by viewModel.audioBatchDownloadState.collectAsStateWithLifecycle()
     val activeAdCards by viewModel.activeAdCards.collectAsStateWithLifecycle()
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
     val customReciters by viewModel.customReciters.collectAsStateWithLifecycle()
@@ -347,6 +352,95 @@ fun AudioLibraryScreen(
                             )
                         }
                     )
+                }
+
+                // Download Entire Section OR All App Sounds (live progress shown in bottom bar)
+                if (displayedTracks.isNotEmpty() || selectedTab in listOf(0, 1, 2, 3)) {
+                    item(key = "bulk_audio_download_actions") {
+                        val cacheableTracks = displayedTracks.filter { it.allowOfflineCache && it.audioUrl.isNotBlank() }
+                        val downloadedInSection = cacheableTracks.count { trk ->
+                            downloadedIds.contains(trk.id.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (batchDownloadState.isDownloading) {
+                                OutlinedButton(
+                                    onClick = { viewModel.cancelAudioBatchDownload() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("audio_cancel_batch_download_btn"),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.StopCircle, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "إيقاف التنزيل (${batchDownloadState.completedCount}/${batchDownloadState.totalCount})",
+                                            "Stop Download (${batchDownloadState.completedCount}/${batchDownloadState.totalCount})"
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.downloadAllTracksOffline(
+                                            tracks = cacheableTracks,
+                                            scopeLabelAr = L10n.pick(lang, "تنزيل أصوات القسم", "Section Audio Download"),
+                                            scopeLabelEn = "Section Audio Download"
+                                        )
+                                    },
+                                    enabled = cacheableTracks.isNotEmpty(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("audio_download_section_all_btn"),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "تنزيل القسم ($downloadedInSection/${cacheableTracks.size})",
+                                            "Section ($downloadedInSection/${cacheableTracks.size})"
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.downloadAllAppSoundsOffline(
+                                            primaryQuranTracks = if (selectedTab == 1) reciterTracks else yasserTracks
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("audio_download_everything_btn"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = GoldPrimary,
+                                        contentColor = EmeraldDeep
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = L10n.pick(lang, "تنزيل الأصوات كاملة", "Download All Sounds"),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

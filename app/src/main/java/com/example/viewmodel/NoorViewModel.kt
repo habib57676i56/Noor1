@@ -618,6 +618,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val _downloadingTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadingTrackIds: StateFlow<Set<String>> = _downloadingTrackIds.asStateFlow()
 
+    private val _audioBatchDownloadState = MutableStateFlow(AudioBatchDownloadState())
+    val audioBatchDownloadState: StateFlow<AudioBatchDownloadState> = _audioBatchDownloadState.asStateFlow()
+    private var audioBatchJob: kotlinx.coroutines.Job? = null
+
     private val _nearbyMosquesState = MutableStateFlow<NearbyMosquesUiState>(NearbyMosquesUiState.Idle)
     val nearbyMosquesState: StateFlow<NearbyMosquesUiState> = _nearbyMosquesState.asStateFlow()
 
@@ -2316,6 +2320,351 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         downloadTrackOffline(track)
     }
 
+    fun cancelAudioBatchDownload() {
+        audioBatchJob?.cancel()
+        audioBatchJob = null
+        val cur = _audioBatchDownloadState.value
+        val isAr = preferences.value.language == AppLanguage.ARABIC
+        _downloadingTrackIds.value = emptySet()
+        _audioBatchDownloadState.value = cur.copy(
+            isDownloading = false,
+            lastCompletedSummaryAr = if (cur.totalCount > 0) "تم إيقاف التنزيل (${cur.completedCount}/${cur.totalCount})" else null,
+            lastCompletedSummaryEn = if (cur.totalCount > 0) "Download stopped (${cur.completedCount}/${cur.totalCount})" else null
+        )
+        _statusBanner.value = if (isAr) "تم إيقاف تنزيل الأصوات" else "Audio download stopped"
+    }
+
+    fun dismissAudioBatchNotice() {
+        _audioBatchDownloadState.value = AudioBatchDownloadState()
+    }
+
+    fun downloadAllTracksOffline(
+        tracks: List<AudioTrackItem>,
+        scopeLabelAr: String = "تنزيل الأصوات كاملة",
+        scopeLabelEn: String = "Downloading All Sounds"
+    ) {
+        val uniqueTracks = tracks
+            .filter { it.allowOfflineCache && it.audioUrl.isNotBlank() }
+            .distinctBy { it.id }
+        if (uniqueTracks.isEmpty()) return
+
+        audioBatchJob?.cancel()
+        audioBatchJob = viewModelScope.launch {
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            val existingIds = withContext(Dispatchers.IO) { repo.listDownloadedAudioIds() }
+            _downloadedAudioIds.value = existingIds
+
+            val pending = uniqueTracks.filter { trk ->
+                !existingIds.contains(trk.id.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
+            }
+            var completed = uniqueTracks.size - pending.size
+            var failed = 0
+            val total = uniqueTracks.size
+
+            if (pending.isEmpty()) {
+                _audioBatchDownloadState.value = AudioBatchDownloadState(
+                    isDownloading = false,
+                    scopeLabelAr = scopeLabelAr,
+                    scopeLabelEn = scopeLabelEn,
+                    completedCount = total,
+                    totalCount = total,
+                    lastCompletedSummaryAr = "جميع الأصوات ($total/$total) محمّلة مسبقاً دون إنترنت ✓",
+                    lastCompletedSummaryEn = "All $total/$total audio files already cached offline ✓"
+                )
+                _statusBanner.value = if (isAr) {
+                    "جميع الأصوات محمّلة وجاهزة دون إنترنت ✓"
+                } else {
+                    "All sounds are already downloaded offline ✓"
+                }
+                return@launch
+            }
+
+            _audioBatchDownloadState.value = AudioBatchDownloadState(
+                isDownloading = true,
+                scopeLabelAr = scopeLabelAr,
+                scopeLabelEn = scopeLabelEn,
+                completedCount = completed,
+                totalCount = total,
+                currentItemTitleAr = pending.first().titleAr,
+                currentItemTitleEn = pending.first().titleEn
+            )
+
+            try {
+                for (track in pending) {
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        isDownloading = true,
+                        completedCount = completed,
+                        failedCount = failed,
+                        currentItemTitleAr = track.titleAr,
+                        currentItemTitleEn = track.titleEn
+                    )
+                    _downloadingTrackIds.value = _downloadingTrackIds.value + track.id
+                    val ok = repo.downloadAudioTrackForOffline(track)
+                    if (ok && track.surahNumber != null) {
+                        val matchedReciter = QuranReciter.entries.firstOrNull { it.id == track.reciterId }
+                            ?: preferences.value.quranReciter
+                        runCatching { quranWordTimingRepository.getContinuousSurahManifest(matchedReciter, track.surahNumber) }
+                    }
+                    _downloadingTrackIds.value = _downloadingTrackIds.value - track.id
+                    if (ok) {
+                        completed++
+                        _downloadedAudioIds.value = withContext(Dispatchers.IO) { repo.listDownloadedAudioIds() }
+                    } else {
+                        failed++
+                    }
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        completedCount = completed,
+                        failedCount = failed
+                    )
+                }
+                val doneAr = if (failed == 0) {
+                    "اكتمل تنزيل جميع الأصوات ($completed/$total) بنجاح ✓"
+                } else {
+                    "اكتمل تنزيل $completed من $total ($failed تعذر)"
+                }
+                val doneEn = if (failed == 0) {
+                    "Downloaded all $completed/$total audio files offline ✓"
+                } else {
+                    "Downloaded $completed/$total files ($failed failed)"
+                }
+                _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                    isDownloading = false,
+                    completedCount = completed,
+                    failedCount = failed,
+                    lastCompletedSummaryAr = doneAr,
+                    lastCompletedSummaryEn = doneEn
+                )
+                _statusBanner.value = if (isAr) doneAr else doneEn
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _downloadingTrackIds.value = emptySet()
+            }
+        }
+    }
+
+    fun downloadAllAdhanVoicesOffline() {
+        val remoteVoices = AdhanCatalog.builtInVoices.filter {
+            !it.isSystemDefault && !it.isBundledOffline && it.rawResId == 0 && it.audioUrl.isNotBlank()
+        }
+        if (remoteVoices.isEmpty()) return
+
+        audioBatchJob?.cancel()
+        audioBatchJob = viewModelScope.launch {
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            val appCtx = getApplication<Application>()
+            val scanned = withContext(Dispatchers.IO) { AdhanCatalog.scanOfflineDownloadStates(appCtx) }
+            _adhanDownloadStates.value = scanned
+
+            val pending = remoteVoices.filter { scanned[it.id] !is AdhanDownloadState.VerifiedOffline }
+            val total = AdhanCatalog.builtInVoices.count { !it.isSystemDefault }
+            var completed = total - pending.size
+            var failed = 0
+
+            if (pending.isEmpty()) {
+                _audioBatchDownloadState.value = AudioBatchDownloadState(
+                    isDownloading = false,
+                    scopeLabelAr = "أصوات الأذان الكاملة",
+                    scopeLabelEn = "All Adhan Voices",
+                    completedCount = total,
+                    totalCount = total,
+                    lastCompletedSummaryAr = "جميع أصوات الأذان ($total/$total) جاهزة بدون إنترنت ✓",
+                    lastCompletedSummaryEn = "All $total/$total Adhan voices ready offline ✓"
+                )
+                _statusBanner.value = if (isAr) "جميع أصوات الأذان محفوظة محلياً ✓" else "All Adhan voices already cached ✓"
+                return@launch
+            }
+
+            _audioBatchDownloadState.value = AudioBatchDownloadState(
+                isDownloading = true,
+                scopeLabelAr = "تنزيل جميع أصوات الأذان",
+                scopeLabelEn = "Downloading All Adhan Voices",
+                completedCount = completed,
+                totalCount = total,
+                currentItemTitleAr = pending.first().nameAr,
+                currentItemTitleEn = pending.first().nameEn
+            )
+
+            try {
+                for (voice in pending) {
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        isDownloading = true,
+                        completedCount = completed,
+                        failedCount = failed,
+                        currentItemTitleAr = voice.nameAr,
+                        currentItemTitleEn = voice.nameEn
+                    )
+                    _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(0.05f))
+                    val result = withContext(Dispatchers.IO) {
+                        AdhanCatalog.downloadAndVerifyVoice(appCtx, voice) { progress ->
+                            _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(progress))
+                        }
+                    }
+                    _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to result)
+                    if (result is AdhanDownloadState.VerifiedOffline) {
+                        completed++
+                    } else {
+                        failed++
+                    }
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        completedCount = completed,
+                        failedCount = failed
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    NoorAlarmScheduler.rescheduleAll(appCtx, repo.prefs.getPreferencesOnce())
+                }
+                val doneAr = if (failed == 0) {
+                    "اكتمل تنزيل جميع أصوات الأذان ($completed/$total) ✓"
+                } else {
+                    "تم تنزيل $completed من $total صوت أذان ($failed تعذر)"
+                }
+                val doneEn = if (failed == 0) {
+                    "Downloaded all $completed/$total Adhan voices offline ✓"
+                } else {
+                    "Downloaded $completed/$total Adhan voices ($failed failed)"
+                }
+                _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                    isDownloading = false,
+                    completedCount = completed,
+                    failedCount = failed,
+                    lastCompletedSummaryAr = doneAr,
+                    lastCompletedSummaryEn = doneEn
+                )
+                _statusBanner.value = if (isAr) doneAr else doneEn
+            } catch (_: kotlinx.coroutines.CancellationException) {
+            }
+        }
+    }
+
+    fun downloadAllAppSoundsOffline(primaryQuranTracks: List<AudioTrackItem> = emptyList()) {
+        val appCtx = getApplication<Application>()
+        val reciterTracks = if (primaryQuranTracks.isNotEmpty()) {
+            primaryQuranTracks
+        } else {
+            AudioLibraryCatalog.surahTracksForReciter(preferences.value.quranReciter)
+        }
+        val libraryTracks = (reciterTracks +
+            AudioLibraryCatalog.adhanAndTakbeeratTracks +
+            AudioLibraryCatalog.curatedSupplicationRecitations)
+            .filter { it.allowOfflineCache && it.audioUrl.isNotBlank() }
+            .distinctBy { it.id }
+
+        val remoteAdhanVoices = AdhanCatalog.builtInVoices.filter {
+            !it.isSystemDefault && !it.isBundledOffline && it.rawResId == 0 && it.audioUrl.isNotBlank()
+        }
+
+        audioBatchJob?.cancel()
+        audioBatchJob = viewModelScope.launch {
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            val existingAudioIds = withContext(Dispatchers.IO) { repo.listDownloadedAudioIds() }
+            val scannedAdhans = withContext(Dispatchers.IO) { AdhanCatalog.scanOfflineDownloadStates(appCtx) }
+            _downloadedAudioIds.value = existingAudioIds
+            _adhanDownloadStates.value = scannedAdhans
+
+            val pendingAdhans = remoteAdhanVoices.filter { scannedAdhans[it.id] !is AdhanDownloadState.VerifiedOffline }
+            val pendingTracks = libraryTracks.filter { trk ->
+                !existingAudioIds.contains(trk.id.replace(Regex("[^a-zA-Z0-9_-]"), "_"))
+            }
+            val total = remoteAdhanVoices.size + libraryTracks.size
+            var completed = (remoteAdhanVoices.size - pendingAdhans.size) + (libraryTracks.size - pendingTracks.size)
+            var failed = 0
+
+            if (pendingAdhans.isEmpty() && pendingTracks.isEmpty()) {
+                _audioBatchDownloadState.value = AudioBatchDownloadState(
+                    isDownloading = false,
+                    scopeLabelAr = "الأصوات الكاملة",
+                    scopeLabelEn = "All App Sounds",
+                    completedCount = total,
+                    totalCount = total,
+                    lastCompletedSummaryAr = "جميع أصوات التطبيق ($total/$total) محفوظة مسبقاً دون إنترنت ✓",
+                    lastCompletedSummaryEn = "All $total/$total app sounds already downloaded offline ✓"
+                )
+                _statusBanner.value = if (isAr) "جميع الأصوات محمّلة مسبقاً ✓" else "All sounds already cached ✓"
+                return@launch
+            }
+
+            _audioBatchDownloadState.value = AudioBatchDownloadState(
+                isDownloading = true,
+                scopeLabelAr = "تنزيل جميع أصوات التطبيق",
+                scopeLabelEn = "Downloading All App Sounds",
+                completedCount = completed,
+                totalCount = total,
+                currentItemTitleAr = pendingAdhans.firstOrNull()?.nameAr ?: pendingTracks.first().titleAr,
+                currentItemTitleEn = pendingAdhans.firstOrNull()?.nameEn ?: pendingTracks.first().titleEn
+            )
+
+            try {
+                for (voice in pendingAdhans) {
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        isDownloading = true,
+                        completedCount = completed,
+                        failedCount = failed,
+                        currentItemTitleAr = voice.nameAr,
+                        currentItemTitleEn = voice.nameEn
+                    )
+                    _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(0.05f))
+                    val res = withContext(Dispatchers.IO) {
+                        AdhanCatalog.downloadAndVerifyVoice(appCtx, voice) { p ->
+                            _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(p))
+                        }
+                    }
+                    _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to res)
+                    if (res is AdhanDownloadState.VerifiedOffline) completed++ else failed++
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        completedCount = completed,
+                        failedCount = failed
+                    )
+                }
+
+                for (track in pendingTracks) {
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        isDownloading = true,
+                        completedCount = completed,
+                        failedCount = failed,
+                        currentItemTitleAr = track.titleAr,
+                        currentItemTitleEn = track.titleEn
+                    )
+                    _downloadingTrackIds.value = _downloadingTrackIds.value + track.id
+                    val ok = repo.downloadAudioTrackForOffline(track)
+                    _downloadingTrackIds.value = _downloadingTrackIds.value - track.id
+                    if (ok) {
+                        completed++
+                        _downloadedAudioIds.value = withContext(Dispatchers.IO) { repo.listDownloadedAudioIds() }
+                    } else {
+                        failed++
+                    }
+                    _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                        completedCount = completed,
+                        failedCount = failed
+                    )
+                }
+
+                withContext(Dispatchers.IO) {
+                    NoorAlarmScheduler.rescheduleAll(appCtx, repo.prefs.getPreferencesOnce())
+                }
+                val doneAr = if (failed == 0) {
+                    "تم تنزيل جميع أصوات التطبيق ($completed/$total) بنجاح ✓"
+                } else {
+                    "اكتمل تنزيل $completed من $total صوتاً ($failed تعذر)"
+                }
+                val doneEn = if (failed == 0) {
+                    "Downloaded all $completed/$total app sounds offline ✓"
+                } else {
+                    "Downloaded $completed/$total sounds ($failed failed)"
+                }
+                _audioBatchDownloadState.value = _audioBatchDownloadState.value.copy(
+                    isDownloading = false,
+                    completedCount = completed,
+                    failedCount = failed,
+                    lastCompletedSummaryAr = doneAr,
+                    lastCompletedSummaryEn = doneEn
+                )
+                _statusBanner.value = if (isAr) doneAr else doneEn
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _downloadingTrackIds.value = emptySet()
+            }
+        }
+    }
+
     private fun isDeviceDefinitelyOffline(): Boolean {
         if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
         return runCatching {
@@ -2782,4 +3131,20 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             return result
         }
     }
+}
+
+data class AudioBatchDownloadState(
+    val isDownloading: Boolean = false,
+    val scopeLabelAr: String = "",
+    val scopeLabelEn: String = "",
+    val completedCount: Int = 0,
+    val totalCount: Int = 0,
+    val failedCount: Int = 0,
+    val currentItemTitleAr: String = "",
+    val currentItemTitleEn: String = "",
+    val lastCompletedSummaryAr: String? = null,
+    val lastCompletedSummaryEn: String? = null
+) {
+    val progress: Float
+        get() = if (totalCount > 0) (completedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
 }

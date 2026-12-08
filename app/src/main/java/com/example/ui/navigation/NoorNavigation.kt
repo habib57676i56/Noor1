@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,7 +37,9 @@ import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MenuBook
@@ -44,9 +47,11 @@ import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.TouchApp
 import com.example.ui.components.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -177,7 +182,10 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.SemanticError
+import com.example.ui.theme.SemanticSuccess
 import com.example.viewmodel.AdminViewModel
+import com.example.viewmodel.AudioBatchDownloadState
 import com.example.viewmodel.EcosystemViewModel
 import com.example.viewmodel.NoorViewModel
 
@@ -305,6 +313,7 @@ fun NoorAppShell(
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val ecosystemStatus by ecosystemViewModel.statusMessage.collectAsStateWithLifecycle()
     val audioState by viewModel.audioState.collectAsStateWithLifecycle()
+    val batchDownloadState by viewModel.audioBatchDownloadState.collectAsStateWithLifecycle()
     val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val pendingShortcut by viewModel.pendingShortcutRoute.collectAsStateWithLifecycle()
@@ -344,6 +353,10 @@ fun NoorAppShell(
     val showNavBar = currentRoute in topLevelRoutes && !isAdminCenter && !isReaderFullScreen
     val showMiniPlayer = audioState.hasActiveSession &&
         currentRoute != NoorRoutes.AUDIO_LIBRARY &&
+        !isAdminCenter &&
+        !isReaderFullScreen
+    val showBottomDownloadBar = (batchDownloadState.isDownloading ||
+        !batchDownloadState.lastCompletedSummaryAr.isNullOrBlank()) &&
         !isAdminCenter &&
         !isReaderFullScreen
 
@@ -458,12 +471,19 @@ fun NoorAppShell(
                     contentWindowInsets = if (isReaderFullScreen) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
-                        if (!isReaderFullScreen && (showMiniPlayer || (!useRail && showNavBar))) {
+                        if (!isReaderFullScreen && (showBottomDownloadBar || showMiniPlayer || (!useRail && showNavBar))) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .navigationBarsPadding()
                             ) {
+                                if (showBottomDownloadBar) {
+                                    FloatingAudioDownloadBottomBar(
+                                        state = batchDownloadState,
+                                        onStop = { viewModel.cancelAudioBatchDownload() },
+                                        onDismiss = { viewModel.dismissAudioBatchNotice() }
+                                    )
+                                }
                                 if (showMiniPlayer) {
                                     FloatingAudioMiniPlayer(
                                         audioState = audioState,
@@ -1407,6 +1427,130 @@ private fun FloatingAudioMiniPlayer(
         }
         IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun FloatingAudioDownloadBottomBar(
+    state: AudioBatchDownloadState,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
+    val pillShape = RoundedCornerShape(22.dp)
+    val percent = (state.progress * 100f).toInt().coerceIn(0, 100)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(pillShape)
+            .background(
+                Brush.linearGradient(
+                    listOf(noorColors.cardTopBase.copy(alpha = 0.96f), noorColors.cardMidBase.copy(alpha = 0.97f), noorColors.cardBottomBase.copy(alpha = 0.98f))
+                )
+            )
+            .border(
+                1.2.dp,
+                Brush.linearGradient(
+                    listOf(GoldBright.copy(alpha = 0.75f), noorColors.glassBorderTop, GoldPrimary.copy(alpha = 0.35f))
+                ),
+                pillShape
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("bottom_audio_download_bar")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (state.isDownloading) GoldPrimary.copy(alpha = 0.22f)
+                        else SemanticSuccess.copy(alpha = 0.20f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (state.isDownloading) Icons.Rounded.CloudDownload else Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = if (state.isDownloading) GoldBright else SemanticSuccess,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (state.isDownloading) {
+                        val scopeText = L10n.pick(lang, state.scopeLabelAr, state.scopeLabelEn)
+                        "$scopeText (${state.completedCount}/${state.totalCount}) · $percent%"
+                    } else {
+                        L10n.pick(lang, state.lastCompletedSummaryAr.orEmpty(), state.lastCompletedSummaryEn.orEmpty())
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (state.isDownloading) {
+                    val curItem = L10n.pick(lang, state.currentItemTitleAr, state.currentItemTitleEn)
+                    if (curItem.isNotBlank()) {
+                        Text(
+                            text = L10n.pick(lang, "جارٍ التنزيل: $curItem", "Downloading: $curItem"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldBright.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            if (state.isDownloading) {
+                IconButton(
+                    onClick = onStop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("bottom_audio_download_stop_btn")
+                ) {
+                    Icon(
+                        Icons.Rounded.StopCircle,
+                        contentDescription = L10n.pick(lang, "إيقاف", "Stop"),
+                        tint = SemanticError,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("bottom_audio_download_dismiss_btn")
+                ) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = L10n.pick(lang, "إغلاق", "Dismiss"),
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        if (state.isDownloading) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { state.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = GoldPrimary,
+                trackColor = Color.White.copy(alpha = 0.14f)
+            )
         }
     }
 }

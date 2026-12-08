@@ -4,18 +4,18 @@ import androidx.compose.ui.graphics.Color
 
 // NOOR Liquid Glass Luxury Brand Palette
 // Deep Obsidian Emerald, Iridescent Jade, Liquid Champagne Gold, Crystal Frost Pearl
-val EmeraldDeep = Color(0xFF031914)
-val EmeraldForest = Color(0xFF093127)
+val EmeraldDeep = Color(0xFF02140F)
+val EmeraldForest = Color(0xFF072820)
 val EmeraldPrimary = Color(0xFF0E7C5D)
 val EmeraldBright = Color(0xFF1DB88B)
 val EmeraldSoft = Color(0xFF3EE6B8)
 val EmeraldMist = Color(0xFFD2F4E9)
 val EmeraldTint = Color(0xFFE7F7F2)
 
-val NightBlack = Color(0xFF020B0A)
-val NightSurface = Color(0xFF061714)
-val NightSurfaceElevated = Color(0xFF0C2721)
-val NightSurfaceGlass = Color(0xB80A231E)
+val NightBlack = Color(0xFF010807)
+val NightSurface = Color(0xFF04120F)
+val NightSurfaceElevated = Color(0xFF091E19)
+val NightSurfaceGlass = Color(0xC2071814)
 
 val GoldPrimary = Color(0xFFE2BE6E)
 val GoldBright = Color(0xFFF9E5AE)
@@ -41,10 +41,10 @@ val GlassBorderLight = Color(0xCCFFFFFF)
 val GlassBorderDark = Color(0x4AE2BE6E)
 val GlassHighlightDark = Color(0x52FFFFFF)
 
-val LiquidAuroraEmerald = Color(0x5217B88E)
-val LiquidAuroraCyan = Color(0x3622D3EE)
-val LiquidAuroraGold = Color(0x33F4D382)
-val LiquidAuroraJade = Color(0x380E7C5D)
+val LiquidAuroraEmerald = Color(0x3D129674)
+val LiquidAuroraCyan = Color(0x281B9DB8)
+val LiquidAuroraGold = Color(0x29E2BE6E)
+val LiquidAuroraJade = Color(0x2E0B684E)
 
 val LiquidAuroraLightEmerald = Color(0x2E1BB388)
 val LiquidAuroraLightCyan = Color(0x2438BDF8)

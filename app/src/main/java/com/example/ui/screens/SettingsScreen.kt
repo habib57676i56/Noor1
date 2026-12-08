@@ -45,6 +45,10 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,9 +72,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.security.BiometricCapability
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.PrayerName
 import com.example.domain.model.QuranReciter
@@ -128,6 +134,7 @@ fun SettingsScreen(
 
     var showResetConfirm by remember { mutableStateOf(false) }
     var showEditProfileNameDialog by remember { mutableStateOf(false) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
     var isPreparingApkShare by remember { mutableStateOf(false) }
     var showExportPassphraseDialog by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
@@ -1042,6 +1049,7 @@ fun SettingsScreen(
                     com.example.security.NoorSecurityGuard.inspectSecurityPosture(context)
                 }
                 val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+                val bioCapability = remember(context) { NoorBiometricLockManager.checkCapability(context) }
                 androidx.compose.runtime.LaunchedEffect(context) {
                     NoorBiometricLockManager.ensureLoaded(context)
                 }
@@ -1055,14 +1063,104 @@ fun SettingsScreen(
                     color = noorColors.goldAccent
                 )
                 Spacer(modifier = Modifier.height(10.dp))
+
                 SettingsToggleRow(
-                    title = L10n.pick(lang, "قفل البصمة لملاحظات القرآن الشخصية", "Biometric Lock for Personal Notes"),
+                    title = L10n.pick(
+                        lang,
+                        "قفل التطبيق عند الفتح (PIN + البصمة)",
+                        "App Lock on Launch (PIN + Biometrics)"
+                    ),
+                    checked = biometricSettings.requireAppLock,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !biometricSettings.hasCustomPin && bioCapability == BiometricCapability.UNAVAILABLE) {
+                            showPinSetupDialog = true
+                        } else {
+                            NoorBiometricLockManager.setRequireAppLock(context, enabled)
+                            if (enabled && !biometricSettings.hasCustomPin) {
+                                showPinSetupDialog = true
+                            }
+                        }
+                    }
+                )
+                SettingsToggleRow(
+                    title = L10n.pick(
+                        lang,
+                        "تفعيل البصمة / الوجه مع رمز PIN",
+                        "Enable Biometrics / Fingerprint with PIN"
+                    ),
+                    checked = biometricSettings.biometricWithPinEnabled,
+                    onCheckedChange = { NoorBiometricLockManager.setBiometricWithPinEnabled(context, it) }
+                )
+                if (biometricSettings.hasCustomPin && biometricSettings.biometricWithPinEnabled && bioCapability != BiometricCapability.UNAVAILABLE) {
+                    SettingsToggleRow(
+                        title = L10n.pick(
+                            lang,
+                            "التحقق المزدوج: طلب البصمة ورمز PIN معاً للفتح",
+                            "Dual Factor: Require BOTH Biometric & PIN together"
+                        ),
+                        checked = biometricSettings.requireDualPinAndBiometric,
+                        onCheckedChange = { NoorBiometricLockManager.setRequireDualPinAndBiometric(context, it) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { showPinSetupDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("settings_set_pin_button"),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Rounded.Pin, null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (biometricSettings.hasCustomPin) {
+                                L10n.pick(lang, "تغيير PIN (${biometricSettings.pinLength} أرقام)", "Change PIN (${biometricSettings.pinLength})")
+                            } else {
+                                L10n.pick(lang, "تعيين رمز PIN", "Set PIN Code")
+                            },
+                            maxLines = 1
+                        )
+                    }
+                    if (biometricSettings.requireAppLock) {
+                        OutlinedButton(
+                            onClick = { NoorBiometricLockManager.requestImmediateAppLock() },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_lock_now_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.Lock, null, tint = noorColors.goldAccent)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L10n.pick(lang, "قفل الآن", "Lock Now"), maxLines = 1)
+                        }
+                    } else if (biometricSettings.hasCustomPin) {
+                        OutlinedButton(
+                            onClick = { NoorBiometricLockManager.clearCustomPin(context) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_clear_pin_button"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(L10n.pick(lang, "إزالة PIN", "Remove PIN"), maxLines = 1)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsToggleRow(
+                    title = L10n.pick(lang, "قفل البصمة وPIN لملاحظات القرآن الشخصية", "PIN & Biometric Lock for Personal Notes"),
                     checked = biometricSettings.requireBiometricNotes,
                     onCheckedChange = { NoorBiometricLockManager.setRequireBiometricNotes(context, it) }
                 )
                 if (resolvedRole.isPrivileged) {
                     SettingsToggleRow(
-                        title = L10n.pick(lang, "قفل البصمة للوحة السوبر أدمن", "Biometric Lock for Super Admin"),
+                        title = L10n.pick(lang, "قفل البصمة وPIN للوحة السوبر أدمن", "PIN & Biometric Lock for Super Admin"),
                         checked = biometricSettings.requireBiometricAdmin,
                         onCheckedChange = { NoorBiometricLockManager.setRequireBiometricAdmin(context, it) }
                     )
@@ -1439,6 +1537,112 @@ fun SettingsScreen(
                     pendingEncryptedRestorePayload = null
                     restorePassphraseInput = ""
                 }) {
+                    Text(L10n.pick(lang, "إلغاء", "Cancel"))
+                }
+            }
+        )
+    }
+
+    if (showPinSetupDialog) {
+        var newPinInput by remember(showPinSetupDialog) { mutableStateOf("") }
+        var confirmPinInput by remember(showPinSetupDialog) { mutableStateOf("") }
+        var enableAppLockNow by remember(showPinSetupDialog) { mutableStateOf(true) }
+        val cleanNewPin = newPinInput.filter { it.isDigit() }
+        val cleanConfirm = confirmPinInput.filter { it.isDigit() }
+        val isFormatOk = NoorBiometricLockManager.isValidPinFormat(cleanNewPin)
+        val isMatchOk = cleanNewPin == cleanConfirm
+        AlertDialog(
+            onDismissRequest = { showPinSetupDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = noorColors.goldAccent)
+                    Text(
+                        L10n.pick(lang, "إعداد رمز PIN مع البصمة", "Set PIN & Biometric Lock"),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        L10n.pick(
+                            lang,
+                            "اختر رمز PIN من 4 إلى 6 أرقام. يمكنك الفتح بالرمز أو بالبصمة أو تفعيل التحقق المزدوج معاً.",
+                            "Choose a 4 to 6 digit PIN. Unlock via PIN, Biometrics, or require both together."
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = cleanNewPin,
+                        onValueChange = { if (it.length <= 6) newPinInput = it.filter { ch -> ch.isDigit() } },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        label = { Text(L10n.pick(lang, "رمز PIN (4-6 أرقام)", "PIN Code (4-6 digits)")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_pin_new_input")
+                    )
+                    OutlinedTextField(
+                        value = cleanConfirm,
+                        onValueChange = { if (it.length <= 6) confirmPinInput = it.filter { ch -> ch.isDigit() } },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        label = { Text(L10n.pick(lang, "تأكيد رمز PIN", "Confirm PIN Code")) },
+                        isError = cleanConfirm.isNotEmpty() && !isMatchOk,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_pin_confirm_input")
+                    )
+                    if (cleanNewPin.isNotEmpty() && !isFormatOk) {
+                        Text(
+                            L10n.pick(lang, "يجب أن يتكون رمز PIN من 4 إلى 6 أرقام", "PIN must be 4 to 6 digits"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else if (cleanConfirm.isNotEmpty() && !isMatchOk) {
+                        Text(
+                            L10n.pick(lang, "رمزا PIN غير متطابقين", "PIN codes do not match"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    SettingsToggleRow(
+                        title = L10n.pick(lang, "تفعيل قفل التطبيق تلقائياً عند الفتح", "Enable App Lock on Launch"),
+                        checked = enableAppLockNow,
+                        onCheckedChange = { enableAppLockNow = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (NoorBiometricLockManager.setCustomPin(context, cleanNewPin)) {
+                            if (enableAppLockNow) {
+                                NoorBiometricLockManager.setRequireAppLock(context, true)
+                            }
+                            showPinSetupDialog = false
+                            viewModel.showBannerMessage(
+                                L10n.pick(
+                                    lang,
+                                    "تم حفظ رمز PIN وقفل البصمة بنجاح ✓",
+                                    "PIN & Biometric lock saved cleanly ✓"
+                                )
+                            )
+                        }
+                    },
+                    enabled = isFormatOk && isMatchOk,
+                    modifier = Modifier.testTag("settings_pin_save_button")
+                ) {
+                    Text(L10n.pick(lang, "حفظ", "Save"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinSetupDialog = false }) {
                     Text(L10n.pick(lang, "إلغاء", "Cancel"))
                 }
             }

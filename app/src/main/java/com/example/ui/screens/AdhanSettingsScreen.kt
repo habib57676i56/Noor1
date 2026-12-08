@@ -617,10 +617,27 @@ fun AdhanSettingsScreen(
 
         // Curated Adhan Recordings (Sheikh Nasser Al-Qatami FIRST!)
         item {
-            NoorSectionHeader(
-                title = L10n.pick(lang, "أصوات المؤذنين المعتمدة", "Authorized Adhan Voices"),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
+            Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NoorSectionHeader(
+                    title = L10n.pick(lang, "أصوات المؤذنين المعتمدة", "Authorized Adhan Voices")
+                )
+                Button(
+                    onClick = { viewModel.downloadAllAdhanVoicesOffline() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("adhan_download_all_voices_btn"),
+                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = L10n.pick(lang, "تنزيل جميع أصوات الأذان كاملة", "Download All Adhan Voices Offline"),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         items(AdhanCatalog.builtInVoices, key = { it.id }) { voice ->

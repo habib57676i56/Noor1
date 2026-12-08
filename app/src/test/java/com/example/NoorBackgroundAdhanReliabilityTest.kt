@@ -212,5 +212,72 @@ class NoorBackgroundAdhanReliabilityTest {
         assertTrue(preset.darkBgMid.green > 0.08f)
         assertTrue(preset.darkBgTop.green > 0.12f)
         assertTrue(preset.darkBgBottom.green > 0.14f)
+        // Verify darker background deepening stays noticeably darker than mid-brightness
+        assertTrue(preset.darkBgMid.red < 0.03f)
+        assertTrue(preset.darkBgMid.blue < 0.10f)
+    }
+
+    @Test
+    fun pinAndBiometricDualLock_validatesHashesDualModeAndManualLockCleanly() {
+        val mgr = com.example.security.NoorBiometricLockManager
+        // Format checks (4 to 6 digits only)
+        org.junit.Assert.assertFalse(mgr.isValidPinFormat("123"))
+        org.junit.Assert.assertFalse(mgr.isValidPinFormat("12ab"))
+        org.junit.Assert.assertFalse(mgr.isValidPinFormat("1234567"))
+        assertTrue(mgr.isValidPinFormat("2580"))
+        assertTrue(mgr.isValidPinFormat("258046"))
+
+        // Set custom 6-digit PIN and verify PBKDF2 hash comparison
+        assertTrue(mgr.setCustomPin(context, "491732"))
+        assertTrue(mgr.state.value.hasCustomPin)
+        assertEquals(6, mgr.state.value.pinLength)
+        assertTrue(mgr.verifyCustomPin(context, "491732"))
+        org.junit.Assert.assertFalse(mgr.verifyCustomPin(context, "000000"))
+
+        // Enable app lock + biometric alongside PIN + dual-factor mode
+        mgr.setRequireAppLock(context, true)
+        mgr.setBiometricWithPinEnabled(context, true)
+        mgr.setRequireDualPinAndBiometric(context, true)
+        assertTrue(mgr.state.value.requireAppLock)
+        assertTrue(mgr.state.value.biometricWithPinEnabled)
+        assertTrue(mgr.state.value.requireDualPinAndBiometric)
+
+        // Turning off biometric also turns off dual-factor requirement safely
+        mgr.setBiometricWithPinEnabled(context, false)
+        org.junit.Assert.assertFalse(mgr.state.value.requireDualPinAndBiometric)
+
+        // Requesting immediate app lock sets and clears state
+        mgr.requestImmediateAppLock()
+        assertTrue(mgr.isManualLockRequested.value)
+        mgr.clearManualLockRequest()
+        org.junit.Assert.assertFalse(mgr.isManualLockRequested.value)
+
+        // Reset clean state
+        mgr.clearCustomPin(context)
+        mgr.setRequireAppLock(context, false)
+        mgr.setBiometricWithPinEnabled(context, true)
+        org.junit.Assert.assertFalse(mgr.state.value.hasCustomPin)
+        org.junit.Assert.assertFalse(mgr.state.value.requireDualPinAndBiometric)
+    }
+
+    @Test
+    fun audioBatchDownloadState_calculatesProgressSafely() {
+        val empty = com.example.viewmodel.AudioBatchDownloadState()
+        assertEquals(0f, empty.progress, 0.0001f)
+
+        val halfway = com.example.viewmodel.AudioBatchDownloadState(
+            isDownloading = true,
+            completedCount = 50,
+            totalCount = 100
+        )
+        assertEquals(0.5f, halfway.progress, 0.0001f)
+
+        val complete = com.example.viewmodel.AudioBatchDownloadState(
+            isDownloading = false,
+            completedCount = 120,
+            totalCount = 100
+        )
+        assertEquals(1.0f, complete.progress, 0.0001f)
     }
 }
+
