@@ -10,8 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -19,9 +19,9 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.prefs.UserPreferencesRepository
@@ -44,21 +44,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
-object AdhanVolumeStopPolicy {
-    const val STARTUP_IGNORE_WINDOW_MS = 350L
-
-    fun shouldStopOnVolumeChange(
-        playbackStartedAtElapsedMs: Long,
-        nowElapsedMs: Long,
-        previousVolume: Int,
-        newVolume: Int
-    ): Boolean {
-        if (playbackStartedAtElapsedMs <= 0L) return false
-        if (nowElapsedMs - playbackStartedAtElapsedMs < STARTUP_IGNORE_WINDOW_MS) return false
-        return previousVolume < 0 || newVolume < 0 || previousVolume != newVolume
-    }
-}
-
 /**
  * Foreground Media Playback Service for reliable prayer-time Adhan playback
  * even when the app is closed, the phone screen is off/locked, or Do Not Disturb is active.
@@ -74,9 +59,6 @@ class AdhanPlaybackService : Service() {
     private var activePlayJob: Job? = null
     private var safetyStopJob: Job? = null
     private var mediaSession: MediaSession? = null
-    private var volumeReceiver: BroadcastReceiver? = null
-    @Volatile
-    private var playbackStartedAtElapsedMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -112,58 +94,44 @@ class AdhanPlaybackService : Service() {
     }
 
     private fun armVolumeButtonStopControls() {
-        playbackStartedAtElapsedMs = SystemClock.elapsedRealtime()
         _isAdhanPlaying.value = true
-
-        if (volumeReceiver == null) {
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context?, intent: Intent?) {
-                    if (intent?.action != ACTION_VOLUME_CHANGED) return
-                    val prevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
-                    val newVol = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
-                    if (AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
-                            playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
-                            nowElapsedMs = SystemClock.elapsedRealtime(),
-                            previousVolume = prevVol,
-                            newVolume = newVol
-                        )
-                    ) {
-                        finishAndStop()
-                    }
-                }
-            }
-            val registered = runCatching {
-                ContextCompat.registerReceiver(
-                    this,
-                    receiver,
-                    IntentFilter(ACTION_VOLUME_CHANGED),
-                    ContextCompat.RECEIVER_EXPORTED
-                )
-            }.isSuccess
-            if (registered) {
-                volumeReceiver = receiver
-            }
+        NoorAdhanVolumeMonitor.arm(applicationContext) {
+            finishAndStop()
         }
 
         if (mediaSession == null) {
             runCatching {
-                val session = MediaSession(this, "NOORAdhanVolumeStopSession").apply {
+                val session = MediaSession(this, "NOORAdhanControlSession").apply {
                     setCallback(object : MediaSession.Callback() {
-                        override fun onStop() {
-                            finishAndStop()
+                        override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                            val keyEvent = IntentCompat.getParcelableExtra(
+                                mediaButtonIntent,
+                                Intent.EXTRA_KEY_EVENT,
+                                KeyEvent::class.java
+                            )
+                            if (keyEvent != null &&
+                                keyEvent.action == KeyEvent.ACTION_DOWN &&
+                                AdhanLockScreenActivity.isStopKeyCode(keyEvent.keyCode)
+                            ) {
+                                Handler(Looper.getMainLooper()).post { finishAndStop() }
+                                return true
+                            }
+                            return super.onMediaButtonEvent(mediaButtonIntent)
                         }
+
+                        override fun onStop() {
+                            Handler(Looper.getMainLooper()).post { finishAndStop() }
+                        }
+
                         override fun onPause() {
-                            finishAndStop()
+                            Handler(Looper.getMainLooper()).post { finishAndStop() }
                         }
                     })
-                    setPlaybackToRemote(
-                        object : VolumeProvider(VOLUME_CONTROL_RELATIVE, 100, 50) {
-                            override fun onAdjustVolume(direction: Int) {
-                                if (direction != 0 && _isAdhanPlaying.value) {
-                                    Handler(Looper.getMainLooper()).post { finishAndStop() }
-                                }
-                            }
-                        }
+                    setPlaybackToLocal(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
                     )
                     setPlaybackState(
                         PlaybackState.Builder()
@@ -180,11 +148,7 @@ class AdhanPlaybackService : Service() {
 
     private fun disarmVolumeButtonStopControls() {
         _isAdhanPlaying.value = false
-        playbackStartedAtElapsedMs = 0L
-        volumeReceiver?.let { receiver ->
-            runCatching { unregisterReceiver(receiver) }
-            volumeReceiver = null
-        }
+        NoorAdhanVolumeMonitor.disarm()
         mediaSession?.let { session ->
             runCatching {
                 session.setPlaybackState(
@@ -254,7 +218,7 @@ class AdhanPlaybackService : Service() {
                 val playGen = servicePlayGeneration.incrementAndGet()
                 activePlayJob?.cancel()
                 acquirePlaybackWakeLock()
-                _isAdhanPlaying.value = true
+                armVolumeButtonStopControls()
                 val prayerKey = intent.getStringExtra(EXTRA_PRAYER_KEY) ?: PrayerName.FAJR.name
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "حان وقت الأذان · Adhan"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: ""
@@ -263,7 +227,7 @@ class AdhanPlaybackService : Service() {
                 val intentLocalPath = intent.getStringExtra(EXTRA_CUSTOM_LOCAL_PATH).orEmpty()
 
                 ensureChannel()
-                val notification = buildNotification(title, body)
+                val notification = buildNotification(title, body, includeFullScreenAlarm = true)
                 val inForeground = promoteToForegroundSafely(notification)
                 if (!inForeground) {
                     // If an OEM ROM rejected startForeground(), still post a loud alarm banner while playing directly
@@ -273,7 +237,8 @@ class AdhanPlaybackService : Service() {
                         channelId = NoorNotificationHelper.CHANNEL_PRAYER,
                         title = title,
                         body = body,
-                        silentBecauseAdhanPlays = false
+                        silentBecauseAdhanPlays = false,
+                        attachFullScreenAdhan = true
                     )
                 }
 
@@ -402,14 +367,14 @@ class AdhanPlaybackService : Service() {
                 val playGen = servicePlayGeneration.incrementAndGet()
                 activePlayJob?.cancel()
                 acquirePlaybackWakeLock()
-                _isAdhanPlaying.value = true
+                armVolumeButtonStopControls()
                 val voiceId = intent.getStringExtra(EXTRA_VOICE_ID).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "تذكير نور · NOOR Reminder"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: ""
                 val isTestAlarm = intent.getBooleanExtra(EXTRA_IS_TEST_ALARM, false)
 
                 ensureChannel()
-                val notification = buildNotification(title, body)
+                val notification = buildNotification(title, body, includeFullScreenAlarm = true)
                 promoteToForegroundSafely(notification)
 
                 activePlayJob = scope.launch {
@@ -502,7 +467,11 @@ class AdhanPlaybackService : Service() {
         }
     }
 
-    private fun buildNotification(title: String, subtitle: String): Notification {
+    private fun buildNotification(
+        title: String,
+        subtitle: String,
+        includeFullScreenAlarm: Boolean = true
+    ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_SHORTCUT_ROUTE, "prayers")
@@ -524,7 +493,7 @@ class AdhanPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(subtitle)
@@ -537,7 +506,19 @@ class AdhanPlaybackService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPendingIntent)
             .addAction(android.R.drawable.ic_media_pause, "إيقاف الأذان / Stop", stopPendingIntent)
-            .build()
+
+        if (includeFullScreenAlarm) {
+            val lockScreenIntent = AdhanLockScreenActivity.createIntent(this, title, subtitle)
+            val fullScreenPendingIntent = PendingIntent.getActivity(
+                this,
+                5103,
+                lockScreenIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setFullScreenIntent(fullScreenPendingIntent, true)
+        }
+
+        return builder.build()
     }
 
     companion object {
@@ -545,9 +526,14 @@ class AdhanPlaybackService : Service() {
         const val NOTIFICATION_ID = 4205
         private const val MAX_WAKE_LOCK_MS = 5L * 60L * 1000L
         private const val MAX_PLAYBACK_SAFETY_MS = 4L * 60L * 1000L
-        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
-        private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
-        private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+
+        fun canUseFullScreenIntentCompat(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                return runCatching { nm?.canUseFullScreenIntent() == true }.getOrDefault(false)
+            }
+            return true
+        }
 
         private val _isAdhanPlaying = MutableStateFlow(false)
         val isAdhanPlaying: StateFlow<Boolean> = _isAdhanPlaying.asStateFlow()
@@ -638,6 +624,7 @@ class AdhanPlaybackService : Service() {
         fun stopAdhan(context: Context) {
             servicePlayGeneration.incrementAndGet()
             _isAdhanPlaying.value = false
+            NoorAdhanVolumeMonitor.disarm()
             runCatching {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.cancel(NOTIFICATION_ID)

@@ -398,12 +398,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val isStopKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
-            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
-            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE ||
-            event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK ||
-            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP
-        if (isStopKey) {
+        if (com.example.audio.AdhanLockScreenActivity.isStopKeyCode(event.keyCode)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (com.example.audio.AdhanPlaybackService.isAnyAdhanActive(this)) {
                     com.example.audio.AdhanPlaybackService.stopAdhan(this)

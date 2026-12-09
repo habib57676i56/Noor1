@@ -32,7 +32,14 @@ class NoorBackgroundAdhanReliabilityTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        (context.applicationContext as? NoorApplication)?.cancelBackgroundStartupForTest()
+        NoorAlarmReceiver.cancelPendingAsyncForTest()
         AdhanDuplicateGuard.clearAll(context)
+    }
+
+    @org.junit.After
+    fun tearDown() {
+        NoorAlarmReceiver.cancelPendingAsyncForTest()
     }
 
     private fun createValidDummyMp3(file: File) {
@@ -64,12 +71,13 @@ class NoorBackgroundAdhanReliabilityTest {
             )
         )
 
+        shadowAlarm.scheduledAlarms.clear()
         NoorAlarmScheduler.rescheduleAll(context, prefs)
 
         val scheduledAlarms = shadowAlarm.scheduledAlarms
         val asrExactIntent = scheduledAlarms
             .mapNotNull { Shadows.shadowOf(it.operation).savedIntent }
-            .firstOrNull {
+            .lastOrNull {
                 it.getBooleanExtra(NoorAlarmScheduler.EXTRA_IS_EXACT_PRAYER, false) &&
                     it.getStringExtra(NoorAlarmScheduler.EXTRA_PRAYER_KEY) == PrayerName.ASR.name
             }
@@ -279,5 +287,82 @@ class NoorBackgroundAdhanReliabilityTest {
         )
         assertEquals(1.0f, complete.progress, 0.0001f)
     }
+
+    @Test
+    fun adhanVolumeStopPolicy_stopsEvenAtClampedMaxVolumeAndIgnoresInternalHeadroomAdjustment() {
+        val t0 = 50_000L
+        // Even if volume is clamped at max (7 == 7), pressing Volume Up after startup window must stop Adhan
+        assertTrue(
+            com.example.audio.AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                playbackStartedAtElapsedMs = t0,
+                nowElapsedMs = t0 + 900L,
+                previousVolume = 7,
+                newVolume = 7
+            )
+        )
+        // Internal headroom adjustment right at startup must NOT self-stop Adhan
+        org.junit.Assert.assertFalse(
+            com.example.audio.AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                playbackStartedAtElapsedMs = t0,
+                nowElapsedMs = t0 + 500L,
+                previousVolume = 7,
+                newVolume = 6,
+                lastInternalAdjustmentElapsedMs = t0 + 420L
+            )
+        )
+    }
+
+    @Test
+    fun adhanLockScreenActivity_identifiesStopKeysAndStopsActiveAdhanOnVolumeKeyPress() {
+        assertTrue(com.example.audio.AdhanLockScreenActivity.isStopKeyCode(android.view.KeyEvent.KEYCODE_VOLUME_UP))
+        assertTrue(com.example.audio.AdhanLockScreenActivity.isStopKeyCode(android.view.KeyEvent.KEYCODE_VOLUME_DOWN))
+        assertTrue(com.example.audio.AdhanLockScreenActivity.isStopKeyCode(android.view.KeyEvent.KEYCODE_VOLUME_MUTE))
+        assertTrue(com.example.audio.AdhanLockScreenActivity.isStopKeyCode(android.view.KeyEvent.KEYCODE_MEDIA_STOP))
+        org.junit.Assert.assertFalse(com.example.audio.AdhanLockScreenActivity.isStopKeyCode(android.view.KeyEvent.KEYCODE_BACK))
+
+        val controller = org.robolectric.Robolectric.buildActivity(
+            com.example.audio.AdhanLockScreenActivity::class.java,
+            com.example.audio.AdhanLockScreenActivity.createIntent(context, "حان وقت صلاة العصر", "حيّ على الصلاة")
+        ).create().start().resume()
+        val activity = controller.get()
+
+        // Pressing hardware Volume Down on lock screen activity consumes the event cleanly and stops Adhan
+        val handled = activity.dispatchKeyEvent(
+            android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        )
+        assertTrue("Volume Down key must be intercepted on AdhanLockScreenActivity", handled)
+        assertTrue(activity.isFinishing)
+    }
+
+    @Test
+    fun noorAdhanVolumeMonitor_stopsPlaybackOnVolumeBroadcastAndSettingsObserverWhileLocked() {
+        var stoppedCount = 0
+        com.example.audio.NoorAdhanVolumeMonitor.arm(context) {
+            stoppedCount++
+        }
+        // Advance past STARTUP_IGNORE_WINDOW_MS (350ms)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+
+        val volBroadcast = Intent("android.media.VOLUME_CHANGED_ACTION").apply {
+            setPackage(context.packageName)
+            putExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", 7)
+            putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", 7)
+        }
+        context.sendBroadcast(volBroadcast)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("BroadcastReceiver must trigger Adhan stop when armed", stoppedCount >= 1)
+
+        // Also test Settings.System ContentObserver notification path
+        val countBeforeObserver = stoppedCount
+        context.contentResolver.notifyChange(
+            android.net.Uri.withAppendedPath(android.provider.Settings.System.CONTENT_URI, "volume_alarm"),
+            null
+        )
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("Settings.System ContentObserver must trigger Adhan stop", stoppedCount > countBeforeObserver)
+
+        com.example.audio.NoorAdhanVolumeMonitor.disarm()
+    }
 }
+
 

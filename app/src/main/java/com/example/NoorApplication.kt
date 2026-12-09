@@ -61,6 +61,13 @@ class NoorApplication : Application() {
         private set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal var startupJob: kotlinx.coroutines.Job? = null
+        private set
+
+    internal fun cancelBackgroundStartupForTest() {
+        startupJob?.cancel()
+        startupJob = null
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -118,7 +125,7 @@ class NoorApplication : Application() {
         islamicVideoRepository = IslamicVideoRepository(applicationContext)
         customReciterRepository = CustomReciterRepository(applicationContext)
 
-        appScope.launch {
+        startupJob = appScope.launch {
             runCatching { ecosystemRepository.ensureSeeded() }
             runCatching {
                 val p = prefs.getPreferencesOnce()

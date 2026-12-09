@@ -126,6 +126,10 @@ class AdhanAudioPlayer(private val appContext: Context) {
         isCurrentPlaybackAlarm = isAlarmPlayback
         val clampedVol = volume.coerceIn(0.05f, 1.0f)
 
+        NoorAdhanVolumeMonitor.arm(appContext) {
+            AdhanPlaybackService.stopAdhan(appContext)
+        }
+
         if (isAlarmPlayback) {
             ensureAudibleAlarmStream(clampedVol)
         }
@@ -581,10 +585,18 @@ class AdhanAudioPlayer(private val appContext: Context) {
             if (maxVol <= 0) return
             val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
             val minAudible = (maxVol * 0.25f).roundToInt().coerceAtLeast(1)
-            if (currentVol < minAudible) {
+            val maxHeadroom = if (maxVol >= 3) maxVol - 1 else maxVol
+            val desired = when {
+                currentVol < minAudible ->
+                    (maxVol * targetFraction.coerceIn(0.45f, 1.0f)).roundToInt().coerceIn(minAudible, maxHeadroom)
+                maxVol >= 3 && currentVol >= maxVol -> maxHeadroom
+                else -> currentVol
+            }
+            if (desired != currentVol) {
                 savedAlarmStreamVolume = currentVol
-                val desired = (maxVol * targetFraction.coerceIn(0.45f, 1.0f)).roundToInt().coerceIn(minAudible, maxVol)
+                NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
                 am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                NoorAdhanVolumeMonitor.refreshBaseline(appContext)
             }
         } catch (_: SecurityException) {
             // Some devices restrict volume mutation in Total Silence DND; USAGE_ALARM still plays at system level
@@ -597,6 +609,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         savedAlarmStreamVolume = null
         val am = audioManager ?: return
         try {
+            NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
             am.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
         } catch (_: Exception) {
         }
@@ -682,6 +695,9 @@ class AdhanAudioPlayer(private val appContext: Context) {
             activePlaybackRequested.set(false)
             _playingVoiceId.value = null
             _isBuffering.value = false
+            if (!AdhanPlaybackService.isAdhanPlaying.value) {
+                NoorAdhanVolumeMonitor.disarm()
+            }
         }
     }
 

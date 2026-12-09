@@ -65,7 +65,8 @@ object NoorNotificationHelper {
         channelId: String,
         title: String,
         body: String,
-        silentBecauseAdhanPlays: Boolean = false
+        silentBecauseAdhanPlays: Boolean = false,
+        attachFullScreenAdhan: Boolean = false
     ): Boolean {
         createChannels(context)
         if (!hasNotificationPermission(context)) return false
@@ -100,6 +101,16 @@ object NoorNotificationHelper {
 
         if (silentBecauseAdhanPlays) {
             builder.setSilent(true)
+        }
+        if (attachFullScreenAdhan) {
+            val fsIntent = com.example.audio.AdhanLockScreenActivity.createIntent(context, title, body)
+            val fsPendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId + 9000,
+                fsIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setFullScreenIntent(fsPendingIntent, true)
         }
 
         val notification = builder.build()

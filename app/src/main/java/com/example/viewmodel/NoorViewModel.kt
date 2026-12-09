@@ -214,7 +214,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeSurahWordTimings = MutableStateFlow<Pair<String, Map<Int, AyahWordTimings>>?>(null)
 
     private val _nonEssentialNotificationsEnabled = MutableStateFlow(
-        notifPrefs.getBoolean("non_essential_notifications", true)
+        notifPrefs.getBoolean("non_essential_notifications", false)
     )
     val nonEssentialNotificationsEnabled: StateFlow<Boolean> = _nonEssentialNotificationsEnabled.asStateFlow()
 

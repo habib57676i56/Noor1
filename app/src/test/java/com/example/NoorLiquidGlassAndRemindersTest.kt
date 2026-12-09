@@ -185,4 +185,32 @@ class NoorLiquidGlassAndRemindersTest {
             L10n.pick(AppLanguage.UZBEK, "استيراد صوت", "Import Audio from Device")
         )
     }
+
+    @Test
+    fun defaultPreferences_disableTahajjudAdhkarAndOptionalNotificationsUntilUserEnables() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarmManager = shadowOf(alarmManager)
+
+        val defaultPrefs = UserPreferences()
+        assertFalse(defaultPrefs.tahajjudReminderEnabled)
+        assertFalse(defaultPrefs.morningAdhkarReminderEnabled)
+        assertFalse(defaultPrefs.eveningAdhkarReminderEnabled)
+        assertFalse(defaultPrefs.quranReminderEnabled)
+        assertFalse(defaultPrefs.tasbihReminderEnabled)
+        assertFalse(defaultPrefs.persistentPrayerNotificationEnabled)
+        assertEquals(0, defaultPrefs.prePrayerAlertMinutes)
+
+        shadowAlarmManager.scheduledAlarms.clear()
+        NoorAlarmScheduler.rescheduleAll(context, defaultPrefs)
+
+        val scheduledTypes = shadowAlarmManager.scheduledAlarms.mapNotNull { alarm ->
+            shadowOf(alarm.operation).savedIntent?.getStringExtra(NoorAlarmScheduler.EXTRA_REMINDER_TYPE)
+        }
+        assertFalse("Tahajjud alarm must not schedule by default", "tahajjud" in scheduledTypes)
+        assertFalse("Morning Adhkar alarm must not schedule by default", "morning" in scheduledTypes)
+        assertFalse("Evening Adhkar alarm must not schedule by default", "evening" in scheduledTypes)
+        assertFalse("Quran reminder alarm must not schedule by default", "quran" in scheduledTypes)
+        assertFalse("Tasbih reminder alarm must not schedule by default", "tasbih" in scheduledTypes)
+    }
 }

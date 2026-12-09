@@ -27,13 +27,13 @@ class NoorAlarmReceiver : BroadcastReceiver() {
         }
         if (intent.action == PrayerNotificationController.ACTION_REFRESH_PERSISTENT_PRAYER) {
             val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            lastAsyncJob = CoroutineScope(Dispatchers.IO).launch {
                 try {
                     val prefs = UserPreferencesRepository(context).getPreferencesOnce()
                     PrayerNotificationController.updateOrCancel(context, prefs)
                     PrayerTimesWidgetProvider.requestUpdate(context)
                 } finally {
-                    pendingResult.finish()
+                    runCatching { pendingResult?.finish() }
                 }
             }
             return
@@ -108,12 +108,13 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                 channelId = channel,
                 title = title,
                 body = body,
-                silentBecauseAdhanPlays = false
+                silentBecauseAdhanPlays = false,
+                attachFullScreenAdhan = willPlayAdhanAudio
             )
         }
 
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        lastAsyncJob = CoroutineScope(Dispatchers.IO).launch {
             try {
                 val prefs = UserPreferencesRepository(context).getPreferencesOnce()
 
@@ -169,8 +170,18 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                 runCatching {
                     if (receiverWakeLock?.isHeld == true) receiverWakeLock.release()
                 }
-                pendingResult.finish()
+                runCatching { pendingResult?.finish() }
             }
+        }
+    }
+
+    companion object {
+        @Volatile
+        internal var lastAsyncJob: kotlinx.coroutines.Job? = null
+
+        internal fun cancelPendingAsyncForTest() {
+            lastAsyncJob?.cancel()
+            lastAsyncJob = null
         }
     }
 }

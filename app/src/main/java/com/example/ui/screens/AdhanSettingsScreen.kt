@@ -114,6 +114,9 @@ fun AdhanSettingsScreen(
     var assigningPrayer by remember { mutableStateOf<PrayerName?>(null) }
     var exactAlarmOk by remember { mutableStateOf(NoorAlarmScheduler.hasExactAlarmPermission(context)) }
     var batteryExemptOk by remember { mutableStateOf(NoorAlarmScheduler.isIgnoringBatteryOptimizations(context)) }
+    var fullScreenIntentOk by remember {
+        mutableStateOf(com.example.audio.AdhanPlaybackService.canUseFullScreenIntentCompat(context))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -121,6 +124,7 @@ fun AdhanSettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 exactAlarmOk = NoorAlarmScheduler.hasExactAlarmPermission(context)
                 batteryExemptOk = NoorAlarmScheduler.isIgnoringBatteryOptimizations(context)
+                fullScreenIntentOk = com.example.audio.AdhanPlaybackService.canUseFullScreenIntentCompat(context)
                 viewModel.rescheduleAlarmsAndRefreshOfflineStatus()
             }
         }
@@ -173,9 +177,10 @@ fun AdhanSettingsScreen(
             )
         }
 
-        // Live Background Adhan Readiness Status Banner (Exact Alarms + Offline Voice + Battery Exemption)
+        // Live Background Adhan Readiness Status Banner (Exact Alarms + Offline Voice + Battery Exemption + Lock Screen Overlay)
         item {
-            val allReady = exactAlarmOk && batteryExemptOk && activeVoiceOfflineReady && prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly
+            val allReady = exactAlarmOk && batteryExemptOk && fullScreenIntentOk &&
+                activeVoiceOfflineReady && prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly
             LiquidGlassCard(
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
@@ -192,7 +197,7 @@ fun AdhanSettingsScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (allReady) {
-                            L10n.pick(lang, "الأذان في الخلفية جاهز 100% ✓", "Background Adhan Ready 100% ✓")
+                            L10n.pick(lang, "الأذان في الخلفية وشاشة القفل جاهز 100% ✓", "Background & Lock-Screen Adhan Ready 100% ✓")
                         } else {
                             L10n.pick(lang, "فحص جاهزية الأذان في الخلفية", "Background Adhan Readiness Check")
                         },
@@ -207,52 +212,81 @@ fun AdhanSettingsScreen(
                         lang,
                         "• الصوت المعيّن: ${activeDefaultVoice.nameAr} — ${if (activeVoiceOfflineReady) "محفوظ محلياً بدون إنترنت ✓" else "جارٍ الحفظ المحلي التلقائي..."}\n" +
                             "• المنبهات الدقيقة للأذان: ${if (exactAlarmOk) "مفعّل ✓" else "يرجى التفعيل ⚠️"}\n" +
+                            "• الظهور فوق شاشة القفل (إيقاف بزر الصوت بدون فتح الرمز): ${if (fullScreenIntentOk) "مفعّل ✓" else "يرجى السماح ⚠️"}\n" +
                             "• استثناء البطارية للخلفية: ${if (batteryExemptOk) "مفعّل ✓" else "مُوصى به لأجهزة سامسونج وأندرويد ⚠️"}",
                         "• Selected Voice: ${activeDefaultVoice.nameEn} — ${if (activeVoiceOfflineReady) "Cached Offline ✓" else "Auto-caching locally..."}\n" +
                             "• Exact Prayer Alarms: ${if (exactAlarmOk) "Active ✓" else "Action Needed ⚠️"}\n" +
+                            "• Lock-Screen Full Display (Volume-key stop without unlock): ${if (fullScreenIntentOk) "Active ✓" else "Action Needed ⚠️"}\n" +
                             "• Background Battery Exemption: ${if (batteryExemptOk) "Active ✓" else "Recommended for Samsung/Android ⚠️"}"
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (!exactAlarmOk || !batteryExemptOk) {
+                if (!exactAlarmOk || !batteryExemptOk || !fullScreenIntentOk) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!exactAlarmOk) {
-                            Button(
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!exactAlarmOk) {
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                                    data = Uri.parse("package:${context.packageName}")
+                                                }
+                                            } else {
+                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                    data = Uri.parse("package:${context.packageName}")
+                                                }
+                                            }
+                                            context.startActivity(intent)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(L10n.pick(lang, "تفعيل المنبه الدقيق", "Enable Exact Alarm"), maxLines = 1)
+                                }
+                            }
+                            if (!batteryExemptOk) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                            context.startActivity(intent)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(L10n.pick(lang, "استثناء البطارية", "Unrestrict Battery"), maxLines = 1)
+                                }
+                            }
+                        }
+                        if (!fullScreenIntentOk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            OutlinedButton(
                                 onClick = {
                                     runCatching {
-                                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                                data = Uri.parse("package:${context.packageName}")
-                                            }
-                                        } else {
-                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.parse("package:${context.packageName}")
-                                            }
+                                        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                            data = Uri.parse("package:${context.packageName}")
                                         }
                                         context.startActivity(intent)
                                     }
                                 },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("adhan_enable_fullscreen_intent_btn"),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Text(L10n.pick(lang, "تفعيل المنبه الدقيق", "Enable Exact Alarm"), maxLines = 1)
-                            }
-                        }
-                        if (!batteryExemptOk) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                        context.startActivity(intent)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(L10n.pick(lang, "استثناء البطارية", "Unrestrict Battery"), maxLines = 1)
+                                Text(
+                                    L10n.pick(
+                                        lang,
+                                        "السماح بالظهور فوق شاشة القفل لإيقاف الأذان بالصوت",
+                                        "Allow Lock-Screen Alarm Display"
+                                    ),
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
