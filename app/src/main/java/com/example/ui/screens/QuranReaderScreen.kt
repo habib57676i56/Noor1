@@ -156,6 +156,15 @@ internal fun resolveInitialMushafPage(
     SurahCatalog.findSurah(surahNumber.coerceIn(1, 114)).startPage.coerceIn(1, 604)
 }
 
+internal fun resolveMushafNightTheme(
+    readingTheme: QuranReadingTheme,
+    appIsDark: Boolean
+): Boolean = when (readingTheme) {
+    QuranReadingTheme.NIGHT -> true
+    QuranReadingTheme.LIGHT, QuranReadingTheme.SEPIA -> false
+    QuranReadingTheme.AUTO -> appIsDark
+}
+
 internal fun resolveSyncedMushafPageForReader(
     surahNumber: Int,
     audioState: AudioPlaybackState,
@@ -538,8 +547,10 @@ fun QuranReaderScreen(
 
     CompositionLocalProvider(LocalContentColor provides primaryInk) {
         if (isMushafImageMode) {
-            val isDarkReader = prefs.quranReadingTheme == QuranReadingTheme.NIGHT ||
-                (prefs.quranReadingTheme == QuranReadingTheme.AUTO && noorColors.isDark)
+            val isDarkReader = resolveMushafNightTheme(
+                readingTheme = prefs.quranReadingTheme,
+                appIsDark = noorColors.isDark
+            )
             val mushafRootBg = if (isDarkReader) Color(0xFF0A1411) else Color(0xFFFAF0CA)
 
             Box(
@@ -618,6 +629,11 @@ fun QuranReaderScreen(
                         hasVerifiedWordTiming = hasVerifiedWordTimings,
                         isAudioPlaying = audioState.isPlaying,
                     isNightTheme = isDarkReader,
+                    onToggleNightTheme = { nextNight ->
+                        viewModel.setQuranReadingTheme(
+                            if (nextNight) QuranReadingTheme.NIGHT else QuranReadingTheme.LIGHT
+                        )
+                    },
                     audioState = audioState,
                     selectedReciterName = activeReciterDisplayName,
                     isOverlayVisible = showMushafOverlay,

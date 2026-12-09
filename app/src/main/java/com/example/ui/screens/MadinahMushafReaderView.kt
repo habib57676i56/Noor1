@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -249,6 +250,7 @@ fun MadinahMushafReaderView(
     isSurahAudioCachedOffline: (Int) -> Boolean = { false },
     isDownloadingSurahAudio: (Int) -> Boolean = { false },
     onDownloadSurahAudio: (Int) -> Unit = {},
+    onToggleNightTheme: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -845,11 +847,19 @@ fun MadinahMushafReaderView(
                                         }
                                     )
                                 },
-                                leadingIcon = { Icon(Icons.Rounded.DarkMode, contentDescription = null) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (nightInvertEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                        contentDescription = null
+                                    )
+                                },
                                 onClick = {
                                     showOverflowMenu = false
-                                    nightInvertEnabled = !nightInvertEnabled
-                                }
+                                    val nextNight = !nightInvertEnabled
+                                    nightInvertEnabled = nextNight
+                                    onToggleNightTheme(nextNight)
+                                },
+                                modifier = Modifier.testTag("mushaf_overlay_theme_toggle_btn")
                             )
                             DropdownMenuItem(
                                 text = {

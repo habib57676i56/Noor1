@@ -18,17 +18,23 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.example.audio.AudioPlaybackState
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.data.quran.MushafCoordinateRepository
 import com.example.data.quran.MushafHighlightStyle
 import com.example.data.quran.MushafPageImageManager
 import com.example.data.quran.QuranLinguisticRepository
+import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
 import com.example.ui.components.AdhkarCompletedStatusBanner
 import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.ChooseReciterButton
 import com.example.ui.screens.MadinahMushafReaderView
+import com.example.ui.screens.resolveMushafNightTheme
 import com.example.ui.theme.NoorTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -275,5 +281,101 @@ class NoorRegressionUiVerificationTest {
         composeRule.waitForIdle()
         assertEquals(true, restartTriggered)
         composeRule.onAllNodesWithTag("adhkar_completion_celebration").assertCountEquals(0)
+    }
+
+    @Test
+    fun madinahMushafDayNightToggle_persistsInUserPreferencesAndSurvivesExitAndReentry() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = UserPreferencesRepository(context)
+        val imageManager = MushafPageImageManager(context)
+        val coordRepo = MushafCoordinateRepository(context)
+        val linguisticRepo = QuranLinguisticRepository(context)
+
+        val file1 = imageManager.pageFile(1)
+        file1.parentFile?.mkdirs()
+        val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        FileOutputStream(file1).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.write(ByteArray(4500))
+        }
+        bmp.recycle()
+
+        // App defaults to dark mode + AUTO reading theme (starts Mushaf in Night mode)
+        runBlocking { prefsRepo.setQuranReadingTheme(QuranReadingTheme.AUTO) }
+        val initialResolvedNight = resolveMushafNightTheme(
+            readingTheme = runBlocking { prefsRepo.getPreferencesOnce().quranReadingTheme },
+            appIsDark = true
+        )
+        assertTrue(initialResolvedNight)
+
+        var latestSavedNight = initialResolvedNight
+        composeRule.setContent {
+            NoorTheme {
+                var overlayVisible by remember { mutableStateOf(true) }
+                var isNight by remember { mutableStateOf(initialResolvedNight) }
+                MadinahMushafReaderView(
+                    imageManager = imageManager,
+                    coordinateRepository = coordRepo,
+                    linguisticRepository = linguisticRepo,
+                    initialPage = 1,
+                    activeSyncedPage = null,
+                    activeSyncedVerse = null,
+                    activeRecitedAyah = null,
+                    activeWordPosition = null,
+                    hasVerifiedWordTiming = false,
+                    isAudioPlaying = false,
+                    isNightTheme = isNight,
+                    onToggleNightTheme = { nextNight ->
+                        isNight = nextNight
+                        latestSavedNight = nextNight
+                        runBlocking {
+                            prefsRepo.setQuranReadingTheme(
+                                if (nextNight) QuranReadingTheme.NIGHT else QuranReadingTheme.LIGHT
+                            )
+                        }
+                    },
+                    isOverlayVisible = overlayVisible,
+                    onToggleOverlay = { overlayVisible = !overlayVisible },
+                    highlightStyle = MushafHighlightStyle(),
+                    bookmarkedKeys = emptySet(),
+                    loadPageVerses = { emptyList() },
+                    onPageChanged = { _, _, _ -> },
+                    onToggleAudio = {},
+                    onUpdateHighlightStyle = {},
+                    onReadFromAyah = { _, _ -> },
+                    onPlaySingleAyah = { _, _, _ -> },
+                    onRepeatAyahRange = { _, _, _ -> },
+                    onToggleBookmarkAyah = { _, _, _ -> },
+                    onAddToMemorization = { _, _ -> },
+                    onOpenInMemorization = { _, _ -> },
+                    onStatusBanner = {},
+                    onSwitchToTextMushaf = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open overflow menu and switch from Night mode to Daylight Parchment
+        composeRule.onNodeWithTag("mushaf_overlay_more_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mushaf_overlay_theme_toggle_btn").performClick()
+        composeRule.waitForIdle()
+
+        assertFalse(latestSavedNight)
+        val reloadedAfterDay = runBlocking { prefsRepo.getPreferencesOnce() }
+        assertEquals(QuranReadingTheme.LIGHT, reloadedAfterDay.quranReadingTheme)
+        // Re-entering Mushaf even while app theme is DARK must stay in Daylight mode
+        assertFalse(resolveMushafNightTheme(reloadedAfterDay.quranReadingTheme, appIsDark = true))
+
+        // Switch back to Night mode and verify it persists too (even if app theme is LIGHT)
+        composeRule.onNodeWithTag("mushaf_overlay_more_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mushaf_overlay_theme_toggle_btn").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(latestSavedNight)
+        val reloadedAfterNight = runBlocking { prefsRepo.getPreferencesOnce() }
+        assertEquals(QuranReadingTheme.NIGHT, reloadedAfterNight.quranReadingTheme)
+        assertTrue(resolveMushafNightTheme(reloadedAfterNight.quranReadingTheme, appIsDark = false))
     }
 }
