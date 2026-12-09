@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +86,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -312,7 +315,17 @@ fun NoorAppShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val ecosystemStatus by ecosystemViewModel.statusMessage.collectAsStateWithLifecycle()
-    val audioState by viewModel.audioState.collectAsStateWithLifecycle()
+    val audioState by remember(viewModel) {
+        viewModel.audioState
+            .map { st ->
+                st.copy(
+                    currentPositionMs = 0L,
+                    durationMs = 0L,
+                    activeWordPosition = null
+                )
+            }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = AudioPlaybackState())
     val batchDownloadState by viewModel.audioBatchDownloadState.collectAsStateWithLifecycle()
     val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
@@ -519,6 +532,7 @@ fun NoorAppShell(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = if (isReaderFullScreen) 0.dp else innerPadding.calculateTopPadding())
+                            .clipToBounds()
                     ) {
                         NavHost(
                             navController = navController,

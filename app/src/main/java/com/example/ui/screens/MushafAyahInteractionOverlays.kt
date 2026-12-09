@@ -80,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import kotlin.math.PI
@@ -98,11 +99,13 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -387,50 +390,60 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Silky, restrained RTL glide + gentle crossfade transition between Ayahs (zero visual clutter over calligraphy)
+    // Silky, non-blocking transition keyed strictly on structural region key & page number
     val silkyEase = remember { CubicBezierEasing(0.22f, 0.90f, 0.30f, 1.0f) }
+    val latestActiveRegion by rememberUpdatedState(activeRegion)
     var displayedRegion by remember(layout.pageNumber) { mutableStateOf(activeRegion) }
     var outgoingRegion by remember(layout.pageNumber) { mutableStateOf<AyahPageRegion?>(null) }
     val transitionProgress = remember(layout.pageNumber) { Animatable(1f) }
+    val activeRegionKey = activeRegion?.key
 
-    LaunchedEffect(activeRegion, layout.pageNumber) {
-        val nextKey = activeRegion?.key
+    LaunchedEffect(activeRegionKey, layout.pageNumber) {
+        val nextRegion = latestActiveRegion
+        val nextKey = nextRegion?.key
         val currKey = displayedRegion?.key
         if (nextKey == currKey) {
-            // Sync upgraded coordinates (e.g. bitmap calibration / EXACT_GLYPH_DB) without replaying animation
-            if (activeRegion != displayedRegion) {
-                displayedRegion = activeRegion
+            if (nextRegion != displayedRegion) {
+                displayedRegion = nextRegion
             }
             return@LaunchedEffect
         }
         val previous = displayedRegion
         outgoingRegion = previous
-        displayedRegion = activeRegion
-        when {
-            previous != null && activeRegion != null -> {
-                transitionProgress.snapTo(0f)
-                transitionProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 320, easing = silkyEase)
-                )
-                outgoingRegion = null
+        displayedRegion = nextRegion
+        try {
+            when {
+                previous != null && nextRegion != null -> {
+                    transitionProgress.snapTo(0f)
+                    transitionProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 170, easing = silkyEase)
+                    )
+                }
+                nextRegion != null -> {
+                    transitionProgress.snapTo(0f)
+                    transitionProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 160, easing = silkyEase)
+                    )
+                }
+                else -> {
+                    transitionProgress.snapTo(0f)
+                    transitionProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                    )
+                }
             }
-            activeRegion != null -> {
-                transitionProgress.snapTo(0f)
-                transitionProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 280, easing = silkyEase)
-                )
-                outgoingRegion = null
-            }
-            else -> {
-                transitionProgress.snapTo(0f)
-                transitionProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                )
-                outgoingRegion = null
-            }
+        } finally {
+            outgoingRegion = null
+        }
+    }
+
+    // Keep displayedRegion geometry synced if calibration upgrades while staying on the same Ayah key
+    LaunchedEffect(activeRegion) {
+        if (activeRegion != null && activeRegion.key == displayedRegion?.key && activeRegion != displayedRegion) {
+            displayedRegion = activeRegion
         }
     }
 
@@ -441,17 +454,102 @@ fun MushafAyahHighlightOverlay(
             selectionAlphaProgress.snapTo(0f)
             selectionAlphaProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 240, easing = silkyEase)
+                animationSpec = tween(durationMillis = 180, easing = silkyEase)
             )
+        }
+    }
+
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val fittedRect = remember(canvasSize, imageWidth, imageHeight) {
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            MushafCoordinateTransform.computeFittedImageRect(
+                containerWidth = canvasSize.width.toFloat(),
+                containerHeight = canvasSize.height.toFloat(),
+                imageWidth = imageWidth.toFloat(),
+                imageHeight = imageHeight.toFloat()
+            )
+        } else {
+            null
+        }
+    }
+
+    // Precompute unified Skia Paths ONCE when region or fitted bounds change — ZERO Path.op inside draw frames!
+    val cachedOutPath = remember(
+        outgoingRegion?.key,
+        outgoingRegion?.lineRegions,
+        outgoingRegion?.endMarkerBounds,
+        fittedRect
+    ) {
+        val reg = outgoingRegion
+        val f = fittedRect
+        if (reg == null || f == null) null
+        else {
+            val rects = buildSeamlessConnectedHighlightRects(reg.lineRegions, reg.endMarkerBounds, f)
+            if (rects.isEmpty()) null else buildUnifiedHighlightPath(rects).takeIf { !it.isEmpty }
+        }
+    }
+
+    val cachedInRects = remember(
+        displayedRegion?.key,
+        displayedRegion?.lineRegions,
+        displayedRegion?.endMarkerBounds,
+        fittedRect
+    ) {
+        val reg = displayedRegion
+        val f = fittedRect
+        if (reg == null || f == null) emptyList()
+        else buildSeamlessConnectedHighlightRects(reg.lineRegions, reg.endMarkerBounds, f)
+    }
+
+    val cachedInPath = remember(cachedInRects) {
+        if (cachedInRects.isEmpty()) null
+        else buildUnifiedHighlightPath(cachedInRects).takeIf { !it.isEmpty }
+    }
+
+    val cachedSelectionPath = remember(
+        selectedAyah?.key,
+        selectedAyah?.lineRegions,
+        selectedAyah?.endMarkerBounds,
+        fittedRect
+    ) {
+        val sel = selectedAyah
+        val f = fittedRect
+        if (sel == null || f == null) null
+        else {
+            val rects = buildSeamlessConnectedHighlightRects(sel.lineRegions, sel.endMarkerBounds, f)
+            if (rects.isEmpty()) null else buildUnifiedHighlightPath(rects).takeIf { !it.isEmpty }
+        }
+    }
+
+    val cachedWordRect = remember(
+        displayedRegion?.key,
+        displayedRegion?.endMarkerBounds,
+        activeWordRegion?.wordPosition,
+        activeWordRegion?.bounds,
+        fittedRect
+    ) {
+        val inReg = displayedRegion
+        val wReg = activeWordRegion
+        val f = fittedRect
+        if (inReg != null && wReg != null && f != null) {
+            val safeWordBounds = MushafCoordinateTransform.clipBoundsExcludingEndMarker(
+                segBounds = wReg.bounds,
+                endMarkerBounds = inReg.endMarkerBounds
+            )
+            safeWordBounds?.let { MushafCoordinateTransform.normalizedRectToFittedRect(it, f) }
+                ?.takeIf { it.width > 1f && it.height > 1f }
+        } else {
+            null
         }
     }
 
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { canvasSize = it }
             .testTag("mushaf_highlight_overlay")
     ) {
-        val fitted = MushafCoordinateTransform.computeFittedImageRect(
+        val fitted = fittedRect ?: MushafCoordinateTransform.computeFittedImageRect(
             containerWidth = size.width,
             containerHeight = size.height,
             imageWidth = imageWidth.toFloat(),
@@ -461,81 +559,51 @@ fun MushafAyahHighlightOverlay(
         val effectivePulse = if (highlightStyle.pulseAnimated && activeRecitedAyah != null) (pulseState?.value ?: 1f) else 1f
         val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.12f else 0.96f)).coerceIn(0.16f, 0.42f)
         val p = transitionProgress.value.coerceIn(0f, 1f)
-        val outProgress = (p / 0.48f).coerceIn(0f, 1f)
+        val outProgress = (p / 0.75f).coerceIn(0f, 1f)
         val easeOutFade = 1f - (outProgress * outProgress * (3f - 2f * outProgress))
-        val inAlphaScale = (0.35f + 0.65f * p).coerceIn(0f, 1f)
+        val inAlphaScale = (0.38f + 0.62f * p).coerceIn(0f, 1f)
 
-        // 1A. Outgoing Ayah — clean, smooth dissolve without abrupt snapping or clipped stumps
-        val outReg = outgoingRegion
-        val outRects = if (outReg != null && easeOutFade > 0.01f) {
-            buildSeamlessConnectedHighlightRects(
-                lineRegions = outReg.lineRegions,
-                endMarkerBounds = outReg.endMarkerBounds,
-                fitted = fitted
-            )
-        } else {
-            emptyList()
+        // 1A. Outgoing Ayah — smooth pre-cached GPU path dissolve (zero per-frame Path.op allocations)
+        if (cachedOutPath != null && easeOutFade > 0.01f) {
+            drawPath(path = cachedOutPath, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
         }
-        if (outRects.isNotEmpty()) {
-            val outPath = buildUnifiedHighlightPath(outRects)
-            if (!outPath.isEmpty) {
-                drawPath(path = outPath, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
+
+        // 1B. Incoming / Current Recited Ayah — instant smooth transition using pre-cached unified Path
+        if (cachedInPath != null) {
+            val effectiveAlpha = if (p >= 0.995f) targetAlpha else (targetAlpha * inAlphaScale)
+            if (cachedInRects.size == 1 && p < 0.995f) {
+                val r = cachedInRects.first()
+                val eased = p * p * (3f - 2f * p)
+                val revealLeft = r.right - (r.right - r.left) * (0.28f + 0.72f * eased)
+                drawRect(
+                    color = preset.ayahFillColor.copy(alpha = effectiveAlpha),
+                    topLeft = Offset(revealLeft, r.top),
+                    size = Size((r.right - revealLeft).coerceAtLeast(1f), r.height)
+                )
+            } else {
+                drawPath(path = cachedInPath, color = preset.ayahFillColor.copy(alpha = effectiveAlpha))
             }
         }
 
-        // 1B. Incoming / Current Recited Ayah — clean RTL glide reveal strictly within exact Ayah bounds
-        val inReg = displayedRegion
-        val inRects = if (inReg != null) {
-            buildSeamlessConnectedHighlightRects(
-                lineRegions = inReg.lineRegions,
-                endMarkerBounds = inReg.endMarkerBounds,
-                fitted = fitted
+        // 2. Verified Word-by-Word Audio Highlight
+        if (cachedWordRect != null) {
+            drawRoundRect(
+                color = preset.wordFillColor.copy(alpha = ((baseAlpha + 0.10f).coerceAtMost(0.42f)) * inAlphaScale),
+                topLeft = Offset(cachedWordRect.left, cachedWordRect.top),
+                size = Size(cachedWordRect.width, cachedWordRect.height),
+                cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
-        } else {
-            emptyList()
-        }
-        if (inRects.isNotEmpty()) {
-            val sweptPath = buildAnimatedSweepPath(rects = inRects, progress = p)
-            if (!sweptPath.isEmpty) {
-                val effectiveAlpha = if (p >= 0.995f) targetAlpha else (targetAlpha * inAlphaScale)
-                drawPath(path = sweptPath, color = preset.ayahFillColor.copy(alpha = effectiveAlpha))
-            }
         }
 
-        // 2. Verified Word-by-Word Audio Highlight (ONLY when verified millisecond timestamps exist)
-        if (inReg != null && activeWordRegion != null) {
-            val safeWordBounds = MushafCoordinateTransform.clipBoundsExcludingEndMarker(
-                segBounds = activeWordRegion.bounds,
-                endMarkerBounds = inReg.endMarkerBounds
-            )
-            if (safeWordBounds != null) {
-                val wRect = MushafCoordinateTransform.normalizedRectToFittedRect(safeWordBounds, fitted)
-                if (wRect.width > 1f && wRect.height > 1f) {
-                    drawRoundRect(
-                        color = preset.wordFillColor.copy(alpha = ((baseAlpha + 0.10f).coerceAtMost(0.42f)) * inAlphaScale),
-                        topLeft = Offset(wRect.left, wRect.top),
-                        size = Size(wRect.width, wRect.height),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx)
-                    )
-                }
-            }
-        }
-
-        // 3. User-Selected Ayah Highlight — unified seamless connected block with smooth fade-in
-        if (selectedAyah != null) {
+        // 3. User-Selected Ayah Highlight — pre-cached unified path with smooth fade-in
+        if (cachedSelectionPath != null && selectedAyah != null) {
             val isSameAsActive = activeRegion != null &&
                 activeRegion.surahNumber == selectedAyah.surahNumber &&
                 activeRegion.ayahNumber == selectedAyah.ayahNumber
-            val selP = selectionAlphaProgress.value.coerceIn(0f, 1f)
-            val selectionFill = preset.ayahFillColor.copy(alpha = (if (nightMode) 0.30f else 0.25f) * selP)
-            val connectedRects = buildSeamlessConnectedHighlightRects(
-                lineRegions = selectedAyah.lineRegions,
-                endMarkerBounds = selectedAyah.endMarkerBounds,
-                fitted = fitted
-            )
-            if (connectedRects.isNotEmpty() && !isSameAsActive) {
-                val unifiedPath = buildUnifiedHighlightPath(connectedRects)
-                drawPath(path = unifiedPath, color = selectionFill)
+            if (!isSameAsActive) {
+                val selP = selectionAlphaProgress.value.coerceIn(0f, 1f)
+                val selectionFill = preset.ayahFillColor.copy(alpha = (if (nightMode) 0.30f else 0.25f) * selP)
+                drawPath(path = cachedSelectionPath, color = selectionFill)
             }
         }
     }

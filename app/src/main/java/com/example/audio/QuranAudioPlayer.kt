@@ -101,6 +101,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
 
     private val activeSessionId = AtomicLong(0L)
     private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekIsInitialStart: Boolean = false
+    private var pendingSeekSettleUntilMs: Long = 0L
 
     // Internal counters/hooks for automated JVM/Robolectric verification
     internal var playerCreationCountForTest: Int = 0
@@ -231,13 +233,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             onContinuousSurahCompletedCallback = onSurahCompleted
             val targetRange = manifest.findAyahRange(startAyah) ?: manifest.ayahs.first()
             try {
-                pendingSeekTargetMs = targetRange.startMs.takeIf { it > 0L }
-                existingMp.setOnSeekCompleteListener { seekedMp ->
-                    if (mySessionId != activeSessionId.get() || mediaPlayer !== seekedMp) return@setOnSeekCompleteListener
-                    pendingSeekTargetMs = null
-                    seekedMp.setOnSeekCompleteListener(null)
-                }
-                existingMp.seekTo(targetRange.startMs.toInt())
+                seekContinuousPlayer(existingMp, targetRange.startMs, mySessionId)
                 if (!existingMp.isPlaying) {
                     requestAudioFocus()
                     registerNoisyReceiver()
@@ -326,6 +322,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
 
         val mySessionId = activeSessionId.incrementAndGet()
         pendingSeekTargetMs = effectiveInitialSeekMs.takeIf { it > 0L }
+        pendingSeekIsInitialStart = pendingSeekTargetMs != null
+        pendingSeekSettleUntilMs = if (pendingSeekTargetMs != null) System.currentTimeMillis() + 1500L else 0L
 
         fun beginContinuousPlayback(player: MediaPlayer) {
             if (mySessionId != activeSessionId.get() || mediaPlayer !== player) {
@@ -333,6 +331,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 return
             }
             pendingSeekTargetMs = null
+            pendingSeekIsInitialStart = false
+            pendingSeekSettleUntilMs = 0L
             player.start()
             val desiredSpeed = _state.value.playbackSpeed
             if (abs(desiredSpeed - 1.0f) >= 0.01f) {
@@ -397,6 +397,12 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                             updatedManifest.findAyahRange(startRange.ayahNumber)?.startMs ?: 0L
                         }
                         pendingSeekTargetMs = resolvedStartMs.takeIf { it > 0L }
+                        pendingSeekIsInitialStart = pendingSeekTargetMs != null
+                        pendingSeekSettleUntilMs = if (pendingSeekTargetMs != null) System.currentTimeMillis() + 1500L else 0L
+                    }
+                    val userRequestedTarget = pendingSeekTargetMs
+                    if (userRequestedTarget != null && userRequestedTarget > 0L) {
+                        resolvedStartMs = userRequestedTarget
                     }
                     if (resolvedStartMs > 0L) {
                         // Wait for seekTo to finish BEFORE calling start() so audio strictly begins
@@ -422,6 +428,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                     if (mySessionId != activeSessionId.get() || mediaPlayer !== failedPlayer) return@setOnErrorListener true
                     progressJob?.cancel()
                     pendingSeekTargetMs = null
+                    pendingSeekIsInitialStart = false
+                    pendingSeekSettleUntilMs = 0L
                     updateState {
                         it.copy(
                             isPlaying = false,
@@ -445,22 +453,54 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         }
     }
 
+    private fun seekContinuousPlayer(
+        player: MediaPlayer?,
+        targetMs: Long,
+        @Suppress("UNUSED_PARAMETER") sessionId: Long = activeSessionId.get()
+    ) {
+        val clamped = targetMs.coerceAtLeast(0L)
+        pendingSeekTargetMs = clamped
+        pendingSeekIsInitialStart = false
+        pendingSeekSettleUntilMs = System.currentTimeMillis() + 650L
+        if (player == null) return
+        runCatching {
+            player.setOnSeekCompleteListener(null)
+            player.seekTo(clamped.toInt())
+        }.onFailure {
+            // Keep pendingSeekTargetMs / settle window intact so stale polls or pre-prepare
+            // states do not snap the active Ayah highlight backward before playback catches up.
+        }
+    }
+
     /**
      * Updates visual Ayah, Mushaf page, and word highlight from the continuous stream's
      * actual millisecond playback position. NEVER pauses, stops, or restarts audio!
      * Also enforces in-stream seamless looping for `REPEAT_ONE` and Ayah-range repeat.
      */
-    private fun syncContinuousPosition(positionMs: Long, seekPlayerIfLooping: Boolean) {
+    private fun syncContinuousPosition(
+        positionMs: Long,
+        seekPlayerIfLooping: Boolean,
+        fromPolling: Boolean = false
+    ) {
         val manifest = activeContinuousManifest ?: return
         val currentState = _state.value
 
-        // Guard against stale 0ms MediaPlayer position polls before an asynchronous seekTo() finishes
-        val pendingTarget = pendingSeekTargetMs
-        if (pendingTarget != null) {
-            if (positionMs + 500L < pendingTarget) {
-                return
-            } else {
+        // Guard against stale MediaPlayer position polls while an async seekTo() settles
+        if (fromPolling) {
+            val pendingTarget = pendingSeekTargetMs
+            if (pendingTarget != null) {
+                val now = System.currentTimeMillis()
+                val settled = if (pendingSeekIsInitialStart) {
+                    positionMs + 450L >= pendingTarget
+                } else {
+                    abs(positionMs - pendingTarget) <= 650L
+                }
+                if (!settled && now < pendingSeekSettleUntilMs) {
+                    return
+                }
                 pendingSeekTargetMs = null
+                pendingSeekIsInitialStart = false
+                pendingSeekSettleUntilMs = 0L
             }
         }
 
@@ -470,7 +510,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             val lockedRange = lockedAyah?.let { manifest.findAyahRange(it) }
             if (lockedRange != null && positionMs >= (lockedRange.endMs - 60L).coerceAtLeast(lockedRange.startMs + 100L)) {
                 if (seekPlayerIfLooping) {
-                    runCatching { mediaPlayer?.seekTo(lockedRange.startMs.toInt()) }
+                    seekContinuousPlayer(mediaPlayer, lockedRange.startMs)
                 }
                 val page = continuousPageResolver?.invoke(manifest.surahNumber, lockedRange.ayahNumber)
                 updateState {
@@ -500,7 +540,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                     return
                 }
                 if (seekPlayerIfLooping) {
-                    runCatching { mediaPlayer?.seekTo(startRange.startMs.toInt()) }
+                    seekContinuousPlayer(mediaPlayer, startRange.startMs)
                 }
                 applyContinuousRangeState(manifest, startRange, startRange.startMs)
                 return
@@ -518,16 +558,22 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             positionMs < firstAyah.startMs - 150L
         ) {
             val page = continuousPageResolver?.invoke(manifest.surahNumber, firstAyah.ayahNumber)
-            updateState {
-                it.copy(
-                    currentPositionMs = positionMs,
-                    playingSurah = manifest.surahNumber,
-                    playingAyah = null,
-                    playingPageNumber = page ?: it.playingPageNumber,
-                    activeWordPosition = null,
-                    titleAr = "$continuousSurahTitleAr • بسم الله الرحمن الرحيم",
-                    titleEn = "$continuousSurahTitleEn • Bismillah"
-                )
+            val current = _state.value
+            if (current.playingAyah != null ||
+                current.playingSurah != manifest.surahNumber ||
+                abs(current.currentPositionMs - positionMs) >= 200L
+            ) {
+                updateState {
+                    it.copy(
+                        currentPositionMs = positionMs,
+                        playingSurah = manifest.surahNumber,
+                        playingAyah = null,
+                        playingPageNumber = page ?: it.playingPageNumber,
+                        activeWordPosition = null,
+                        titleAr = "$continuousSurahTitleAr • بسم الله الرحمن الرحيم",
+                        titleEn = "$continuousSurahTitleEn • Bismillah"
+                    )
+                }
             }
             return
         }
@@ -550,8 +596,10 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         val current = _state.value
         val needsUpdate = ayahChanged ||
             current.activeWordPosition != wordPos ||
+            current.playingSurah != manifest.surahNumber ||
+            current.playingAyah != activeRange.ayahNumber ||
             current.playingPageNumber != (page ?: current.playingPageNumber) ||
-            kotlin.math.abs(current.currentPositionMs - positionMs) >= 80L
+            kotlin.math.abs(current.currentPositionMs - positionMs) >= 220L
 
         if (needsUpdate) {
             updateState {
@@ -582,10 +630,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         if (!continuousStopAfterRangeEnd && manifest != null && rStart != null && rEnd != null) {
             val startRange = manifest.findAyahRange(rStart) ?: manifest.ayahs.firstOrNull()
             if (startRange != null && mediaPlayer != null) {
-                runCatching {
-                    mediaPlayer?.seekTo(startRange.startMs.toInt())
-                    mediaPlayer?.start()
-                }
+                seekContinuousPlayer(mediaPlayer, startRange.startMs)
+                runCatching { mediaPlayer?.start() }
                 applyContinuousRangeState(manifest, startRange, startRange.startMs)
                 return
             }
@@ -597,10 +643,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         if (manifest != null && _state.value.repeatMode == AudioRepeatMode.REPEAT_ALL) {
             val first = manifest.ayahs.firstOrNull()
             if (first != null && mediaPlayer != null) {
-                runCatching {
-                    mediaPlayer?.seekTo(first.startMs.toInt())
-                    mediaPlayer?.start()
-                }
+                seekContinuousPlayer(mediaPlayer, first.startMs)
+                runCatching { mediaPlayer?.start() }
                 applyContinuousRangeState(manifest, first, first.startMs)
                 return
             }
@@ -628,7 +672,11 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
      * proving highlight tracking advances purely from audio position without recreating MediaPlayer.
      */
     internal fun simulateContinuousPositionForTest(positionMs: Long) {
-        syncContinuousPosition(positionMs, seekPlayerIfLooping = false)
+        syncContinuousPosition(positionMs, seekPlayerIfLooping = false, fromPolling = true)
+    }
+
+    internal fun simulateContinuousPollForTest(positionMs: Long) {
+        syncContinuousPosition(positionMs, seekPlayerIfLooping = false, fromPolling = true)
     }
 
     fun playTrackQueue(
@@ -964,7 +1012,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             val currentAyah = _state.value.playingAyah ?: manifest.ayahs.firstOrNull()?.ayahNumber ?: return
             val nextRange = manifest.nextAyahRange(currentAyah)
             if (nextRange != null) {
-                runCatching { mediaPlayer?.seekTo(nextRange.startMs.toInt()) }
+                seekContinuousPlayer(mediaPlayer, nextRange.startMs)
                 applyContinuousRangeState(manifest, nextRange, nextRange.startMs)
             } else {
                 onContinuousSurahCompletedCallback?.invoke()
@@ -988,13 +1036,13 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             val currentAyah = _state.value.playingAyah ?: manifest.ayahs.firstOrNull()?.ayahNumber ?: return
             val currentRange = manifest.findAyahRange(currentAyah)
             if (currentRange != null && (_state.value.currentPositionMs - currentRange.startMs) > 3000L) {
-                runCatching { mediaPlayer?.seekTo(currentRange.startMs.toInt()) }
+                seekContinuousPlayer(mediaPlayer, currentRange.startMs)
                 applyContinuousRangeState(manifest, currentRange, currentRange.startMs)
                 return
             }
             val prevRange = manifest.previousAyahRange(currentAyah)
             if (prevRange != null) {
-                runCatching { mediaPlayer?.seekTo(prevRange.startMs.toInt()) }
+                seekContinuousPlayer(mediaPlayer, prevRange.startMs)
                 applyContinuousRangeState(manifest, prevRange, prevRange.startMs)
             }
             return
@@ -1023,7 +1071,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         val manifest = activeContinuousManifest
         if (manifest != null && manifest.surahNumber == surahNumber) {
             val range = manifest.findAyahRange(ayahNumber) ?: return false
-            runCatching { mediaPlayer?.seekTo(range.startMs.toInt()) }
+            seekContinuousPlayer(mediaPlayer, range.startMs)
             applyContinuousRangeState(manifest, range, range.startMs)
             return true
         }
@@ -1167,15 +1215,16 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
     fun seekTo(positionMs: Long) {
         val mp = mediaPlayer
         val clamped = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(positionMs.coerceAtLeast(0L)))
-        if (mp != null) {
-            try {
-                mp.seekTo(clamped.toInt())
-            } catch (_: Exception) {
-            }
-        }
         if (activeContinuousManifest != null) {
-            syncContinuousPosition(clamped, seekPlayerIfLooping = false)
+            seekContinuousPlayer(mp, clamped)
+            syncContinuousPosition(clamped, seekPlayerIfLooping = false, fromPolling = false)
         } else {
+            if (mp != null) {
+                try {
+                    mp.seekTo(clamped.toInt())
+                } catch (_: Exception) {
+                }
+            }
             updateState { it.copy(currentPositionMs = clamped) }
         }
     }
@@ -1327,16 +1376,19 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                             val posMs = mp.currentPosition.coerceAtLeast(0).toLong()
                             val durMs = mp.duration.coerceAtLeast(0).toLong()
                             if (activeContinuousManifest != null) {
-                                syncContinuousPosition(posMs, seekPlayerIfLooping = true)
+                                syncContinuousPosition(posMs, seekPlayerIfLooping = true, fromPolling = true)
                                 if (durMs > 0L && _state.value.durationMs != durMs) {
                                     updateState { it.copy(durationMs = durMs) }
                                 }
                             } else {
-                                updateState {
-                                    it.copy(
-                                        currentPositionMs = posMs,
-                                        durationMs = durMs
-                                    )
+                                val cur = _state.value
+                                if (abs(cur.currentPositionMs - posMs) >= 100L || (durMs > 0L && cur.durationMs != durMs)) {
+                                    updateState {
+                                        it.copy(
+                                            currentPositionMs = posMs,
+                                            durationMs = if (durMs > 0L) durMs else it.durationMs
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1443,6 +1495,8 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         // Invalidate all in-flight asynchronous MediaPlayer callbacks before releasing players
         activeSessionId.incrementAndGet()
         pendingSeekTargetMs = null
+        pendingSeekIsInitialStart = false
+        pendingSeekSettleUntilMs = 0L
         progressJob?.cancel()
         releaseNextPreparedPlayerOnly()
         val current = mediaPlayer

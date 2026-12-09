@@ -497,7 +497,7 @@ fun QuranReaderScreen(
     }
 
     // Automatic Quran Page & Ayah Follow-Along Synchronization for in-app Sheikh Recitation
-    LaunchedEffect(activeAudioAyah, surahNumber, prefs.quranDisplayMode, readerState, shouldFollowAudioInReader) {
+    LaunchedEffect(activeAudioAyah, surahNumber, prefs.quranDisplayMode, isMushafImageMode, readerState, shouldFollowAudioInReader) {
         val st = readerState
         val ayahNum = activeAudioAyah
         if (shouldFollowAudioInReader &&
@@ -506,17 +506,20 @@ fun QuranReaderScreen(
             ayahNum != null
         ) {
             lastVisibleAyah = ayahNum
-            viewModel.saveLastRead(surahNumber, ayahNum)
-            val targetIndex = if (prefs.quranDisplayMode == QuranDisplayMode.MUSHAF) {
-                val pages = st.verses.groupBy { it.pageNumber }.entries.toList()
-                val pageIdx = pages.indexOfFirst { (_, pv) -> pv.any { it.numberInSurah == ayahNum } }
-                if (pageIdx >= 0) headerItemsOffset + pageIdx else -1
-            } else {
-                val verseIdx = st.verses.indexOfFirst { it.numberInSurah == ayahNum }
-                if (verseIdx >= 0) headerItemsOffset + verseIdx else -1
-            }
-            if (targetIndex >= 0) {
-                runCatching { listState.animateScrollToItem(targetIndex) }
+            val versePage = st.verses.firstOrNull { it.numberInSurah == ayahNum }?.pageNumber
+            viewModel.saveLastReadForAudioProgress(surahNumber, ayahNum, pageNumber = versePage)
+            if (!isMushafImageMode) {
+                val targetIndex = if (prefs.quranDisplayMode == QuranDisplayMode.MUSHAF) {
+                    val pages = st.verses.groupBy { it.pageNumber }.entries.toList()
+                    val pageIdx = pages.indexOfFirst { (_, pv) -> pv.any { it.numberInSurah == ayahNum } }
+                    if (pageIdx >= 0) headerItemsOffset + pageIdx else -1
+                } else {
+                    val verseIdx = st.verses.indexOfFirst { it.numberInSurah == ayahNum }
+                    if (verseIdx >= 0) headerItemsOffset + verseIdx else -1
+                }
+                if (targetIndex >= 0) {
+                    runCatching { listState.animateScrollToItem(targetIndex) }
+                }
             }
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.example.audio.AudioPlaybackState
@@ -22,6 +23,8 @@ import com.example.data.quran.MushafHighlightStyle
 import com.example.data.quran.MushafPageImageManager
 import com.example.data.quran.QuranLinguisticRepository
 import com.example.domain.model.QuranReciter
+import com.example.ui.components.AdhkarCompletedStatusBanner
+import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.ChooseReciterButton
 import com.example.ui.screens.MadinahMushafReaderView
 import com.example.ui.theme.NoorTheme
@@ -204,5 +207,73 @@ class NoorRegressionUiVerificationTest {
 
         composeRule.onAllNodesWithTag("mushaf_top_overlay_bar").assertCountEquals(0)
         composeRule.onAllNodesWithTag("mushaf_bottom_overlay_bar").assertCountEquals(0)
+    }
+
+    @Test
+    fun adhkarCompletionCelebration_displaysOnCompletionDismissesAndReplaysFromBanner() {
+        var restartTriggered = false
+        composeRule.setContent {
+            NoorTheme {
+                var showCelebration by remember { mutableStateOf(false) }
+                androidx.compose.foundation.layout.Box {
+                    androidx.compose.foundation.layout.Column {
+                        AdhkarCompletedStatusBanner(
+                            collectionTitleAr = "أذكار الصباح",
+                            collectionTitleEn = "Morning Adhkar",
+                            totalCount = 12,
+                            onReplayEffect = { showCelebration = true }
+                        )
+                        androidx.compose.material3.Button(
+                            onClick = { showCelebration = true },
+                            modifier = androidx.compose.ui.Modifier.testTag("trigger_finish_adhkar")
+                        ) {
+                            androidx.compose.material3.Text("Finish")
+                        }
+                    }
+                    AdhkarCompletionCelebrationOverlay(
+                        visible = showCelebration,
+                        collectionTitleAr = "أذكار الصباح",
+                        collectionTitleEn = "Morning Adhkar",
+                        completedCount = 12,
+                        totalCount = 12,
+                        onDismiss = { showCelebration = false },
+                        onRestart = {
+                            restartTriggered = true
+                            showCelebration = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // Inline banner visible; overlay hidden initially
+        composeRule.onNodeWithTag("adhkar_completed_inline_banner").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("adhkar_completion_celebration").assertCountEquals(0)
+
+        // Trigger completion -> celebration overlay appears with dismiss & restart controls
+        composeRule.onNodeWithTag("trigger_finish_adhkar").performClick()
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("adhkar_completion_celebration").assertIsDisplayed()
+        composeRule.onNodeWithTag("adhkar_completion_dismiss_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("adhkar_completion_restart_btn").assertIsDisplayed()
+
+        // Dismiss -> closes cleanly
+        composeRule.onNodeWithTag("adhkar_completion_dismiss_btn").performClick()
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithTag("adhkar_completion_celebration").assertCountEquals(0)
+
+        // Tapping inline banner replays the celebration; tapping restart fires onRestart
+        composeRule.onNodeWithTag("adhkar_completed_inline_banner").performClick()
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("adhkar_completion_celebration").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("adhkar_completion_restart_btn").performClick()
+        composeRule.mainClock.advanceTimeBy(400L)
+        composeRule.waitForIdle()
+        assertEquals(true, restartTriggered)
+        composeRule.onAllNodesWithTag("adhkar_completion_celebration").assertCountEquals(0)
     }
 }

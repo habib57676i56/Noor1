@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -82,6 +83,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.db.AdhkarCompletionHistoryEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.DhikrItem
+import com.example.ui.components.AdhkarCompletedStatusBanner
+import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -180,6 +183,16 @@ private fun DedicatedMorningEveningAdhkarView(
     val completedCount = items.count { progressMap[it.id]?.isCompleted == true }
     val totalCount = items.size
     val overallProgress = if (totalCount == 0) 0f else completedCount.toFloat() / totalCount.toFloat()
+    val allCompleted = totalCount > 0 && completedCount == totalCount
+
+    var showCompletionCelebration by remember(categoryId) { mutableStateOf(false) }
+    var previousCompletedCount by remember(categoryId, totalCount) { mutableIntStateOf(completedCount) }
+    LaunchedEffect(completedCount, totalCount) {
+        if (totalCount > 0 && completedCount == totalCount && previousCompletedCount < totalCount) {
+            showCompletionCelebration = true
+        }
+        previousCompletedCount = completedCount
+    }
 
     // Persist session progress strictly based on actual completed items (never marks complete on open!)
     LaunchedEffect(completedCount, totalCount, safeIndex) {
@@ -197,109 +210,63 @@ private fun DedicatedMorningEveningAdhkarView(
     } else {
         Brush.horizontalGradient(listOf(Color(0xFF091B29), Color(0xFF08241C), Color(0xFF04120E)))
     }
+    val collectionTitleAr = if (isMorning) "أذكار الصباح" else "أذكار المساء"
+    val collectionTitleEn = if (isMorning) "Morning Adhkar" else "Evening Adhkar"
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag(if (isMorning) "morning_adhkar_screen" else "evening_adhkar_screen")
     ) {
-        NoorScreenHeader(
-            title = if (isMorning) {
-                L10n.pick(lang, "أذكار الصباح", "Morning Adhkar")
-            } else {
-                L10n.pick(lang, "أذكار المساء", "Evening Adhkar")
-            },
-            subtitle = L10n.pick(
-                lang,
-                "موثّقة بالكامل بالتشكيل والسند · $completedCount / $totalCount مكتمل",
-                "Verified Arabic & Sources · $completedCount / $totalCount Completed"
-            ),
-            onBack = onBack,
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onToggleReminder) {
-                        Icon(
-                            imageVector = if (reminderEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                            contentDescription = "Reminder",
-                            tint = if (reminderEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { showHistoryDialog = true }) {
-                        Icon(Icons.Rounded.History, contentDescription = "History", tint = noorColors.goldAccent)
-                    }
-                }
-            }
-        )
-
-        // Overall Session Progress & Controls Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(bannerBrush)
-                .border(1.dp, GoldPrimary.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
-                .padding(14.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Compact pinned top header + slim progress strip so cards always have generous viewport height
+            NoorScreenHeader(
+                title = L10n.pick(lang, collectionTitleAr, collectionTitleEn),
+                subtitle = L10n.pick(
+                    lang,
+                    "موثّقة بالكامل · $completedCount / $totalCount مكتمل (${(overallProgress * 100).toInt()}%)",
+                    "Verified Sources · $completedCount / $totalCount Done (${(overallProgress * 100).toInt()}%)"
+                ),
+                onBack = onBack,
+                trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (isMorning) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
-                            contentDescription = null,
-                            tint = GoldBright,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = if (completedCount == totalCount && totalCount > 0) {
-                                    L10n.pick(lang, "تقبّل الله! أتممت جميع الأذكار اليوم", "MashaAllah! Collection completed today")
-                                } else {
-                                    L10n.pick(
-                                        lang,
-                                        "التقدم الإجمالي: ${(overallProgress * 100).toInt()}% ($completedCount من $totalCount)",
-                                        "Overall Progress: ${(overallProgress * 100).toInt()}% ($completedCount of $totalCount)"
-                                    )
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "تعمل بالكامل دون إنترنت · احفظ تقدمك تلقائياً",
-                                    "100% Offline Ready · Session auto-resumes"
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = GoldBright.copy(alpha = 0.85f)
+                        IconButton(
+                            onClick = {
+                                viewModel.resetTodayAdhkar()
+                                currentIndex = 0
+                            },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Reset", tint = noorColors.goldAccent)
+                        }
+                        IconButton(onClick = onToggleReminder, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                imageVector = if (reminderEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                                contentDescription = "Reminder",
+                                tint = if (reminderEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    }
-                    IconButton(
-                        onClick = {
-                            viewModel.resetTodayAdhkar()
-                            currentIndex = 0
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Reset", tint = Color.White.copy(alpha = 0.85f))
+                        IconButton(onClick = { showHistoryDialog = true }, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Rounded.History, contentDescription = "History", tint = noorColors.goldAccent)
+                        }
                     }
                 }
+            )
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 LinearProgressIndicator(
                     progress = { overallProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.dp)
+                        .height(5.dp)
                         .clip(RoundedCornerShape(6.dp)),
-                    color = if (completedCount == totalCount && totalCount > 0) Color(0xFF4ADE80) else GoldBright,
-                    trackColor = Color.White.copy(alpha = 0.18f)
+                    color = if (allCompleted) Color(0xFF4ADE80) else GoldBright,
+                    trackColor = noorColors.glassBorderBottom.copy(alpha = 0.25f)
                 )
 
                 Row(
@@ -328,156 +295,227 @@ private fun DedicatedMorningEveningAdhkarView(
                     )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-        if (guidedMode && items.isNotEmpty()) {
-            val activeDhikr = items[safeIndex]
-            val prog = progressMap[activeDhikr.id]?.currentCount ?: 0
-            val isDone = prog >= activeDhikr.targetCount
-            val isFav = favoriteIds.contains(activeDhikr.id)
-
-            // Quick index selector strip
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                itemsIndexed(items, key = { _, d -> d.id }) { idx, d ->
-                    val done = progressMap[d.id]?.isCompleted == true
-                    val selected = idx == safeIndex
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    selected -> GoldPrimary
-                                    done -> EmeraldPrimary.copy(alpha = 0.85f)
-                                    else -> MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            )
-                            .clickable { currentIndex = idx },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "${idx + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selected) EmeraldDeep else if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(
+            // Clipped scrollable content viewport so Adhkar cards NEVER overlap or hide under the top bar
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxWidth()
+                    .clipToBounds()
             ) {
-                AnimatedContent(targetState = activeDhikr, label = "dhikr_card") { dhikr ->
-                    AuthenticParchmentDhikrCard(
-                        dhikr = dhikr,
-                        indexNumber = safeIndex + 1,
-                        totalNumber = items.size,
-                        currentCount = prog,
-                        isCompleted = isDone,
-                        isFavorite = isFav,
-                        isSpeaking = speakingId == dhikr.id,
-                        showTranslation = showTranslation,
-                        onIncrement = {
-                            val willComplete = prog + 1 >= dhikr.targetCount
-                            viewModel.incrementDhikr(dhikr)
-                            if (willComplete && safeIndex + 1 < items.size) {
-                                currentIndex = safeIndex + 1
-                            }
-                        },
-                        onMarkDone = {
-                            viewModel.markDhikrCompleted(dhikr)
-                            if (safeIndex + 1 < items.size) {
-                                currentIndex = safeIndex + 1
-                            }
-                        },
-                        onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
-                        onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
-                        onCopy = {
-                            clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
-                            viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
-                        },
-                        onReport = { reportTargetDhikr = dhikr }
-                    )
-                }
+                if (guidedMode && items.isNotEmpty()) {
+                    val activeDhikr = items[safeIndex]
+                    val prog = progressMap[activeDhikr.id]?.currentCount ?: 0
+                    val isDone = prog >= activeDhikr.targetCount
+                    val isFav = favoriteIds.contains(activeDhikr.id)
 
-                // Previous / Next Navigation Bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 },
-                        enabled = safeIndex > 0,
+                    Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        shape = RoundedCornerShape(16.dp)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(L10n.pick(lang, "السابق", "Previous"))
+                        if (allCompleted) {
+                            AdhkarCompletedStatusBanner(
+                                collectionTitleAr = collectionTitleAr,
+                                collectionTitleEn = collectionTitleEn,
+                                totalCount = totalCount,
+                                onReplayEffect = { showCompletionCelebration = true }
+                            )
+                        }
+
+                        // Quick index selector strip (scrolls smoothly with content)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(items, key = { _, d -> d.id }) { idx, d ->
+                                val done = progressMap[d.id]?.isCompleted == true
+                                val selected = idx == safeIndex
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                selected -> GoldPrimary
+                                                done -> EmeraldPrimary.copy(alpha = 0.85f)
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        )
+                                        .clickable { currentIndex = idx },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) EmeraldDeep else if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedContent(targetState = activeDhikr, label = "dhikr_card") { dhikr ->
+                            AuthenticParchmentDhikrCard(
+                                dhikr = dhikr,
+                                indexNumber = safeIndex + 1,
+                                totalNumber = items.size,
+                                currentCount = prog,
+                                isCompleted = isDone,
+                                isFavorite = isFav,
+                                isSpeaking = speakingId == dhikr.id,
+                                showTranslation = showTranslation,
+                                onIncrement = {
+                                    val willComplete = prog + 1 >= dhikr.targetCount
+                                    viewModel.incrementDhikr(dhikr)
+                                    if (willComplete && safeIndex + 1 < items.size) {
+                                        currentIndex = safeIndex + 1
+                                    }
+                                },
+                                onMarkDone = {
+                                    viewModel.markDhikrCompleted(dhikr)
+                                    if (safeIndex + 1 < items.size) {
+                                        currentIndex = safeIndex + 1
+                                    }
+                                },
+                                onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
+                                onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
+                                    viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
+                                },
+                                onReport = { reportTargetDhikr = dhikr }
+                            )
+                        }
+
+                        // Previous / Next Navigation Bar
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 },
+                                enabled = safeIndex > 0,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(L10n.pick(lang, "السابق", "Previous"))
+                            }
+                            Button(
+                                onClick = { if (safeIndex + 1 < items.size) currentIndex = safeIndex + 1 },
+                                enabled = safeIndex + 1 < items.size,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(50.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            ) {
+                                Text(L10n.pick(lang, "التالي", "Next"))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                            }
+                        }
                     }
-                    Button(
-                        onClick = { if (safeIndex + 1 < items.size) currentIndex = safeIndex + 1 },
-                        enabled = safeIndex + 1 < items.size,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(L10n.pick(lang, "التالي", "Next"))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
+                        if (allCompleted) {
+                            item(key = "completed_banner") {
+                                AdhkarCompletedStatusBanner(
+                                    collectionTitleAr = collectionTitleAr,
+                                    collectionTitleEn = collectionTitleEn,
+                                    totalCount = totalCount,
+                                    onReplayEffect = { showCompletionCelebration = true }
+                                )
+                            }
+                        } else {
+                            item(key = "session_summary_banner") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(bannerBrush)
+                                        .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isMorning) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                            contentDescription = null,
+                                            tint = GoldBright,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = L10n.pick(
+                                                lang,
+                                                "التقدم: ${(overallProgress * 100).toInt()}% ($completedCount من $totalCount) · يعمل دون إنترنت",
+                                                "Progress: ${(overallProgress * 100).toInt()}% ($completedCount of $totalCount) · Offline Ready"
+                                            ),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        itemsIndexed(items, key = { _, d -> d.id }) { idx, dhikr ->
+                            val prog = progressMap[dhikr.id]?.currentCount ?: 0
+                            val isDone = prog >= dhikr.targetCount
+                            val isFav = favoriteIds.contains(dhikr.id)
+                            AuthenticParchmentDhikrCard(
+                                dhikr = dhikr,
+                                indexNumber = idx + 1,
+                                totalNumber = items.size,
+                                currentCount = prog,
+                                isCompleted = isDone,
+                                isFavorite = isFav,
+                                isSpeaking = speakingId == dhikr.id,
+                                showTranslation = showTranslation,
+                                onIncrement = { viewModel.incrementDhikr(dhikr) },
+                                onMarkDone = { viewModel.markDhikrCompleted(dhikr) },
+                                onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
+                                onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
+                                    viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
+                                },
+                                onReport = { reportTargetDhikr = dhikr }
+                            )
+                        }
                     }
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                itemsIndexed(items, key = { _, d -> d.id }) { idx, dhikr ->
-                    val prog = progressMap[dhikr.id]?.currentCount ?: 0
-                    val isDone = prog >= dhikr.targetCount
-                    val isFav = favoriteIds.contains(dhikr.id)
-                    AuthenticParchmentDhikrCard(
-                        dhikr = dhikr,
-                        indexNumber = idx + 1,
-                        totalNumber = items.size,
-                        currentCount = prog,
-                        isCompleted = isDone,
-                        isFavorite = isFav,
-                        isSpeaking = speakingId == dhikr.id,
-                        showTranslation = showTranslation,
-                        onIncrement = { viewModel.incrementDhikr(dhikr) },
-                        onMarkDone = { viewModel.markDhikrCompleted(dhikr) },
-                        onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
-                        onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
-                        onCopy = {
-                            clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
-                            viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
-                        },
-                        onReport = { reportTargetDhikr = dhikr }
-                    )
                 }
             }
         }
+
+        AdhkarCompletionCelebrationOverlay(
+            visible = showCompletionCelebration,
+            collectionTitleAr = collectionTitleAr,
+            collectionTitleEn = collectionTitleEn,
+            completedCount = completedCount,
+            totalCount = totalCount,
+            onDismiss = { showCompletionCelebration = false },
+            onRestart = {
+                showCompletionCelebration = false
+                viewModel.resetTodayAdhkar()
+                currentIndex = 0
+            }
+        )
     }
 
     if (showHistoryDialog) {

@@ -1713,4 +1713,52 @@ class NoorInteractiveMushafVerificationTest {
         assertEquals(42, baqarahPages[255])
         assertEquals(49, baqarahPages[286])
     }
+
+    @Test
+    fun continuousAyahProgressionPastThreeAyahs_andSeekSettleGuard_neverFreezeOrSnapBack() {
+        val reportedAyahChanges = mutableListOf<Int>()
+        val player = QuranAudioPlayer(context)
+        val manifest = QuranWordTimingRepository.buildProportionalSurahManifest(
+            reciterId = "alafasy",
+            surahNumber = 1,
+            audioSource = "https://download.quranicaudio.com/quran/mishaari_raashid_al_afaasee/001.mp3",
+            ayahWeights = listOf(1 to 20, 2 to 20, 3 to 20, 4 to 20, 5 to 20, 6 to 20, 7 to 20),
+            totalDurationMs = 21_000L
+        )
+        player.playContinuousSurahManifest(
+            manifest = manifest,
+            surahTitleAr = "سورة الفاتحة",
+            surahTitleEn = "Al-Fatihah",
+            reciterNameAr = QuranReciter.ALAFASY.nameAr,
+            reciterNameEn = QuranReciter.ALAFASY.nameEn,
+            pageResolver = { _, _ -> 1 },
+            startAyah = 1,
+            onAyahChanged = { _, ayah, _ -> reportedAyahChanges += ayah }
+        )
+
+        // Advance smoothly across Ayahs 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 (must never freeze at Ayah 3/4)
+        for (ayah in 1..7) {
+            val midMs = manifest.findAyahRange(ayah)!!.let { (it.startMs + it.endMs) / 2L }
+            player.simulateContinuousPollForTest(midMs)
+            assertEquals("Active Ayah must match position at Ayah $ayah", ayah, player.state.value.playingAyah)
+        }
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7), reportedAyahChanges.distinct())
+
+        // Jump backward to Ayah 2, then feed a stale poll from Ayah 7 -> must NOT snap back to Ayah 7
+        assertTrue(player.jumpToAyahInQueue(1, 2))
+        assertEquals(2, player.state.value.playingAyah)
+        val ay2Start = manifest.findAyahRange(2)!!.startMs
+        val ay7Mid = manifest.findAyahRange(7)!!.let { (it.startMs + it.endMs) / 2L }
+        player.simulateContinuousPollForTest(ay7Mid)
+        assertEquals("Stale backward poll must not snap playingAyah back to Ayah 7", 2, player.state.value.playingAyah)
+
+        // Once settled near Ayah 2 target, subsequent progression to Ayah 3 works immediately
+        player.simulateContinuousPollForTest(ay2Start + 100L)
+        assertEquals(2, player.state.value.playingAyah)
+        player.playNext()
+        assertEquals(3, player.state.value.playingAyah)
+        // Stale poll from Ayah 2 while seeking forward to Ayah 3 must NOT snap back to Ayah 2
+        player.simulateContinuousPollForTest(ay2Start + 100L)
+        assertEquals("Stale forward poll must not snap playingAyah back to Ayah 2", 3, player.state.value.playingAyah)
+    }
 }

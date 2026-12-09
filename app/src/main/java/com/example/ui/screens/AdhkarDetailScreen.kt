@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.ui.components.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -68,6 +71,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.AdhkarCatalog
 import com.example.domain.model.AdhkarCategory
 import com.example.domain.model.DhikrItem
+import com.example.ui.components.AdhkarCompletedStatusBanner
+import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.WarmIvoryParchmentCard
@@ -76,6 +81,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IvoryInk
 import com.example.ui.theme.LocalNoorColors
@@ -133,47 +139,87 @@ fun AdhkarDetailScreen(
     }
 
     val completedInCat = items.count { progressMap[it.id]?.isCompleted == true }
+    val totalInCat = items.size
+    val allCompleted = totalInCat > 0 && completedInCat == totalInCat
+    val categoryProgress = if (totalInCat == 0) 0f else completedInCat.toFloat() / totalInCat.toFloat()
 
-    Column(
+    var showCompletionCelebration by remember(categoryId) { mutableStateOf(false) }
+    var prevCompleted by remember(categoryId, totalInCat) { mutableIntStateOf(completedInCat) }
+    LaunchedEffect(completedInCat, totalInCat) {
+        if (totalInCat > 0 && completedInCat == totalInCat && prevCompleted < totalInCat) {
+            showCompletionCelebration = true
+        }
+        prevCompleted = completedInCat
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .testTag("adhkar_detail_screen")
     ) {
-        NoorScreenHeader(
-            title = L10n.pick(lang, category.nameAr, category.nameEn),
-            subtitle = L10n.pick(lang, "$completedInCat / ${items.size} مكتمل اليوم", "$completedInCat / ${items.size} completed today"),
-            onBack = onBack,
-            trailing = {
-                IconButton(
-                    onClick = { focusCardMode = !focusCardMode },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = if (focusCardMode) Icons.Rounded.FormatListBulleted else Icons.Rounded.Style,
-                        contentDescription = "Switch Mode",
-                        tint = noorColors.goldAccent
-                    )
+        Column(modifier = Modifier.fillMaxSize()) {
+            NoorScreenHeader(
+                title = L10n.pick(lang, category.nameAr, category.nameEn),
+                subtitle = L10n.pick(lang, "$completedInCat / $totalInCat مكتمل اليوم", "$completedInCat / $totalInCat completed today"),
+                onBack = onBack,
+                trailing = {
+                    IconButton(
+                        onClick = { focusCardMode = !focusCardMode },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (focusCardMode) Icons.Rounded.FormatListBulleted else Icons.Rounded.Style,
+                            contentDescription = "Switch Mode",
+                            tint = noorColors.goldAccent
+                        )
+                    }
                 }
-            }
-        )
+            )
 
-        if (focusCardMode && items.isNotEmpty()) {
-            val safeIdx = activeIndex.coerceIn(0, items.lastIndex)
-            val currentItem = items[safeIdx]
-            val currentCount = progressMap[currentItem.id]?.currentCount ?: 0
-            val isCompleted = currentCount >= currentItem.targetCount
-            val isFav = favoriteIds.contains(currentItem.id)
-            val isSpeaking = speakingId == currentItem.id
-
-            Column(
+            LinearProgressIndicator(
+                progress = { categoryProgress },
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(6.dp)),
+                color = if (allCompleted) Color(0xFF4ADE80) else GoldBright,
+                trackColor = noorColors.glassBorderBottom.copy(alpha = 0.25f)
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
             ) {
-                // Goal Ring Banner
-                LiquidGlassCard(goldBorder = isCompleted, contentPadding = PaddingValues(16.dp)) {
+                if (focusCardMode && items.isNotEmpty()) {
+                    val safeIdx = activeIndex.coerceIn(0, items.lastIndex)
+                    val currentItem = items[safeIdx]
+                    val currentCount = progressMap[currentItem.id]?.currentCount ?: 0
+                    val isCompleted = currentCount >= currentItem.targetCount
+                    val isFav = favoriteIds.contains(currentItem.id)
+                    val isSpeaking = speakingId == currentItem.id
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (allCompleted) {
+                            AdhkarCompletedStatusBanner(
+                                collectionTitleAr = category.nameAr,
+                                collectionTitleEn = category.nameEn,
+                                totalCount = totalInCat,
+                                onReplayEffect = { showCompletionCelebration = true }
+                            )
+                        }
+                        // Goal Ring Banner
+                        LiquidGlassCard(goldBorder = isCompleted, contentPadding = PaddingValues(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -389,14 +435,24 @@ fun AdhkarDetailScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(80.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 100.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (allCompleted) {
+                    item(key = "cat_completed_banner") {
+                        AdhkarCompletedStatusBanner(
+                            collectionTitleAr = category.nameAr,
+                            collectionTitleEn = category.nameEn,
+                            totalCount = totalInCat,
+                            onReplayEffect = { showCompletionCelebration = true }
+                        )
+                    }
+                }
                 items(items, key = { it.id }) { item ->
                     val currentCount = progressMap[item.id]?.currentCount ?: 0
                     val isDone = currentCount >= item.targetCount
@@ -475,5 +531,21 @@ fun AdhkarDetailScreen(
                 }
             }
         }
+            }
+        }
+
+        AdhkarCompletionCelebrationOverlay(
+            visible = showCompletionCelebration,
+            collectionTitleAr = category.nameAr,
+            collectionTitleEn = category.nameEn,
+            completedCount = completedInCat,
+            totalCount = totalInCat,
+            onDismiss = { showCompletionCelebration = false },
+            onRestart = {
+                showCompletionCelebration = false
+                viewModel.resetTodayAdhkar()
+                activeIndex = 0
+            }
+        )
     }
 }

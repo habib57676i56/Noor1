@@ -185,6 +185,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val playbackRequestToken = AtomicLong(0L)
     private var lastPlaySignature: String? = null
     private var lastPlayRequestAtMs: Long = 0L
+    private var audioSaveLastReadJob: Job? = null
+    private var lastSavedAudioPositionKey: Pair<Int, Int>? = null
 
     private fun cancelPendingPlaybackRequests(): Long {
         activePlaybackRequestJob?.cancel()
@@ -731,19 +733,35 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         )
         _downloadedAudioIds.value = repo.listDownloadedAudioIds()
 
-        // Keep background media foreground service & Home Screen widget synced with live audio playback state
+        // Keep background media foreground service synced ONLY when play/pause/title/session state actually changes
+        // (prevents NotificationManager throttling and Binder IPC stalls during 80ms progress/word ticks)
         viewModelScope.launch {
-            audioState.collect { st ->
-                val app = getApplication<Application>()
-                if (st.hasActiveSession) {
+            audioState
+                .map { st ->
                     val title = if (preferences.value.language == AppLanguage.ARABIC) st.titleAr else st.titleEn
                     val sub = if (preferences.value.language == AppLanguage.ARABIC) st.subtitleAr else st.subtitleEn
-                    QuranAudioService.updateNotification(app, title.ifBlank { "NOOR Audio" }, sub, st.isPlaying)
-                } else {
-                    QuranAudioService.stopService(app)
+                    Triple(st.hasActiveSession, st.isPlaying, title.ifBlank { "NOOR Audio" } to sub)
                 }
-                QuranPlayerWidgetProvider.requestUpdate(app)
-            }
+                .distinctUntilChanged()
+                .collectLatest { (active, playing, titlePair) ->
+                    val app = getApplication<Application>()
+                    if (active) {
+                        QuranAudioService.updateNotification(app, titlePair.first, titlePair.second, playing)
+                    } else {
+                        QuranAudioService.stopService(app)
+                    }
+                }
+        }
+
+        // Update Home Screen widget smoothly without flooding AppWidgetManager broadcasts on every Ayah/word tick
+        viewModelScope.launch {
+            audioState
+                .map { st -> Triple(st.hasActiveSession, st.isPlaying, st.playingSurah to st.playingAyah) }
+                .distinctUntilChanged()
+                .collectLatest {
+                    delay(320L)
+                    QuranPlayerWidgetProvider.requestUpdate(getApplication<Application>())
+                }
         }
 
         // Load verified Quran.com v4 word-level timing segments whenever active recited Surah or Reciter changes
@@ -1601,8 +1619,21 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveLastRead(surahNumber: Int, ayahNumber: Int, pageNumber: Int? = null) = viewModelScope.launch {
+        lastSavedAudioPositionKey = surahNumber to ayahNumber
         repo.recordQuranReadingProgress(surahNumber, ayahNumber, pageNumber = pageNumber, versesDelta = 1)
         cloudRepo.incrementDailyAnalytics(quranVersesDelta = 1L, section = "quran")
+    }
+
+    fun saveLastReadForAudioProgress(surahNumber: Int, ayahNumber: Int, pageNumber: Int? = null) {
+        val key = surahNumber to ayahNumber
+        if (lastSavedAudioPositionKey == key) return
+        audioSaveLastReadJob?.cancel()
+        audioSaveLastReadJob = viewModelScope.launch {
+            delay(650L)
+            lastSavedAudioPositionKey = key
+            repo.recordQuranReadingProgress(surahNumber, ayahNumber, pageNumber = pageNumber, versesDelta = 1)
+            cloudRepo.incrementDailyAnalytics(quranVersesDelta = 1L, section = "quran")
+        }
     }
 
     fun toggleBookmark(surahNumber: Int, ayahNumber: Int, ayahText: String) = viewModelScope.launch {
@@ -1922,7 +1953,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     repeatRangeEndAyah = if (repeatRange && clampedEndAyah != null) clampedEndAyah else null,
                     repeatRangeLabel = rangeLabel,
                     initialSpeed = preferences.value.audioPlaybackSpeed,
-                    onAyahChanged = { s, a, page -> saveLastRead(s, a, page) },
+                    onAyahChanged = { s, a, page -> saveLastReadForAudioProgress(s, a, page) },
                     onSurahCompleted = null
                 )
                 return@launch
@@ -1980,7 +2011,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     repeatRangeEndAyah = if (repeatRange && clampedEndAyah != null) clampedEndAyah else null,
                     repeatRangeLabel = rangeLabel,
                     initialSpeed = preferences.value.audioPlaybackSpeed,
-                    onAyahChanged = { s, a, page -> saveLastRead(s, a, page) },
+                    onAyahChanged = { s, a, page -> saveLastReadForAudioProgress(s, a, page) },
                     onSurahCompleted = if (!repeatRange && surahNumber < 114) {
                         { playFromMushafAyah(surahNumber + 1, 1, explicitReciter = reciter) }
                     } else {
