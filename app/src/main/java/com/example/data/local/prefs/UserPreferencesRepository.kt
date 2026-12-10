@@ -80,6 +80,7 @@ data class UserPreferences(
     val tasbihReminderMinute: Int = 0,
     val sahurReminderEnabled: Boolean = false,
     val sahurMinutesBeforeFajr: Int = 45,
+    val sahurReminderSoundId: String = AdhanCatalog.DEFAULT_SAHUR_SOUND_ID,
     // Audio & Haptics
     val tasbihVibrationEnabled: Boolean = true,
     val tasbihSoundEnabled: Boolean = true,
@@ -184,6 +185,7 @@ class UserPreferencesRepository(private val context: Context) {
         val REMIND_TASBIH_M = intPreferencesKey("remind_tasbih_m")
         val REMIND_SAHUR = booleanPreferencesKey("remind_sahur")
         val REMIND_SAHUR_MIN_BEFORE_FAJR = intPreferencesKey("remind_sahur_min_before_fajr")
+        val REMIND_SAHUR_SOUND = stringPreferencesKey("remind_sahur_sound")
 
         val TASBIH_VIBRATION = booleanPreferencesKey("tasbih_vibration")
         val TASBIH_SOUND = booleanPreferencesKey("tasbih_sound")
@@ -322,6 +324,7 @@ class UserPreferencesRepository(private val context: Context) {
             tasbihReminderMinute = p[Keys.REMIND_TASBIH_M] ?: 0,
             sahurReminderEnabled = p[Keys.REMIND_SAHUR] ?: false,
             sahurMinutesBeforeFajr = (p[Keys.REMIND_SAHUR_MIN_BEFORE_FAJR] ?: 45).coerceIn(15, 120),
+            sahurReminderSoundId = p[Keys.REMIND_SAHUR_SOUND] ?: AdhanCatalog.DEFAULT_SAHUR_SOUND_ID,
             tasbihVibrationEnabled = p[Keys.TASBIH_VIBRATION] ?: true,
             tasbihSoundEnabled = p[Keys.TASBIH_SOUND] ?: true,
             activeTasbihPresetId = p[Keys.ACTIVE_TASBIH_PRESET] ?: "subhanallah",
@@ -544,12 +547,14 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setReminderSound(type: String, voiceId: String) {
-        val cleanId = voiceId.ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
+        val fallbackId = if (type == "sahur") AdhanCatalog.DEFAULT_SAHUR_SOUND_ID else AdhanCatalog.DEFAULT_VOICE_ID
+        val cleanId = voiceId.ifBlank { fallbackId }
         context.noorDataStore.edit {
             when (type) {
                 "morning" -> it[Keys.REMIND_MORNING_SOUND] = cleanId
                 "evening" -> it[Keys.REMIND_EVENING_SOUND] = cleanId
                 "tahajjud" -> it[Keys.REMIND_TAHAJJUD_SOUND] = cleanId
+                "sahur" -> it[Keys.REMIND_SAHUR_SOUND] = cleanId
             }
         }
     }
@@ -687,6 +692,7 @@ class UserPreferencesRepository(private val context: Context) {
             if (prefs[Keys.REMIND_MORNING_SOUND] == recordId) prefs[Keys.REMIND_MORNING_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
             if (prefs[Keys.REMIND_EVENING_SOUND] == recordId) prefs[Keys.REMIND_EVENING_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
             if (prefs[Keys.REMIND_TAHAJJUD_SOUND] == recordId) prefs[Keys.REMIND_TAHAJJUD_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
+            if (prefs[Keys.REMIND_SAHUR_SOUND] == recordId) prefs[Keys.REMIND_SAHUR_SOUND] = AdhanCatalog.DEFAULT_SAHUR_SOUND_ID
         }
     }
 
@@ -783,6 +789,9 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.REMIND_MORNING_SOUND] = prefs.morningReminderSoundId
             it[Keys.REMIND_EVENING_SOUND] = prefs.eveningReminderSoundId
             it[Keys.REMIND_TAHAJJUD_SOUND] = prefs.tahajjudReminderSoundId
+            it[Keys.REMIND_SAHUR] = prefs.sahurReminderEnabled
+            it[Keys.REMIND_SAHUR_MIN_BEFORE_FAJR] = prefs.sahurMinutesBeforeFajr
+            it[Keys.REMIND_SAHUR_SOUND] = prefs.sahurReminderSoundId
             it[Keys.REMIND_QURAN] = prefs.quranReminderEnabled
             it[Keys.REMIND_TASBIH] = prefs.tasbihReminderEnabled
             it[Keys.TASBIH_VIBRATION] = prefs.tasbihVibrationEnabled

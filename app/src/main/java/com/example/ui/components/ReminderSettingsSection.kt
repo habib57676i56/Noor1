@@ -113,6 +113,9 @@ fun SpiritualRemindersStudioSection(
     val allVoices = remember(prefs.customAdhanRecords) {
         AdhanCatalog.allVoices(prefs.customAdhanRecords, context)
     }
+    val sahurAllVoices = remember(prefs.customAdhanRecords) {
+        AdhanCatalog.sahurVoices(prefs.customAdhanRecords, context)
+    }
 
     var editingTimeFor by remember { mutableStateOf<SpiritualReminderConfig?>(null) }
     var editingSoundFor by remember { mutableStateOf<SpiritualReminderConfig?>(null) }
@@ -378,6 +381,30 @@ fun SpiritualRemindersStudioSection(
         }
 
         // Blessed Pre-Fajr Sahur Reminder (strictly opt-in, defaults OFF until enabled)
+        val sahurConfig = remember(prefs, noorColors.goldAccent) {
+            SpiritualReminderConfig(
+                type = "sahur",
+                titleAr = "تذكير السحور المبارك (قبل الفجر)",
+                titleEn = "Blessed Sahur Reminder (Pre-Fajr)",
+                titleUz = "Saharlik eslatmasi (Bomdoddan oldin)",
+                subtitleAr = "ينطلق تلقائياً قبل أذان الفجر بـ ${prefs.sahurMinutesBeforeFajr} دقيقة",
+                subtitleEn = "Triggers automatically ${prefs.sahurMinutesBeforeFajr} min before Fajr",
+                subtitleUz = "Bomdod azonidan ${prefs.sahurMinutesBeforeFajr} daqiqa oldin eslatadi",
+                icon = Icons.Rounded.WbTwilight,
+                accentColor = Color(0xFF38BDF8),
+                enabled = prefs.sahurReminderEnabled,
+                hour = 4,
+                minute = 0,
+                soundId = prefs.sahurReminderSoundId,
+                presets = emptyList()
+            )
+        }
+        val selectedSahurVoice = remember(prefs.sahurReminderSoundId, sahurAllVoices) {
+            sahurAllVoices.firstOrNull { it.id == prefs.sahurReminderSoundId } ?: sahurAllVoices.first()
+        }
+        val sahurVoiceLabel = L10n.pick(lang, selectedSahurVoice.nameAr, selectedSahurVoice.nameEn)
+        val isPreviewingSahur = previewingVoiceId == selectedSahurVoice.id
+
         LiquidGlassCard(
             goldBorder = prefs.sahurReminderEnabled,
             contentPadding = PaddingValues(16.dp),
@@ -448,6 +475,46 @@ fun SpiritualRemindersStudioSection(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Dedicated Sahur Sound Selector Pill
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (noorColors.isDark) Color(0x5212382E) else Color(0xD9E4F4EE)
+                    )
+                    .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.50f), RoundedCornerShape(16.dp))
+                    .clickable { editingSoundFor = sahurConfig }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("reminder_sound_sahur"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = if (selectedSahurVoice.isCustomImported) Icons.Rounded.AudioFile else Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color(0xFF38BDF8),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(lang, "صوت السحور المخصص", "Dedicated Sahur Sound", "Saharlik ovozi"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = sahurVoiceLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -463,6 +530,41 @@ fun SpiritualRemindersStudioSection(
                             .testTag("sahur_lead_$mins")
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "أصوات السحور", "Sahur Sounds", "Saharlik ovozlari"),
+                    selected = false,
+                    icon = Icons.Rounded.GraphicEq,
+                    onClick = { editingSoundFor = sahurConfig },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("reminder_pick_sound_sahur")
+                )
+                LiquidGlassChip(
+                    label = if (isPreviewingSahur) {
+                        L10n.pick(lang, "إيقاف", "Stop", "To'xtatish")
+                    } else {
+                        L10n.pick(lang, "معاينة", "Preview", "Tinglash")
+                    },
+                    selected = isPreviewingSahur,
+                    icon = if (isPreviewingSahur) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    onClick = {
+                        if (isPreviewingSahur) {
+                            viewModel.stopAdhanPreview()
+                        } else {
+                            viewModel.previewOrStopAdhan(selectedSahurVoice)
+                        }
+                    },
+                    modifier = Modifier.testTag("reminder_preview_sahur")
+                )
                 LiquidGlassChip(
                     label = L10n.pick(lang, "تجربة", "Test"),
                     selected = false,
@@ -494,11 +596,12 @@ fun SpiritualRemindersStudioSection(
         )
     }
 
-    // Custom Sound Picker Dialog (Built-in Islamic Voices + Imported Custom Audio + Device File Picker)
+    // Custom Sound Picker Dialog (Dedicated Sahur Voices / Built-in Islamic Voices + Imported Custom Audio)
     editingSoundFor?.let { cfg ->
+        val pickerVoices = if (cfg.type == "sahur") sahurAllVoices else allVoices
         ReminderSoundPickerDialog(
             config = cfg,
-            allVoices = allVoices,
+            allVoices = pickerVoices,
             selectedVoiceId = cfg.soundId,
             previewingVoiceId = previewingVoiceId,
             onSelectVoice = { voice ->

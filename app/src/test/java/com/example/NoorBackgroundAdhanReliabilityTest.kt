@@ -337,6 +337,9 @@ class NoorBackgroundAdhanReliabilityTest {
     @Test
     fun noorAdhanVolumeMonitor_stopsPlaybackOnVolumeBroadcastAndSettingsObserverWhileLocked() {
         var stoppedCount = 0
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, 7, 0)
+
         com.example.audio.NoorAdhanVolumeMonitor.arm(context) {
             stoppedCount++
         }
@@ -345,21 +348,30 @@ class NoorBackgroundAdhanReliabilityTest {
 
         val volBroadcast = Intent("android.media.VOLUME_CHANGED_ACTION").apply {
             setPackage(context.packageName)
+            putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", android.media.AudioManager.STREAM_ALARM)
             putExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", 7)
-            putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", 7)
+            putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", 6)
         }
         context.sendBroadcast(volBroadcast)
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue("BroadcastReceiver must trigger Adhan stop when armed", stoppedCount >= 1)
+        assertTrue("BroadcastReceiver must trigger Adhan stop when armed", stoppedCount == 1)
 
-        // Also test Settings.System ContentObserver notification path
+        // Re-arm for Settings.System ContentObserver verification and mutate real AudioManager stream volume
+        com.example.audio.NoorAdhanVolumeMonitor.disarm()
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, 5, 0)
+        com.example.audio.NoorAdhanVolumeMonitor.arm(context) {
+            stoppedCount++
+        }
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+
         val countBeforeObserver = stoppedCount
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, 4, 0)
         context.contentResolver.notifyChange(
             android.net.Uri.withAppendedPath(android.provider.Settings.System.CONTENT_URI, "volume_alarm"),
             null
         )
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        assertTrue("Settings.System ContentObserver must trigger Adhan stop", stoppedCount > countBeforeObserver)
+        assertTrue("Settings.System ContentObserver must trigger Adhan stop on real volume delta", stoppedCount > countBeforeObserver)
 
         com.example.audio.NoorAdhanVolumeMonitor.disarm()
     }

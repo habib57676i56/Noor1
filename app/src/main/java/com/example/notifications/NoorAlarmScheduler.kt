@@ -406,6 +406,11 @@ object NoorAlarmScheduler {
                 nowMillis = now
             )
             val (sahurTitle, sahurBody) = reminderCopy("sahur", lang)
+            val resolvedSahurVoice = AdhanCatalog.resolveVoice(
+                prefs.sahurReminderSoundId.ifBlank { AdhanCatalog.DEFAULT_SAHUR_SOUND_ID },
+                prefs.customAdhanRecords,
+                context
+            )
             scheduleSingleAlarm(
                 context = context,
                 alarmManager = alarmManager,
@@ -415,7 +420,8 @@ object NoorAlarmScheduler {
                 title = sahurTitle,
                 body = sahurBody,
                 reminderType = "sahur",
-                customVoiceId = prefs.tahajjudReminderSoundId
+                customVoiceId = resolvedSahurVoice.id,
+                customLocalPath = resolvedSahurVoice.localFilePath
             )
         } else {
             cancelAlarm(context, alarmManager, REQ_SAHUR_REMINDER)

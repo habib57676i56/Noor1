@@ -64,6 +64,7 @@ fun SecurityAuditDialog(
 
     var report by remember { mutableStateOf<CryptoSelfTestReport?>(null) }
     var posture by remember { mutableStateOf<SecurityPostureSummary?>(null) }
+    var shredReport by remember { mutableStateOf<com.example.security.ShredReport?>(null) }
 
     LaunchedEffect(Unit) {
         report = NoorSecurityGuard.runLiveCryptoSelfTest(context)
@@ -184,6 +185,17 @@ fun SecurityAuditDialog(
                                 fontWeight = FontWeight.SemiBold,
                                 color = noorColors.goldAccent
                             )
+                            if (activeReport.vaultFingerprintPrefix.isNotBlank()) {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "بصمة الخزنة المشفّرة: ${activeReport.vaultFingerprintPrefix}",
+                                        "Encrypted Vault Seal: ${activeReport.vaultFingerprintPrefix}"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = noorColors.emeraldAccent
+                                )
+                            }
                             Text(
                                 text = L10n.pick(
                                     lang,
@@ -201,6 +213,38 @@ fun SecurityAuditDialog(
                                 )
                             }
                         }
+                    }
+
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { shredReport = NoorSecurityGuard.shredEphemeralCaches(context) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("security_audit_shred_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تطهير وإتلاف الملفات المؤقتة (CSPRNG Shred)",
+                                "Secure-Shred Ephemeral Temp Files"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    shredReport?.let { sr ->
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تم إتلاف ${sr.filesShredded} ملفات مؤقتة بأمان (${sr.bytesShredded} بايت) ✓",
+                                "Safely overwritten & shredded ${sr.filesShredded} temp files (${sr.bytesShredded} B) ✓"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = noorColors.emeraldAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("security_audit_shred_result")
+                        )
                     }
                 }
             }

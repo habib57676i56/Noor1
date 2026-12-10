@@ -1270,7 +1270,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         val voiceId = when (type) {
             "morning" -> prefs.morningReminderSoundId
             "evening" -> prefs.eveningReminderSoundId
-            "tahajjud", "sahur" -> prefs.tahajjudReminderSoundId
+            "tahajjud" -> prefs.tahajjudReminderSoundId
+            "sahur" -> prefs.sahurReminderSoundId
             else -> AdhanCatalog.SYSTEM_DEFAULT_ID
         }
         val notifId = when (type) {
@@ -1288,12 +1289,15 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             body = body
         )
         if (voiceId.isNotBlank() && voiceId != AdhanCatalog.SYSTEM_DEFAULT_ID) {
+            val resolvedVoice = AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, getApplication())
             AdhanPlaybackService.startReminderSound(
                 context = getApplication(),
-                voiceId = voiceId,
+                voiceId = resolvedVoice.id,
                 title = title,
                 body = body,
-                isTestAlarm = true
+                isTestAlarm = true,
+                reminderType = type,
+                customLocalPath = resolvedVoice.localFilePath
             )
         }
         _statusBanner.value = if (sent) {

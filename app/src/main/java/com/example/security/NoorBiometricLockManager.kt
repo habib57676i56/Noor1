@@ -34,7 +34,8 @@ data class BiometricLockSettings(
     val autoLockTimeoutSec: Int = 0, // 0 = immediate on background, 60 = 1m, 300 = 5m, -1 = launch only
     val hideScreenInRecents: Boolean = false,
     val failedPinAttempts: Int = 0,
-    val pinLockoutUntilMs: Long = 0L
+    val pinLockoutUntilMs: Long = 0L,
+    val wipeOnExtremeBruteForce: Boolean = false
 )
 
 /**
@@ -58,9 +59,11 @@ object NoorBiometricLockManager {
     private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
     private const val KEY_PIN_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
     private const val KEY_LAST_BG_TIMESTAMP_MS = "last_bg_timestamp_ms"
+    private const val KEY_WIPE_ON_BRUTE_FORCE = "wipe_on_brute_force"
 
     private const val PBKDF2_ITERATIONS = 10_000
     const val MAX_FREE_PIN_ATTEMPTS = 5
+    const val MAX_WIPE_PIN_ATTEMPTS = 8
 
     private val _state = MutableStateFlow(BiometricLockSettings())
     val state: StateFlow<BiometricLockSettings> = _state.asStateFlow()
@@ -84,6 +87,7 @@ object NoorBiometricLockManager {
         val hideRecents = prefs.getBoolean(KEY_HIDE_SCREEN_RECENTS, false)
         val failedAttempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0).coerceAtLeast(0)
         val lockoutUntil = prefs.getString(KEY_PIN_LOCKOUT_UNTIL_MS, "0")?.toLongOrNull() ?: 0L
+        val wipeOnBrute = prefs.getBoolean(KEY_WIPE_ON_BRUTE_FORCE, false)
 
         val snap = BiometricLockSettings(
             requireAppLock = prefs.getBoolean(KEY_REQUIRE_APP, false),
@@ -96,7 +100,8 @@ object NoorBiometricLockManager {
             autoLockTimeoutSec = timeoutSec,
             hideScreenInRecents = hideRecents,
             failedPinAttempts = failedAttempts,
-            pinLockoutUntilMs = lockoutUntil
+            pinLockoutUntilMs = lockoutUntil,
+            wipeOnExtremeBruteForce = wipeOnBrute
         )
         _state.value = snap
         loaded = true
@@ -135,6 +140,12 @@ object NoorBiometricLockManager {
         ensureLoaded(context)
         NoorEncryptedPrefs.open(context, PREF_FILE).putBoolean(KEY_HIDE_SCREEN_RECENTS, enabled)
         _state.value = _state.value.copy(hideScreenInRecents = enabled)
+    }
+
+    fun setWipeOnExtremeBruteForce(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        NoorEncryptedPrefs.open(context, PREF_FILE).putBoolean(KEY_WIPE_ON_BRUTE_FORCE, enabled)
+        _state.value = _state.value.copy(wipeOnExtremeBruteForce = enabled)
     }
 
     fun recordAppBackgrounded(context: Context, nowMs: Long = System.currentTimeMillis()) {
@@ -268,6 +279,11 @@ object NoorBiometricLockManager {
             }
         } else {
             val nextAttempts = current.failedPinAttempts + 1
+            if (current.wipeOnExtremeBruteForce && nextAttempts >= MAX_WIPE_PIN_ATTEMPTS) {
+                runCatching { NoorSecurityGuard.shredEphemeralCaches(context) }
+                runCatching { NoorEncryptedPrefs.open(context, "noor_private_notes").clear() }
+                runCatching { NoorEncryptedPrefs.open(context, "noor_fasting_companion").clear() }
+            }
             val cooldownSec = when {
                 nextAttempts >= MAX_FREE_PIN_ATTEMPTS + 2 -> 120L
                 nextAttempts >= MAX_FREE_PIN_ATTEMPTS + 1 -> 60L

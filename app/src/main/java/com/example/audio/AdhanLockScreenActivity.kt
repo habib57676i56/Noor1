@@ -77,6 +77,7 @@ class AdhanLockScreenActivity : ComponentActivity() {
 
     private var titleText by mutableStateOf("حان الآن موعد الأذان")
     private var subtitleText by mutableStateOf("حيّ على الصلاة")
+    private var reminderType by mutableStateOf("")
     private var sawPlaybackActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,10 +96,9 @@ class AdhanLockScreenActivity : ComponentActivity() {
                 if (isAdhanPlaying) {
                     sawPlaybackActive = true
                 } else {
-                    // Wait briefly on launch in case service flag flips a few ms later;
-                    // close immediately once playback has started and subsequently stopped.
+                    // Allow service / DataStore startup up to 2.2s on cold lock-screen wake before dismissing
                     if (!sawPlaybackActive) {
-                        delay(1_200L)
+                        delay(2_200L)
                     }
                     if (!AdhanPlaybackService.isAnyAdhanActive(this@AdhanLockScreenActivity)) {
                         dismissLockOverlay()
@@ -110,6 +110,7 @@ class AdhanLockScreenActivity : ComponentActivity() {
                 AdhanLockScreenContent(
                     title = titleText,
                     subtitle = subtitleText,
+                    isSahur = reminderType == "sahur",
                     onStopClick = { stopAdhanAndFinish() }
                 )
             }
@@ -140,13 +141,15 @@ class AdhanLockScreenActivity : ComponentActivity() {
     private fun applyIntentText(intent: Intent?) {
         val rawTitle = intent?.getStringExtra(AdhanPlaybackService.EXTRA_TITLE).orEmpty()
         val rawBody = intent?.getStringExtra(AdhanPlaybackService.EXTRA_BODY).orEmpty()
+        val rawType = intent?.getStringExtra(AdhanPlaybackService.EXTRA_REMINDER_TYPE).orEmpty()
         if (rawTitle.isNotBlank()) titleText = rawTitle
         if (rawBody.isNotBlank()) subtitleText = rawBody
+        reminderType = rawType
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (isStopKeyCode(event.keyCode)) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 stopAdhanAndFinish()
             }
             return true
@@ -156,7 +159,9 @@ class AdhanLockScreenActivity : ComponentActivity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (isStopKeyCode(keyCode)) {
-            stopAdhanAndFinish()
+            if (event == null || event.repeatCount == 0) {
+                stopAdhanAndFinish()
+            }
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -185,7 +190,8 @@ class AdhanLockScreenActivity : ComponentActivity() {
         fun createIntent(
             context: Context,
             title: String,
-            subtitle: String
+            subtitle: String,
+            reminderType: String = ""
         ): Intent = Intent(context, AdhanLockScreenActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -193,6 +199,9 @@ class AdhanLockScreenActivity : ComponentActivity() {
                 Intent.FLAG_ACTIVITY_NO_USER_ACTION
             putExtra(AdhanPlaybackService.EXTRA_TITLE, title)
             putExtra(AdhanPlaybackService.EXTRA_BODY, subtitle)
+            if (reminderType.isNotBlank()) {
+                putExtra(AdhanPlaybackService.EXTRA_REMINDER_TYPE, reminderType)
+            }
         }
     }
 }
@@ -201,18 +210,29 @@ class AdhanLockScreenActivity : ComponentActivity() {
 private fun AdhanLockScreenContent(
     title: String,
     subtitle: String,
+    isSahur: Boolean = false,
     onStopClick: () -> Unit
 ) {
     val noorColors = LocalNoorColors.current
+    val accentColor = if (isSahur) Color(0xFF38BDF8) else noorColors.goldAccent
     val pulseTransition = rememberInfiniteTransition(label = "adhanLockPulse")
     val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1.0f,
+        initialValue = 0.98f,
         targetValue = 1.09f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulseScale"
+    )
+    val haloPhase by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "haloPhase"
     )
 
     Box(
@@ -237,12 +257,12 @@ private fun AdhanLockScreenContent(
                 .fillMaxWidth()
                 .widthIn(max = 500.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(22.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = noorColors.goldAccent.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, noorColors.goldAccent.copy(alpha = 0.45f))
+                color = accentColor.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -252,40 +272,75 @@ private fun AdhanLockScreenContent(
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
                         contentDescription = null,
-                        tint = noorColors.goldAccent,
+                        tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "نور · NOOR Adhan Alarm",
+                        text = if (isSahur) "نور · منبّه السحور المبارك" else "نور · NOOR Adhan Alarm",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = noorColors.goldAccent
+                        color = accentColor
                     )
                 }
             }
 
+            // Kinetic multi-ring acoustic aura halo around central Mosque icon
             Box(
-                modifier = Modifier
-                    .size(124.dp)
-                    .scale(pulseScale)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                noorColors.goldAccent.copy(alpha = 0.28f),
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                            )
-                        )
-                    )
-                    .border(2.dp, noorColors.goldAccent.copy(alpha = 0.65f), CircleShape),
+                modifier = Modifier.size(152.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mosque,
-                    contentDescription = null,
-                    tint = noorColors.goldAccent,
-                    modifier = Modifier.size(58.dp)
+                val outerScale = 0.92f + haloPhase * 0.45f
+                val outerAlpha = (1f - haloPhase) * 0.42f
+                Box(
+                    modifier = Modifier
+                        .size(134.dp)
+                        .scale(outerScale)
+                        .clip(CircleShape)
+                        .border(2.dp, accentColor.copy(alpha = outerAlpha.coerceIn(0f, 1f)), CircleShape)
                 )
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    accentColor.copy(alpha = 0.30f),
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                )
+                            )
+                        )
+                        .border(2.dp, accentColor.copy(alpha = 0.68f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mosque,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(56.dp)
+                    )
+                }
+            }
+
+            // Live acoustic cadence bars showing continuous active playback
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.height(24.dp)
+            ) {
+                val factors = listOf(0.45f, 0.85f, 0.6f, 1.0f, 0.7f, 0.9f, 0.5f)
+                factors.forEachIndexed { idx, f ->
+                    val wave = kotlin.math.abs(kotlin.math.sin((haloPhase * Math.PI * 2) + idx * 0.85)).toFloat()
+                    val barH = (8f + 16f * f * wave).dp
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(barH)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(accentColor.copy(alpha = 0.78f))
+                    )
+                }
             }
 
             Column(
@@ -327,7 +382,11 @@ private fun AdhanLockScreenContent(
                         modifier = Modifier.size(24.dp)
                     )
                     Text(
-                        text = "اضغط زر رفع أو خفض الصوت لإيقاف الأذان فوراً بدون فتح قفل الهاتف\nPress Volume Up or Down to silence immediately",
+                        text = if (isSahur) {
+                            "اضغط زر رفع أو خفض الصوت لإيقاف تنبيه السحور فوراً\nPress Volume Up or Down to silence Sahur immediately"
+                        } else {
+                            "اضغط زر رفع أو خفض الصوت لإيقاف الأذان فوراً بدون فتح قفل الهاتف\nPress Volume Up or Down to silence immediately"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -355,7 +414,7 @@ private fun AdhanLockScreenContent(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "إيقاف الأذان · Stop Adhan",
+                    text = if (isSahur) "إيقاف السحور · Stop Sahur" else "إيقاف الأذان · Stop Adhan",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )

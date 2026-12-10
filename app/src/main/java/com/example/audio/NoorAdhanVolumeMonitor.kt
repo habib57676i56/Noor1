@@ -19,7 +19,17 @@ import androidx.core.content.ContextCompat
  */
 object AdhanVolumeStopPolicy {
     const val STARTUP_IGNORE_WINDOW_MS = 350L
-    const val INTERNAL_ADJUSTMENT_IGNORE_MS = 220L
+    const val INTERNAL_ADJUSTMENT_IGNORE_MS = 1_500L
+
+    private val userButtonStreams = setOf(
+        AudioManager.STREAM_ALARM,
+        AudioManager.STREAM_MUSIC,
+        AudioManager.STREAM_RING,
+        AudioManager.STREAM_NOTIFICATION
+    )
+
+    fun isButtonAdjustableStream(streamType: Int): Boolean =
+        streamType == -1 || streamType in userButtonStreams
 
     fun shouldStopOnVolumeChange(
         playbackStartedAtElapsedMs: Long,
@@ -35,8 +45,40 @@ object AdhanVolumeStopPolicy {
         ) {
             return false
         }
-        // Trigger on any stream volume delta, OR any real volume key broadcast even when clamped at min/max
+        // Trigger on any stream volume delta, OR any clamped boundary press (0 or max)
         return previousVolume != newVolume || previousVolume >= 0 || newVolume >= 0
+    }
+
+    fun shouldStopOnVolumeBroadcast(
+        playbackStartedAtElapsedMs: Long,
+        nowElapsedMs: Long,
+        previousVolume: Int,
+        newVolume: Int,
+        streamType: Int,
+        streamMaxVolume: Int,
+        isInitialSticky: Boolean,
+        lastInternalAdjustmentElapsedMs: Long = 0L
+    ): Boolean {
+        if (isInitialSticky) return false
+        if (!isButtonAdjustableStream(streamType)) return false
+        if (!shouldStopOnVolumeChange(
+                playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
+                nowElapsedMs = nowElapsedMs,
+                previousVolume = previousVolume,
+                newVolume = newVolume,
+                lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
+            )
+        ) {
+            return false
+        }
+        // Ignore mid-range no-op broadcasts (prev == new when NOT at 0 and NOT at max):
+        // Android emits these on focus/routing/screen-on transitions without any button press.
+        if (previousVolume == newVolume && previousVolume > 0 &&
+            streamMaxVolume > 0 && newVolume < streamMaxVolume
+        ) {
+            return false
+        }
+        return true
     }
 }
 
@@ -47,24 +89,24 @@ object AdhanVolumeStopPolicy {
  * - Background / other apps / Launcher
  * - Foreground inside NOOR
  *
- * Uses two simultaneous OS-level monitors:
- * 1) Protected/system volume & ringer broadcast receiver (VOLUME_CHANGED_ACTION, STREAM_MUTE_CHANGED_ACTION, RINGER_MODE_CHANGED)
- * 2) ContentObserver on Settings.System.CONTENT_URI tracking live AudioManager stream levels
- *    across ALARM, MUSIC, RING, NOTIFICATION, and VOICE_CALL (reliable even on OEM ROMs that suppress broadcasts while locked).
+ * Uses two simultaneous OS-level monitors with strict false-positive filtering:
+ * 1) Non-sticky volume & ringer broadcast receiver checking EXTRA_VOLUME_STREAM_TYPE and actual deltas
+ * 2) ContentObserver on Settings.System.CONTENT_URI tracking genuine AudioManager stream volume/mute deltas
  */
 object NoorAdhanVolumeMonitor {
 
     private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
     private const val ACTION_STREAM_MUTE_CHANGED = "android.media.STREAM_MUTE_CHANGED_ACTION"
+    private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
     private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
     private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
+    private const val EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
 
     private val monitoredStreams = intArrayOf(
         AudioManager.STREAM_ALARM,
         AudioManager.STREAM_MUSIC,
         AudioManager.STREAM_RING,
-        AudioManager.STREAM_NOTIFICATION,
-        AudioManager.STREAM_VOICE_CALL
+        AudioManager.STREAM_NOTIFICATION
     )
 
     private val lock = Any()
@@ -77,6 +119,9 @@ object NoorAdhanVolumeMonitor {
     private var lastInternalAdjustmentElapsedMs: Long = 0L
 
     @Volatile
+    private var stopDispatchedForCurrentSession: Boolean = false
+
+    @Volatile
     private var stopCallback: (() -> Unit)? = null
 
     private var registeredContext: Context? = null
@@ -84,6 +129,9 @@ object NoorAdhanVolumeMonitor {
     private var settingsObserver: ContentObserver? = null
     private val baselineVolumes = mutableMapOf<Int, Int>()
     private val baselineMutes = mutableMapOf<Int, Boolean>()
+    private var baselineRingerMode: Int = -1
+
+    fun armedElapsedTimestampMs(): Long = armedAtElapsedMs
 
     fun markInternalVolumeAdjustment() {
         lastInternalAdjustmentElapsedMs = SystemClock.elapsedRealtime()
@@ -100,34 +148,69 @@ object NoorAdhanVolumeMonitor {
         synchronized(lock) {
             stopCallback = onStopRequested
             armedAtElapsedMs = SystemClock.elapsedRealtime()
+            stopDispatchedForCurrentSession = false
             captureBaselinesLocked(appCtx)
 
             if (volumeReceiver == null) {
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
                         val action = intent?.action ?: return
+                        if (isInitialStickyBroadcast) return
+                        val now = SystemClock.elapsedRealtime()
                         when (action) {
                             ACTION_VOLUME_CHANGED -> {
+                                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
                                 val prevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
                                 val newVol = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
-                                if (AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                                val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                val maxCheckStream = if (streamType != -1) streamType else AudioManager.STREAM_ALARM
+                                val streamMax = runCatching { am?.getStreamMaxVolume(maxCheckStream) ?: 0 }.getOrDefault(0)
+                                if (AdhanVolumeStopPolicy.shouldStopOnVolumeBroadcast(
                                         playbackStartedAtElapsedMs = armedAtElapsedMs,
-                                        nowElapsedMs = SystemClock.elapsedRealtime(),
+                                        nowElapsedMs = now,
                                         previousVolume = prevVol,
                                         newVolume = newVol,
+                                        streamType = streamType,
+                                        streamMaxVolume = streamMax,
+                                        isInitialSticky = false,
                                         lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
                                     )
                                 ) {
                                     triggerStop()
                                 }
                             }
-                            ACTION_STREAM_MUTE_CHANGED,
-                            AudioManager.RINGER_MODE_CHANGED_ACTION -> {
-                                if (AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                            ACTION_STREAM_MUTE_CHANGED -> {
+                                val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                                if (!AdhanVolumeStopPolicy.isButtonAdjustableStream(streamType)) return
+                                val hasMutedExtra = intent.hasExtra(EXTRA_STREAM_VOLUME_MUTED)
+                                val newMuted = intent.getBooleanExtra(EXTRA_STREAM_VOLUME_MUTED, false)
+                                val changedVsBaseline = synchronized(lock) {
+                                    if (!hasMutedExtra || streamType == -1) false
+                                    else baselineMutes[streamType]?.let { it != newMuted } ?: false
+                                }
+                                if (changedVsBaseline &&
+                                    AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
                                         playbackStartedAtElapsedMs = armedAtElapsedMs,
-                                        nowElapsedMs = SystemClock.elapsedRealtime(),
-                                        previousVolume = -1,
+                                        nowElapsedMs = now,
+                                        previousVolume = 1,
                                         newVolume = 0,
+                                        lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
+                                    )
+                                ) {
+                                    triggerStop()
+                                }
+                            }
+                            AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                                val newMode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
+                                val ringerChanged = synchronized(lock) {
+                                    baselineRingerMode != -1 && newMode != -1 && newMode != baselineRingerMode
+                                }
+                                if (ringerChanged &&
+                                    AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
+                                        playbackStartedAtElapsedMs = armedAtElapsedMs,
+                                        nowElapsedMs = now,
+                                        previousVolume = baselineRingerMode,
+                                        newVolume = newMode,
                                         lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
                                     )
                                 ) {
@@ -184,9 +267,11 @@ object NoorAdhanVolumeMonitor {
     fun disarm() {
         synchronized(lock) {
             armedAtElapsedMs = 0L
+            stopDispatchedForCurrentSession = false
             stopCallback = null
             baselineVolumes.clear()
             baselineMutes.clear()
+            baselineRingerMode = -1
             val ctx = registeredContext
             volumeReceiver?.let { receiver ->
                 if (ctx != null) {
@@ -215,31 +300,27 @@ object NoorAdhanVolumeMonitor {
             return
         }
 
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val changed = synchronized(lock) {
             if (armedAtElapsedMs <= 0L) return
             var streamChanged = false
-            if (am != null) {
-                for (stream in monitoredStreams) {
-                    val liveVol = runCatching { am.getStreamVolume(stream) }.getOrNull()
-                    val baseVol = baselineVolumes[stream]
-                    if (liveVol != null && baseVol != null && liveVol != baseVol) {
+            for (stream in monitoredStreams) {
+                val liveVol = runCatching { am.getStreamVolume(stream) }.getOrNull()
+                val baseVol = baselineVolumes[stream]
+                if (liveVol != null && baseVol != null && liveVol != baseVol) {
+                    streamChanged = true
+                    break
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    val liveMute = runCatching { am.isStreamMute(stream) }.getOrNull()
+                    val baseMute = baselineMutes[stream]
+                    if (liveMute != null && baseMute != null && liveMute != baseMute) {
                         streamChanged = true
                         break
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        val liveMute = runCatching { am.isStreamMute(stream) }.getOrNull()
-                        val baseMute = baselineMutes[stream]
-                        if (liveMute != null && baseMute != null && liveMute != baseMute) {
-                            streamChanged = true
-                            break
-                        }
-                    }
                 }
             }
-            val uriStr = uri?.toString()?.lowercase().orEmpty()
-            val volumeUriChanged = uriStr.contains("volume_") || uriStr.contains("mute_streams")
-            streamChanged || volumeUriChanged
+            streamChanged
         }
 
         if (changed) {
@@ -249,8 +330,12 @@ object NoorAdhanVolumeMonitor {
 
     private fun triggerStop() {
         val cb = synchronized(lock) {
-            val callback = stopCallback
-            callback
+            if (armedAtElapsedMs <= 0L || stopDispatchedForCurrentSession) {
+                null
+            } else {
+                stopDispatchedForCurrentSession = true
+                stopCallback
+            }
         } ?: return
         if (Looper.myLooper() == Looper.getMainLooper()) {
             cb()
@@ -263,6 +348,7 @@ object NoorAdhanVolumeMonitor {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         baselineVolumes.clear()
         baselineMutes.clear()
+        baselineRingerMode = runCatching { am.ringerMode }.getOrDefault(-1)
         for (stream in monitoredStreams) {
             runCatching {
                 baselineVolumes[stream] = am.getStreamVolume(stream)

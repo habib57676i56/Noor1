@@ -90,7 +90,9 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                 voiceId = customVoiceId,
                 title = title,
                 body = body,
-                isTestAlarm = isTestAlarm
+                isTestAlarm = isTestAlarm,
+                reminderType = reminderType.orEmpty(),
+                customLocalPath = customLocalPath
             )
         }
 

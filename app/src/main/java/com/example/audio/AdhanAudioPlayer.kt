@@ -205,6 +205,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         rawResId: Int,
         isAlarmPlayback: Boolean,
         volume: Float,
+        repeatRemaining: Int = if (isAlarmPlayback && voiceId.startsWith("sahur_")) 2 else 0,
         onStarted: (() -> Unit)?,
         onCompleted: (() -> Unit)?
     ) {
@@ -242,13 +243,27 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     }
                     player.setVolume(volume, volume)
                     player.start()
+                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
-                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
-                    cancelWatchdogs()
-                    stopOnMain(clearPlaybackState = true)
-                    onCompleted?.invoke()
+                    if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return@setOnCompletionListener
+                    if (repeatRemaining > 0) {
+                        startRawResourcePlayback(
+                            requestGen = requestGen,
+                            voiceId = voiceId,
+                            rawResId = rawResId,
+                            isAlarmPlayback = isAlarmPlayback,
+                            volume = volume,
+                            repeatRemaining = repeatRemaining - 1,
+                            onStarted = null,
+                            onCompleted = onCompleted
+                        )
+                    } else {
+                        cancelWatchdogs()
+                        stopOnMain(clearPlaybackState = true)
+                        onCompleted?.invoke()
+                    }
                 }
                 setOnErrorListener { player, _, _ ->
                     if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
@@ -408,6 +423,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     _isBuffering.value = false
                     player.setVolume(volume, volume)
                     player.start()
+                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
@@ -584,19 +600,18 @@ class AdhanAudioPlayer(private val appContext: Context) {
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             if (maxVol <= 0) return
             val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            val minAudible = (maxVol * 0.25f).roundToInt().coerceAtLeast(1)
-            val maxHeadroom = if (maxVol >= 3) maxVol - 1 else maxVol
-            val desired = when {
-                currentVol < minAudible ->
-                    (maxVol * targetFraction.coerceIn(0.45f, 1.0f)).roundToInt().coerceIn(minAudible, maxHeadroom)
-                maxVol >= 3 && currentVol >= maxVol -> maxHeadroom
-                else -> currentVol
-            }
-            if (desired != currentVol) {
-                savedAlarmStreamVolume = currentVol
-                NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
-                am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
-                NoorAdhanVolumeMonitor.refreshBaseline(appContext)
+            // Only lift STREAM_ALARM if completely muted (0). Never pull down max volume,
+            // as mutating volume on alarm start emits delayed OS volume broadcasts while locked.
+            if (currentVol == 0) {
+                val minAudible = (maxVol * 0.30f).roundToInt().coerceAtLeast(1)
+                val desired = (maxVol * targetFraction.coerceIn(0.45f, 1.0f)).roundToInt().coerceIn(minAudible, maxVol)
+                if (desired > 0) {
+                    savedAlarmStreamVolume = currentVol
+                    NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
+                    mainHandler.postDelayed({ NoorAdhanVolumeMonitor.refreshBaseline(appContext) }, 250L)
+                }
             }
         } catch (_: SecurityException) {
             // Some devices restrict volume mutation in Total Silence DND; USAGE_ALARM still plays at system level

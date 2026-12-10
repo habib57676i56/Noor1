@@ -62,7 +62,8 @@ data class CryptoSelfTestReport(
     val hardwareKeystoreActive: Boolean,
     val runtimeStatusLevel: String,
     val apkSha256Prefix: String,
-    val executedAtMillis: Long
+    val executedAtMillis: Long,
+    val vaultFingerprintPrefix: String = ""
 ) {
     val allCryptographicChecksPassed: Boolean
         get() = aesGcmRoundtripPassed &&
@@ -72,6 +73,12 @@ data class CryptoSelfTestReport(
             tlsHttpsGuardPassed &&
             pinBruteForceGuardActive
 }
+
+data class ShredReport(
+    val filesShredded: Int,
+    val bytesShredded: Long,
+    val executedAtMillis: Long
+)
 
 /**
  * Runtime Network, Screen, URL & Integrity Hardening for NOOR.
@@ -372,7 +379,76 @@ object NoorSecurityGuard {
             hardwareKeystoreActive = integrity.hardwareKeystoreActive,
             runtimeStatusLevel = integrity.statusLevel,
             apkSha256Prefix = if (sig.length >= 23) sig.take(23) + "..." else sig,
-            executedAtMillis = now
+            executedAtMillis = now,
+            vaultFingerprintPrefix = computeVaultFingerprint(context)
+        )
+    }
+
+    /**
+     * Computes a non-secret cryptographic seal fingerprint confirming per-app key isolation.
+     */
+    fun computeVaultFingerprint(context: Context): String {
+        return runCatching {
+            val seal = NoorCryptoVault.computeIntegritySeal(
+                data = "${context.packageName}:noor_vault_v3",
+                contextTag = "vault_fingerprint"
+            )
+            seal.take(16).uppercase()
+        }.getOrDefault("AES256-GCM")
+    }
+
+    /**
+     * Securely overwrites temporary/scratch files (.tmp, share exports, transient cache)
+     * with cryptographically random bytes before deletion. Preserves downloaded Quran & Adhan media.
+     */
+    fun shredEphemeralCaches(context: Context): ShredReport {
+        val rng = SecureRandom()
+        var count = 0
+        var totalBytes = 0L
+
+        fun shredFile(file: File) {
+            if (!file.exists() || !file.isFile) return
+            val len = file.length()
+            runCatching {
+                if (len in 1L..2_097_152L) {
+                    val buf = ByteArray(minOf(len.toInt(), 8192))
+                    java.io.RandomAccessFile(file, "rw").use { raf ->
+                        var rem = len
+                        while (rem > 0L) {
+                            rng.nextBytes(buf)
+                            val chunk = minOf(rem, buf.size.toLong()).toInt()
+                            raf.write(buf, 0, chunk)
+                            rem -= chunk
+                        }
+                    }
+                }
+                if (file.delete()) {
+                    count++
+                    totalBytes += len
+                }
+            }
+        }
+
+        val dirs = listOfNotNull(
+            context.cacheDir,
+            runCatching { context.codeCacheDir }.getOrNull(),
+            File(context.filesDir, "adhan_offline")
+        )
+        dirs.forEach { dir ->
+            if (dir.exists() && dir.isDirectory) {
+                dir.listFiles()?.forEach { f ->
+                    val name = f.name.lowercase()
+                    val isTempArtifact = dir != File(context.filesDir, "adhan_offline") || name.endsWith(".tmp")
+                    if (isTempArtifact && f.isFile && (name.endsWith(".tmp") || name.endsWith(".bak") || name.contains("share") || name.contains("export") || name.contains("temp"))) {
+                        shredFile(f)
+                    }
+                }
+            }
+        }
+        return ShredReport(
+            filesShredded = count,
+            bytesShredded = totalBytes,
+            executedAtMillis = System.currentTimeMillis()
         )
     }
 

@@ -74,6 +74,7 @@ import com.example.ui.components.CelestialPrayerHorizonCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.SunnahFastingCompanionCard
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -372,6 +373,20 @@ fun PrayerTimesScreen(
                     timezoneId = prefs.timezoneId,
                     lang = lang,
                     is24Hour = is24Hour,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+            item(key = "sunnah_fasting_companion") {
+                SunnahFastingCompanionCard(
+                    schedule = dashboard.todaySchedule,
+                    gregorianCal = dashboard.gregorianCal,
+                    hijriToday = dashboard.hijriToday,
+                    prefs = prefs,
+                    lang = lang,
+                    is24Hour = is24Hour,
+                    onToggleSahur = { enabled ->
+                        viewModel.setSahurReminder(enabled, prefs.sahurMinutesBeforeFajr)
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }

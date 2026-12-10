@@ -120,11 +120,11 @@ class AdhanPlaybackService : Service() {
                         }
 
                         override fun onStop() {
-                            Handler(Looper.getMainLooper()).post { finishAndStop() }
-                        }
-
-                        override fun onPause() {
-                            Handler(Looper.getMainLooper()).post { finishAndStop() }
+                            val armedAt = NoorAdhanVolumeMonitor.armedElapsedTimestampMs()
+                            val elapsedSinceArm = android.os.SystemClock.elapsedRealtime() - armedAt
+                            if (armedAt <= 0L || elapsedSinceArm >= 1_800L) {
+                                Handler(Looper.getMainLooper()).post { finishAndStop() }
+                            }
                         }
                     })
                     setPlaybackToLocal(
@@ -369,12 +369,19 @@ class AdhanPlaybackService : Service() {
                 acquirePlaybackWakeLock()
                 armVolumeButtonStopControls()
                 val voiceId = intent.getStringExtra(EXTRA_VOICE_ID).orEmpty()
+                val intentLocalPath = intent.getStringExtra(EXTRA_CUSTOM_LOCAL_PATH).orEmpty()
+                val reminderType = intent.getStringExtra(EXTRA_REMINDER_TYPE).orEmpty()
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: "تذكير نور · NOOR Reminder"
                 val body = intent.getStringExtra(EXTRA_BODY) ?: ""
                 val isTestAlarm = intent.getBooleanExtra(EXTRA_IS_TEST_ALARM, false)
 
                 ensureChannel()
-                val notification = buildNotification(title, body, includeFullScreenAlarm = true)
+                val notification = buildNotification(
+                    title = title,
+                    subtitle = body,
+                    includeFullScreenAlarm = true,
+                    reminderType = reminderType
+                )
                 promoteToForegroundSafely(notification)
 
                 activePlayJob = scope.launch {
@@ -401,8 +408,17 @@ class AdhanPlaybackService : Service() {
                             return@launch
                         }
 
-                        val voice = withContext(Dispatchers.IO) {
+                        var voice = withContext(Dispatchers.IO) {
                             AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, applicationContext)
+                        }
+                        if (voice.localFilePath.isNullOrBlank() &&
+                            intentLocalPath.isNotBlank() &&
+                            File(intentLocalPath).let { it.exists() && it.length() > 0L }
+                        ) {
+                            voice = voice.copy(
+                                localFilePath = intentLocalPath,
+                                isDownloadedOffline = true
+                            )
                         }
                         val anyOfflineAdhanPath = withContext(Dispatchers.IO) {
                             AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
@@ -411,7 +427,12 @@ class AdhanPlaybackService : Service() {
                         val soundLabel = if (prefs.language == AppLanguage.ARABIC) voice.nameAr else voice.nameEn
                         val subText = if (body.isNotBlank()) "$soundLabel · $body" else soundLabel
                         runCatching {
-                            val updatedNotif = buildNotification(title, subText)
+                            val updatedNotif = buildNotification(
+                                title = title,
+                                subtitle = subText,
+                                includeFullScreenAlarm = true,
+                                reminderType = reminderType
+                            )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             nm.notify(NOTIFICATION_ID, updatedNotif)
                         }
@@ -470,7 +491,8 @@ class AdhanPlaybackService : Service() {
     private fun buildNotification(
         title: String,
         subtitle: String,
-        includeFullScreenAlarm: Boolean = true
+        includeFullScreenAlarm: Boolean = true,
+        reminderType: String = ""
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -505,10 +527,19 @@ class AdhanPlaybackService : Service() {
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPendingIntent)
-            .addAction(android.R.drawable.ic_media_pause, "إيقاف الأذان / Stop", stopPendingIntent)
+            .addAction(
+                android.R.drawable.ic_media_pause,
+                if (reminderType == "sahur") "إيقاف السحور / Stop" else "إيقاف الأذان / Stop",
+                stopPendingIntent
+            )
 
         if (includeFullScreenAlarm) {
-            val lockScreenIntent = AdhanLockScreenActivity.createIntent(this, title, subtitle)
+            val lockScreenIntent = AdhanLockScreenActivity.createIntent(
+                context = this,
+                title = title,
+                subtitle = subtitle,
+                reminderType = reminderType
+            )
             val fullScreenPendingIntent = PendingIntent.getActivity(
                 this,
                 5103,
@@ -559,6 +590,7 @@ class AdhanPlaybackService : Service() {
         const val EXTRA_BODY = "extra_body"
         const val EXTRA_IS_TEST_ALARM = "extra_is_test_alarm"
         const val EXTRA_SHORTCUT_ROUTE = "extra_shortcut_route"
+        const val EXTRA_REMINDER_TYPE = "extra_reminder_type"
 
         fun startAdhan(
             context: Context,
@@ -599,7 +631,9 @@ class AdhanPlaybackService : Service() {
             voiceId: String,
             title: String,
             body: String,
-            isTestAlarm: Boolean = false
+            isTestAlarm: Boolean = false,
+            reminderType: String = "",
+            customLocalPath: String? = null
         ): Boolean {
             if (voiceId.isBlank() || voiceId == AdhanCatalog.SYSTEM_DEFAULT_ID) return false
             return try {
@@ -609,6 +643,12 @@ class AdhanPlaybackService : Service() {
                     putExtra(EXTRA_TITLE, title)
                     putExtra(EXTRA_BODY, body)
                     putExtra(EXTRA_IS_TEST_ALARM, isTestAlarm)
+                    if (reminderType.isNotBlank()) {
+                        putExtra(EXTRA_REMINDER_TYPE, reminderType)
+                    }
+                    if (!customLocalPath.isNullOrBlank()) {
+                        putExtra(EXTRA_CUSTOM_LOCAL_PATH, customLocalPath)
+                    }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)

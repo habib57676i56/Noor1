@@ -31,7 +31,8 @@ data class AdhanVoiceOption(
     val attribution: String = "",
     val isSystemDefault: Boolean = false,
     val isCustomImported: Boolean = false,
-    val isDownloadedOffline: Boolean = false
+    val isDownloadedOffline: Boolean = false,
+    val isSahurPreset: Boolean = false
 )
 
 data class CustomAdhanRecord(
@@ -128,6 +129,7 @@ object AdhanDuplicateGuard {
  */
 object AdhanCatalog {
     const val DEFAULT_VOICE_ID = "adhan_qatami"
+    const val DEFAULT_SAHUR_SOUND_ID = "sahur_hijaz_chime"
     const val SYSTEM_DEFAULT_ID = "adhan_system_default"
 
     val supportedExtensions = setOf("mp3", "m4a", "wav")
@@ -233,6 +235,90 @@ object AdhanCatalog {
             muezzinEn = "Always available offline",
             audioUrl = "",
             isSystemDefault = true
+        )
+    )
+
+    val sahurBuiltInVoices: List<AdhanVoiceOption> = listOf(
+        AdhanVoiceOption(
+            id = DEFAULT_SAHUR_SOUND_ID,
+            nameAr = "نغمة السحور الهادئة — مقام الحجاز (مُدمج بدون إنترنت)",
+            nameEn = "Serene Hijaz Sahur Chime (Built-in Offline · Default)",
+            muezzinAr = "نغمة سحور روحانية دافئة لإيقاظ هادئ قبل الفجر",
+            muezzinEn = "Warm spiritual Hijaz pre-dawn chime (No Internet Needed)",
+            rawResId = R.raw.sahur_hijaz_chime,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            isSahurPreset = true,
+            attribution = "NOOR Studio Preloaded Sahur Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_dawn_chime",
+            nameAr = "نداء السَّحَر الهادئ — أنغام الفجر المتدرجة (مُدمج)",
+            nameEn = "Gentle Dawn Awakening Chime (Built-in Offline)",
+            muezzinAr = "تصاعد لطيف مناسب للاستيقاظ المريح للسحور والتهجد",
+            muezzinEn = "Soft progressive dawn melody for gentle Sahur wakeup",
+            rawResId = R.raw.sahur_dawn_chime,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            isSahurPreset = true,
+            attribution = "NOOR Studio Preloaded Sahur Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_bayati_serene",
+            nameAr = "سكينة الأسحار — مقام البياتي الروحاني (مُدمج)",
+            nameEn = "Bayati Spiritual Sahur Serenity (Built-in Offline)",
+            muezzinAr = "لحن سحور وقور مستوحى من الابتهالات المشرقية",
+            muezzinEn = "Tranquil Bayati pre-dawn cadence (Preloaded Offline)",
+            rawResId = R.raw.sahur_bayati_serene,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            isSahurPreset = true,
+            attribution = "NOOR Studio Preloaded Sahur Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_crystal_bells",
+            nameAr = "تنبيه السحور الكريستالي الهادئ (مُدمج)",
+            nameEn = "Soft Crystal Sahur Wake Bells (Built-in Offline)",
+            muezzinAr = "رنّات صافية ناعمة لتنبيه السحور والوتر",
+            muezzinEn = "Clear gentle bell chime for Sahur and Witr",
+            rawResId = R.raw.sahur_crystal_bells,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            isSahurPreset = true,
+            attribution = "NOOR Studio Preloaded Sahur Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_fajr_makkah_call",
+            nameAr = "نداء السَّحَر وأذان الفجر — مكة المكرمة",
+            nameEn = "Makkah Pre-Dawn & Fajr Call",
+            muezzinAr = "نداء حَرَمي خاشع لوقت السحر والفجر",
+            muezzinEn = "Masjid al-Haram Pre-Dawn & Fajr Atmosphere",
+            audioUrl = "https://www.islamcan.com/audio/adhan/azan1.mp3",
+            fallbackUrl = "https://cdn.aladhan.com/audio/adhans/a2.mp3",
+            isSahurPreset = true,
+            attribution = "IslamCan Authorized Islamic Audio Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_madinah_breeze",
+            nameAr = "نسائم السحور — المسجد النبوي الشريف",
+            nameEn = "Madinah Blessed Sahur Breeze",
+            muezzinAr = "نداء مدني روحاني لأوقات السحور",
+            muezzinEn = "Al-Masjid an-Nabawi Sahur Atmosphere",
+            audioUrl = "https://www.islamcan.com/audio/adhan/azan2.mp3",
+            fallbackUrl = "https://cdn.aladhan.com/audio/adhans/a3.mp3",
+            isSahurPreset = true,
+            attribution = "IslamCan Authorized Islamic Audio Archive"
+        ),
+        AdhanVoiceOption(
+            id = "sahur_qiyam_alafasy",
+            nameAr = "ابتهال وتنبيه الأسحار — مشاري العفاسي",
+            nameEn = "Pre-Dawn Serenity — Sheikh Mishary Alafasy",
+            muezzinAr = "صوت خاشع لإيقاظ السحور وقيام الليل",
+            muezzinEn = "Sheikh Mishary Rashid Alafasy · Pre-Dawn",
+            audioUrl = "https://www.islamcan.com/audio/adhan/azan16.mp3",
+            fallbackUrl = "https://cdn.aladhan.com/audio/adhans/a4.mp3",
+            isSahurPreset = true,
+            attribution = "IslamCan Authorized Islamic Audio Archive"
         )
     )
 
@@ -344,11 +430,11 @@ object AdhanCatalog {
 
     fun scanOfflineDownloadStates(context: Context): Map<String, AdhanDownloadState> {
         val map = mutableMapOf<String, AdhanDownloadState>()
-        builtInVoices.filter { !it.isSystemDefault }.forEach { voice ->
+        (builtInVoices + sahurBuiltInVoices).filter { !it.isSystemDefault }.forEach { voice ->
             if (voice.rawResId != 0) {
                 val rawBytes = runCatching {
                     context.resources.openRawResourceFd(voice.rawResId)?.use { it.length }
-                }.getOrNull() ?: 2_600_000L
+                }.getOrNull() ?: 280_000L
                 map[voice.id] = AdhanDownloadState.VerifiedOffline(
                     filePath = "raw://${voice.rawResId}",
                     sizeBytes = rawBytes,
@@ -458,25 +544,26 @@ object AdhanCatalog {
         runCatching { offlineFileFor(context, voiceId).delete() }
     }
 
-    fun allVoices(
-        customRecords: List<CustomAdhanRecord>,
-        context: Context? = null
-    ): List<AdhanVoiceOption> {
-        val enrichedBuiltIn = builtInVoices.map { voice ->
-            if (voice.rawResId != 0) {
-                voice.copy(isDownloadedOffline = true, isBundledOffline = true)
-            } else if (context != null && !voice.isSystemDefault) {
-                val offline = getVerifiedOfflineFile(context, voice.id)
-                if (offline != null) {
-                    voice.copy(localFilePath = offline.absolutePath, isDownloadedOffline = true)
-                } else {
-                    voice
-                }
+    private fun enrichOptions(
+        options: List<AdhanVoiceOption>,
+        context: Context?
+    ): List<AdhanVoiceOption> = options.map { voice ->
+        if (voice.rawResId != 0) {
+            voice.copy(isDownloadedOffline = true, isBundledOffline = true)
+        } else if (context != null && !voice.isSystemDefault) {
+            val offline = getVerifiedOfflineFile(context, voice.id)
+            if (offline != null) {
+                voice.copy(localFilePath = offline.absolutePath, isDownloadedOffline = true)
             } else {
                 voice
             }
+        } else {
+            voice
         }
-        val customOptions = customRecords.map { rec ->
+    }
+
+    private fun buildCustomOptions(customRecords: List<CustomAdhanRecord>): List<AdhanVoiceOption> =
+        customRecords.map { rec ->
             AdhanVoiceOption(
                 id = rec.id,
                 nameAr = rec.displayName,
@@ -488,7 +575,24 @@ object AdhanCatalog {
                 isDownloadedOffline = true
             )
         }
+
+    fun allVoices(
+        customRecords: List<CustomAdhanRecord>,
+        context: Context? = null
+    ): List<AdhanVoiceOption> {
+        val enrichedBuiltIn = enrichOptions(builtInVoices, context)
+        val customOptions = buildCustomOptions(customRecords)
         return enrichedBuiltIn + customOptions
+    }
+
+    fun sahurVoices(
+        customRecords: List<CustomAdhanRecord>,
+        context: Context? = null
+    ): List<AdhanVoiceOption> {
+        val dedicatedSahur = enrichOptions(sahurBuiltInVoices, context)
+        val customOptions = buildCustomOptions(customRecords)
+        val enrichedAdhan = enrichOptions(builtInVoices, context)
+        return (dedicatedSahur + customOptions + enrichedAdhan).distinctBy { it.id }
     }
 
     fun resolveVoice(
@@ -496,19 +600,27 @@ object AdhanCatalog {
         customRecords: List<CustomAdhanRecord>,
         context: Context? = null
     ): AdhanVoiceOption {
-        val all = allVoices(customRecords, context)
-        val matched = all.firstOrNull { it.id == voiceId }
+        val combined = (sahurVoices(customRecords, context) + allVoices(customRecords, context)).distinctBy { it.id }
+        val matched = combined.firstOrNull { it.id == voiceId }
         if (matched != null) {
             if (matched.isCustomImported) {
                 val path = matched.localFilePath
                 if (path != null && File(path).exists() && File(path).length() > 0L) {
                     return matched
                 }
-                return all.first()
+                return if (voiceId.startsWith("sahur_")) {
+                    combined.first { it.id == DEFAULT_SAHUR_SOUND_ID }
+                } else {
+                    builtInVoices.first()
+                }
             }
             return matched
         }
-        return all.first()
+        return if (voiceId.startsWith("sahur_")) {
+            combined.first { it.id == DEFAULT_SAHUR_SOUND_ID }
+        } else {
+            enrichOptions(listOf(builtInVoices.first()), context).first()
+        }
     }
 
     fun validateFormat(fileName: String?, mimeType: String?): String? {

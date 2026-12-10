@@ -1191,6 +1191,17 @@ fun SettingsScreen(
                         onCheckedChange = { NoorBiometricLockManager.setRequireDualPinAndBiometric(context, it) }
                     )
                 }
+                if (biometricSettings.hasCustomPin) {
+                    SettingsToggleRow(
+                        title = L10n.pick(
+                            lang,
+                            "تطهير الملاحظات والملفات المؤقتة عند ٨ محاولات PIN خاطئة",
+                            "Wipe Private Notes & Temp Caches After 8 Wrong PINs"
+                        ),
+                        checked = biometricSettings.wipeOnExtremeBruteForce,
+                        onCheckedChange = { NoorBiometricLockManager.setWipeOnExtremeBruteForce(context, it) }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
