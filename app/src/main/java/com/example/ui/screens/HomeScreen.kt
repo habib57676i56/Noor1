@@ -126,6 +126,7 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
+import com.example.ui.components.SacredDhikrPulseCard
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -1267,6 +1268,11 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // 6b. Interactive Kinetic Sacred Dhikr Pulse Card (AES-256-GCM + HKDF sealed)
+        item {
+            SacredDhikrPulseCard()
         }
 
         // 7. Dedicated Authentic Morning & Evening Adhkar Cards (with real completion progress)

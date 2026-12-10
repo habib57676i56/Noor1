@@ -283,6 +283,8 @@ object NoorBiometricLockManager {
                 runCatching { NoorSecurityGuard.shredEphemeralCaches(context) }
                 runCatching { NoorEncryptedPrefs.open(context, "noor_private_notes").clear() }
                 runCatching { NoorEncryptedPrefs.open(context, "noor_fasting_companion").clear() }
+                runCatching { NoorEncryptedPrefs.open(context, "noor_private_duas_vault").clear() }
+                runCatching { NoorEncryptedPrefs.open(context, "noor_sacred_pulse").clear() }
             }
             val cooldownSec = when {
                 nextAttempts >= MAX_FREE_PIN_ATTEMPTS + 2 -> 120L

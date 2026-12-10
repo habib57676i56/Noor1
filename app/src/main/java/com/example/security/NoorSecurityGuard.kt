@@ -59,6 +59,8 @@ data class CryptoSelfTestReport(
     val auditChainIntegrityPassed: Boolean,
     val tlsHttpsGuardPassed: Boolean,
     val pinBruteForceGuardActive: Boolean,
+    val nonceUniquenessPassed: Boolean = true,
+    val hkdfDomainIsolationPassed: Boolean = true,
     val hardwareKeystoreActive: Boolean,
     val runtimeStatusLevel: String,
     val apkSha256Prefix: String,
@@ -71,7 +73,9 @@ data class CryptoSelfTestReport(
             hmacSealVerificationPassed &&
             auditChainIntegrityPassed &&
             tlsHttpsGuardPassed &&
-            pinBruteForceGuardActive
+            pinBruteForceGuardActive &&
+            nonceUniquenessPassed &&
+            hkdfDomainIsolationPassed
 }
 
 data class ShredReport(
@@ -367,6 +371,21 @@ object NoorSecurityGuard {
             !isStrictHttpsUrl("http://insecure.example.com") &&
             !isStrictHttpsUrl("javascript:alert(1)")
 
+        val nonceUniqueOk = runCatching {
+            val encA = NoorCryptoVault.encryptString(probe, aad = probeAad)
+            val encB = NoorCryptoVault.encryptString(probe, aad = probeAad)
+            encA.isNotBlank() && encB.isNotBlank() && encA != encB
+        }.getOrDefault(false)
+
+        val hkdfDomainOk = runCatching {
+            val macAlpha = NoorCryptoVault.computeDomainHmac("domain_alpha", probe)
+            val macBeta = NoorCryptoVault.computeDomainHmac("domain_beta", probe)
+            macAlpha.isNotBlank() && macBeta.isNotBlank() && !MessageDigest.isEqual(
+                macAlpha.toByteArray(Charsets.UTF_8),
+                macBeta.toByteArray(Charsets.UTF_8)
+            )
+        }.getOrDefault(false)
+
         val integrity = checkRuntimeIntegrity(context)
         val sig = getApkSigningSha256(context)
         return CryptoSelfTestReport(
@@ -376,6 +395,8 @@ object NoorSecurityGuard {
             auditChainIntegrityPassed = chainOk,
             tlsHttpsGuardPassed = tlsGuardOk,
             pinBruteForceGuardActive = true,
+            nonceUniquenessPassed = nonceUniqueOk,
+            hkdfDomainIsolationPassed = hkdfDomainOk,
             hardwareKeystoreActive = integrity.hardwareKeystoreActive,
             runtimeStatusLevel = integrity.statusLevel,
             apkSha256Prefix = if (sig.length >= 23) sig.take(23) + "..." else sig,

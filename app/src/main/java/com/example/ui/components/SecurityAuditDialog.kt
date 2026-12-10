@@ -161,6 +161,14 @@ fun SecurityAuditDialog(
                         passed = activeReport.tlsHttpsGuardPassed
                     )
                     AuditCheckRow(
+                        label = L10n.pick(lang, "عزل مفاتيح HKDF حسب السياق", "RFC-5869 HKDF Domain Subkey Isolation"),
+                        passed = activeReport.hkdfDomainIsolationPassed
+                    )
+                    AuditCheckRow(
+                        label = L10n.pick(lang, "تفرّد متجه التشفير العشوائي (96-bit Nonce)", "CSPRNG 96-bit Nonce Uniqueness"),
+                        passed = activeReport.nonceUniquenessPassed
+                    )
+                    AuditCheckRow(
                         label = L10n.pick(lang, "حماية تخمين رمز PIN (Brute-Force)", "PIN Brute-Force Lockout Guard"),
                         passed = activeReport.pinBruteForceGuardActive
                     )
