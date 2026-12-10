@@ -70,6 +70,7 @@ import com.example.domain.model.PrayerName
 import com.example.domain.prayer.CityCatalog
 import com.example.domain.prayer.PrayerTimeGate
 import com.example.location.LocationHelper
+import com.example.ui.components.CelestialPrayerHorizonCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -364,6 +365,16 @@ fun PrayerTimesScreen(
         // Content by tab
         if (selectedTab == 0) {
             val nowMillis = dashboard.gregorianCal.timeInMillis
+            item(key = "celestial_horizon_header") {
+                CelestialPrayerHorizonCard(
+                    schedule = dashboard.todaySchedule,
+                    nowMillis = nowMillis,
+                    timezoneId = prefs.timezoneId,
+                    lang = lang,
+                    is24Hour = is24Hour,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
             items(dashboard.todaySchedule.allOrdered()) { (prayer, millis) ->
                 val isNext = prayer == dashboard.nextPrayerInfo.nextPrayer
                 val notifyEnabled = prefs.isPrayerNotificationEnabled(prayer)

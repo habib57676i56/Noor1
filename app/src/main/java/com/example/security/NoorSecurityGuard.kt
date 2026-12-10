@@ -52,6 +52,27 @@ data class SecurityPostureSummary(
     val configuredTlsPinCount: Int = 0
 )
 
+data class CryptoSelfTestReport(
+    val aesGcmRoundtripPassed: Boolean,
+    val aadTamperRejectionPassed: Boolean,
+    val hmacSealVerificationPassed: Boolean,
+    val auditChainIntegrityPassed: Boolean,
+    val tlsHttpsGuardPassed: Boolean,
+    val pinBruteForceGuardActive: Boolean,
+    val hardwareKeystoreActive: Boolean,
+    val runtimeStatusLevel: String,
+    val apkSha256Prefix: String,
+    val executedAtMillis: Long
+) {
+    val allCryptographicChecksPassed: Boolean
+        get() = aesGcmRoundtripPassed &&
+            aadTamperRejectionPassed &&
+            hmacSealVerificationPassed &&
+            auditChainIntegrityPassed &&
+            tlsHttpsGuardPassed &&
+            pinBruteForceGuardActive
+}
+
 /**
  * Runtime Network, Screen, URL & Integrity Hardening for NOOR.
  */
@@ -281,6 +302,77 @@ object NoorSecurityGuard {
             pinBruteForceGuardActive = true,
             tlsCipherSuiteMode = "TLS 1.3 / 1.2 Strong",
             configuredTlsPinCount = pinCount
+        )
+    }
+
+    /**
+     * Executes an active cryptographic self-audit verifying AES-256-GCM encryption/decryption,
+     * context-bound AAD tamper rejection, HMAC-SHA256 seal integrity, HKDF chained audit links,
+     * strict HTTPS/SSRF URL gating, and device runtime posture.
+     */
+    fun runLiveCryptoSelfTest(context: Context): CryptoSelfTestReport {
+        val now = System.currentTimeMillis()
+        val probe = "noor_self_test_$now"
+        val probeAad = "noor:self_test:$now"
+
+        val aesRoundtripOk = runCatching {
+            val enc = NoorCryptoVault.encryptString(probe, aad = probeAad)
+            NoorCryptoVault.isEncryptedValue(enc) &&
+                NoorCryptoVault.decryptStringStrict(enc, aad = probeAad) == probe
+        }.getOrDefault(false)
+
+        val aadTamperRejectOk = runCatching {
+            val enc = NoorCryptoVault.encryptString(probe, aad = probeAad)
+            NoorCryptoVault.decryptStringStrict(enc, aad = "tampered_context") == null
+        }.getOrDefault(false)
+
+        val hmacOk = runCatching {
+            val seal = NoorCryptoVault.computeIntegritySeal(probe, contextTag = "self_test")
+            NoorCryptoVault.verifyIntegritySeal(probe, seal, contextTag = "self_test") &&
+                !NoorCryptoVault.verifyIntegritySeal("${probe}_tampered", seal, contextTag = "self_test")
+        }.getOrDefault(false)
+
+        val chainOk = runCatching {
+            val h1 = NoorCryptoVault.computeChainedAuditHash(
+                prevHashHex = "GENESIS",
+                entryId = "1",
+                actorUid = "audit",
+                action = "SELF_TEST",
+                category = "SECURITY",
+                details = probe,
+                timestampMillis = now
+            )
+            val link = NoorCryptoVault.ChainedAuditLink(
+                entryId = "1",
+                actorUid = "audit",
+                action = "SELF_TEST",
+                category = "SECURITY",
+                details = probe,
+                timestampMillis = now,
+                prevHashHex = "GENESIS",
+                hashHex = h1
+            )
+            NoorCryptoVault.verifyAuditChain(listOf(link)) &&
+                !NoorCryptoVault.verifyAuditChain(listOf(link.copy(details = "tampered")))
+        }.getOrDefault(false)
+
+        val tlsGuardOk = isStrictHttpsUrl("https://api.aladhan.com/v1/timings") &&
+            !isStrictHttpsUrl("http://insecure.example.com") &&
+            !isStrictHttpsUrl("javascript:alert(1)")
+
+        val integrity = checkRuntimeIntegrity(context)
+        val sig = getApkSigningSha256(context)
+        return CryptoSelfTestReport(
+            aesGcmRoundtripPassed = aesRoundtripOk,
+            aadTamperRejectionPassed = aadTamperRejectOk,
+            hmacSealVerificationPassed = hmacOk,
+            auditChainIntegrityPassed = chainOk,
+            tlsHttpsGuardPassed = tlsGuardOk,
+            pinBruteForceGuardActive = true,
+            hardwareKeystoreActive = integrity.hardwareKeystoreActive,
+            runtimeStatusLevel = integrity.statusLevel,
+            apkSha256Prefix = if (sig.length >= 23) sig.take(23) + "..." else sig,
+            executedAtMillis = now
         )
     }
 

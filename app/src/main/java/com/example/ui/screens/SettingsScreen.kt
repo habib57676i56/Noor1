@@ -91,7 +91,9 @@ import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
 import com.example.ui.components.OfflinePackManagerCard
+import com.example.ui.components.SecurityAuditDialog
 import com.example.ui.components.SpiritualRemindersStudioSection
+import com.example.ui.components.UserThemeStudioSection
 import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.ui.i18n.L10n
@@ -135,6 +137,7 @@ fun SettingsScreen(
     var showResetConfirm by remember { mutableStateOf(false) }
     var showEditProfileNameDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showSecurityAuditDialog by remember { mutableStateOf(false) }
     var isPreparingApkShare by remember { mutableStateOf(false) }
     var showExportPassphraseDialog by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
@@ -666,6 +669,9 @@ fun SettingsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                UserThemeStudioSection()
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -1275,6 +1281,25 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 OutlinedButton(
+                    onClick = { showSecurityAuditDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_run_security_audit_btn"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.VerifiedUser, null, tint = noorColors.emeraldAccent)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        L10n.pick(lang, "فحص التشفير والأمان الحي", "Run Live Cryptographic Audit"),
+                        color = noorColors.emeraldAccent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedButton(
                     onClick = { showResetConfirm = true },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -1729,6 +1754,12 @@ fun SettingsScreen(
                     Text(L10n.pick(lang, "إلغاء", "Cancel"))
                 }
             }
+        )
+    }
+
+    if (showSecurityAuditDialog) {
+        SecurityAuditDialog(
+            onDismiss = { showSecurityAuditDialog = false }
         )
     }
 }

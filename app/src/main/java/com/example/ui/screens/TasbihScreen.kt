@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -106,6 +107,7 @@ import com.example.domain.tasbih.TasbihBeadTheme
 import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.SerenityBreathingDhikrDialog
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -147,6 +149,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     var showAddCustomDialog by remember { mutableStateOf(false) }
     var showCustomTargetDialog by remember { mutableStateOf(false) }
     var showTasbihGoalCelebration by remember { mutableStateOf(false) }
+    var showSerenityBreathDialog by remember { mutableStateOf(false) }
 
     // Pre-warm SoundPool bead audio engine once on entering Tasbih
     LaunchedEffect(Unit) {
@@ -250,6 +253,18 @@ fun TasbihScreen(viewModel: NoorViewModel) {
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
+                        onClick = { showSerenityBreathDialog = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("tasbih_serenity_breath_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Spa,
+                            contentDescription = L10n.pick(lang, "تنفّس الطمأنينة والذكر", "Serenity Breath & Dhikr"),
+                            tint = noorColors.goldAccent
+                        )
+                    }
+                    IconButton(
                         onClick = { viewModel.setTasbihVibration(!prefs.tasbihVibrationEnabled) },
                         modifier = Modifier.size(48.dp)
                     ) {
@@ -331,6 +346,14 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 viewModel.resetTasbihCounter()
             }
         )
+
+        if (showSerenityBreathDialog) {
+            SerenityBreathingDhikrDialog(
+                dhikrTextAr = activePreset.textAr,
+                onCycleCompleted = { viewModel.incrementTasbih(beadTheme.timbre) },
+                onDismiss = { showSerenityBreathDialog = false }
+            )
+        }
     }
 
     // Dhikr Preset & Custom Dhikr Bottom Sheet
