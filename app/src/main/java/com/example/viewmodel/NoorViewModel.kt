@@ -1224,6 +1224,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setReminder(type, enabled, hour, minute)
     }
 
+    fun setSahurReminder(enabled: Boolean, minutesBeforeFajr: Int? = null) = viewModelScope.launch {
+        repo.prefs.setSahurReminder(enabled, minutesBeforeFajr)
+    }
+
     fun setReminderSound(type: String, voiceId: String) = viewModelScope.launch {
         repo.prefs.setReminderSound(type, voiceId)
         val lang = preferences.value.language
@@ -1266,13 +1270,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         val voiceId = when (type) {
             "morning" -> prefs.morningReminderSoundId
             "evening" -> prefs.eveningReminderSoundId
-            "tahajjud" -> prefs.tahajjudReminderSoundId
+            "tahajjud", "sahur" -> prefs.tahajjudReminderSoundId
             else -> AdhanCatalog.SYSTEM_DEFAULT_ID
         }
         val notifId = when (type) {
             "morning" -> NoorAlarmScheduler.REQ_MORNING_ADHKAR
             "evening" -> NoorAlarmScheduler.REQ_EVENING_ADHKAR
             "tahajjud" -> NoorAlarmScheduler.REQ_TAHAJJUD_REMINDER
+            "sahur" -> NoorAlarmScheduler.REQ_SAHUR_REMINDER
             else -> 9998
         }
         val sent = NoorNotificationHelper.showNotification(

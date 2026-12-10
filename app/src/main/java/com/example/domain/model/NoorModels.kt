@@ -293,6 +293,7 @@ data class TasbihPreset(
 enum class QuranReadingTheme(val key: String) {
     AUTO("auto"),
     SEPIA("sepia"),
+    EMERALD_COMFORT("emerald_comfort"),
     NIGHT("night"),
     LIGHT("light");
 

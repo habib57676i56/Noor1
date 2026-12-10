@@ -30,7 +30,11 @@ data class BiometricLockSettings(
     val hasCustomPin: Boolean = false,
     val pinLength: Int = 4,
     val biometricWithPinEnabled: Boolean = true,
-    val requireDualPinAndBiometric: Boolean = false
+    val requireDualPinAndBiometric: Boolean = false,
+    val autoLockTimeoutSec: Int = 0, // 0 = immediate on background, 60 = 1m, 300 = 5m, -1 = launch only
+    val hideScreenInRecents: Boolean = false,
+    val failedPinAttempts: Int = 0,
+    val pinLockoutUntilMs: Long = 0L
 )
 
 /**
@@ -49,8 +53,14 @@ object NoorBiometricLockManager {
     private const val KEY_PIN_LEN = "custom_pin_length"
     private const val KEY_BIOMETRIC_WITH_PIN = "biometric_with_pin_enabled"
     private const val KEY_DUAL_PIN_AND_BIOMETRIC = "require_dual_pin_and_biometric"
+    private const val KEY_AUTO_LOCK_TIMEOUT_SEC = "auto_lock_timeout_sec"
+    private const val KEY_HIDE_SCREEN_RECENTS = "hide_screen_in_recents"
+    private const val KEY_FAILED_PIN_ATTEMPTS = "failed_pin_attempts"
+    private const val KEY_PIN_LOCKOUT_UNTIL_MS = "pin_lockout_until_ms"
+    private const val KEY_LAST_BG_TIMESTAMP_MS = "last_bg_timestamp_ms"
 
     private const val PBKDF2_ITERATIONS = 10_000
+    const val MAX_FREE_PIN_ATTEMPTS = 5
 
     private val _state = MutableStateFlow(BiometricLockSettings())
     val state: StateFlow<BiometricLockSettings> = _state.asStateFlow()
@@ -70,6 +80,10 @@ object NoorBiometricLockManager {
         val pinLen = prefs.getInt(KEY_PIN_LEN, 4).coerceIn(4, 6)
         val bioWithPin = prefs.getBoolean(KEY_BIOMETRIC_WITH_PIN, true)
         val dualMode = hasPin && prefs.getBoolean(KEY_DUAL_PIN_AND_BIOMETRIC, false)
+        val timeoutSec = prefs.getInt(KEY_AUTO_LOCK_TIMEOUT_SEC, 0)
+        val hideRecents = prefs.getBoolean(KEY_HIDE_SCREEN_RECENTS, false)
+        val failedAttempts = prefs.getInt(KEY_FAILED_PIN_ATTEMPTS, 0).coerceAtLeast(0)
+        val lockoutUntil = prefs.getString(KEY_PIN_LOCKOUT_UNTIL_MS, "0")?.toLongOrNull() ?: 0L
 
         val snap = BiometricLockSettings(
             requireAppLock = prefs.getBoolean(KEY_REQUIRE_APP, false),
@@ -78,7 +92,11 @@ object NoorBiometricLockManager {
             hasCustomPin = hasPin,
             pinLength = pinLen,
             biometricWithPinEnabled = bioWithPin,
-            requireDualPinAndBiometric = dualMode
+            requireDualPinAndBiometric = dualMode,
+            autoLockTimeoutSec = timeoutSec,
+            hideScreenInRecents = hideRecents,
+            failedPinAttempts = failedAttempts,
+            pinLockoutUntilMs = lockoutUntil
         )
         _state.value = snap
         loaded = true
@@ -95,8 +113,45 @@ object NoorBiometricLockManager {
 
     fun setRequireAppLock(context: Context, enabled: Boolean) {
         ensureLoaded(context)
-        NoorEncryptedPrefs.open(context, PREF_FILE).putBoolean(KEY_REQUIRE_APP, enabled)
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putBoolean(KEY_REQUIRE_APP, enabled)
+        if (!enabled) {
+            prefs.putString(KEY_LAST_BG_TIMESTAMP_MS, "0")
+        }
         _state.value = _state.value.copy(requireAppLock = enabled)
+    }
+
+    fun setAutoLockTimeoutSec(context: Context, timeoutSec: Int) {
+        ensureLoaded(context)
+        val sanitized = when (timeoutSec) {
+            -1, 0, 60, 300, 900 -> timeoutSec
+            else -> timeoutSec.coerceAtLeast(0)
+        }
+        NoorEncryptedPrefs.open(context, PREF_FILE).putInt(KEY_AUTO_LOCK_TIMEOUT_SEC, sanitized)
+        _state.value = _state.value.copy(autoLockTimeoutSec = sanitized)
+    }
+
+    fun setHideScreenInRecents(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        NoorEncryptedPrefs.open(context, PREF_FILE).putBoolean(KEY_HIDE_SCREEN_RECENTS, enabled)
+        _state.value = _state.value.copy(hideScreenInRecents = enabled)
+    }
+
+    fun recordAppBackgrounded(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val current = ensureLoaded(context)
+        if (!current.requireAppLock) return
+        NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_LAST_BG_TIMESTAMP_MS, nowMs.toString())
+    }
+
+    fun shouldRelockOnResume(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val current = ensureLoaded(context)
+        if (!current.requireAppLock) return false
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val bgAt = prefs.getString(KEY_LAST_BG_TIMESTAMP_MS, "0")?.toLongOrNull() ?: 0L
+        prefs.putString(KEY_LAST_BG_TIMESTAMP_MS, "0")
+        if (current.autoLockTimeoutSec < 0 || bgAt <= 0L) return false
+        val elapsedMs = (nowMs - bgAt).coerceAtLeast(0L)
+        return elapsedMs >= current.autoLockTimeoutSec.toLong() * 1000L
     }
 
     fun setRequireBiometricAdmin(context: Context, enabled: Boolean) {
@@ -144,9 +199,13 @@ object NoorBiometricLockManager {
         prefs.putString(KEY_PIN_SALT, salt.toHexString())
         prefs.putString(KEY_PIN_HASH, hash.toHexString())
         prefs.putInt(KEY_PIN_LEN, pin.length)
+        prefs.putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+        prefs.putString(KEY_PIN_LOCKOUT_UNTIL_MS, "0")
         _state.value = _state.value.copy(
             hasCustomPin = true,
-            pinLength = pin.length
+            pinLength = pin.length,
+            failedPinAttempts = 0,
+            pinLockoutUntilMs = 0L
         )
         return true
     }
@@ -158,16 +217,42 @@ object NoorBiometricLockManager {
         prefs.remove(KEY_PIN_HASH)
         prefs.remove(KEY_PIN_LEN)
         prefs.putBoolean(KEY_DUAL_PIN_AND_BIOMETRIC, false)
+        prefs.putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+        prefs.putString(KEY_PIN_LOCKOUT_UNTIL_MS, "0")
         _state.value = _state.value.copy(
             hasCustomPin = false,
             pinLength = 4,
-            requireDualPinAndBiometric = false
+            requireDualPinAndBiometric = false,
+            failedPinAttempts = 0,
+            pinLockoutUntilMs = 0L
         )
     }
 
-    fun verifyCustomPin(context: Context, candidatePin: String): Boolean {
-        if (!isValidPinFormat(candidatePin)) return false
+    fun remainingPinLockoutSeconds(context: Context, nowMs: Long = System.currentTimeMillis()): Int {
         val current = ensureLoaded(context)
+        val remainingMs = current.pinLockoutUntilMs - nowMs
+        return if (remainingMs > 0L) ((remainingMs + 999L) / 1000L).toInt() else 0
+    }
+
+    fun resetPinLockout(context: Context) {
+        ensureLoaded(context)
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putInt(KEY_FAILED_PIN_ATTEMPTS, 0)
+        prefs.putString(KEY_PIN_LOCKOUT_UNTIL_MS, "0")
+        _state.value = _state.value.copy(failedPinAttempts = 0, pinLockoutUntilMs = 0L)
+    }
+
+    fun verifyCustomPin(context: Context, candidatePin: String): Boolean =
+        verifyCustomPinAt(context, candidatePin, System.currentTimeMillis())
+
+    internal fun verifyCustomPinAt(
+        context: Context,
+        candidatePin: String,
+        nowMs: Long
+    ): Boolean {
+        val current = ensureLoaded(context)
+        if (current.pinLockoutUntilMs > nowMs) return false
+        if (!isValidPinFormat(candidatePin)) return false
         if (!current.hasCustomPin) return false
         val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         val saltHex = prefs.getString(KEY_PIN_SALT, "").orEmpty()
@@ -176,7 +261,28 @@ object NoorBiometricLockManager {
         val salt = saltHex.hexToByteArray() ?: return false
         val expected = hashHex.hexToByteArray() ?: return false
         val actual = derivePinHash(candidatePin, salt)
-        return MessageDigest.isEqual(expected, actual)
+        val ok = MessageDigest.isEqual(expected, actual)
+        if (ok) {
+            if (current.failedPinAttempts > 0 || current.pinLockoutUntilMs > 0L) {
+                resetPinLockout(context)
+            }
+        } else {
+            val nextAttempts = current.failedPinAttempts + 1
+            val cooldownSec = when {
+                nextAttempts >= MAX_FREE_PIN_ATTEMPTS + 2 -> 120L
+                nextAttempts >= MAX_FREE_PIN_ATTEMPTS + 1 -> 60L
+                nextAttempts >= MAX_FREE_PIN_ATTEMPTS -> 30L
+                else -> 0L
+            }
+            val nextUntil = if (cooldownSec > 0L) nowMs + cooldownSec * 1000L else 0L
+            prefs.putInt(KEY_FAILED_PIN_ATTEMPTS, nextAttempts)
+            prefs.putString(KEY_PIN_LOCKOUT_UNTIL_MS, nextUntil.toString())
+            _state.value = _state.value.copy(
+                failedPinAttempts = nextAttempts,
+                pinLockoutUntilMs = nextUntil
+            )
+        }
+        return ok
     }
 
     private fun derivePinHash(pin: String, salt: ByteArray): ByteArray {

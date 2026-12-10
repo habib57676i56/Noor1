@@ -457,4 +457,66 @@ class NoorEncryptionAndSecurityTest {
         configureAppCheck(context, intent)
         assertTrue(NoorAppCheckState.providerLabel.isNotBlank())
     }
+
+    @Test
+    fun phase2SecurityHardening_enforcesAutoLockPinCooldownAndDomainPinning() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. Auto-Lock Inactivity Timeout & Recents Privacy
+        NoorBiometricLockManager.setCustomPin(context, "5824")
+        NoorBiometricLockManager.setRequireAppLock(context, true)
+        NoorBiometricLockManager.setHideScreenInRecents(context, true)
+        NoorBiometricLockManager.setAutoLockTimeoutSec(context, 60)
+
+        NoorBiometricLockManager.recordAppBackgrounded(context, nowMs = 1_000_000L)
+        assertFalse("Should not relock before 60s elapse", NoorBiometricLockManager.shouldRelockOnResume(context, nowMs = 1_030_000L))
+
+        NoorBiometricLockManager.recordAppBackgrounded(context, nowMs = 2_000_000L)
+        assertTrue("Should relock after >= 60s elapsed", NoorBiometricLockManager.shouldRelockOnResume(context, nowMs = 2_065_000L))
+
+        NoorBiometricLockManager.setAutoLockTimeoutSec(context, -1)
+        NoorBiometricLockManager.recordAppBackgrounded(context, nowMs = 3_000_000L)
+        assertFalse("Launch-only (-1) never relocks on resume", NoorBiometricLockManager.shouldRelockOnResume(context, nowMs = 9_000_000L))
+
+        // 2. Brute-force PIN lockout guard (5 wrong attempts -> 30s cooldown)
+        val t0 = 5_000_000L
+        repeat(5) { idx ->
+            assertFalse(NoorBiometricLockManager.verifyCustomPinAt(context, "0000", nowMs = t0 + idx * 100L))
+        }
+        assertTrue(NoorBiometricLockManager.remainingPinLockoutSeconds(context, nowMs = t0 + 1_000L) > 0)
+        // Even correct PIN is rejected while locked out
+        assertFalse(NoorBiometricLockManager.verifyCustomPinAt(context, "5824", nowMs = t0 + 5_000L))
+        // After cooldown expires, correct PIN succeeds & resets counter
+        assertTrue(NoorBiometricLockManager.verifyCustomPinAt(context, "5824", nowMs = t0 + 35_000L))
+        assertEquals(0, NoorBiometricLockManager.state.value.failedPinAttempts)
+
+        // 3. Domain Certificate Pinning + SSRF local host block
+        NoorSecurityGuard.configureDomainCertificatePins(
+            context,
+            "api.alquran.cloud",
+            setOf("sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+        )
+        val posture = NoorSecurityGuard.inspectSecurityPosture(context)
+        assertTrue(posture.hideScreenInRecents)
+        assertEquals(-1, posture.autoLockTimeoutSec)
+        assertTrue(posture.pinBruteForceGuardActive)
+        assertTrue(posture.configuredTlsPinCount >= 1)
+
+        val hardenedClient = NoorSecurityGuard.hardenOkHttpClient(OkHttpClient.Builder()).build()
+        assertNotNull(hardenedClient.certificatePinner)
+        var ssrfBlocked = false
+        try {
+            hardenedClient.newCall(Request.Builder().url("https://127.0.0.1/secret").build()).execute()
+        } catch (_: SecurityException) {
+            ssrfBlocked = true
+        }
+        assertTrue("Localhost HTTPS SSRF host must be blocked", ssrfBlocked)
+
+        // Clean up global static state
+        NoorSecurityGuard.clearConfiguredDomainPins(context)
+        NoorBiometricLockManager.setHideScreenInRecents(context, false)
+        NoorBiometricLockManager.setRequireAppLock(context, false)
+        NoorBiometricLockManager.setAutoLockTimeoutSec(context, 0)
+        NoorBiometricLockManager.clearCustomPin(context)
+    }
 }

@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,6 +103,7 @@ import com.example.domain.tasbih.BeadSurfaceTexture
 import com.example.domain.tasbih.RealisticBeadSoundPlayer
 import com.example.domain.tasbih.RealisticTasbihCatalog
 import com.example.domain.tasbih.TasbihBeadTheme
+import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.i18n.L10n
@@ -144,6 +146,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     var showAllColorsAndStatsSheet by remember { mutableStateOf(false) }
     var showAddCustomDialog by remember { mutableStateOf(false) }
     var showCustomTargetDialog by remember { mutableStateOf(false) }
+    var showTasbihGoalCelebration by remember { mutableStateOf(false) }
 
     // Pre-warm SoundPool bead audio engine once on entering Tasbih
     LaunchedEffect(Unit) {
@@ -168,6 +171,17 @@ fun TasbihScreen(viewModel: NoorViewModel) {
     }
 
     val target = prefs.activeTasbihTarget.coerceAtLeast(1)
+    var lastCelebratedTargetValue by remember(activePreset.id, target) { mutableIntStateOf(0) }
+    LaunchedEffect(liveCountState.value, target) {
+        val current = liveCountState.value
+        if (current == 0) {
+            lastCelebratedTargetValue = 0
+        } else if (current >= target && lastCelebratedTargetValue < target && (current - target) <= 2) {
+            lastCelebratedTargetValue = current
+            showTasbihGoalCelebration = true
+        }
+    }
+
     val noorColors = LocalNoorColors.current
     val onBg = MaterialTheme.colorScheme.onBackground
     val onSurf = MaterialTheme.colorScheme.onSurface
@@ -304,6 +318,19 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 }
             )
         }
+
+        AdhkarCompletionCelebrationOverlay(
+            visible = showTasbihGoalCelebration,
+            collectionTitleAr = "${activePreset.textAr} ($target×)",
+            collectionTitleEn = "${activePreset.textEn} ($target×)",
+            completedCount = target,
+            totalCount = target,
+            onDismiss = { showTasbihGoalCelebration = false },
+            onRestart = {
+                showTasbihGoalCelebration = false
+                viewModel.resetTasbihCounter()
+            }
+        )
     }
 
     // Dhikr Preset & Custom Dhikr Bottom Sheet

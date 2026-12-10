@@ -8,6 +8,8 @@
     <string name="widget_quran_player_desc">Quran Audio Player &amp; Quick Controls</string>
     <string name="widget_daily_noor_desc">Daily Ayah, Hadith &amp; Quick Tasbih</string>
     <string name="widget_daily_next_cd">Next daily Ayah or Hadith</string>
+    <string name="widget_adhkar_wird_desc">Daily Adhkar &amp; Quran Wird Counter</string>
+    <string name="widget_adhkar_next_cd">Next Dhikr</string>
     <string name="widget_refresh_cd">Refresh prayer times</string>
     <string name="widget_prev_cd">Previous Surah or Ayah</string>
     <string name="widget_play_pause_cd">Play or pause Quran recitation</string>

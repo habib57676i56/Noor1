@@ -1018,6 +1018,50 @@ fun SettingsScreen(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiquidGlassChip(
+                        label = L10n.pick(lang, "+ ويدجت الأذكار والورد", "+ Adhkar & Wird Widget"),
+                        selected = false,
+                        onClick = {
+                            val pinned = com.example.widgets.AdhkarWirdWidgetProvider.requestPinWidget(context)
+                            if (!pinned) {
+                                viewModel.showBannerMessage(
+                                    L10n.pick(
+                                        lang,
+                                        "أضف ويدجت «أذكار وورد اليوم» من قائمة الويدجت على شاشتك الرئيسية",
+                                        "Add the Adhkar & Wird widget from your Home Screen widgets drawer"
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pin_adhkar_wird_widget_btn")
+                    )
+                    LiquidGlassChip(
+                        label = L10n.pick(lang, "+ ويدجت الآية والتسبيح", "+ Daily Ayah Widget"),
+                        selected = false,
+                        onClick = {
+                            val pinned = com.example.widgets.DailyNoorWidgetProvider.requestPinWidget(context)
+                            if (!pinned) {
+                                viewModel.showBannerMessage(
+                                    L10n.pick(
+                                        lang,
+                                        "أضف ويدجت «الحكمة والتسبيح» من قائمة الويدجت على شاشتك الرئيسية",
+                                        "Add the Daily Ayah & Tasbih widget from your Home Screen widgets drawer"
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pin_daily_noor_widget_btn")
+                    )
+                }
             }
         }
 
@@ -1056,8 +1100,8 @@ fun SettingsScreen(
                 Text(
                     text = L10n.pick(
                         lang,
-                        "الحماية النشطة: تشفير عتادي AES-256-GCM • ختم نزاهة HMAC-SHA256 • اشتقاق مفاتيح PBKDF2 (${securityPosture.pbkdf2Iterations / 1000}K) • App Check (${securityPosture.appCheckProvider})",
-                        "Active Vault: Hardware AES-256-GCM • HMAC-SHA256 Seal • PBKDF2-${securityPosture.pbkdf2Iterations / 1000}K • App Check (${securityPosture.appCheckProvider})"
+                        "الحماية النشطة: تشفير عتادي AES-256-GCM • ختم نزاهة HMAC-SHA256 • حماية التخمين PIN • ${securityPosture.tlsCipherSuiteMode} • App Check (${securityPosture.appCheckProvider})",
+                        "Active Vault: Hardware AES-256-GCM • HMAC-SHA256 Seal • PIN Brute-Force Guard • ${securityPosture.tlsCipherSuiteMode} • App Check (${securityPosture.appCheckProvider})"
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = noorColors.goldAccent
@@ -1081,6 +1125,45 @@ fun SettingsScreen(
                             }
                         }
                     }
+                )
+                if (biometricSettings.requireAppLock) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "مهلة القفل التلقائي عند الخروج من التطبيق:",
+                            "Auto-Lock Timeout on Background:"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val timeoutOptions = listOf(
+                        0 to L10n.pick(lang, "فوري", "Immediate"),
+                        60 to L10n.pick(lang, "١ دقيقة", "1 min"),
+                        300 to L10n.pick(lang, "٥ دقائق", "5 min"),
+                        -1 to L10n.pick(lang, "عند الفتح فقط", "Launch only")
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(timeoutOptions) { (sec, label) ->
+                            LiquidGlassChip(
+                                label = label,
+                                selected = biometricSettings.autoLockTimeoutSec == sec,
+                                onClick = { NoorBiometricLockManager.setAutoLockTimeoutSec(context, sec) },
+                                modifier = Modifier.testTag("settings_autolock_chip_$sec")
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                SettingsToggleRow(
+                    title = L10n.pick(
+                        lang,
+                        "إخفاء محتوى الشاشة ومنع التصوير في المعاينة",
+                        "Hide Screen in App Switcher & Block Screenshots"
+                    ),
+                    checked = biometricSettings.hideScreenInRecents,
+                    onCheckedChange = { NoorBiometricLockManager.setHideScreenInRecents(context, it) }
                 )
                 SettingsToggleRow(
                     title = L10n.pick(

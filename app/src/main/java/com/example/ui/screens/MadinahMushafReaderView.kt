@@ -25,6 +25,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,6 +101,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +118,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -142,6 +145,7 @@ import com.example.data.quran.MushafPageLoadResult
 import com.example.data.quran.QuranLinguisticRepository
 import com.example.domain.model.AudioRepeatMode
 import com.example.domain.model.QuranDisplayMode
+import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranVerse
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -251,11 +255,16 @@ fun MadinahMushafReaderView(
     isDownloadingSurahAudio: (Int) -> Boolean = { false },
     onDownloadSurahAudio: (Int) -> Unit = {},
     onToggleNightTheme: (Boolean) -> Unit = {},
+    readingTheme: QuranReadingTheme = if (isNightTheme) QuranReadingTheme.NIGHT else QuranReadingTheme.LIGHT,
+    onSelectReadingTheme: (QuranReadingTheme) -> Unit = { theme ->
+        onToggleNightTheme(theme == QuranReadingTheme.NIGHT)
+    },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
     val downloadProgress by imageManager.progress.collectAsStateWithLifecycle()
     val coordPackStatus by coordinateRepository.packStatus.collectAsStateWithLifecycle()
 
@@ -265,7 +274,20 @@ fun MadinahMushafReaderView(
         pageCount = { MadinahMushafPageCatalog.TOTAL_PAGES }
     )
 
-    var nightInvertEnabled by remember(isNightTheme) { mutableStateOf(isNightTheme) }
+    var nightInvertEnabled by remember(isNightTheme, readingTheme) {
+        mutableStateOf(isNightTheme || readingTheme == QuranReadingTheme.NIGHT)
+    }
+    var activePaperTheme by remember(readingTheme, isNightTheme) {
+        mutableStateOf(
+            when {
+                isNightTheme -> QuranReadingTheme.NIGHT
+                readingTheme == QuranReadingTheme.AUTO -> QuranReadingTheme.LIGHT
+                else -> readingTheme
+            }
+        )
+    }
+    var twoPageSpreadEnabled by rememberSaveable { mutableStateOf(true) }
+    var showSplitTafsir by rememberSaveable { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showOfflineManagerDialog by remember { mutableStateOf(false) }
     var showHighlightSettingsDialog by remember { mutableStateOf(false) }
@@ -496,7 +518,10 @@ fun MadinahMushafReaderView(
         selectedAyah = null
     }
 
-    val fullScreenPaperBg = if (nightInvertEnabled) MushafNightPaper else MushafPaperBg
+    val paperStyle = remember(activePaperTheme, nightInvertEnabled) {
+        resolveMushafPaperStyle(activePaperTheme, nightInvertEnabled)
+    }
+    val fullScreenPaperBg = paperStyle.paperBg
     val activeSelected = selectedAyah
     val menuPlacement = remember(activeSelected) {
         activeSelected?.let { MushafCoordinateTransform.computeContextualMenuPlacement(it) }
@@ -514,70 +539,243 @@ fun MadinahMushafReaderView(
             .background(fullScreenPaperBg)
             .testTag("madinah_mushaf_image_reader")
     ) {
-        // Authentic Printed Madinah Mushaf 604-Page Interactive Swipeable Viewer (always full-bleed, never jumps!)
-        HorizontalPager(
-            state = pagerState,
-            beyondViewportPageCount = 1,
-            key = { it },
-            userScrollEnabled = zoomScale <= 1.05f,
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("madinah_mushaf_pager")
-        ) { pageIndex ->
-            val pageNum = pageIndex + 1
-            val meta = remember(pageNum) { MadinahMushafPageCatalog.pageMeta(pageNum) }
-            val isCurrentPage = pagerState.currentPage == pageIndex
+        // Authentic Printed Madinah Mushaf 604-Page Interactive Swipeable Viewer
+        // Supports single-page handheld mode + side-by-side RTL two-page spread on tablets (>=700dp)
+        // with gentle 3D book-curl transition during page turns.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val canShowTwoPageSpread = maxWidth >= 700.dp
+            val isSpreadActive = canShowTwoPageSpread && twoPageSpreadEnabled && zoomScale <= 1.05f
 
-            MadinahMushafSinglePageCard(
-                pageNumber = pageNum,
-                juzNumber = meta.juzNumber,
-                surahNameAr = meta.primarySurahNameAr,
-                isRightPage = meta.isRightPage,
-                imageManager = imageManager,
-                coordinateRepository = coordinateRepository,
-                coordReloadNonce = coordReloadNonce,
-                loadPageVerses = loadPageVerses,
-                activeRecitedAyah = activeRecitedAyah,
-                activeWordPosition = activeWordPosition,
-                selectedAyah = if (isCurrentPage) selectedAyah else null,
-                highlightStyle = highlightStyle,
-                nightInvertEnabled = nightInvertEnabled,
-                zoomScale = if (isCurrentPage) zoomScale else 1f,
-                zoomOffset = if (isCurrentPage) zoomOffset else Offset.Zero,
-                onZoomChange = { newScale, newOffset ->
-                    zoomScale = newScale
-                    zoomOffset = newOffset
-                },
-                onSwipeNextPage = {
-                    if (pagerState.currentPage < MadinahMushafPageCatalog.TOTAL_PAGES - 1) {
-                        zoomScale = 1f
-                        zoomOffset = Offset.Zero
-                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                key = { it },
+                userScrollEnabled = zoomScale <= 1.05f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("madinah_mushaf_pager")
+            ) { pageIndex ->
+                val pageNum = pageIndex + 1
+                val isCurrentPage = pagerState.currentPage == pageIndex
+                val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                    .coerceIn(-1f, 1f)
+                val absOffset = kotlin.math.abs(pageOffset)
+
+                val pageTurnGraphicsModifier = if (absOffset > 0.001f && zoomScale <= 1.02f) {
+                    Modifier.graphicsLayer {
+                        cameraDistance = 14f * density
+                        rotationY = -pageOffset * 13f
+                        val curlScale = 1f - (absOffset * 0.045f)
+                        scaleX = curlScale
+                        scaleY = curlScale
+                        alpha = (1f - absOffset * 0.14f).coerceIn(0.84f, 1f)
                     }
-                },
-                onSwipePrevPage = {
-                    if (pagerState.currentPage > 0) {
-                        zoomScale = 1f
-                        zoomOffset = Offset.Zero
-                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                    }
-                },
-                onSingleTapPage = {
-                    if (showOverflowMenu) {
-                        showOverflowMenu = false
-                    } else if (showContextualMenu || selectedAyah != null) {
-                        showContextualMenu = false
-                        selectedAyah = null
+                } else {
+                    Modifier
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(pageTurnGraphicsModifier)
+                ) {
+                    if (isSpreadActive) {
+                        val (rightPage, leftPage) = remember(pageNum) {
+                            MadinahMushafPageCatalog.spreadPairForPage(pageNum)
+                        }
+                        val rightMeta = remember(rightPage) { MadinahMushafPageCatalog.pageMeta(rightPage) }
+                        val leftMeta = remember(leftPage) { leftPage?.let { MadinahMushafPageCatalog.pageMeta(it) } }
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("mushaf_two_page_spread_$rightPage")
+                            ) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    MadinahMushafSinglePageCard(
+                                        pageNumber = rightPage,
+                                        juzNumber = rightMeta.juzNumber,
+                                        surahNameAr = rightMeta.primarySurahNameAr,
+                                        isRightPage = true,
+                                        imageManager = imageManager,
+                                        coordinateRepository = coordinateRepository,
+                                        coordReloadNonce = coordReloadNonce,
+                                        loadPageVerses = loadPageVerses,
+                                        activeRecitedAyah = activeRecitedAyah,
+                                        activeWordPosition = activeWordPosition,
+                                        selectedAyah = if (isCurrentPage) selectedAyah?.takeIf { it.pageNumber == rightPage } else null,
+                                        highlightStyle = highlightStyle,
+                                        nightInvertEnabled = nightInvertEnabled,
+                                        paperStyle = paperStyle,
+                                        zoomScale = 1f,
+                                        zoomOffset = Offset.Zero,
+                                        onZoomChange = { _, _ -> },
+                                        onSwipeNextPage = {
+                                            val nextSpreadIdx = (rightPage + 1).coerceAtMost(MadinahMushafPageCatalog.TOTAL_PAGES - 1)
+                                            scope.launch { pagerState.animateScrollToPage(nextSpreadIdx) }
+                                        },
+                                        onSwipePrevPage = {
+                                            val prevSpreadIdx = (rightPage - 3).coerceAtLeast(0)
+                                            scope.launch { pagerState.animateScrollToPage(prevSpreadIdx) }
+                                        },
+                                        onSingleTapPage = {
+                                            if (showOverflowMenu) {
+                                                showOverflowMenu = false
+                                            } else if (showContextualMenu || selectedAyah != null) {
+                                                showContextualMenu = false
+                                                selectedAyah = null
+                                            } else {
+                                                onToggleOverlay()
+                                            }
+                                        },
+                                        onAyahLongPressed = { hit ->
+                                            selectedAyah = hit
+                                            showContextualMenu = true
+                                        },
+                                        onSwitchToTextMushaf = onSwitchToTextMushaf
+                                    )
+                                }
+
+                                // Realistic central Mushaf spine gutter fold
+                                Box(
+                                    modifier = Modifier
+                                        .width(14.dp)
+                                        .fillMaxHeight()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    Color.Transparent,
+                                                    if (paperStyle.isDark) Color(0x6602110C) else Color(0x383A2F22),
+                                                    if (paperStyle.isDark) Color(0x88000805) else Color(0x4D2C2217),
+                                                    if (paperStyle.isDark) Color(0x6602110C) else Color(0x383A2F22),
+                                                    Color.Transparent
+                                                )
+                                            )
+                                        )
+                                )
+
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    if (leftPage != null && leftMeta != null) {
+                                        MadinahMushafSinglePageCard(
+                                            pageNumber = leftPage,
+                                            juzNumber = leftMeta.juzNumber,
+                                            surahNameAr = leftMeta.primarySurahNameAr,
+                                            isRightPage = false,
+                                            imageManager = imageManager,
+                                            coordinateRepository = coordinateRepository,
+                                            coordReloadNonce = coordReloadNonce,
+                                            loadPageVerses = loadPageVerses,
+                                            activeRecitedAyah = activeRecitedAyah,
+                                            activeWordPosition = activeWordPosition,
+                                            selectedAyah = if (isCurrentPage) selectedAyah?.takeIf { it.pageNumber == leftPage } else null,
+                                            highlightStyle = highlightStyle,
+                                            nightInvertEnabled = nightInvertEnabled,
+                                            paperStyle = paperStyle,
+                                            zoomScale = 1f,
+                                            zoomOffset = Offset.Zero,
+                                            onZoomChange = { _, _ -> },
+                                            onSwipeNextPage = {
+                                                val nextSpreadIdx = (rightPage + 1).coerceAtMost(MadinahMushafPageCatalog.TOTAL_PAGES - 1)
+                                                scope.launch { pagerState.animateScrollToPage(nextSpreadIdx) }
+                                            },
+                                            onSwipePrevPage = {
+                                                val prevSpreadIdx = (rightPage - 3).coerceAtLeast(0)
+                                                scope.launch { pagerState.animateScrollToPage(prevSpreadIdx) }
+                                            },
+                                            onSingleTapPage = {
+                                                if (showOverflowMenu) {
+                                                    showOverflowMenu = false
+                                                } else if (showContextualMenu || selectedAyah != null) {
+                                                    showContextualMenu = false
+                                                    selectedAyah = null
+                                                } else {
+                                                    onToggleOverlay()
+                                                }
+                                            },
+                                            onAyahLongPressed = { hit ->
+                                                selectedAyah = hit
+                                                showContextualMenu = true
+                                            },
+                                            onSwitchToTextMushaf = onSwitchToTextMushaf
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     } else {
-                        onToggleOverlay()
+                        val meta = remember(pageNum) { MadinahMushafPageCatalog.pageMeta(pageNum) }
+                        MadinahMushafSinglePageCard(
+                            pageNumber = pageNum,
+                            juzNumber = meta.juzNumber,
+                            surahNameAr = meta.primarySurahNameAr,
+                            isRightPage = meta.isRightPage,
+                            imageManager = imageManager,
+                            coordinateRepository = coordinateRepository,
+                            coordReloadNonce = coordReloadNonce,
+                            loadPageVerses = loadPageVerses,
+                            activeRecitedAyah = activeRecitedAyah,
+                            activeWordPosition = activeWordPosition,
+                            selectedAyah = if (isCurrentPage) selectedAyah else null,
+                            highlightStyle = highlightStyle,
+                            nightInvertEnabled = nightInvertEnabled,
+                            paperStyle = paperStyle,
+                            zoomScale = if (isCurrentPage) zoomScale else 1f,
+                            zoomOffset = if (isCurrentPage) zoomOffset else Offset.Zero,
+                            onZoomChange = { newScale, newOffset ->
+                                zoomScale = newScale
+                                zoomOffset = newOffset
+                            },
+                            onSwipeNextPage = {
+                                if (pagerState.currentPage < MadinahMushafPageCatalog.TOTAL_PAGES - 1) {
+                                    zoomScale = 1f
+                                    zoomOffset = Offset.Zero
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                }
+                            },
+                            onSwipePrevPage = {
+                                if (pagerState.currentPage > 0) {
+                                    zoomScale = 1f
+                                    zoomOffset = Offset.Zero
+                                    scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                }
+                            },
+                            onSingleTapPage = {
+                                if (showOverflowMenu) {
+                                    showOverflowMenu = false
+                                } else if (showContextualMenu || selectedAyah != null) {
+                                    showContextualMenu = false
+                                    selectedAyah = null
+                                } else {
+                                    onToggleOverlay()
+                                }
+                            },
+                            onAyahLongPressed = { hit ->
+                                selectedAyah = hit
+                                showContextualMenu = true
+                            },
+                            onSwitchToTextMushaf = onSwitchToTextMushaf
+                        )
                     }
-                },
-                onAyahLongPressed = { hit ->
-                    selectedAyah = hit
-                    showContextualMenu = true
-                },
-                onSwitchToTextMushaf = onSwitchToTextMushaf
-            )
+
+                    // Dynamic paper-curl edge shading only while swiping between pages
+                    if (absOffset > 0.015f && zoomScale <= 1.02f) {
+                        val edgeAlpha = (absOffset * 0.24f).coerceIn(0f, 0.24f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        if (pageOffset > 0f) {
+                                            listOf(Color.Black.copy(alpha = edgeAlpha), Color.Transparent)
+                                        } else {
+                                            listOf(Color.Transparent, Color.Black.copy(alpha = edgeAlpha))
+                                        }
+                                    )
+                                )
+                        )
+                    }
+                }
+            }
         }
 
         // Floating Long-Press Ayah Contextual Menu (never resizes or shifts the Mushaf page!)
@@ -665,83 +863,97 @@ fun MadinahMushafReaderView(
                     .fillMaxWidth()
                     .testTag("mushaf_top_overlay_bar")
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onBack,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("quran_reader_back_btn")
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = L10n.pick(lang, "رجوع", "Back"),
-                            tint = Color.White
-                        )
-                    }
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("quran_reader_back_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = L10n.pick(lang, "رجوع", "Back"),
+                                tint = Color.White
+                            )
+                        }
 
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp)
-                    ) {
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                "سورة ${currentMeta.primarySurahNameAr}",
-                                "Surah ${currentMeta.primarySurahNameEn}"
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                "صفحة $currentPageNumber، جزء ${currentMeta.juzNumber}",
-                                "Page $currentPageNumber, Juz ${currentMeta.juzNumber}"
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB8BDC4),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "سورة ${currentMeta.primarySurahNameAr}",
+                                    "Surah ${currentMeta.primarySurahNameEn}"
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "صفحة $currentPageNumber، جزء ${currentMeta.juzNumber}",
+                                    "Page $currentPageNumber, Juz ${currentMeta.juzNumber}"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFB8BDC4),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                    IconButton(
-                        onClick = {
-                            onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
-                        },
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("mushaf_overlay_bookmark_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = L10n.pick(lang, "حفظ علامة", "Bookmark Page"),
-                            tint = if (isCurrentPageBookmarked) GoldBright else Color.White
-                        )
-                    }
+                        IconButton(
+                            onClick = { showSplitTafsir = !showSplitTafsir },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("mushaf_split_tafsir_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = L10n.pick(lang, "تفسير مقسّم أسفل الصفحة", "Split Tafsir Pane"),
+                                tint = if (showSplitTafsir) GoldBright else Color.White
+                            )
+                        }
 
-                    IconButton(
-                        onClick = { onSwitchDisplayMode(QuranDisplayMode.STUDY) },
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("mushaf_overlay_tafsir_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = L10n.pick(lang, "التفسير والمعاني", "Tafsir & Translation"),
-                            tint = Color.White
-                        )
-                    }
+                        IconButton(
+                            onClick = {
+                                onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
+                            },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("mushaf_overlay_bookmark_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = L10n.pick(lang, "حفظ علامة", "Bookmark Page"),
+                                tint = if (isCurrentPageBookmarked) GoldBright else Color.White
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onSwitchDisplayMode(QuranDisplayMode.STUDY) },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("mushaf_overlay_tafsir_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = L10n.pick(lang, "التفسير والمعاني", "Tafsir & Translation"),
+                                tint = Color.White
+                            )
+                        }
 
                     Box {
                         IconButton(
@@ -857,9 +1069,27 @@ fun MadinahMushafReaderView(
                                     showOverflowMenu = false
                                     val nextNight = !nightInvertEnabled
                                     nightInvertEnabled = nextNight
+                                    activePaperTheme = if (nextNight) QuranReadingTheme.NIGHT else QuranReadingTheme.LIGHT
                                     onToggleNightTheme(nextNight)
                                 },
                                 modifier = Modifier.testTag("mushaf_overlay_theme_toggle_btn")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (twoPageSpreadEnabled) {
+                                            L10n.pick(lang, "عرض صفحة واحدة (للأجهزة اللوحية)", "Single Page on Tablet")
+                                        } else {
+                                            L10n.pick(lang, "صفحتان متقابلتان (للأجهزة اللوحية)", "Two-Page Tablet Spread")
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.AutoStories, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    twoPageSpreadEnabled = !twoPageSpreadEnabled
+                                },
+                                modifier = Modifier.testTag("mushaf_two_page_spread_toggle")
                             )
                             DropdownMenuItem(
                                 text = {
@@ -892,8 +1122,38 @@ fun MadinahMushafReaderView(
                             )
                         }
                     }
+                    }
+                    MushafThemeQuickPickerRow(
+                        selectedTheme = activePaperTheme,
+                        effectiveNight = nightInvertEnabled,
+                        onSelectTheme = { chosen ->
+                            activePaperTheme = chosen
+                            nightInvertEnabled = (chosen == QuranReadingTheme.NIGHT)
+                            onSelectReadingTheme(chosen)
+                        }
+                    )
                 }
             }
+        }
+
+        // Non-overlapping Split Tafsir Al-Muyassar Drawer inside Madinah Mushaf
+        AnimatedVisibility(
+            visible = showSplitTafsir,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            MushafSplitTafsirPane(
+                pageNumber = currentPageNumber,
+                surahNameAr = currentMeta.primarySurahNameAr,
+                verses = currentPageVerses,
+                activeRecitedAyah = activeRecitedAyah,
+                selectedAyahKey = activeSelected?.let { it.surahNumber to it.ayahNumber },
+                isOverlayBottomBarVisible = isOverlayVisible,
+                isDark = paperStyle.isDark,
+                onPlayAyah = { sNum, aNum, pNum -> onPlaySingleAyah(sNum, aNum, pNum) },
+                onClose = { showSplitTafsir = false }
+            )
         }
 
         // Sleek 1-Tap Bottom Dark Audio Bar (Quran for Android minimal icon row)
@@ -1328,6 +1588,7 @@ private fun MadinahMushafSinglePageCard(
     selectedAyah: AyahPageRegion?,
     highlightStyle: MushafHighlightStyle,
     nightInvertEnabled: Boolean,
+    paperStyle: MushafPaperStyle = resolveMushafPaperStyle(QuranReadingTheme.LIGHT, nightInvertEnabled),
     zoomScale: Float,
     zoomOffset: Offset,
     onZoomChange: (Float, Offset) -> Unit,
@@ -1446,9 +1707,10 @@ private fun MadinahMushafSinglePageCard(
         return MushafCoordinateTransform.hitTestAyah(layout, normalized.first, normalized.second)
     }
 
-    val paperBg = if (nightInvertEnabled) MushafNightPaper else MushafPaperBg
-    val statusInk = if (nightInvertEnabled) GoldBright else EmeraldDeep
-    val runningMetaInk = if (nightInvertEnabled) Color(0xFFB5C7BF) else Color(0xFF6B5D4A)
+    val paperBg = paperStyle.paperBg
+    val statusInk = paperStyle.statusInk
+    val runningMetaInk = paperStyle.runningMetaInk
+    val effectiveIsDark = paperStyle.isDark
 
     Box(
         modifier = Modifier
@@ -1611,12 +1873,12 @@ private fun MadinahMushafSinglePageCard(
                                     translationY = zoomOffset.y
                                 )
 
-                            // Layer 1: Authentic printed Madinah Mushaf page image tinted with eye-comfort parchment
+                            // Layer 1: Authentic printed Madinah Mushaf page image tinted with chosen eye-comfort parchment
                             Image(
                                 bitmap = imageBitmap,
                                 contentDescription = "Madinah Mushaf Page $pageNumber — Surah $surahNameAr",
                                 contentScale = ContentScale.Fit,
-                                colorFilter = if (nightInvertEnabled) MushafNightColorFilter else MushafWarmPaperColorFilter,
+                                colorFilter = paperStyle.colorFilter,
                                 modifier = sharedTransform
                             )
 
@@ -1629,7 +1891,7 @@ private fun MadinahMushafSinglePageCard(
                                 activeWordPosition = activeWordPosition,
                                 selectedAyah = selectedAyah,
                                 highlightStyle = highlightStyle,
-                                nightMode = nightInvertEnabled,
+                                nightMode = effectiveIsDark,
                                 modifier = sharedTransform
                             )
 

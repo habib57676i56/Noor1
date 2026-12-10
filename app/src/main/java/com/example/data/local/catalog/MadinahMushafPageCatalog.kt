@@ -165,4 +165,15 @@ object MadinahMushafPageCatalog {
 
     fun pageMeta(pageNumber: Int): MadinahMushafPageMeta =
         allPages[pageNumber.coerceIn(1, TOTAL_PAGES) - 1]
+
+    /**
+     * Resolves the facing RTL two-page Madinah Mushaf spread pair `(rightPage, leftPage)` for tablets
+     * and unfolded foldables. Odd pages sit on the right; even pages sit on the left.
+     */
+    fun spreadPairForPage(pageNumber: Int): Pair<Int, Int?> {
+        val clamped = pageNumber.coerceIn(1, TOTAL_PAGES)
+        val rightPage = if (clamped % 2 == 1) clamped else (clamped - 1).coerceAtLeast(1)
+        val leftPage = (rightPage + 1).takeIf { it <= TOTAL_PAGES }
+        return rightPage to leftPage
+    }
 }

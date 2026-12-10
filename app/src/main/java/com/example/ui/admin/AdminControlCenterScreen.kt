@@ -145,7 +145,7 @@ fun AdminControlCenterScreen(
     DisposableEffect(context) {
         NoorSecurityGuard.setScreenCaptureProtected(context, true)
         onDispose {
-            NoorSecurityGuard.setScreenCaptureProtected(context, false)
+            NoorSecurityGuard.clearSensitiveScreenFlagIfAllowed(context)
         }
     }
 

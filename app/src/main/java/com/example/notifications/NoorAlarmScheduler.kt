@@ -44,6 +44,7 @@ object NoorAlarmScheduler {
     const val REQ_TASBIH_REMINDER = 2204
     const val REQ_TAHAJJUD_REMINDER = 2205
     const val REQ_HADITH_HIFZ_REMINDER = 2206
+    const val REQ_SAHUR_REMINDER = 2207
     private const val REQ_TEST_ADHAN = 2299
 
     fun hasExactAlarmPermission(context: Context): Boolean {
@@ -176,6 +177,20 @@ object NoorAlarmScheduler {
         return cal.timeInMillis
     }
 
+    /**
+     * Computes the exact upcoming Sahur alarm trigger relative to today's or tomorrow's Fajr.
+     */
+    fun computeNextSahurTriggerMillis(
+        todayFajrMillis: Long,
+        tomorrowFajrMillis: Long,
+        minutesBeforeFajr: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val leadMs = minutesBeforeFajr.coerceIn(15, 120) * 60_000L
+        val todayCandidate = todayFajrMillis - leadMs
+        return if (todayCandidate > nowMillis + 5_000L) todayCandidate else (tomorrowFajrMillis - leadMs)
+    }
+
     fun reminderCopy(type: String, lang: AppLanguage): Pair<String, String> = when (type) {
         "morning" -> when (lang) {
             AppLanguage.ARABIC -> "تذكير صلاة الصبح وأذكار الصباح" to "أصبحنا وأصبح الملك لله — حافظ على صلاة الصبح وأذكار الصباح"
@@ -206,6 +221,12 @@ object NoorAlarmScheduler {
             AppLanguage.UZBEK -> "Hadis yodlash va takrorlash vaqti ✨" to "Bugungi Sahihayn hadislarini yodlash va takrorlash jadvali vaqti keldi"
             AppLanguage.RUSSIAN -> "Время заучивания и повторения хадисов ✨" to "Наступило время вашего ежедневного расписания по хадисам Сахихайн"
             AppLanguage.ENGLISH -> "Daily Hadith Memorization & Review ✨" to "It is time for your scheduled Sahih Bukhari & Muslim memorization session"
+        }
+        "sahur" -> when (lang) {
+            AppLanguage.ARABIC -> "تذكير السحور المبارك" to "تسحّروا فإن في السحور بركة — اقترب وقت أذان الفجر"
+            AppLanguage.UZBEK -> "Muborak saharlik eslatmasi" to "Saharlik qiling, saharlikda baraka bor — Bomdod yaqinlashmoqda"
+            AppLanguage.RUSSIAN -> "Благословенный сухур" to "Примите сухур, ведь в сухуре благодать — скоро время Фаджра"
+            AppLanguage.ENGLISH -> "Blessed Sahur Reminder" to "Awake for pre-dawn Sahur — Fajr prayer is approaching"
         }
         else -> when (lang) {
             AppLanguage.ARABIC -> "تذكير التسبيح" to "سبحان الله والحمد لله والله أكبر"
@@ -377,6 +398,29 @@ object NoorAlarmScheduler {
             lang = lang
         )
 
+        if (prefs.sahurReminderEnabled) {
+            val sahurTrigger = computeNextSahurTriggerMillis(
+                todayFajrMillis = todaySchedule.fajrMillis,
+                tomorrowFajrMillis = tomorrowSchedule.fajrMillis,
+                minutesBeforeFajr = prefs.sahurMinutesBeforeFajr,
+                nowMillis = now
+            )
+            val (sahurTitle, sahurBody) = reminderCopy("sahur", lang)
+            scheduleSingleAlarm(
+                context = context,
+                alarmManager = alarmManager,
+                requestCode = REQ_SAHUR_REMINDER,
+                triggerAtMillis = sahurTrigger,
+                channelId = NoorNotificationHelper.CHANNEL_REMINDER,
+                title = sahurTitle,
+                body = sahurBody,
+                reminderType = "sahur",
+                customVoiceId = prefs.tahajjudReminderSoundId
+            )
+        } else {
+            cancelAlarm(context, alarmManager, REQ_SAHUR_REMINDER)
+        }
+
         // Sync Smart Sunnah & Islamic Seasons Reminders (Friday Al-Kahf, Mon/Thu, White Days, Duha, Witr, Salawat)
         SunnahRemindersManager.scheduleAll(
             context = context,
@@ -384,9 +428,10 @@ object NoorAlarmScheduler {
             hijriAdjustmentDays = prefs.hijriAdjustmentDays
         )
 
-        // Sync persistent prayer notification bar and Prayer Times Home Screen Widget
+        // Sync persistent prayer notification bar and Prayer Times / Adhkar Home Screen Widgets
         PrayerNotificationController.updateOrCancel(context, prefs)
         com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
+        com.example.widgets.AdhkarWirdWidgetProvider.requestUpdate(context)
     }
 
     fun scheduleHadithHifzReminder(

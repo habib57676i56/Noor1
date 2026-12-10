@@ -376,6 +376,110 @@ fun SpiritualRemindersStudioSection(
                 }
             }
         }
+
+        // Blessed Pre-Fajr Sahur Reminder (strictly opt-in, defaults OFF until enabled)
+        LiquidGlassCard(
+            goldBorder = prefs.sahurReminderEnabled,
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.testTag("reminder_card_sahur")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(Color(0xFF38BDF8).copy(alpha = 0.30f), Color(0xFF38BDF8).copy(alpha = 0.08f))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WbTwilight,
+                        contentDescription = null,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "تذكير السحور المبارك (قبل الفجر)",
+                            "Blessed Sahur Reminder (Pre-Fajr)",
+                            "Saharlik eslatmasi (Bomdoddan oldin)"
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = noorColors.goldAccent
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "ينطلق تلقائياً قبل أذان الفجر بـ ${prefs.sahurMinutesBeforeFajr} دقيقة",
+                            "Triggers automatically ${prefs.sahurMinutesBeforeFajr} min before Fajr",
+                            "Bomdod azonidan ${prefs.sahurMinutesBeforeFajr} daqiqa oldin eslatadi"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = prefs.sahurReminderEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        }
+                        viewModel.setSahurReminder(enabled, prefs.sahurMinutesBeforeFajr)
+                    },
+                    modifier = Modifier.testTag("reminder_toggle_sahur")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(30, 45, 60, 90).forEach { mins ->
+                    LiquidGlassChip(
+                        label = L10n.pick(lang, "${mins}د", "${mins}m"),
+                        selected = prefs.sahurMinutesBeforeFajr == mins,
+                        onClick = { viewModel.setSahurReminder(prefs.sahurReminderEnabled, mins) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("sahur_lead_$mins")
+                    )
+                }
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تجربة", "Test"),
+                    selected = false,
+                    icon = Icons.Rounded.NotificationsActive,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        } else {
+                            viewModel.sendTestReminderAlert("sahur")
+                        }
+                    },
+                    modifier = Modifier.testTag("reminder_test_sahur")
+                )
+            }
+        }
     }
 
     // Time Picker Dialog

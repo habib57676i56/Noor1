@@ -44,7 +44,12 @@ data class SecurityPostureSummary(
     val biometricNotesEnabled: Boolean = false,
     val appCheckConfigured: Boolean = false,
     val appCheckProvider: String = "STANDBY",
-    val databaseEncryptionVerified: Boolean = true
+    val databaseEncryptionVerified: Boolean = true,
+    val hideScreenInRecents: Boolean = false,
+    val autoLockTimeoutSec: Int = 0,
+    val pinBruteForceGuardActive: Boolean = true,
+    val tlsCipherSuiteMode: String = "TLS 1.3 / 1.2 Strong",
+    val configuredTlsPinCount: Int = 0
 )
 
 /**
@@ -59,6 +64,9 @@ object NoorSecurityGuard {
         "/system/app/Superuser.apk",
         "/su/bin/su"
     )
+
+    private const val PREF_PINNED_TLS = "noor_pinned_tls_hosts"
+    private const val KEY_HOST_PINS = "host_spki_pins"
 
     /**
      * Strict TLS 1.3 / 1.2 ConnectionSpecs rejecting weak/deprecated SSL/TLS ciphers.
@@ -78,12 +86,50 @@ object NoorSecurityGuard {
         )
         .build()
 
+    @Volatile
+    private var dynamicHostPins: Map<String, Set<String>> = emptyMap()
+
+    fun configureDomainCertificatePins(context: Context, host: String, spkiSha256Pins: Set<String>) {
+        val cleanHost = host.trim().lowercase()
+        val validPins = spkiSha256Pins.map { it.trim() }.filter { it.startsWith("sha256/") && it.length >= 20 }.toSet()
+        if (cleanHost.isBlank() || validPins.isEmpty()) return
+        val next = dynamicHostPins.toMutableMap().apply { put(cleanHost, validPins) }
+        dynamicHostPins = next
+        val serialized = next.entries.joinToString("\n") { (h, pins) -> "$h=${pins.joinToString(",")}" }
+        NoorEncryptedPrefs.open(context, PREF_PINNED_TLS).putString(KEY_HOST_PINS, serialized)
+    }
+
+    fun getConfiguredDomainPins(context: Context? = null): Map<String, Set<String>> {
+        if (dynamicHostPins.isEmpty() && context != null) {
+            val raw = runCatching { NoorEncryptedPrefs.open(context, PREF_PINNED_TLS).getString(KEY_HOST_PINS, "").orEmpty() }.getOrDefault("")
+            if (raw.isNotBlank()) {
+                val parsed = mutableMapOf<String, Set<String>>()
+                raw.lines().forEach { line ->
+                    val idx = line.indexOf('=')
+                    if (idx > 0) {
+                        val h = line.substring(0, idx).trim()
+                        val pins = line.substring(idx + 1).split(",").map { it.trim() }.filter { it.startsWith("sha256/") }.toSet()
+                        if (h.isNotBlank() && pins.isNotEmpty()) parsed[h] = pins
+                    }
+                }
+                dynamicHostPins = parsed
+            }
+        }
+        return dynamicHostPins
+    }
+
+    fun clearConfiguredDomainPins(context: Context) {
+        dynamicHostPins = emptyMap()
+        NoorEncryptedPrefs.open(context, PREF_PINNED_TLS).remove(KEY_HOST_PINS)
+    }
+
     /**
      * Hardens an [OkHttpClient.Builder] to enforce TLS 1.2/1.3 strong cipher suites,
-     * prohibit cleartext HTTP fallback, and strip cross-origin redirects to insecure HTTP.
+     * prohibit cleartext HTTP fallback, strip cross-origin redirects to insecure HTTP,
+     * and apply configured domain SPKI [okhttp3.CertificatePinner] rules when present.
      */
     fun hardenOkHttpClient(builder: OkHttpClient.Builder): OkHttpClient.Builder {
-        return builder
+        val hardened = builder
             .connectionSpecs(listOf(modernTlsSpec))
             .followRedirects(true)
             .followSslRedirects(true)
@@ -92,8 +138,23 @@ object NoorSecurityGuard {
                 if (!req.url.isHttps) {
                     throw SecurityException("Blocked non-HTTPS network request to ${req.url.host}")
                 }
+                val cleanHost = req.url.host.lowercase()
+                if (cleanHost == "localhost" || cleanHost == "127.0.0.1" || cleanHost == "0.0.0.0" || cleanHost == "169.254.169.254") {
+                    throw SecurityException("Blocked local/metadata SSRF host request to $cleanHost")
+                }
                 chain.proceed(req)
             }
+        val pins = dynamicHostPins
+        if (pins.isNotEmpty()) {
+            val pinnerBuilder = okhttp3.CertificatePinner.Builder()
+            pins.forEach { (host, hostPins) ->
+                hostPins.forEach { pin ->
+                    pinnerBuilder.add(host, pin)
+                }
+            }
+            hardened.certificatePinner(pinnerBuilder.build())
+        }
+        return hardened
     }
 
     /**
@@ -110,7 +171,7 @@ object NoorSecurityGuard {
     /**
      * Applies or clears [WindowManager.LayoutParams.FLAG_SECURE] on the host [Activity]
      * so screenshots, screen recordings, and task-switcher previews cannot capture sensitive screens
-     * (e.g., Super Admin Control Center, Audit Logs, Offline Admin).
+     * (e.g., Super Admin Control Center, Audit Logs, Offline Admin, or global Recents Privacy mode).
      */
     fun setScreenCaptureProtected(context: Context, enabled: Boolean) {
         val activity = context.findActivity() ?: return
@@ -122,6 +183,17 @@ object NoorSecurityGuard {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
+    }
+
+    /**
+     * Clears [WindowManager.LayoutParams.FLAG_SECURE] on leaving a sensitive screen ONLY when
+     * the global "Hide Screen in Recents" privacy option is disabled.
+     */
+    fun clearSensitiveScreenFlagIfAllowed(context: Context) {
+        val keepSecured = runCatching {
+            NoorBiometricLockManager.ensureLoaded(context).hideScreenInRecents
+        }.getOrDefault(false)
+        setScreenCaptureProtected(context, keepSecured)
     }
 
     /**
@@ -185,6 +257,7 @@ object NoorSecurityGuard {
             .getOrDefault(BiometricCapability.UNAVAILABLE)
         val bioSettings = runCatching { NoorBiometricLockManager.ensureLoaded(context) }
             .getOrDefault(BiometricLockSettings())
+        val pinCount = getConfiguredDomainPins(context).values.sumOf { it.size }
         return SecurityPostureSummary(
             hardwareKeystoreActive = integrity.hardwareKeystoreActive,
             aesGcmBits = 256,
@@ -202,7 +275,12 @@ object NoorSecurityGuard {
             biometricNotesEnabled = bioSettings.requireBiometricNotes,
             appCheckConfigured = NoorAppCheckState.isConfigured,
             appCheckProvider = NoorAppCheckState.providerLabel,
-            databaseEncryptionVerified = true
+            databaseEncryptionVerified = true,
+            hideScreenInRecents = bioSettings.hideScreenInRecents,
+            autoLockTimeoutSec = bioSettings.autoLockTimeoutSec,
+            pinBruteForceGuardActive = true,
+            tlsCipherSuiteMode = "TLS 1.3 / 1.2 Strong",
+            configuredTlsPinCount = pinCount
         )
     }
 

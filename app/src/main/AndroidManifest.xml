@@ -230,6 +230,20 @@
                 android:resource="@xml/widget_daily_noor_info" />
         </receiver>
 
+        <receiver
+            android:name=".widgets.AdhkarWirdWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_adhkar_wird_desc">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widgets.ACTION_ADHKAR_WIRD_PLUS_ONE" />
+                <action android:name="com.example.widgets.ACTION_ADHKAR_WIRD_NEXT_DHIKR" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_adhkar_wird_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -57,6 +57,7 @@ import com.example.data.cloud.AppVersionGate
 import com.example.data.cloud.FirebaseAuthHelper
 import com.example.data.cloud.NoorPlatformConstants
 import com.example.security.NoorBiometricLockManager
+import com.example.security.NoorSecurityGuard
 import com.example.security.configureAppCheck
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.admin.AdminConsoleDesignPrefs
@@ -130,6 +131,16 @@ class MainActivity : ComponentActivity() {
                     appLockUnlocked = false
                     NoorBiometricLockManager.clearManualLockRequest()
                 }
+            }
+
+            LaunchedEffect(
+                biometricLockSettings.hideScreenInRecents,
+                biometricLockSettings.requireAppLock,
+                appLockUnlocked
+            ) {
+                val shouldProtectWindow = biometricLockSettings.hideScreenInRecents ||
+                    (biometricLockSettings.requireAppLock && !appLockUnlocked)
+                NoorSecurityGuard.setScreenCaptureProtected(this@MainActivity, shouldProtectWindow)
             }
 
             val pendingRoute = incomingShortcutRoute
@@ -390,10 +401,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            NoorBiometricLockManager.recordAppBackgrounded(this)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
+        if (NoorBiometricLockManager.shouldRelockOnResume(this)) {
+            NoorBiometricLockManager.requestImmediateAppLock()
+        }
         resumeRefreshTick++
     }
 

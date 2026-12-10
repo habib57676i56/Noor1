@@ -86,6 +86,7 @@ import com.example.data.local.catalog.AudioLibraryCatalog
 import com.example.domain.model.AudioRepeatMode
 import com.example.domain.model.AudioTrackItem
 import com.example.domain.model.QuranReciter
+import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.MosqueHorizonSilhouette
@@ -900,6 +901,13 @@ private fun FeaturedAudioPlayerCard(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+
+            AudioWaveformVisualizer(
+                isPlaying = audioState.isPlaying,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Seek Slider
             val duration = audioState.durationMs.coerceAtLeast(1L)

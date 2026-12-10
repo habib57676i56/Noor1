@@ -101,9 +101,19 @@ fun NoorBiometricGateOverlay(
     var pinVerified by remember { mutableStateOf(false) }
     var biometricVerified by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var lockoutRemainingSec by remember { mutableStateOf(0) }
 
     LaunchedEffect(context) {
         NoorBiometricLockManager.ensureLoaded(context)
+    }
+
+    LaunchedEffect(lockSettings.pinLockoutUntilMs) {
+        while (true) {
+            val rem = ((lockSettings.pinLockoutUntilMs - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(0)
+            lockoutRemainingSec = rem
+            if (rem <= 0) break
+            kotlinx.coroutines.delay(1000L)
+        }
     }
 
     BackHandler(enabled = true) {
@@ -128,6 +138,7 @@ fun NoorBiometricGateOverlay(
         if (result.resultCode == Activity.RESULT_OK) {
             errorMsg = null
             biometricVerified = true
+            NoorBiometricLockManager.resetPinLockout(context)
             evaluateCompletion(pinOk = pinVerified, bioOk = true)
         } else {
             errorMsg = L10n.pick(
@@ -161,6 +172,7 @@ fun NoorBiometricGateOverlay(
             onSuccess = {
                 errorMsg = null
                 biometricVerified = true
+                NoorBiometricLockManager.resetPinLockout(context)
                 evaluateCompletion(pinOk = pinVerified, bioOk = true)
             },
             onError = { msg ->
@@ -170,7 +182,7 @@ fun NoorBiometricGateOverlay(
     }
 
     fun handleDigitTap(digit: Int) {
-        if (!hasPin || pinVerified) return
+        if (!hasPin || pinVerified || lockoutRemainingSec > 0) return
         if (enteredPin.length >= pinLength) return
         errorMsg = null
         val next = enteredPin + digit.toString()
@@ -185,11 +197,20 @@ fun NoorBiometricGateOverlay(
                 }
             } else {
                 enteredPin = ""
-                errorMsg = L10n.pick(
-                    lang,
-                    "رمز PIN غير صحيح، حاول مرة أخرى",
-                    "Incorrect PIN code, please try again"
-                )
+                val newRem = NoorBiometricLockManager.remainingPinLockoutSeconds(context)
+                errorMsg = if (newRem > 0) {
+                    L10n.pick(
+                        lang,
+                        "تم تجاوز المحاولات المسموحة — انتظر $newRem ثانية أو افتح بالبصمة",
+                        "Too many failed attempts — wait ${newRem}s or unlock with biometrics"
+                    )
+                } else {
+                    L10n.pick(
+                        lang,
+                        "رمز PIN غير صحيح، حاول مرة أخرى",
+                        "Incorrect PIN code, please try again"
+                    )
+                }
             }
         }
     }

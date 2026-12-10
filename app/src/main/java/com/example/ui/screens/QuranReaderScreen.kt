@@ -161,7 +161,7 @@ internal fun resolveMushafNightTheme(
     appIsDark: Boolean
 ): Boolean = when (readingTheme) {
     QuranReadingTheme.NIGHT -> true
-    QuranReadingTheme.LIGHT, QuranReadingTheme.SEPIA -> false
+    QuranReadingTheme.LIGHT, QuranReadingTheme.SEPIA, QuranReadingTheme.EMERALD_COMFORT -> false
     QuranReadingTheme.AUTO -> appIsDark
 }
 
@@ -481,6 +481,7 @@ fun QuranReaderScreen(
 
     val (surfaceBg, primaryInk, secondaryInk) = when (prefs.quranReadingTheme) {
         QuranReadingTheme.SEPIA -> Triple(IvorySurface, IvoryInk, Color(0xFF5D5242))
+        QuranReadingTheme.EMERALD_COMFORT -> Triple(Color(0xFFE4F1E9), Color(0xFF102A20), Color(0xFF426655))
         QuranReadingTheme.NIGHT -> Triple(Color(0xFF040D0A), Color(0xFFEDF6F1), Color(0xFF93B3A5))
         QuranReadingTheme.LIGHT -> Triple(Color(0xFFFAFDFB), Color(0xFF10241D), Color(0xFF4B665B))
         QuranReadingTheme.AUTO -> Triple(
@@ -551,7 +552,12 @@ fun QuranReaderScreen(
                 readingTheme = prefs.quranReadingTheme,
                 appIsDark = noorColors.isDark
             )
-            val mushafRootBg = if (isDarkReader) Color(0xFF0A1411) else Color(0xFFFAF0CA)
+            val mushafRootBg = when {
+                isDarkReader -> Color(0xFF0A1411)
+                prefs.quranReadingTheme == QuranReadingTheme.SEPIA -> Color(0xFFEDE0C4)
+                prefs.quranReadingTheme == QuranReadingTheme.EMERALD_COMFORT -> Color(0xFFE4F1E9)
+                else -> Color(0xFFFAF0CA)
+            }
 
             Box(
                 modifier = Modifier
@@ -629,6 +635,10 @@ fun QuranReaderScreen(
                         hasVerifiedWordTiming = hasVerifiedWordTimings,
                         isAudioPlaying = audioState.isPlaying,
                     isNightTheme = isDarkReader,
+                    readingTheme = prefs.quranReadingTheme,
+                    onSelectReadingTheme = { chosenTheme ->
+                        viewModel.setQuranReadingTheme(chosenTheme)
+                    },
                     onToggleNightTheme = { nextNight ->
                         viewModel.setQuranReadingTheme(
                             if (nextNight) QuranReadingTheme.NIGHT else QuranReadingTheme.LIGHT
@@ -1100,6 +1110,7 @@ fun QuranReaderScreen(
                                                 val label = when (theme) {
                                                     QuranReadingTheme.AUTO -> L10n.pick(lang, "تلقائي", "Auto")
                                                     QuranReadingTheme.SEPIA -> L10n.pick(lang, "ورقي", "Sepia")
+                                                    QuranReadingTheme.EMERALD_COMFORT -> L10n.pick(lang, "زمردي", "Mint")
                                                     QuranReadingTheme.NIGHT -> L10n.pick(lang, "ليلي", "Night")
                                                     QuranReadingTheme.LIGHT -> L10n.pick(lang, "نهاري", "Light")
                                                 }
@@ -1419,6 +1430,7 @@ fun QuranReaderScreen(
                         val groupedByPage = state.verses.groupBy { it.pageNumber }
                         val mushafPageBg = when (prefs.quranReadingTheme) {
                             QuranReadingTheme.SEPIA -> IvorySurface
+                            QuranReadingTheme.EMERALD_COMFORT -> Color(0xFFEAF5EE)
                             QuranReadingTheme.NIGHT -> Color(0xFF0A1B15)
                             QuranReadingTheme.LIGHT -> Color(0xFFFFFFFF)
                             QuranReadingTheme.AUTO -> autoMushafPageBg

@@ -347,6 +347,33 @@ fun InReaderRecitationPanel(
                         )
                     }
                 }
+
+                // 1-tap Reference Sheikh Recitation before recording/reciting for Tajweed comparison
+                OutlinedButton(
+                    onClick = { ecosystemViewModel.playReferenceAyah(surahNumber, fromAyah) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("in_reader_listen_reference_btn"),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = GoldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "استمع للآية $fromAyah بصوت القارئ أولاً للمقارنة",
+                            "Listen to Reference Ayah $fromAyah First"
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = noorColors.goldAccent
+                    )
+                }
             }
 
             // SECTION A: Real Voice Recording (MediaRecorder M4A)

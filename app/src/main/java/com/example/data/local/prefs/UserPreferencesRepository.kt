@@ -78,6 +78,8 @@ data class UserPreferences(
     val tasbihReminderEnabled: Boolean = false,
     val tasbihReminderHour: Int = 15,
     val tasbihReminderMinute: Int = 0,
+    val sahurReminderEnabled: Boolean = false,
+    val sahurMinutesBeforeFajr: Int = 45,
     // Audio & Haptics
     val tasbihVibrationEnabled: Boolean = true,
     val tasbihSoundEnabled: Boolean = true,
@@ -180,6 +182,8 @@ class UserPreferencesRepository(private val context: Context) {
         val REMIND_TASBIH = booleanPreferencesKey("remind_tasbih")
         val REMIND_TASBIH_H = intPreferencesKey("remind_tasbih_h")
         val REMIND_TASBIH_M = intPreferencesKey("remind_tasbih_m")
+        val REMIND_SAHUR = booleanPreferencesKey("remind_sahur")
+        val REMIND_SAHUR_MIN_BEFORE_FAJR = intPreferencesKey("remind_sahur_min_before_fajr")
 
         val TASBIH_VIBRATION = booleanPreferencesKey("tasbih_vibration")
         val TASBIH_SOUND = booleanPreferencesKey("tasbih_sound")
@@ -316,6 +320,8 @@ class UserPreferencesRepository(private val context: Context) {
             tasbihReminderEnabled = p[Keys.REMIND_TASBIH] ?: false,
             tasbihReminderHour = p[Keys.REMIND_TASBIH_H] ?: 15,
             tasbihReminderMinute = p[Keys.REMIND_TASBIH_M] ?: 0,
+            sahurReminderEnabled = p[Keys.REMIND_SAHUR] ?: false,
+            sahurMinutesBeforeFajr = (p[Keys.REMIND_SAHUR_MIN_BEFORE_FAJR] ?: 45).coerceIn(15, 120),
             tasbihVibrationEnabled = p[Keys.TASBIH_VIBRATION] ?: true,
             tasbihSoundEnabled = p[Keys.TASBIH_SOUND] ?: true,
             activeTasbihPresetId = p[Keys.ACTIVE_TASBIH_PRESET] ?: "subhanallah",
@@ -544,6 +550,15 @@ class UserPreferencesRepository(private val context: Context) {
                 "morning" -> it[Keys.REMIND_MORNING_SOUND] = cleanId
                 "evening" -> it[Keys.REMIND_EVENING_SOUND] = cleanId
                 "tahajjud" -> it[Keys.REMIND_TAHAJJUD_SOUND] = cleanId
+            }
+        }
+    }
+
+    suspend fun setSahurReminder(enabled: Boolean, minutesBeforeFajr: Int? = null) {
+        context.noorDataStore.edit {
+            it[Keys.REMIND_SAHUR] = enabled
+            if (minutesBeforeFajr != null) {
+                it[Keys.REMIND_SAHUR_MIN_BEFORE_FAJR] = minutesBeforeFajr.coerceIn(15, 120)
             }
         }
     }
