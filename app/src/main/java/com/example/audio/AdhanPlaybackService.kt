@@ -313,7 +313,11 @@ class AdhanPlaybackService : Service() {
                             "${voice.nameEn}$offlineTag${if (body.isNotBlank()) " · $body" else ""}"
                         }
                         runCatching {
-                            val updatedNotif = buildNotification(title, subText)
+                            val updatedNotif = buildNotification(
+                                title = title,
+                                subtitle = subText,
+                                includeFullScreenAlarm = false
+                            )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             nm.notify(NOTIFICATION_ID, updatedNotif)
                         }
@@ -430,7 +434,7 @@ class AdhanPlaybackService : Service() {
                             val updatedNotif = buildNotification(
                                 title = title,
                                 subtitle = subText,
-                                includeFullScreenAlarm = true,
+                                includeFullScreenAlarm = false,
                                 reminderType = reminderType
                             )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -449,7 +453,27 @@ class AdhanPlaybackService : Service() {
                     } catch (_: kotlinx.coroutines.CancellationException) {
                         // Stopped intentionally
                     } catch (_: Exception) {
-                        finishAndStop()
+                        if (!isActive || playGen != servicePlayGeneration.get()) return@launch
+                        if (voiceId.isBlank() || voiceId == AdhanCatalog.SYSTEM_DEFAULT_ID) {
+                            finishAndStop()
+                            return@launch
+                        }
+                        var fallbackVoice = AdhanCatalog.resolveVoice(voiceId, emptyList(), applicationContext)
+                        if (fallbackVoice.localFilePath.isNullOrBlank() &&
+                            intentLocalPath.isNotBlank() &&
+                            File(intentLocalPath).let { it.exists() && it.length() > 0L }
+                        ) {
+                            fallbackVoice = fallbackVoice.copy(localFilePath = intentLocalPath, isDownloadedOffline = true)
+                        }
+                        armSafetyAutoStop()
+                        armVolumeButtonStopControls()
+                        adhanPlayer.playVoice(
+                            voice = fallbackVoice,
+                            isAlarmPlayback = true,
+                            volume = 1.0f,
+                            fallbackOfflinePath = null,
+                            onCompleted = { finishAndStop() }
+                        )
                     }
                 }
             }

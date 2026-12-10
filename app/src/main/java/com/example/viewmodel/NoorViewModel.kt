@@ -1281,14 +1281,16 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             "sahur" -> NoorAlarmScheduler.REQ_SAHUR_REMINDER
             else -> 9998
         }
+        val hasCustomAudio = voiceId.isNotBlank() && voiceId != AdhanCatalog.SYSTEM_DEFAULT_ID
         val sent = NoorNotificationHelper.showNotification(
             context = getApplication(),
             notificationId = notifId,
             channelId = NoorNotificationHelper.CHANNEL_REMINDER,
             title = title,
-            body = body
+            body = body,
+            silentBecauseAdhanPlays = hasCustomAudio
         )
-        if (voiceId.isNotBlank() && voiceId != AdhanCatalog.SYSTEM_DEFAULT_ID) {
+        if (hasCustomAudio) {
             val resolvedVoice = AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, getApplication())
             AdhanPlaybackService.startReminderSound(
                 context = getApplication(),
