@@ -126,7 +126,8 @@ fun HifzAiScreen(
     globalConfig: GlobalAppConfigDoc = GlobalAppConfigDoc(),
     initialSurah: Int = 1,
     initialAyah: Int = 1,
-    onOpenMushaf: (Int) -> Unit = {}
+    onOpenMushaf: (Int) -> Unit = {},
+    onOpenVisualMadinahHifz: (pageNumber: Int, primarySurah: Int) -> Unit = { _, surah -> onOpenMushaf(surah) }
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -511,6 +512,43 @@ fun HifzAiScreen(
                                     showTajweedToggle = globalConfig.featureTajweedCoachEnabled,
                                     onToggleTajweedColorMode = { tajweedColorModeEnabled = !tajweedColorModeEnabled }
                                 )
+
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val targetPage = if (isPageMode) {
+                                            selectedPage.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+                                        } else {
+                                            SurahCatalog.findSurah(selectedSurah).startPage
+                                        }
+                                        val meta = MadinahMushafPageCatalog.pageMeta(targetPage)
+                                        onOpenVisualMadinahHifz(targetPage, meta.primarySurahNumber)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("hifz_open_madinah_visual_btn"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.72f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoStories,
+                                        contentDescription = null,
+                                        tint = GoldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "التسميع بالفراغات على المصحف المدني المصوّر (ص ${if (isPageMode) selectedPage else SurahCatalog.findSurah(selectedSurah).startPage})",
+                                            "Practice with Blanks on Pictured Madani Mushaf (p.${if (isPageMode) selectedPage else SurahCatalog.findSurah(selectedSurah).startPage})"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             } else if (activeVerse != null) {
                                 // Header row: Ayah position + Show/Hide text toggle
                                 Row(

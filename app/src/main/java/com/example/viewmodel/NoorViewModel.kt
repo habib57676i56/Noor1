@@ -291,6 +291,19 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val _selectedMushafCustomReciterId = MutableStateFlow<String?>(null)
     val selectedMushafCustomReciterId: StateFlow<String?> = _selectedMushafCustomReciterId.asStateFlow()
 
+    private val _pendingVisualMushafHifzRequest = MutableStateFlow<Pair<Int, Int>?>(null)
+    val pendingVisualMushafHifzRequest: StateFlow<Pair<Int, Int>?> = _pendingVisualMushafHifzRequest.asStateFlow()
+
+    fun requestOpenVisualMushafHifz(pageNumber: Int) {
+        val clamped = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+        val nextNonce = (_pendingVisualMushafHifzRequest.value?.second ?: 0) + 1
+        _pendingVisualMushafHifzRequest.value = clamped to nextNonce
+    }
+
+    fun consumeVisualMushafHifzRequest() {
+        _pendingVisualMushafHifzRequest.value = null
+    }
+
     val customReciters: StateFlow<List<CustomReciterItem>> = combine(
         customReciterRepo.reciters,
         cloudCustomReciters

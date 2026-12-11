@@ -228,6 +228,7 @@ fun QuranReaderScreen(
     val selectedCustomReciterId by viewModel.selectedMushafCustomReciterId.collectAsStateWithLifecycle()
     val downloadedAudioIds by viewModel.downloadedAudioIds.collectAsStateWithLifecycle()
     val downloadingAudioIds by viewModel.downloadingTrackIds.collectAsStateWithLifecycle()
+    val pendingVisualMushafHifzRequest by viewModel.pendingVisualMushafHifzRequest.collectAsStateWithLifecycle()
 
     val surahMeta = remember(surahNumber) { SurahCatalog.findSurah(surahNumber) }
     val listState = rememberLazyListState()
@@ -801,6 +802,9 @@ fun QuranReaderScreen(
                     onDownloadSurahAudio = { sNum ->
                         viewModel.downloadCurrentMushafSurahAudioOffline(sNum)
                     },
+                    ecosystemViewModel = ecosystemViewModel,
+                    pendingVisualHifzPageRequest = pendingVisualMushafHifzRequest,
+                    onConsumeVisualHifzRequest = { viewModel.consumeVisualMushafHifzRequest() },
                     modifier = Modifier.fillMaxSize()
                 )
                 }

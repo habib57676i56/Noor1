@@ -959,6 +959,15 @@ fun NoorAppShell(
                                     initialAyah = initAyah,
                                     onOpenMushaf = { targetSurah ->
                                         navController.navigate(NoorRoutes.quranReader(targetSurah.coerceIn(1, 114)))
+                                    },
+                                    onOpenVisualMadinahHifz = { targetPage, primarySurah ->
+                                        viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
+                                        viewModel.requestOpenVisualMushafHifz(targetPage)
+                                        navController.navigate(
+                                            NoorRoutes.quranReader(primarySurah.coerceIn(1, 114), openLastRead = false)
+                                        ) {
+                                            launchSingleTop = true
+                                        }
                                     }
                                 )
                             }

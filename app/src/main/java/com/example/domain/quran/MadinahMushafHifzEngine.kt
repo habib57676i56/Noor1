@@ -1,0 +1,544 @@
+package com.example.domain.quran
+
+import android.content.Context
+import com.example.data.quran.AyahPageRegion
+import com.example.data.quran.MushafCoordinateTransform
+import com.example.data.quran.MushafPageLayout
+import com.example.data.quran.NormalizedRect
+import com.example.data.quran.WordRegion
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Interactive Hifz & Tasmee blanking modes applied directly over the pictured 604-page
+ * Madinah Mushaf bitmap coordinates without switching back to plain Uthmani text.
+ */
+enum class MushafBlankMaskMode(
+    val key: String,
+    val labelAr: String,
+    val labelEn: String
+) {
+    OFF(
+        key = "OFF",
+        labelAr = "قراءة عادية",
+        labelEn = "Normal"
+    ),
+    SMART_GAPS(
+        key = "SMART_GAPS",
+        labelAr = "فراغات ذكية",
+        labelEn = "Smart Blanks"
+    ),
+    HIDE_ALL_WORDS(
+        key = "HIDE_ALL_WORDS",
+        labelAr = "إخفاء الصفحة",
+        labelEn = "Hide Page"
+    ),
+    PROGRESSIVE_WORDS(
+        key = "PROGRESSIVE_WORDS",
+        labelAr = "كلمة بكلمة",
+        labelEn = "Word-by-Word"
+    );
+
+    companion object {
+        fun fromKey(key: String?): MushafBlankMaskMode =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: OFF
+    }
+}
+
+enum class MushafWordSlotStatus {
+    VISIBLE,
+    VEILED_BLANK,
+    CURSOR_TARGET,
+    REVEALED_CORRECT,
+    REVEALED_HINT,
+    MISTAKE_ALERT
+}
+
+/**
+ * Single word region mapped onto a Madinah Mushaf page bitmap for pictured-page Hifz masking,
+ * tap-to-peek, live voice recitation reveal, and mistake feedback.
+ */
+data class MushafWordSlot(
+    val globalIndex: Int,
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val wordIndexInAyah: Int,
+    val displayUthmani: String,
+    val bounds: NormalizedRect,
+    val status: MushafWordSlotStatus,
+    val isTapPeeked: Boolean = false
+) {
+    val isMaskingText: Boolean
+        get() = status == MushafWordSlotStatus.VEILED_BLANK || status == MushafWordSlotStatus.CURSOR_TARGET
+}
+
+/**
+ * Aligns canonical [ExpectedPageWord] items (and [ProgressiveRecitationState] live statuses)
+ * onto exact [MushafPageLayout] glyph/word bounds — or RTL line slices if word glyphs are
+ * unavailable offline — while keeping Ayah end-rosette markers (`endMarkerBounds`) uncovered.
+ */
+object MadinahMushafWordMapper {
+
+    /**
+     * Deterministic smart-blank selector (~50% of words veiled per Ayah) that always keeps word 0
+     * visible as the starting memory anchor.
+     */
+    fun isSmartGapWord(
+        surahNumber: Int,
+        ayahNumber: Int,
+        wordIndexInAyah: Int,
+        totalWordsInAyah: Int
+    ): Boolean {
+        if (totalWordsInAyah <= 1 || wordIndexInAyah <= 0) return false
+        if (totalWordsInAyah == 2) return wordIndexInAyah == 1
+        val phase = (surahNumber + ayahNumber) and 1
+        return ((wordIndexInAyah + phase) and 1) == 1
+    }
+
+    fun mapPageToWordSlots(
+        layout: MushafPageLayout?,
+        expectedWords: List<ExpectedPageWord>,
+        mode: MushafBlankMaskMode,
+        progressiveState: ProgressiveRecitationState,
+        peekedWordIndices: Set<Int> = emptySet(),
+        isLiveVoiceCursorActive: Boolean = false
+    ): List<MushafWordSlot> {
+        if (layout == null || !layout.hasVerifiedCoordinates || mode == MushafBlankMaskMode.OFF) {
+            return emptyList()
+        }
+
+        val expectedByAyah = expectedWords.groupBy { it.surahNumber to it.ayahNumber }
+        val result = ArrayList<MushafWordSlot>(expectedWords.size.coerceAtLeast(32))
+
+        for (ayah in layout.ayahs) {
+            // Skip decorative Surah title headers (ayahNumber <= 0); Al-Fatihah 1:1 has ayahNumber == 1
+            if (ayah.ayahNumber <= 0) continue
+
+            val expList = expectedByAyah[ayah.surahNumber to ayah.ayahNumber].orEmpty()
+            if (expList.isNotEmpty()) {
+                val wordRects = resolveBoundsForExpectedWords(ayah, expList)
+                for (i in expList.indices) {
+                    val exp = expList[i]
+                    val bounds = wordRects[i]
+                    if (bounds.width <= 0.002f || bounds.height <= 0.002f) continue
+
+                    val status = resolveWordStatus(
+                        globalIndex = exp.globalIndex,
+                        surahNumber = exp.surahNumber,
+                        ayahNumber = exp.ayahNumber,
+                        wordIndexInAyah = i,
+                        totalWordsInAyah = expList.size,
+                        mode = mode,
+                        progressiveState = progressiveState,
+                        peekedWordIndices = peekedWordIndices,
+                        isLiveVoiceCursorActive = isLiveVoiceCursorActive
+                    )
+
+                    result += MushafWordSlot(
+                        globalIndex = exp.globalIndex,
+                        surahNumber = exp.surahNumber,
+                        ayahNumber = exp.ayahNumber,
+                        wordIndexInAyah = i,
+                        displayUthmani = exp.displayUthmani,
+                        bounds = bounds,
+                        status = status,
+                        isTapPeeked = exp.globalIndex in peekedWordIndices
+                    )
+                }
+            } else {
+                // Immediate geometric fallback from ayahinfo DB words or lineRegions while verses load
+                val rawBoxes = buildFallbackGeometryForAyah(ayah)
+                for (i in rawBoxes.indices) {
+                    val (label, box) = rawBoxes[i]
+                    if (box.width <= 0.002f || box.height <= 0.002f) continue
+                    val syntheticId = -(((ayah.surahNumber * 1000 + ayah.ayahNumber) * 200) + i + 1)
+                    val peeked = syntheticId in peekedWordIndices
+                    val status = when {
+                        peeked -> MushafWordSlotStatus.REVEALED_HINT
+                        mode == MushafBlankMaskMode.HIDE_ALL_WORDS -> MushafWordSlotStatus.VEILED_BLANK
+                        mode == MushafBlankMaskMode.PROGRESSIVE_WORDS -> MushafWordSlotStatus.VEILED_BLANK
+                        mode == MushafBlankMaskMode.SMART_GAPS ->
+                            if (isSmartGapWord(ayah.surahNumber, ayah.ayahNumber, i, rawBoxes.size)) {
+                                MushafWordSlotStatus.VEILED_BLANK
+                            } else {
+                                MushafWordSlotStatus.VISIBLE
+                            }
+                        else -> MushafWordSlotStatus.VISIBLE
+                    }
+                    result += MushafWordSlot(
+                        globalIndex = syntheticId,
+                        surahNumber = ayah.surahNumber,
+                        ayahNumber = ayah.ayahNumber,
+                        wordIndexInAyah = i,
+                        displayUthmani = label,
+                        bounds = box,
+                        status = status,
+                        isTapPeeked = peeked
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    fun findTappedWordSlot(
+        slots: List<MushafWordSlot>,
+        normalizedX: Float,
+        normalizedY: Float,
+        hitPadding: Float = 0.007f
+    ): MushafWordSlot? {
+        if (slots.isEmpty()) return null
+        val exactHits = slots.filter { it.bounds.contains(normalizedX, normalizedY, padding = 0.002f) }
+        if (exactHits.isNotEmpty()) {
+            return exactHits.minByOrNull { it.bounds.distanceTo(normalizedX, normalizedY) }
+        }
+        val paddedHits = slots.filter { it.bounds.contains(normalizedX, normalizedY, padding = hitPadding) }
+        return paddedHits.minByOrNull { it.bounds.distanceTo(normalizedX, normalizedY) }
+    }
+
+    private fun resolveWordStatus(
+        globalIndex: Int,
+        surahNumber: Int,
+        ayahNumber: Int,
+        wordIndexInAyah: Int,
+        totalWordsInAyah: Int,
+        mode: MushafBlankMaskMode,
+        progressiveState: ProgressiveRecitationState,
+        peekedWordIndices: Set<Int>,
+        isLiveVoiceCursorActive: Boolean
+    ): MushafWordSlotStatus {
+        val tracked = progressiveState.wordStatuses[globalIndex]
+        when (tracked) {
+            WordTasmiaStatus.CORRECT -> return MushafWordSlotStatus.REVEALED_CORRECT
+            WordTasmiaStatus.MISTAKE_SUBSTITUTED,
+            WordTasmiaStatus.SKIPPED_OMITTED -> return MushafWordSlotStatus.MISTAKE_ALERT
+            WordTasmiaStatus.NUDGED_HINT -> return MushafWordSlotStatus.REVEALED_HINT
+            else -> Unit
+        }
+
+        if (globalIndex in peekedWordIndices) {
+            return MushafWordSlotStatus.REVEALED_HINT
+        }
+
+        val cursorIdx = progressiveState.revealedCount
+        return when (mode) {
+            MushafBlankMaskMode.OFF -> MushafWordSlotStatus.VISIBLE
+            MushafBlankMaskMode.PROGRESSIVE_WORDS -> when {
+                globalIndex < cursorIdx -> MushafWordSlotStatus.REVEALED_CORRECT
+                globalIndex == cursorIdx -> MushafWordSlotStatus.CURSOR_TARGET
+                else -> MushafWordSlotStatus.VEILED_BLANK
+            }
+            MushafBlankMaskMode.HIDE_ALL_WORDS -> when {
+                isLiveVoiceCursorActive && globalIndex == cursorIdx -> MushafWordSlotStatus.CURSOR_TARGET
+                else -> MushafWordSlotStatus.VEILED_BLANK
+            }
+            MushafBlankMaskMode.SMART_GAPS -> {
+                val isGap = isSmartGapWord(surahNumber, ayahNumber, wordIndexInAyah, totalWordsInAyah)
+                when {
+                    isLiveVoiceCursorActive && globalIndex == cursorIdx && isGap -> MushafWordSlotStatus.CURSOR_TARGET
+                    isGap -> MushafWordSlotStatus.VEILED_BLANK
+                    else -> MushafWordSlotStatus.VISIBLE
+                }
+            }
+        }
+    }
+
+    private fun resolveBoundsForExpectedWords(
+        ayah: AyahPageRegion,
+        expList: List<ExpectedPageWord>
+    ): List<NormalizedRect> {
+        val n = expList.size
+        val glyphs = ayah.words.sortedBy { it.wordPosition }
+        if (glyphs.isNotEmpty()) {
+            val clippedGlyphs = glyphs.mapNotNull { g ->
+                MushafCoordinateTransform.clipBoundsExcludingEndMarker(
+                    segBounds = g.bounds,
+                    endMarkerBounds = ayah.endMarkerBounds
+                )?.let { clipped -> g.copy(bounds = clipped) }
+            }
+            if (clippedGlyphs.isNotEmpty()) {
+                return alignExpectedToGlyphs(expList, clippedGlyphs)
+            }
+        }
+
+        // Offline fallback: proportionally slice Ayah line segments from Right-to-Left
+        return sliceLineRegionsRtl(ayah, expList.map { it.displayUthmani.length.coerceAtLeast(1) })
+    }
+
+    private fun alignExpectedToGlyphs(
+        expList: List<ExpectedPageWord>,
+        glyphs: List<WordRegion>
+    ): List<NormalizedRect> {
+        val n = expList.size
+        val m = glyphs.size
+        if (n == m) {
+            return glyphs.map { it.bounds }
+        }
+        if (m > n) {
+            return List(n) { i ->
+                val startG = (i * m) / n
+                val endG = (((i + 1) * m) / n - 1).coerceAtLeast(startG)
+                val group = glyphs.subList(startG, (endG + 1).coerceAtMost(m))
+                val anchorLine = group.first().lineNumber
+                val sameLine = group.filter { it.lineNumber == anchorLine }
+                mergeRects(sameLine.map { it.bounds })
+            }
+        }
+        // Fewer DB glyph regions than Uthmani space tokens (common when waw-conjunction is welded)
+        // Distribute slices RTL inside each mapped glyph
+        val out = ArrayList<NormalizedRect>(n)
+        for (i in 0 until n) {
+            val gIdx = ((i * m) / n).coerceIn(0, m - 1)
+            val sharedIndices = (0 until n).filter { ((it * m) / n).coerceIn(0, m - 1) == gIdx }
+            val slotPos = sharedIndices.indexOf(i).coerceAtLeast(0)
+            val slotCount = sharedIndices.size.coerceAtLeast(1)
+            val parent = glyphs[gIdx].bounds
+            if (slotCount == 1) {
+                out += parent
+            } else {
+                val sliceW = parent.width / slotCount.toFloat()
+                // RTL order inside a word box: index 0 starts at parent.right
+                val right = (parent.right - slotPos * sliceW).coerceAtLeast(parent.left)
+                val left = (right - sliceW).coerceAtLeast(parent.left)
+                out += NormalizedRect(
+                    left = left,
+                    top = parent.top,
+                    right = right,
+                    bottom = parent.bottom
+                )
+            }
+        }
+        return out
+    }
+
+    private fun mergeRects(rects: List<NormalizedRect>): NormalizedRect {
+        if (rects.size == 1) return rects[0]
+        var l = 1f
+        var t = 1f
+        var r = 0f
+        var b = 0f
+        for (rect in rects) {
+            if (rect.left < l) l = rect.left
+            if (rect.top < t) t = rect.top
+            if (rect.right > r) r = rect.right
+            if (rect.bottom > b) b = rect.bottom
+        }
+        return NormalizedRect(l, t, r, b)
+    }
+
+    private fun buildFallbackGeometryForAyah(ayah: AyahPageRegion): List<Pair<String, NormalizedRect>> {
+        if (ayah.words.isNotEmpty()) {
+            return ayah.words.sortedBy { it.wordPosition }.mapNotNull { w ->
+                val clipped = MushafCoordinateTransform.clipBoundsExcludingEndMarker(
+                    segBounds = w.bounds,
+                    endMarkerBounds = ayah.endMarkerBounds
+                ) ?: return@mapNotNull null
+                w.textUthmani to clipped
+            }
+        }
+        val syntheticCount = 6
+        val slices = sliceLineRegionsRtl(ayah, List(syntheticCount) { 4 })
+        return slices.mapIndexed { idx, rect -> "كلمة ${idx + 1}" to rect }
+    }
+
+    private fun sliceLineRegionsRtl(
+        ayah: AyahPageRegion,
+        weights: List<Int>
+    ): List<NormalizedRect> {
+        val sortedLines = ayah.lineRegions.sortedBy { it.lineNumber }
+            .mapNotNull { seg ->
+                MushafCoordinateTransform.clipBoundsExcludingEndMarker(
+                    segBounds = seg.bounds,
+                    endMarkerBounds = ayah.endMarkerBounds
+                )?.let { clipped -> seg.copy(bounds = clipped) }
+            }
+        if (sortedLines.isEmpty() || weights.isEmpty()) {
+            return List(weights.size) { ayah.boundingBox }
+        }
+        val lineWidths = sortedLines.map { it.bounds.width.coerceAtLeast(0.01f) }
+        val totalSpan = lineWidths.sum().coerceAtLeast(0.01f)
+        val totalWeight = weights.sum().coerceAtLeast(1).toFloat()
+
+        // Cumulative distance walked RTL across the lines
+        val results = ArrayList<NormalizedRect>(weights.size)
+        var consumedWeight = 0f
+        for (w in weights) {
+            val midFraction = ((consumedWeight + w * 0.5f) / totalWeight).coerceIn(0f, 1f)
+            val startFrac = (consumedWeight / totalWeight).coerceIn(0f, 1f)
+            val endFrac = ((consumedWeight + w) / totalWeight).coerceIn(startFrac, 1f)
+            consumedWeight += w
+
+            val midDist = midFraction * totalSpan
+            var acc = 0f
+            var chosenIdx = sortedLines.lastIndex
+            for (li in sortedLines.indices) {
+                val nextAcc = acc + lineWidths[li]
+                if (midDist <= nextAcc || li == sortedLines.lastIndex) {
+                    chosenIdx = li
+                    break
+                }
+                acc = nextAcc
+            }
+
+            val lineStartSpan = acc
+            val lineSpan = lineWidths[chosenIdx]
+            val segStartDist = (startFrac * totalSpan).coerceIn(lineStartSpan, lineStartSpan + lineSpan)
+            val segEndDist = (endFrac * totalSpan).coerceIn(segStartDist + 0.004f, lineStartSpan + lineSpan)
+
+            val localStartFrac = ((segStartDist - lineStartSpan) / lineSpan).coerceIn(0f, 1f)
+            val localEndFrac = ((segEndDist - lineStartSpan) / lineSpan).coerceIn(localStartFrac, 1f)
+
+            val bounds = sortedLines[chosenIdx].bounds
+            // RTL slice: right edge is localStartFrac = 0, moves left as fraction grows
+            val right = (bounds.right - localStartFrac * bounds.width).coerceIn(bounds.left, bounds.right)
+            val left = (bounds.right - localEndFrac * bounds.width).coerceIn(bounds.left, right)
+            results += NormalizedRect(
+                left = left,
+                top = bounds.top,
+                right = right,
+                bottom = bounds.bottom
+            )
+        }
+        return results
+    }
+}
+
+/**
+ * Authenticated, encrypted record of a Madinah Mushaf page mastered via Pictured-Page Hifz/Tasmee.
+ */
+data class MushafHifzPageRecord(
+    val pageNumber: Int,
+    val bestAccuracyPercent: Int,
+    val modeKey: String,
+    val completedAtMillis: Long,
+    val integrityVerified: Boolean = true
+)
+
+/**
+ * AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 tamper-evident vault tracking mastered Madani Mushaf pages.
+ */
+object MadinahMushafHifzVault {
+    const val PREF_FILE = "noor_mushaf_hifz_vault"
+    private const val KEY_RECORDS_JSON = "mastered_pages_json_v1"
+    private const val HMAC_DOMAIN = "mushaf_hifz_mastery_v1"
+
+    private val _masteredVersion = MutableStateFlow(0)
+    val masteredVersion: StateFlow<Int> = _masteredVersion.asStateFlow()
+
+    fun computeIntegrityMac(
+        pageNumber: Int,
+        bestAccuracyPercent: Int,
+        modeKey: String,
+        completedAtMillis: Long
+    ): String {
+        val payload = "p=$pageNumber|acc=$bestAccuracyPercent|m=$modeKey|t=$completedAtMillis"
+        return NoorCryptoVault.computeDomainHmac(HMAC_DOMAIN, payload)
+    }
+
+    @Synchronized
+    fun recordPageMastery(
+        context: Context,
+        pageNumber: Int,
+        accuracyPercent: Int,
+        modeKey: String,
+        completedAtMillis: Long = System.currentTimeMillis()
+    ): MushafHifzPageRecord {
+        val clampedPage = pageNumber.coerceIn(1, 604)
+        val clampedAcc = accuracyPercent.coerceIn(0, 100)
+        val existingMap = loadAllMasteredPages(context)
+            .filterValues { it.integrityVerified }
+            .toMutableMap()
+        val prev = existingMap[clampedPage]
+        val finalAcc = if (prev != null) {
+            maxOf(prev.bestAccuracyPercent, clampedAcc)
+        } else {
+            clampedAcc
+        }
+        val finalMode = if (prev != null && prev.bestAccuracyPercent > clampedAcc) {
+            prev.modeKey
+        } else {
+            modeKey
+        }
+        val updated = MushafHifzPageRecord(
+            pageNumber = clampedPage,
+            bestAccuracyPercent = finalAcc,
+            modeKey = finalMode,
+            completedAtMillis = completedAtMillis,
+            integrityVerified = true
+        )
+        existingMap[clampedPage] = updated
+        persistMap(context, existingMap)
+        _masteredVersion.value += 1
+        return updated
+    }
+
+    @Synchronized
+    fun loadAllMasteredPages(context: Context): Map<Int, MushafHifzPageRecord> {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val raw = prefs.getString(KEY_RECORDS_JSON, "")?.trim().orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val map = LinkedHashMap<Int, MushafHifzPageRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val page = obj.optInt("p", 0)
+                if (page !in 1..604) continue
+                val acc = obj.optInt("acc", 0).coerceIn(0, 100)
+                val modeKey = obj.optString("m", "PROGRESSIVE_WORDS")
+                val ts = obj.optLong("t", 0L)
+                val storedMac = obj.optString("mac", "")
+                val expectedMac = computeIntegrityMac(page, acc, modeKey, ts)
+                val valid = storedMac.isNotBlank() &&
+                    storedMac.equals(expectedMac, ignoreCase = true)
+                map[page] = MushafHifzPageRecord(
+                    pageNumber = page,
+                    bestAccuracyPercent = acc,
+                    modeKey = modeKey,
+                    completedAtMillis = ts,
+                    integrityVerified = valid
+                )
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun getPageRecord(context: Context, pageNumber: Int): MushafHifzPageRecord? =
+        loadAllMasteredPages(context)[pageNumber.coerceIn(1, 604)]
+
+    fun getMasteredPageCount(context: Context): Int =
+        loadAllMasteredPages(context).values.count { it.integrityVerified && it.bestAccuracyPercent >= 70 }
+
+    @Synchronized
+    fun clearAll(context: Context) {
+        NoorEncryptedPrefs.open(context, PREF_FILE).clear()
+        _masteredVersion.value += 1
+    }
+
+    private fun persistMap(context: Context, map: Map<Int, MushafHifzPageRecord>) {
+        val arr = JSONArray()
+        map.values.sortedBy { it.pageNumber }.forEach { rec ->
+            val mac = computeIntegrityMac(
+                pageNumber = rec.pageNumber,
+                bestAccuracyPercent = rec.bestAccuracyPercent,
+                modeKey = rec.modeKey,
+                completedAtMillis = rec.completedAtMillis
+            )
+            arr.put(
+                JSONObject().apply {
+                    put("p", rec.pageNumber)
+                    put("acc", rec.bestAccuracyPercent)
+                    put("m", rec.modeKey)
+                    put("t", rec.completedAtMillis)
+                    put("mac", mac)
+                }
+            )
+        }
+        NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_RECORDS_JSON, arr.toString())
+    }
+}

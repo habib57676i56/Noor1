@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -631,6 +632,7 @@ fun MushafAyahContextualMenu(
     onToggleBookmark: () -> Unit,
     onAddToMemorization: () -> Unit,
     onOpenInMemorization: () -> Unit,
+    onStartVisualHifzFromHere: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -857,6 +859,14 @@ fun MushafAyahContextualMenu(
                         nightMode = nightMode,
                         testTag = "mushaf_menu_add_hifz",
                         onClick = onAddToMemorization
+                    )
+                    ContextualMiniActionChip(
+                        icon = Icons.Rounded.Visibility,
+                        label = L10n.pick(lang, "تسميع بالفراغات", "Madani Blanks"),
+                        ink = ink,
+                        nightMode = nightMode,
+                        testTag = "mushaf_menu_visual_hifz_here",
+                        onClick = onStartVisualHifzFromHere
                     )
                 }
 

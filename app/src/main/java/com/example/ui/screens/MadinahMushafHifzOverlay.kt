@@ -1,0 +1,970 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.audio.LiveRecitationState
+import com.example.audio.LiveRecitationStatus
+import com.example.audio.RecitationRecordingState
+import com.example.audio.RecordingPlaybackState
+import com.example.data.local.catalog.SurahCatalog
+import com.example.data.quran.MushafCoordinateTransform
+import com.example.data.quran.MushafPageLayout
+import com.example.domain.quran.MushafBlankMaskMode
+import com.example.domain.quran.MushafHifzPageRecord
+import com.example.domain.quran.MushafWordSlot
+import com.example.domain.quran.MushafWordSlotStatus
+import com.example.domain.quran.ProgressiveRecitationState
+import com.example.domain.quran.ProgressiveSessionReport
+import com.example.domain.quran.WordTasmiaStatus
+import com.example.ui.components.Icon
+import com.example.ui.i18n.L10n
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.SemanticError
+import com.example.ui.theme.SemanticSuccess
+
+/**
+ * Pixel-locked word-level blanks & live Tasmee kinetic overlay drawn directly over the
+ * untouched printed Madinah Mushaf page bitmap. Shares the exact `graphicsLayer` zoom & pan
+ * transform as the page Image so every veiled word pill stays locked to its printed glyph.
+ */
+@Composable
+fun MadinahMushafHifzBlankOverlay(
+    wordSlots: List<MushafWordSlot>,
+    layout: MushafPageLayout?,
+    imageWidth: Int,
+    imageHeight: Int,
+    nightMode: Boolean,
+    paperTintColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (wordSlots.isEmpty() || layout == null || imageWidth <= 0 || imageHeight <= 0) return
+
+    val hasCursorTarget = remember(wordSlots) {
+        wordSlots.any { it.status == MushafWordSlotStatus.CURSOR_TARGET }
+    }
+    val cursorPulse = if (hasCursorTarget) {
+        val transition = rememberInfiniteTransition(label = "mushaf_hifz_cursor_pulse")
+        transition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "mushaf_hifz_cursor_alpha"
+        ).value
+    } else {
+        1f
+    }
+
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val fittedRect = remember(canvasSize, imageWidth, imageHeight) {
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            MushafCoordinateTransform.computeFittedImageRect(
+                containerWidth = canvasSize.width.toFloat(),
+                containerHeight = canvasSize.height.toFloat(),
+                imageWidth = imageWidth.toFloat(),
+                imageHeight = imageHeight.toFloat()
+            )
+        } else {
+            null
+        }
+    }
+
+    val veilBaseColor = remember(nightMode, paperTintColor) {
+        if (nightMode) {
+            Color(0xFF122C22)
+        } else {
+            Color(
+                red = (paperTintColor.red * 0.90f).coerceIn(0f, 1f),
+                green = (paperTintColor.green * 0.88f).coerceIn(0f, 1f),
+                blue = (paperTintColor.blue * 0.80f).coerceIn(0f, 1f),
+                alpha = 0.97f
+            )
+        }
+    }
+    val cursorVeilColor = if (nightMode) Color(0xFF1B3E30) else Color(0xFFF3E2AF)
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { canvasSize = it }
+            .testTag("madinah_mushaf_hifz_blank_overlay")
+    ) {
+        val fitted = fittedRect ?: MushafCoordinateTransform.computeFittedImageRect(
+            containerWidth = size.width,
+            containerHeight = size.height,
+            imageWidth = imageWidth.toFloat(),
+            imageHeight = imageHeight.toFloat()
+        )
+        val radius = (fitted.width * 0.0055f).coerceIn(3f, 7f)
+        val strokePx = (fitted.width * 0.0018f).coerceIn(1.2f, 2.6f)
+
+        for (slot in wordSlots) {
+            if (slot.status == MushafWordSlotStatus.VISIBLE) continue
+            val px = MushafCoordinateTransform.normalizedRectToFittedRect(slot.bounds, fitted)
+            if (px.width <= 1.5f || px.height <= 1.5f) continue
+
+            val padX = (px.width * 0.04f).coerceIn(1f, 3f)
+            val padY = (px.height * 0.04f).coerceIn(0.8f, 2.5f)
+            val boxLeft = (px.left - padX).coerceAtLeast(fitted.left)
+            val boxTop = (px.top - padY).coerceAtLeast(fitted.top)
+            val boxW = (px.width + padX * 2f).coerceAtLeast(4f)
+            val boxH = (px.height + padY * 2f).coerceAtLeast(4f)
+            val topLeft = Offset(boxLeft, boxTop)
+            val boxSize = Size(boxW, boxH)
+            val corner = CornerRadius(radius, radius)
+
+            when (slot.status) {
+                MushafWordSlotStatus.VEILED_BLANK -> {
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                veilBaseColor.copy(alpha = 0.97f),
+                                veilBaseColor.copy(alpha = 0.93f)
+                            )
+                        ),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = if (nightMode) GoldBright.copy(alpha = 0.34f) else GoldPrimary.copy(alpha = 0.45f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = strokePx * 0.75f)
+                    )
+                    // Subtle calligraphy blank line inside the veiled word capsule
+                    val midY = boxTop + boxH * 0.56f
+                    val insetX = (boxW * 0.22f).coerceAtMost(10f)
+                    if (boxW > insetX * 2f + 4f) {
+                        drawLine(
+                            color = if (nightMode) GoldBright.copy(alpha = 0.42f) else EmeraldDeep.copy(alpha = 0.28f),
+                            start = Offset(boxLeft + insetX, midY),
+                            end = Offset(boxLeft + boxW - insetX, midY),
+                            strokeWidth = strokePx * 0.9f
+                        )
+                    }
+                }
+
+                MushafWordSlotStatus.CURSOR_TARGET -> {
+                    drawRoundRect(
+                        color = cursorVeilColor.copy(alpha = 0.96f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = GoldBright.copy(alpha = cursorPulse),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = strokePx * 1.45f)
+                    )
+                    val dotY = boxTop + boxH * 0.52f
+                    val dotX = boxLeft + boxW * 0.5f
+                    drawCircle(
+                        color = if (nightMode) GoldBright else EmeraldPrimary,
+                        radius = (boxH * 0.14f).coerceIn(2.5f, 4.5f),
+                        center = Offset(dotX, dotY),
+                        alpha = cursorPulse
+                    )
+                }
+
+                MushafWordSlotStatus.REVEALED_CORRECT -> {
+                    drawRoundRect(
+                        color = SemanticSuccess.copy(alpha = if (nightMode) 0.22f else 0.14f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner
+                    )
+                    val lineY = boxTop + boxH - strokePx
+                    drawLine(
+                        color = SemanticSuccess.copy(alpha = 0.75f),
+                        start = Offset(boxLeft + 2f, lineY),
+                        end = Offset(boxLeft + boxW - 2f, lineY),
+                        strokeWidth = strokePx
+                    )
+                }
+
+                MushafWordSlotStatus.REVEALED_HINT -> {
+                    drawRoundRect(
+                        color = GoldPrimary.copy(alpha = if (nightMode) 0.24f else 0.18f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner
+                    )
+                    val lineY = boxTop + boxH - strokePx
+                    drawLine(
+                        color = GoldPrimary.copy(alpha = 0.85f),
+                        start = Offset(boxLeft + 2f, lineY),
+                        end = Offset(boxLeft + boxW - 2f, lineY),
+                        strokeWidth = strokePx,
+                        pathEffect = dashEffect
+                    )
+                }
+
+                MushafWordSlotStatus.MISTAKE_ALERT -> {
+                    drawRoundRect(
+                        color = SemanticError.copy(alpha = if (nightMode) 0.28f else 0.18f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = SemanticError.copy(alpha = 0.85f),
+                        topLeft = topLeft,
+                        size = boxSize,
+                        cornerRadius = corner,
+                        style = Stroke(width = strokePx * 1.1f)
+                    )
+                }
+
+                MushafWordSlotStatus.VISIBLE -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * Compact docked Hifz & Live Voice Tasmee HUD inside the 604-page Pictured Madinah Mushaf.
+ * Lets the user switch blank modes, tap veiled words on the page to peek, recite via live
+ * Arabic STT, record real M4A audio, and review Shatibiyyah mastery without leaving the page!
+ */
+@Composable
+fun MadinahMushafHifzHud(
+    pageNumber: Int,
+    maskMode: MushafBlankMaskMode,
+    progressiveState: ProgressiveRecitationState,
+    liveState: LiveRecitationState,
+    recState: RecitationRecordingState,
+    playbackState: RecordingPlaybackState,
+    latestRecordingPath: String?,
+    latestRecordingLabel: String,
+    mistakeSoundEnabled: Boolean,
+    masteredRecord: MushafHifzPageRecord?,
+    masteredPagesCount: Int,
+    revealedInMaskCount: Int,
+    totalVeilableCount: Int,
+    isLoadingVerses: Boolean,
+    onSelectMode: (MushafBlankMaskMode) -> Unit,
+    onToggleLiveMic: () -> Unit,
+    onToggleRecord: () -> Unit,
+    onPlayLatestRecording: () -> Unit,
+    onHintOneWord: () -> Unit,
+    onToggleMistakeSound: () -> Unit,
+    onResetSession: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lang = LocalAppLanguage.current
+    val isLiveMicOpen = liveState.isActive ||
+        liveState.isContinuousSessionActive ||
+        liveState.status == LiveRecitationStatus.PAUSED
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .navigationBarsPadding()
+                .testTag("madinah_mushaf_hifz_hud"),
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xF50B2019),
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.60f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Header row: Title, Encrypted Mastery Shield badge, Progress, Reset, Close
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(GoldPrimary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "تسميع المصحف المدني · ص $pageNumber",
+                                        "Madani Hifz · p.$pageNumber"
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (masteredRecord != null && masteredRecord.integrityVerified) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = SemanticSuccess.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, SemanticSuccess.copy(alpha = 0.6f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.VerifiedUser,
+                                                contentDescription = null,
+                                                tint = GoldBright,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = "${masteredRecord.bestAccuracyPercent}%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            val shownProgress = if (maskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS && progressiveState.totalWords > 0) {
+                                "${progressiveState.revealedCount}/${progressiveState.totalWords}"
+                            } else {
+                                "$revealedInMaskCount/${totalVeilableCount.coerceAtLeast(progressiveState.totalWords)}"
+                            }
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "الكلمات: $shownProgress · أخطاء: ${progressiveState.mistakeCount} · صفحات متقنة: $masteredPagesCount",
+                                    "Words: $shownProgress · Mistakes: ${progressiveState.mistakeCount} · Mastered: $masteredPagesCount"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFC2D7CE),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onResetSession,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_hifz_reset_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = L10n.pick(lang, "إعادة الفراغات", "Reset Blanks"),
+                            tint = GoldBright
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_hifz_close_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = L10n.pick(lang, "إغلاق وضع التسميع", "Exit Hifz Mode"),
+                            tint = Color.White
+                        )
+                    }
+                }
+
+                // Mode Switcher Row: Smart Gaps | Hide Page | Word-by-Word
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MushafHifzModeChip(
+                        label = L10n.pick(lang, "فراغات ذكية", "Smart Blanks"),
+                        selected = maskMode == MushafBlankMaskMode.SMART_GAPS,
+                        testTag = "mushaf_hifz_mode_gaps",
+                        onClick = { onSelectMode(MushafBlankMaskMode.SMART_GAPS) }
+                    )
+                    MushafHifzModeChip(
+                        label = L10n.pick(lang, "إخفاء الصفحة", "Hide Page"),
+                        selected = maskMode == MushafBlankMaskMode.HIDE_ALL_WORDS,
+                        testTag = "mushaf_hifz_mode_hide",
+                        onClick = { onSelectMode(MushafBlankMaskMode.HIDE_ALL_WORDS) }
+                    )
+                    MushafHifzModeChip(
+                        label = L10n.pick(lang, "كلمة بكلمة", "Word-by-Word"),
+                        selected = maskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS,
+                        testTag = "mushaf_hifz_mode_progressive",
+                        onClick = { onSelectMode(MushafBlankMaskMode.PROGRESSIVE_WORDS) }
+                    )
+                }
+
+                // Live status / mistake / recording meter strip
+                if (isLoadingVerses) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = GoldBright
+                    )
+                } else if (recState.isRecordingOrPaused) {
+                    val sec = recState.elapsedMs / 1000
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "جارٍ تسجيل صوتك للمصحف: %02d:%02d".format(sec / 60, sec % 60),
+                                "Recording Mushaf recitation: %02d:%02d".format(sec / 60, sec % 60)
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFF8A80),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { recState.amplitudeNormalized },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = SemanticError
+                    )
+                } else if (progressiveState.isMistakeActive) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SemanticError.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, SemanticError.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mushaf_hifz_mistake_banner")
+                    ) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تنبيه (آية ${progressiveState.lastMistakeAyah}): قلت «${progressiveState.lastMistakeSpoken}» — صحّح الكلمة أو اضغط تلميح",
+                                "Correction (Ayah ${progressiveState.lastMistakeAyah}): heard \"${progressiveState.lastMistakeSpoken}\""
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFFD6D6),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (isLiveMicOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val preview = liveState.effectiveTranscript.takeLast(65)
+                        Text(
+                            text = if (preview.isBlank()) {
+                                L10n.pick(
+                                    lang,
+                                    "ابدأ التسميع بصوتك الآن — سيُفتح كل موضع على المصحف تلقائياً",
+                                    "Start reciting aloud — words reveal directly on the Mushaf page"
+                                )
+                            } else {
+                                "«...$preview»"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GoldBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        LinearProgressIndicator(
+                            progress = { liveState.rmsLevel.coerceIn(0.10f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = GoldBright
+                        )
+                    }
+                } else {
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "اضغط أي فراغ على صفحة المصحف لكشفه، أو ابدأ التسميع الصوتي مباشرة.",
+                            "Tap any veiled word on the Mushaf page to peek, or start live voice Tasmee."
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB0CCC1),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Bottom Controls Row (all >= 48dp accessible touch targets)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 1) Live Voice Tasmee (Arabic STT directly driving pictured Mushaf words)
+                    Button(
+                        onClick = onToggleLiveMic,
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .heightIn(min = 48.dp)
+                            .testTag("mushaf_hifz_mic_btn"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isLiveMicOpen) GoldBright else EmeraldPrimary,
+                            contentColor = if (isLiveMicOpen) EmeraldDeep else Color.White
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isLiveMicOpen) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (isLiveMicOpen) {
+                                L10n.pick(lang, "إنهاء التسميع", "Stop")
+                            } else {
+                                L10n.pick(lang, "تسميع صوتي", "Recite")
+                            },
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // 2) Record Real M4A Audio on Madani Page
+                    OutlinedButton(
+                        onClick = onToggleRecord,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("mushaf_hifz_rec_btn"),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (recState.isRecordingOrPaused) SemanticError else GoldPrimary.copy(alpha = 0.55f)
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (recState.isRecordingOrPaused) SemanticError.copy(alpha = 0.22f) else Color.Transparent,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (recState.isRecordingOrPaused) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                            contentDescription = null,
+                            tint = if (recState.isRecordingOrPaused) Color.White else SemanticError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (recState.isRecordingOrPaused) {
+                                L10n.pick(lang, "حفظ", "Save")
+                            } else {
+                                L10n.pick(lang, "تسجيل", "Record")
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+
+                    // 3) Play Latest Recording (if available)
+                    if (!latestRecordingPath.isNullOrBlank()) {
+                        val isPlayingLatest = playbackState.isPlaying && playbackState.playingFilePath == latestRecordingPath
+                        IconButton(
+                            onClick = onPlayLatestRecording,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .testTag("mushaf_hifz_play_rec_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (isPlayingLatest) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                                contentDescription = latestRecordingLabel,
+                                tint = GoldBright
+                            )
+                        }
+                    }
+
+                    // 4) Reveal 1 Word Hint
+                    IconButton(
+                        onClick = onHintOneWord,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .testTag("mushaf_hifz_hint_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lightbulb,
+                            contentDescription = L10n.pick(lang, "تلميح كلمة", "Hint 1 Word"),
+                            tint = GoldBright
+                        )
+                    }
+
+                    // 5) Mistake Beep Toggle
+                    IconButton(
+                        onClick = onToggleMistakeSound,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_hifz_sound_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (mistakeSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                            contentDescription = L10n.pick(lang, "صوت التنبيه", "Mistake Beep"),
+                            tint = if (mistakeSoundEnabled) Color.White else Color.Gray
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MushafHifzModeChip(
+    label: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) GoldPrimary else Color.White.copy(alpha = 0.09f),
+        border = BorderStroke(
+            1.dp,
+            if (selected) GoldBright else Color.White.copy(alpha = 0.22f)
+        )
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) EmeraldDeep else Color.White,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Encrypted Post-Tasmee Evaluation Dialog displayed directly over the Pictured Madinah Mushaf
+ * showing Shatibiyyah accuracy, word-by-word mistakes, and HKDF mastery seal confirmation.
+ */
+@Composable
+fun MadinahMushafHifzReportDialog(
+    pageNumber: Int,
+    report: ProgressiveSessionReport,
+    isMasteryRecorded: Boolean,
+    onRetryMistakeAyah: (surah: Int, ayah: Int) -> Unit,
+    onResetAndRepeat: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val scoreColor = when {
+        report.accuracyPercent >= 88 -> SemanticSuccess
+        report.accuracyPercent >= 70 -> GoldPrimary
+        else -> SemanticError
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
+                modifier = Modifier.testTag("mushaf_hifz_report_done_btn")
+            ) {
+                Text(L10n.pick(lang, "متابعة على المصحف", "Back to Mushaf"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onResetAndRepeat,
+                modifier = Modifier.testTag("mushaf_hifz_report_retry_btn")
+            ) {
+                Text(L10n.pick(lang, "إعادة الاختبار", "Retry Page"))
+            }
+        },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = GoldPrimary
+                )
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "نتيجة تسميع صفحة $pageNumber",
+                        "Page $pageNumber Tasmee Result"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .testTag("mushaf_hifz_report_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = scoreColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, scoreColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = L10n.pick(lang, report.gradeAr, report.gradeEn),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = scoreColor
+                                )
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "صحيح: ${report.correctCount} · أخطاء: ${report.mistakeCount} · متجاوز: ${report.skippedCount} · تلميح: ${report.hintCount}",
+                                        "Correct: ${report.correctCount} · Mistakes: ${report.mistakeCount} · Skipped: ${report.skippedCount}"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text(
+                                text = "${report.accuracyPercent}%",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = scoreColor
+                            )
+                        }
+                    }
+                }
+
+                if (isMasteryRecorded) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = EmeraldPrimary.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.50f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = SemanticSuccess)
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "تم حفظ إتقان هذه الصفحة وتوثيقه بتوقيع HMAC مشفّر.",
+                                        "Page mastery sealed in encrypted HKDF vault."
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (report.mistakes.isEmpty()) {
+                    item {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "ما شاء الله! لا توجد أخطاء مسجلة في كلمات هذا الموضع.",
+                                "MashaAllah! No mistakes recorded in this passage."
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SemanticSuccess,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    items(report.mistakes.take(10)) { m ->
+                        val sMeta = SurahCatalog.findSurah(m.surahNumber)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onRetryMistakeAyah(m.surahNumber, m.ayahNumber) }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${sMeta.nameAr} · آية ${m.ayahNumber}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GoldPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (m.spokenWord.isNullOrBlank()) {
+                                            "الكلمة الساقطة: ${m.expectedUthmani}"
+                                        } else {
+                                            "الصواب: ${m.expectedUthmani} ← نطقت: ${m.spokenWord}"
+                                        },
+                                        fontFamily = AmiriFontFamily,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = SemanticError
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = L10n.pick(lang, "إعادة من هنا", "Retry from here"),
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
+}

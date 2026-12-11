@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -45,6 +48,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -97,6 +101,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,8 +136,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.AudioPlaybackState
+import com.example.audio.LiveRecitationState
+import com.example.audio.LiveRecitationStatus
+import com.example.audio.RecitationRecordingState
+import com.example.audio.RecordingPlaybackState
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
+import com.example.data.local.db.StudentRecitationRecordingEntity
 import com.example.data.quran.AyahLinguisticAnalysis
 import com.example.data.quran.AyahPageRegion
 import com.example.data.quran.MushafCoordinateRepository
@@ -147,6 +157,12 @@ import com.example.domain.model.AudioRepeatMode
 import com.example.domain.model.QuranDisplayMode
 import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranVerse
+import com.example.domain.quran.MadinahMushafHifzVault
+import com.example.domain.quran.MadinahMushafWordMapper
+import com.example.domain.quran.MushafBlankMaskMode
+import com.example.domain.quran.MushafWordSlot
+import com.example.domain.quran.ProgressiveRecitationState
+import com.example.domain.quran.ProgressiveSessionReport
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -156,8 +172,10 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IvoryInk
 import com.example.ui.theme.SemanticSuccess
+import com.example.viewmodel.EcosystemViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 // Warm eye-comfort yellowish cream parchment matching the Madinah Mushaf reading screenshots
@@ -259,6 +277,9 @@ fun MadinahMushafReaderView(
     onSelectReadingTheme: (QuranReadingTheme) -> Unit = { theme ->
         onToggleNightTheme(theme == QuranReadingTheme.NIGHT)
     },
+    ecosystemViewModel: EcosystemViewModel? = null,
+    pendingVisualHifzPageRequest: Pair<Int, Int>? = null,
+    onConsumeVisualHifzRequest: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -309,6 +330,29 @@ fun MadinahMushafReaderView(
 
     // Repeat Ayah Range Dialog State
     var repeatRangeTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    // Pictured Madinah Mushaf Word-Level Blanks & Live Tasmee State
+    var hifzMaskMode by rememberSaveable { mutableStateOf(MushafBlankMaskMode.OFF) }
+    val peekedWordIndices = remember { mutableStateMapOf<Int, Boolean>() }
+    var lastMasteredSavedKey by remember { mutableStateOf<String?>(null) }
+    val fallbackProg = remember { MutableStateFlow(ProgressiveRecitationState()) }
+    val fallbackLive = remember { MutableStateFlow(LiveRecitationState()) }
+    val fallbackRec = remember { MutableStateFlow(RecitationRecordingState()) }
+    val fallbackPlayback = remember { MutableStateFlow(RecordingPlaybackState()) }
+    val fallbackRecordings = remember { MutableStateFlow(emptyList<StudentRecitationRecordingEntity>()) }
+    val fallbackSound = remember { MutableStateFlow(true) }
+    val fallbackReport = remember { MutableStateFlow<ProgressiveSessionReport?>(null) }
+    val fallbackLoading = remember { MutableStateFlow(false) }
+
+    val progressiveState by (ecosystemViewModel?.progressiveState ?: fallbackProg).collectAsStateWithLifecycle()
+    val hifzLiveState by (ecosystemViewModel?.hifzLiveState ?: fallbackLive).collectAsStateWithLifecycle()
+    val hifzRecState by (ecosystemViewModel?.recordingState ?: fallbackRec).collectAsStateWithLifecycle()
+    val hifzPlaybackState by (ecosystemViewModel?.recordingPlaybackState ?: fallbackPlayback).collectAsStateWithLifecycle()
+    val hifzRecordings by (ecosystemViewModel?.recitationRecordings ?: fallbackRecordings).collectAsStateWithLifecycle()
+    val hifzMistakeSound by (ecosystemViewModel?.mistakeSoundEnabled ?: fallbackSound).collectAsStateWithLifecycle()
+    val hifzSessionReport by (ecosystemViewModel?.progressiveSessionReport ?: fallbackReport).collectAsStateWithLifecycle()
+    val hifzVersesLoading by (ecosystemViewModel?.hifzVersesLoading ?: fallbackLoading).collectAsStateWithLifecycle()
+    val masteredVaultVersion by MadinahMushafHifzVault.masteredVersion.collectAsStateWithLifecycle()
 
     // Silently upgrade to exact 604-page King Fahd glyph coordinates DB in background when online
     LaunchedEffect(Unit) {
@@ -437,6 +481,98 @@ fun MadinahMushafReaderView(
 
     val currentPageNumber = pagerState.currentPage + 1
     val currentMeta = remember(currentPageNumber) { MadinahMushafPageCatalog.pageMeta(currentPageNumber) }
+    val currentMasteredRecord = remember(currentPageNumber, masteredVaultVersion) {
+        MadinahMushafHifzVault.getPageRecord(context, currentPageNumber)
+    }
+    val masteredPagesCount = remember(masteredVaultVersion) {
+        MadinahMushafHifzVault.getMasteredPageCount(context)
+    }
+
+    var pendingHifzMicAction by remember { mutableStateOf<String?>(null) }
+    val hifzMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            when (pendingHifzMicAction) {
+                "STT" -> {
+                    if (audioState.isPlaying) onToggleAudio()
+                    ecosystemViewModel?.startHifzLiveMic(resetTranscript = false)
+                }
+                "RECORD" -> {
+                    if (audioState.isPlaying) onToggleAudio()
+                    val sNum = progressiveState.currentSurahNumber.takeIf { it in 1..114 } ?: currentMeta.primarySurahNumber
+                    val aNum = progressiveState.currentAyahNumber.coerceAtLeast(1)
+                    ecosystemViewModel?.startRecitationRecording(sNum, aNum)
+                }
+            }
+        } else {
+            onStatusBanner(
+                L10n.pick(
+                    lang,
+                    "يرجى منح إذن الميكروفون للتسميع الصوتي أو التسجيل على المصحف.",
+                    "Microphone permission is required for voice Tasmee or recording."
+                )
+            )
+        }
+        pendingHifzMicAction = null
+    }
+
+    LaunchedEffect(pendingVisualHifzPageRequest) {
+        val req = pendingVisualHifzPageRequest ?: return@LaunchedEffect
+        val targetPage = req.first.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+        val targetIndex = targetPage - 1
+        if (pagerState.currentPage != targetIndex) {
+            runCatching { pagerState.scrollToPage(targetIndex) }
+        }
+        hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+        peekedWordIndices.clear()
+        if (isOverlayVisible) onToggleOverlay()
+        onConsumeVisualHifzRequest()
+    }
+
+    LaunchedEffect(hifzMaskMode, currentPageNumber) {
+        if (hifzMaskMode != MushafBlankMaskMode.OFF) {
+            peekedWordIndices.clear()
+            ecosystemViewModel?.loadHifzMushafPage(currentPageNumber)
+        }
+    }
+
+    LaunchedEffect(hifzSessionReport, currentPageNumber, hifzMaskMode) {
+        val rep = hifzSessionReport ?: return@LaunchedEffect
+        if (hifzMaskMode != MushafBlankMaskMode.OFF && rep.accuracyPercent >= 70 && rep.reachedWordCount >= 3) {
+            val saveKey = "${currentPageNumber}_${rep.reachedWordCount}_${rep.accuracyPercent}"
+            if (lastMasteredSavedKey != saveKey) {
+                lastMasteredSavedKey = saveKey
+                MadinahMushafHifzVault.recordPageMastery(
+                    context = context,
+                    pageNumber = currentPageNumber,
+                    accuracyPercent = rep.accuracyPercent,
+                    modeKey = hifzMaskMode.key
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(progressiveState.isCompleted, currentPageNumber, hifzMaskMode) {
+        if (hifzMaskMode != MushafBlankMaskMode.OFF &&
+            progressiveState.isCompleted &&
+            progressiveState.totalWords > 0
+        ) {
+            val total = progressiveState.totalWords.coerceAtLeast(1)
+            val wrong = progressiveState.mistakeCount + progressiveState.skippedCount
+            val acc = (((total - wrong).coerceAtLeast(0).toFloat() / total) * 100f).toInt().coerceIn(0, 100)
+            val saveKey = "done_${currentPageNumber}_${total}_${acc}"
+            if (lastMasteredSavedKey != saveKey) {
+                lastMasteredSavedKey = saveKey
+                MadinahMushafHifzVault.recordPageMastery(
+                    context = context,
+                    pageNumber = currentPageNumber,
+                    accuracyPercent = acc,
+                    modeKey = hifzMaskMode.key
+                )
+            }
+        }
+    }
 
     // Clear selection, reset zoom, and report genuine page transitions (strictly independent of coordReloadNonce)
     LaunchedEffect(currentPageNumber) {
@@ -632,7 +768,18 @@ fun MadinahMushafReaderView(
                                             selectedAyah = hit
                                             showContextualMenu = true
                                         },
-                                        onSwitchToTextMushaf = onSwitchToTextMushaf
+                                        onSwitchToTextMushaf = onSwitchToTextMushaf,
+                                        hifzMaskMode = if (isCurrentPage) hifzMaskMode else MushafBlankMaskMode.OFF,
+                                        progressiveState = progressiveState,
+                                        isLiveVoiceCursorActive = hifzLiveState.isActive || hifzLiveState.isContinuousSessionActive,
+                                        peekedWordIndices = peekedWordIndices.keys.toSet(),
+                                        onTogglePeekWord = { slot ->
+                                            if (slot.globalIndex in peekedWordIndices) {
+                                                peekedWordIndices.remove(slot.globalIndex)
+                                            } else {
+                                                peekedWordIndices[slot.globalIndex] = true
+                                            }
+                                        }
                                     )
                                 }
 
@@ -696,7 +843,18 @@ fun MadinahMushafReaderView(
                                                 selectedAyah = hit
                                                 showContextualMenu = true
                                             },
-                                            onSwitchToTextMushaf = onSwitchToTextMushaf
+                                            onSwitchToTextMushaf = onSwitchToTextMushaf,
+                                            hifzMaskMode = if (isCurrentPage) hifzMaskMode else MushafBlankMaskMode.OFF,
+                                            progressiveState = progressiveState,
+                                            isLiveVoiceCursorActive = hifzLiveState.isActive || hifzLiveState.isContinuousSessionActive,
+                                            peekedWordIndices = peekedWordIndices.keys.toSet(),
+                                            onTogglePeekWord = { slot ->
+                                                if (slot.globalIndex in peekedWordIndices) {
+                                                    peekedWordIndices.remove(slot.globalIndex)
+                                                } else {
+                                                    peekedWordIndices[slot.globalIndex] = true
+                                                }
+                                            }
                                         )
                                     }
                                 }
@@ -753,7 +911,18 @@ fun MadinahMushafReaderView(
                                 selectedAyah = hit
                                 showContextualMenu = true
                             },
-                            onSwitchToTextMushaf = onSwitchToTextMushaf
+                            onSwitchToTextMushaf = onSwitchToTextMushaf,
+                            hifzMaskMode = if (isCurrentPage) hifzMaskMode else MushafBlankMaskMode.OFF,
+                            progressiveState = progressiveState,
+                            isLiveVoiceCursorActive = hifzLiveState.isActive || hifzLiveState.isContinuousSessionActive,
+                            peekedWordIndices = peekedWordIndices.keys.toSet(),
+                            onTogglePeekWord = { slot ->
+                                if (slot.globalIndex in peekedWordIndices) {
+                                    peekedWordIndices.remove(slot.globalIndex)
+                                } else {
+                                    peekedWordIndices[slot.globalIndex] = true
+                                }
+                            }
                         )
                     }
 
@@ -841,6 +1010,20 @@ fun MadinahMushafReaderView(
                         selectedAyah = null
                         onOpenInMemorization(activeSelected.surahNumber, activeSelected.ayahNumber)
                     },
+                    onStartVisualHifzFromHere = {
+                        val targetSurah = activeSelected.surahNumber
+                        val targetAyah = activeSelected.ayahNumber
+                        showContextualMenu = false
+                        selectedAyah = null
+                        if (isOverlayVisible) onToggleOverlay()
+                        hifzMaskMode = MushafBlankMaskMode.PROGRESSIVE_WORDS
+                        peekedWordIndices.clear()
+                        ecosystemViewModel?.loadHifzMushafPage(
+                            pageNumber = currentPageNumber,
+                            startSurah = targetSurah,
+                            startAyah = targetAyah
+                        )
+                    },
                     onDismiss = {
                         showContextualMenu = false
                         selectedAyah = null
@@ -911,6 +1094,29 @@ fun MadinahMushafReaderView(
                                 color = Color(0xFFB8BDC4),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (hifzMaskMode == MushafBlankMaskMode.OFF) {
+                                    hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+                                    peekedWordIndices.clear()
+                                    if (isOverlayVisible) onToggleOverlay()
+                                } else {
+                                    hifzMaskMode = MushafBlankMaskMode.OFF
+                                    peekedWordIndices.clear()
+                                    ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
+                                }
+                            },
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("mushaf_overlay_hifz_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoFixHigh,
+                                contentDescription = L10n.pick(lang, "تسميع بالفراغات على المصحف المصوّر", "Madani Page Hifz Blanks"),
+                                tint = if (hifzMaskMode != MushafBlankMaskMode.OFF) GoldBright else Color.White
                             )
                         }
 
@@ -988,6 +1194,17 @@ fun MadinahMushafReaderView(
                                     showOverflowMenu = false
                                     onSwitchDisplayMode(QuranDisplayMode.STUDY)
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(L10n.pick(lang, "تسميع بالفراغات على المصحف المصوّر", "Madani Page Hifz Blanks")) },
+                                leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+                                    peekedWordIndices.clear()
+                                    if (isOverlayVisible) onToggleOverlay()
+                                },
+                                modifier = Modifier.testTag("mushaf_menu_visual_hifz")
                             )
                             DropdownMenuItem(
                                 text = { Text(L10n.pick(lang, "التحفيظ والتسميع", "Memorization")) },
@@ -1134,6 +1351,141 @@ fun MadinahMushafReaderView(
                     )
                 }
             }
+        }
+
+        // Pictured Madinah Mushaf Hifz & Live Voice Tasmee HUD
+        AnimatedVisibility(
+            visible = hifzMaskMode != MushafBlankMaskMode.OFF && !isOverlayVisible && !showSplitTafsir,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            val latestPageRec = remember(hifzRecordings, currentMeta.primarySurahNumber) {
+                hifzRecordings.firstOrNull { it.surahNumber == currentMeta.primarySurahNumber }
+                    ?: hifzRecordings.firstOrNull()
+            }
+            val isLiveMicOpen = hifzLiveState.isActive ||
+                hifzLiveState.isContinuousSessionActive ||
+                hifzLiveState.status == LiveRecitationStatus.PAUSED
+            val revealedMaskCount = remember(
+                peekedWordIndices.size,
+                progressiveState.revealedCount,
+                progressiveState.totalWords
+            ) {
+                (peekedWordIndices.size + progressiveState.revealedCount)
+                    .coerceIn(0, progressiveState.totalWords.coerceAtLeast(peekedWordIndices.size))
+            }
+            MadinahMushafHifzHud(
+                pageNumber = currentPageNumber,
+                maskMode = hifzMaskMode,
+                progressiveState = progressiveState,
+                liveState = hifzLiveState,
+                recState = hifzRecState,
+                playbackState = hifzPlaybackState,
+                latestRecordingPath = latestPageRec?.filePath,
+                latestRecordingLabel = latestPageRec?.let {
+                    L10n.pick(lang, "تشغيل آخر تسجيل (${it.fromAyah})", "Play Latest (${it.fromAyah})")
+                }.orEmpty(),
+                mistakeSoundEnabled = hifzMistakeSound,
+                masteredRecord = currentMasteredRecord,
+                masteredPagesCount = masteredPagesCount,
+                revealedInMaskCount = revealedMaskCount,
+                totalVeilableCount = progressiveState.totalWords,
+                isLoadingVerses = hifzVersesLoading,
+                onSelectMode = { chosen ->
+                    hifzMaskMode = chosen
+                    peekedWordIndices.clear()
+                },
+                onToggleLiveMic = {
+                    val eco = ecosystemViewModel
+                    if (eco == null) {
+                        onToggleLiveMic()
+                    } else if (isLiveMicOpen) {
+                        eco.stopHifzLiveMic(clearTranscript = false)
+                    } else {
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasMic) {
+                            if (audioState.isPlaying) onToggleAudio()
+                            eco.startHifzLiveMic(resetTranscript = false)
+                        } else {
+                            pendingHifzMicAction = "STT"
+                            hifzMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                },
+                onToggleRecord = {
+                    val eco = ecosystemViewModel ?: return@MadinahMushafHifzHud
+                    if (hifzRecState.isRecordingOrPaused) {
+                        val sNum = progressiveState.currentSurahNumber.takeIf { it in 1..114 } ?: currentMeta.primarySurahNumber
+                        val aNum = progressiveState.currentAyahNumber.coerceAtLeast(1)
+                        eco.stopRecitationRecording(
+                            surahNumber = sNum,
+                            fromAyah = aNum,
+                            toAyah = aNum,
+                            testMode = "MADANI_PAGE_${hifzMaskMode.key}"
+                        )
+                    } else {
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (hasMic) {
+                            if (audioState.isPlaying) onToggleAudio()
+                            val sNum = progressiveState.currentSurahNumber.takeIf { it in 1..114 } ?: currentMeta.primarySurahNumber
+                            val aNum = progressiveState.currentAyahNumber.coerceAtLeast(1)
+                            eco.startRecitationRecording(sNum, aNum)
+                        } else {
+                            pendingHifzMicAction = "RECORD"
+                            hifzMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                },
+                onPlayLatestRecording = {
+                    val recPath = latestPageRec?.filePath ?: return@MadinahMushafHifzHud
+                    val eco = ecosystemViewModel ?: return@MadinahMushafHifzHud
+                    if (hifzPlaybackState.isPlaying && hifzPlaybackState.playingFilePath == recPath) {
+                        eco.stopSavedRecording()
+                    } else {
+                        eco.playSavedRecording(recPath)
+                    }
+                },
+                onHintOneWord = {
+                    if (hifzMaskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS || isLiveMicOpen) {
+                        ecosystemViewModel?.nudgeProgressiveSingleWord()
+                    } else {
+                        val nextHidden = progressiveState.words.firstOrNull { w ->
+                            w.globalIndex !in peekedWordIndices &&
+                                (hifzMaskMode == MushafBlankMaskMode.HIDE_ALL_WORDS ||
+                                    MadinahMushafWordMapper.isSmartGapWord(
+                                        surahNumber = w.surahNumber,
+                                        ayahNumber = w.ayahNumber,
+                                        wordIndexInAyah = w.wordIndexInAyah,
+                                        totalWordsInAyah = progressiveState.words.count {
+                                            it.surahNumber == w.surahNumber && it.ayahNumber == w.ayahNumber
+                                        }
+                                    ))
+                        }
+                        if (nextHidden != null) {
+                            peekedWordIndices[nextHidden.globalIndex] = true
+                        }
+                    }
+                },
+                onToggleMistakeSound = {
+                    ecosystemViewModel?.toggleMistakeSoundEnabled()
+                },
+                onResetSession = {
+                    peekedWordIndices.clear()
+                    ecosystemViewModel?.resetProgressiveRecitation()
+                },
+                onClose = {
+                    hifzMaskMode = MushafBlankMaskMode.OFF
+                    peekedWordIndices.clear()
+                    ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
+                }
+            )
         }
 
         // Non-overlapping Split Tafsir Al-Muyassar Drawer inside Madinah Mushaf
@@ -1571,6 +1923,27 @@ fun MadinahMushafReaderView(
             onDismiss = { showOfflineManagerDialog = false }
         )
     }
+
+    // Encrypted Post-Tasmee Evaluation Dialog on Pictured Madinah Mushaf
+    val activeHifzReport = hifzSessionReport
+    if (hifzMaskMode != MushafBlankMaskMode.OFF && activeHifzReport != null) {
+        MadinahMushafHifzReportDialog(
+            pageNumber = currentPageNumber,
+            report = activeHifzReport,
+            isMasteryRecorded = currentMasteredRecord?.integrityVerified == true && activeHifzReport.accuracyPercent >= 70,
+            onRetryMistakeAyah = { sNum, aNum ->
+                ecosystemViewModel?.retryMistakeAyahFromReport(sNum, aNum)
+            },
+            onResetAndRepeat = {
+                peekedWordIndices.clear()
+                ecosystemViewModel?.dismissProgressiveSessionReport()
+                ecosystemViewModel?.resetProgressiveRecitation()
+            },
+            onDismiss = {
+                ecosystemViewModel?.dismissProgressiveSessionReport()
+            }
+        )
+    }
 }
 
 @Composable
@@ -1596,7 +1969,12 @@ private fun MadinahMushafSinglePageCard(
     onSwipePrevPage: () -> Unit,
     onSingleTapPage: () -> Unit,
     onAyahLongPressed: (AyahPageRegion) -> Unit,
-    onSwitchToTextMushaf: () -> Unit
+    onSwitchToTextMushaf: () -> Unit,
+    hifzMaskMode: MushafBlankMaskMode = MushafBlankMaskMode.OFF,
+    progressiveState: ProgressiveRecitationState = ProgressiveRecitationState(),
+    isLiveVoiceCursorActive: Boolean = false,
+    peekedWordIndices: Set<Int> = emptySet(),
+    onTogglePeekWord: (MushafWordSlot) -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -1681,8 +2059,34 @@ private fun MadinahMushafSinglePageCard(
     val latestOnZoomChange by rememberUpdatedState(onZoomChange)
     val latestOnSwipeNext by rememberUpdatedState(onSwipeNextPage)
     val latestOnSwipePrev by rememberUpdatedState(onSwipePrevPage)
+    val latestHifzMaskMode by rememberUpdatedState(hifzMaskMode)
+    val latestOnTogglePeekWord by rememberUpdatedState(onTogglePeekWord)
 
-    fun resolveHitAt(offset: Offset): AyahPageRegion? {
+    val hifzWordSlots = remember(
+        pageLayout,
+        progressiveState.words,
+        progressiveState.revealedCount,
+        progressiveState.wordStatuses,
+        hifzMaskMode,
+        peekedWordIndices,
+        isLiveVoiceCursorActive
+    ) {
+        if (hifzMaskMode == MushafBlankMaskMode.OFF) {
+            emptyList()
+        } else {
+            MadinahMushafWordMapper.mapPageToWordSlots(
+                layout = pageLayout,
+                expectedWords = progressiveState.words,
+                mode = hifzMaskMode,
+                progressiveState = progressiveState,
+                peekedWordIndices = peekedWordIndices,
+                isLiveVoiceCursorActive = isLiveVoiceCursorActive
+            )
+        }
+    }
+    val latestHifzWordSlots by rememberUpdatedState(hifzWordSlots)
+
+    fun resolveNormalizedAt(offset: Offset): Pair<Float, Float>? {
         val layout = latestLayout ?: return null
         if (!layout.hasVerifiedCoordinates) return null
         val cSize = latestContainerSize
@@ -1692,7 +2096,7 @@ private fun MadinahMushafSinglePageCard(
         val imgW = (safeBitmap?.width ?: layout.imageWidth).toFloat()
         val imgH = (safeBitmap?.height ?: layout.imageHeight).toFloat()
 
-        val normalized = MushafCoordinateTransform.screenPointToNormalizedPage(
+        return MushafCoordinateTransform.screenPointToNormalizedPage(
             tapX = offset.x,
             tapY = offset.y,
             containerWidth = cSize.width.toFloat(),
@@ -1702,9 +2106,22 @@ private fun MadinahMushafSinglePageCard(
             zoomScale = latestZoomScale,
             zoomOffsetX = latestZoomOffset.x,
             zoomOffsetY = latestZoomOffset.y
-        ) ?: return null
+        )
+    }
 
+    fun resolveHitAt(offset: Offset): AyahPageRegion? {
+        val layout = latestLayout ?: return null
+        val normalized = resolveNormalizedAt(offset) ?: return null
         return MushafCoordinateTransform.hitTestAyah(layout, normalized.first, normalized.second)
+    }
+
+    fun resolveWordSlotAt(offset: Offset): MushafWordSlot? {
+        val normalized = resolveNormalizedAt(offset) ?: return null
+        return MadinahMushafWordMapper.findTappedWordSlot(
+            slots = latestHifzWordSlots,
+            normalizedX = normalized.first,
+            normalizedY = normalized.second
+        )
     }
 
     val paperBg = paperStyle.paperBg
@@ -1776,7 +2193,17 @@ private fun MadinahMushafSinglePageCard(
                     .onSizeChanged { containerSize = it }
                     .pointerInput(pageNumber) {
                         detectTapGestures(
-                            onTap = { latestOnSingleTap() },
+                            onTap = { tapOffset ->
+                                if (latestHifzMaskMode != MushafBlankMaskMode.OFF) {
+                                    val wordHit = resolveWordSlotAt(tapOffset)
+                                    if (wordHit != null && (wordHit.isMaskingText || wordHit.isTapPeeked)) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestOnTogglePeekWord(wordHit)
+                                        return@detectTapGestures
+                                    }
+                                }
+                                latestOnSingleTap()
+                            },
                             onLongPress = { pressOffset ->
                                 val hit = resolveHitAt(pressOffset)
                                 if (hit != null) {
@@ -1894,6 +2321,19 @@ private fun MadinahMushafSinglePageCard(
                                 nightMode = effectiveIsDark,
                                 modifier = sharedTransform
                             )
+
+                            // Layer 3: Pictured Madinah Mushaf word-by-word Hifz blanks & live Tasmee overlay
+                            if (hifzMaskMode != MushafBlankMaskMode.OFF && hifzWordSlots.isNotEmpty()) {
+                                MadinahMushafHifzBlankOverlay(
+                                    wordSlots = hifzWordSlots,
+                                    layout = pageLayout,
+                                    imageWidth = safeBitmap.width,
+                                    imageHeight = safeBitmap.height,
+                                    nightMode = effectiveIsDark,
+                                    paperTintColor = paperStyle.paperBg,
+                                    modifier = sharedTransform
+                                )
+                            }
 
                             if (zoomScale > 1.05f) {
                                 Box(
