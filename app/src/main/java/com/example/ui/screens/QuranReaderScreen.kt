@@ -258,7 +258,8 @@ fun QuranReaderScreen(
     // Clean distraction-free Mushaf view by default; single tap toggles top/bottom dark overlay bars
     var showMushafOverlay by rememberSaveable { mutableStateOf(false) }
     var showReciterDialogInMushaf by remember { mutableStateOf(false) }
-    val isMushafImageMode = prefs.quranDisplayMode == QuranDisplayMode.MUSHAF && effectiveMushafImageMode
+    val isMushafImageMode = (prefs.quranDisplayMode == QuranDisplayMode.MUSHAF ||
+        prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE) && effectiveMushafImageMode
 
     // Integrated In-Reader "My Recitation & Memorization" Panel (distinct from Sheikh Listening)
     var showRecitationPanel by rememberSaveable { mutableStateOf(false) }
@@ -805,6 +806,7 @@ fun QuranReaderScreen(
                     ecosystemViewModel = ecosystemViewModel,
                     pendingVisualHifzPageRequest = pendingVisualMushafHifzRequest,
                     onConsumeVisualHifzRequest = { viewModel.consumeVisualMushafHifzRequest() },
+                    startVisualHifzMode = (prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE),
                     modifier = Modifier.fillMaxSize()
                 )
                 }
@@ -981,7 +983,7 @@ fun QuranReaderScreen(
                                     val isSelected = prefs.quranDisplayMode == mode && (mode != QuranDisplayMode.MUSHAF || useMushafPageImages)
                                     Surface(
                                         onClick = {
-                                            if (mode == QuranDisplayMode.MUSHAF) {
+                                            if (mode == QuranDisplayMode.MUSHAF || mode == QuranDisplayMode.MEMORIZE) {
                                                 useMushafPageImages = true
                                                 showMushafOverlay = false
                                             }

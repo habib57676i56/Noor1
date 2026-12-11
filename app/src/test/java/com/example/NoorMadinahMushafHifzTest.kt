@@ -37,6 +37,9 @@ import com.example.notifications.NoorAlarmReceiver
 import com.example.security.NoorBiometricLockManager
 import com.example.security.NoorEncryptedPrefs
 import com.example.ui.i18n.LocalAppLanguage
+import androidx.compose.ui.test.performTextReplacement
+import com.example.domain.quran.MushafHifzPageNote
+import com.example.ui.screens.MadinahMushafEncryptedNoteDialog
 import com.example.ui.screens.MadinahMushafHifzBlankOverlay
 import com.example.ui.screens.MadinahMushafHifzHud
 import com.example.ui.screens.MadinahMushafHifzReportDialog
@@ -124,19 +127,67 @@ class NoorMadinahMushafHifzTest {
 
     @Test
     fun wordMapper_smartGapsKeepsFirstWordAnchorAndSkipsHeaders() {
+        val mixedAyahWords = listOf(
+            ExpectedPageWord(0, 112, 2, 0, "اللَّهُ", "الله", isLastWordOfAyah = false, isFirstWordOfSurah = false),
+            ExpectedPageWord(1, 112, 2, 1, "الصَّمَدُ", "الصمد", isLastWordOfAyah = false, isFirstWordOfSurah = false),
+            ExpectedPageWord(2, 112, 2, 2, "اللَّهُ", "الله", isLastWordOfAyah = false, isFirstWordOfSurah = false),
+            ExpectedPageWord(3, 112, 2, 3, "كَفُوًا", "كفوا", isLastWordOfAyah = true, isFirstWordOfSurah = false)
+        )
+        val mixedLayout = sampleWordLayout().let { base ->
+            base.copy(
+                ayahs = base.ayahs.map { reg ->
+                    if (reg.ayahNumber == 1) {
+                        reg.copy(
+                            ayahNumber = 2,
+                            words = reg.words.mapIndexed { idx, wr ->
+                                wr.copy(ayahNumber = 2, textUthmani = mixedAyahWords[idx].displayUthmani)
+                            }
+                        )
+                    } else reg
+                }
+            )
+        }
         val slots = MadinahMushafWordMapper.mapPageToWordSlots(
-            layout = sampleWordLayout(),
-            expectedWords = sampleExpectedWords(),
+            layout = mixedLayout,
+            expectedWords = mixedAyahWords,
             mode = MushafBlankMaskMode.SMART_GAPS,
-            progressiveState = ProgressiveRecitationState(words = sampleExpectedWords(), totalWords = 4)
+            progressiveState = ProgressiveRecitationState(words = mixedAyahWords, totalWords = 4)
         )
         assertEquals(4, slots.size)
         // First word of each ayah always remains visible as memory anchor
         assertEquals(MushafWordSlotStatus.VISIBLE, slots[0].status)
-        // Subsequent words include veiled blanks
+        // Key sacred anchor word "اللَّهُ" must never be masked even in SMART_GAPS
+        assertEquals(MushafWordSlotStatus.VISIBLE, slots[2].status)
+        // Non-anchor middle/ending words can still carry smart gaps
         assertTrue(slots.drop(1).any { it.status == MushafWordSlotStatus.VEILED_BLANK })
         // Decorative Surah header (ayah 0) was excluded
         assertTrue(slots.none { it.ayahNumber <= 0 })
+    }
+
+    @Test
+    fun wordMapper_openBlanksModeNeverHidesMadaniScriptWords() {
+        val progState = ProgressiveRecitationState(
+            words = sampleExpectedWords(),
+            revealedCount = 1,
+            totalWords = 4,
+            wordStatuses = mapOf(0 to WordTasmiaStatus.CORRECT)
+        )
+        val slots = MadinahMushafWordMapper.mapPageToWordSlots(
+            layout = sampleWordLayout(),
+            expectedWords = sampleExpectedWords(),
+            mode = MushafBlankMaskMode.OPEN_BLANKS,
+            progressiveState = progState,
+            isLiveVoiceCursorActive = false
+        )
+        assertEquals(4, slots.size)
+        assertEquals(MushafWordSlotStatus.REVEALED_CORRECT, slots[0].status)
+        assertEquals(MushafWordSlotStatus.CURSOR_TARGET, slots[1].status)
+        assertEquals(MushafWordSlotStatus.OPEN_TRACK_SLOT, slots[2].status)
+        assertEquals(MushafWordSlotStatus.OPEN_TRACK_SLOT, slots[3].status)
+        // OPEN_BLANKS guarantees zero solid veils over any word on the page
+        assertTrue(slots.none { it.isMaskingText })
+        assertTrue(slots[1].isNonBlockingMode)
+        assertTrue(slots[2].isNonBlockingMode)
     }
 
     @Test
@@ -251,18 +302,47 @@ class NoorMadinahMushafHifzTest {
     }
 
     @Test
+    fun madinahMushafHifzVault_encryptedNotesDetectTamperAndDeleteCleanly() {
+        val saved = MadinahMushafHifzVault.savePageNote(
+            context = context,
+            pageNumber = 604,
+            noteText = "انتبه لمدّ الصلة والقلقلة في أَحَدٌ",
+            updatedAtMillis = 1_766_000_000_000L
+        )
+        assertNotNull(saved)
+        assertTrue(saved!!.integrityVerified)
+        assertEquals("انتبه لمدّ الصلة والقلقلة في أَحَدٌ", MadinahMushafHifzVault.getPageNote(context, 604)?.noteText)
+
+        // Tamper JSON note text without recalculating HKDF HMAC
+        val prefs = NoorEncryptedPrefs.open(context, MadinahMushafHifzVault.PREF_FILE)
+        val raw = prefs.getString("mushaf_page_notes_json_v1", "")
+        val arr = JSONArray(raw)
+        arr.getJSONObject(0).put("txt", "tampered text")
+        prefs.putString("mushaf_page_notes_json_v1", arr.toString())
+
+        val tampered = MadinahMushafHifzVault.getPageNote(context, 604)
+        assertNotNull(tampered)
+        assertFalse("Tampered note must invalidate HKDF HMAC seal", tampered!!.integrityVerified)
+
+        // Clearing note deletes entry
+        assertNull(MadinahMushafHifzVault.savePageNote(context, 604, ""))
+        assertNull(MadinahMushafHifzVault.getPageNote(context, 604))
+    }
+
+    @Test
     fun madinahMushafHifzHudAndOverlay_switchModesTriggerHintAndRenderReport() {
-        var activeMode = MushafBlankMaskMode.SMART_GAPS
+        var activeMode = MushafBlankMaskMode.OPEN_BLANKS
         var hintCount = 0
         var closeCount = 0
         var recCount = 0
         var playRecCount = 0
+        var noteDialogCount = 0
 
         composeRule.mainClock.autoAdvance = false
         val slots = MadinahMushafWordMapper.mapPageToWordSlots(
             layout = sampleWordLayout(),
             expectedWords = sampleExpectedWords(),
-            mode = MushafBlankMaskMode.PROGRESSIVE_WORDS,
+            mode = MushafBlankMaskMode.OPEN_BLANKS,
             progressiveState = ProgressiveRecitationState(words = sampleExpectedWords(), totalWords = 4),
             isLiveVoiceCursorActive = true
         )
@@ -295,11 +375,13 @@ class NoorMadinahMushafHifzTest {
                             latestRecordingPath = "/tmp/sample.m4a",
                             latestRecordingLabel = "تشغيل آخر تسجيل",
                             mistakeSoundEnabled = true,
-                            masteredRecord = MushafHifzPageRecord(604, 95, "PROGRESSIVE_WORDS", 1_000L, true),
+                            masteredRecord = MushafHifzPageRecord(604, 95, "OPEN_BLANKS", 1_000L, true),
                             masteredPagesCount = 3,
                             revealedInMaskCount = 1,
                             totalVeilableCount = 4,
                             isLoadingVerses = false,
+                            pageNote = MushafHifzPageNote(604, "تنبيه قلقلة", 1_000L, true),
+                            onOpenPageNoteDialog = { noteDialogCount++ },
                             onSelectMode = { activeMode = it },
                             onToggleLiveMic = {},
                             onToggleRecord = { recCount++ },
@@ -321,18 +403,44 @@ class NoorMadinahMushafHifzTest {
         composeRule.onNodeWithTag("mushaf_hifz_mode_hide", useUnmergedTree = true).performClick()
         assertEquals(MushafBlankMaskMode.HIDE_ALL_WORDS, activeMode)
 
+        composeRule.onNodeWithTag("mushaf_hifz_mode_open", useUnmergedTree = true).performClick()
+        assertEquals(MushafBlankMaskMode.OPEN_BLANKS, activeMode)
+
         composeRule.onNodeWithTag("mushaf_hifz_mode_progressive", useUnmergedTree = true).performClick()
         assertEquals(MushafBlankMaskMode.PROGRESSIVE_WORDS, activeMode)
 
+        composeRule.onNodeWithTag("mushaf_hifz_note_btn", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("mushaf_hifz_hint_btn", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("mushaf_hifz_rec_btn", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("mushaf_hifz_play_rec_btn", useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag("mushaf_hifz_close_btn", useUnmergedTree = true).performClick()
 
+        assertEquals(1, noteDialogCount)
         assertEquals(1, hintCount)
         assertEquals(1, recCount)
         assertEquals(1, playRecCount)
         assertEquals(1, closeCount)
+    }
+
+    @Test
+    fun madinahMushafEncryptedNoteDialog_editsAndSubmitsEncryptedNote() {
+        var savedText: String? = null
+        composeRule.setContent {
+            NoorTheme {
+                CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                    MadinahMushafEncryptedNoteDialog(
+                        pageNumber = 604,
+                        existingNote = MushafHifzPageNote(604, "ملاحظة قديمة", 1_000L, true),
+                        onSaveNote = { savedText = it },
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mushaf_hifz_note_input").performTextReplacement("مراجعة المتشابهات")
+        composeRule.onNodeWithTag("mushaf_hifz_note_save_btn").performClick()
+        assertEquals("مراجعة المتشابهات", savedText)
     }
 
     @Test

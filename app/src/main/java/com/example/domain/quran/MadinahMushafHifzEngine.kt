@@ -15,8 +15,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Interactive Hifz & Tasmee blanking modes applied directly over the pictured 604-page
- * Madinah Mushaf bitmap coordinates without switching back to plain Uthmani text.
+ * Interactive Hifz & Tasmee modes applied directly over the basic 604-page pictured
+ * Madinah Mushaf paper, lines, calligraphy, and exact word coordinates.
  */
 enum class MushafBlankMaskMode(
     val key: String,
@@ -28,6 +28,11 @@ enum class MushafBlankMaskMode(
         labelAr = "قراءة عادية",
         labelEn = "Normal"
     ),
+    OPEN_BLANKS(
+        key = "OPEN_BLANKS",
+        labelAr = "فراغات مفتوحة",
+        labelEn = "Open Blanks"
+    ),
     SMART_GAPS(
         key = "SMART_GAPS",
         labelAr = "فراغات ذكية",
@@ -35,7 +40,7 @@ enum class MushafBlankMaskMode(
     ),
     HIDE_ALL_WORDS(
         key = "HIDE_ALL_WORDS",
-        labelAr = "إخفاء الصفحة",
+        labelAr = "إخفاء متدرج",
         labelEn = "Hide Page"
     ),
     PROGRESSIVE_WORDS(
@@ -52,6 +57,7 @@ enum class MushafBlankMaskMode(
 
 enum class MushafWordSlotStatus {
     VISIBLE,
+    OPEN_TRACK_SLOT,
     VEILED_BLANK,
     CURSOR_TARGET,
     REVEALED_CORRECT,
@@ -60,8 +66,8 @@ enum class MushafWordSlotStatus {
 }
 
 /**
- * Single word region mapped onto a Madinah Mushaf page bitmap for pictured-page Hifz masking,
- * tap-to-peek, live voice recitation reveal, and mistake feedback.
+ * Single word region mapped onto a Madinah Mushaf page bitmap for pictured-page Hifz tracking,
+ * non-blocking open word slots, tap-to-peek, live voice recitation reveal, and mistake feedback.
  */
 data class MushafWordSlot(
     val globalIndex: Int,
@@ -71,30 +77,66 @@ data class MushafWordSlot(
     val displayUthmani: String,
     val bounds: NormalizedRect,
     val status: MushafWordSlotStatus,
-    val isTapPeeked: Boolean = false
+    val isTapPeeked: Boolean = false,
+    val isNonBlockingMode: Boolean = false
 ) {
     val isMaskingText: Boolean
-        get() = status == MushafWordSlotStatus.VEILED_BLANK || status == MushafWordSlotStatus.CURSOR_TARGET
+        get() = !isNonBlockingMode &&
+            (status == MushafWordSlotStatus.VEILED_BLANK || status == MushafWordSlotStatus.CURSOR_TARGET)
 }
 
 /**
  * Aligns canonical [ExpectedPageWord] items (and [ProgressiveRecitationState] live statuses)
  * onto exact [MushafPageLayout] glyph/word bounds — or RTL line slices if word glyphs are
- * unavailable offline — while keeping Ayah end-rosette markers (`endMarkerBounds`) uncovered.
+ * unavailable offline — while keeping Ayah end-rosette markers (`endMarkerBounds`) and
+ * important landmark words/headers uncovered.
  */
 object MadinahMushafWordMapper {
 
+    private val DIACRITICS_REGEX = Regex("[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]")
+
+    private val IMPORTANT_LANDMARK_TOKENS = setOf(
+        "الله", "لله", "بالله", "تالله", "والله", "فالله",
+        "رب", "ربي", "ربنا", "ربكم", "ربهم", "ربه",
+        "قل", "بسم", "الرحمن", "الرحيم", "مالك",
+        "يايها", "ياأيها", "ان", "إنا", "قلنا"
+    )
+
+    private fun stripQuranDiacritics(word: String): String =
+        word.replace(DIACRITICS_REGEX, "")
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ٱ', 'ا')
+            .replace('ى', 'ي')
+            .trim()
+
     /**
-     * Deterministic smart-blank selector (~50% of words veiled per Ayah) that always keeps word 0
-     * visible as the starting memory anchor.
+     * Identifies important Quranic structural/sacred anchor words that must NEVER be covered
+     * in Smart Gaps mode ("ما تخفي المهم").
+     */
+    fun isImportantAnchorWord(displayUthmani: String, wordIndexInAyah: Int): Boolean {
+        if (wordIndexInAyah <= 0) return true
+        if (displayUthmani.contains('۩') || displayUthmani.contains('۞')) return true
+        val bare = stripQuranDiacritics(displayUthmani)
+        return bare in IMPORTANT_LANDMARK_TOKENS
+    }
+
+    /**
+     * Deterministic smart-blank selector (~45% secondary words veiled per Ayah) that always keeps
+     * word 0 and key landmark words visible as memory anchors.
      */
     fun isSmartGapWord(
         surahNumber: Int,
         ayahNumber: Int,
         wordIndexInAyah: Int,
-        totalWordsInAyah: Int
+        totalWordsInAyah: Int,
+        displayUthmani: String = ""
     ): Boolean {
         if (totalWordsInAyah <= 1 || wordIndexInAyah <= 0) return false
+        if (displayUthmani.isNotBlank() && isImportantAnchorWord(displayUthmani, wordIndexInAyah)) {
+            return false
+        }
         if (totalWordsInAyah == 2) return wordIndexInAyah == 1
         val phase = (surahNumber + ayahNumber) and 1
         return ((wordIndexInAyah + phase) and 1) == 1
@@ -112,6 +154,7 @@ object MadinahMushafWordMapper {
             return emptyList()
         }
 
+        val isNonBlocking = mode == MushafBlankMaskMode.OPEN_BLANKS
         val expectedByAyah = expectedWords.groupBy { it.surahNumber to it.ayahNumber }
         val result = ArrayList<MushafWordSlot>(expectedWords.size.coerceAtLeast(32))
 
@@ -133,6 +176,7 @@ object MadinahMushafWordMapper {
                         ayahNumber = exp.ayahNumber,
                         wordIndexInAyah = i,
                         totalWordsInAyah = expList.size,
+                        displayUthmani = exp.displayUthmani,
                         mode = mode,
                         progressiveState = progressiveState,
                         peekedWordIndices = peekedWordIndices,
@@ -147,7 +191,8 @@ object MadinahMushafWordMapper {
                         displayUthmani = exp.displayUthmani,
                         bounds = bounds,
                         status = status,
-                        isTapPeeked = exp.globalIndex in peekedWordIndices
+                        isTapPeeked = exp.globalIndex in peekedWordIndices,
+                        isNonBlockingMode = isNonBlocking
                     )
                 }
             } else {
@@ -160,10 +205,11 @@ object MadinahMushafWordMapper {
                     val peeked = syntheticId in peekedWordIndices
                     val status = when {
                         peeked -> MushafWordSlotStatus.REVEALED_HINT
+                        mode == MushafBlankMaskMode.OPEN_BLANKS -> MushafWordSlotStatus.OPEN_TRACK_SLOT
                         mode == MushafBlankMaskMode.HIDE_ALL_WORDS -> MushafWordSlotStatus.VEILED_BLANK
                         mode == MushafBlankMaskMode.PROGRESSIVE_WORDS -> MushafWordSlotStatus.VEILED_BLANK
                         mode == MushafBlankMaskMode.SMART_GAPS ->
-                            if (isSmartGapWord(ayah.surahNumber, ayah.ayahNumber, i, rawBoxes.size)) {
+                            if (isSmartGapWord(ayah.surahNumber, ayah.ayahNumber, i, rawBoxes.size, label)) {
                                 MushafWordSlotStatus.VEILED_BLANK
                             } else {
                                 MushafWordSlotStatus.VISIBLE
@@ -178,7 +224,8 @@ object MadinahMushafWordMapper {
                         displayUthmani = label,
                         bounds = box,
                         status = status,
-                        isTapPeeked = peeked
+                        isTapPeeked = peeked,
+                        isNonBlockingMode = isNonBlocking
                     )
                 }
             }
@@ -207,6 +254,7 @@ object MadinahMushafWordMapper {
         ayahNumber: Int,
         wordIndexInAyah: Int,
         totalWordsInAyah: Int,
+        displayUthmani: String,
         mode: MushafBlankMaskMode,
         progressiveState: ProgressiveRecitationState,
         peekedWordIndices: Set<Int>,
@@ -228,6 +276,11 @@ object MadinahMushafWordMapper {
         val cursorIdx = progressiveState.revealedCount
         return when (mode) {
             MushafBlankMaskMode.OFF -> MushafWordSlotStatus.VISIBLE
+            MushafBlankMaskMode.OPEN_BLANKS -> when {
+                globalIndex < cursorIdx -> MushafWordSlotStatus.REVEALED_CORRECT
+                globalIndex == cursorIdx -> MushafWordSlotStatus.CURSOR_TARGET
+                else -> MushafWordSlotStatus.OPEN_TRACK_SLOT
+            }
             MushafBlankMaskMode.PROGRESSIVE_WORDS -> when {
                 globalIndex < cursorIdx -> MushafWordSlotStatus.REVEALED_CORRECT
                 globalIndex == cursorIdx -> MushafWordSlotStatus.CURSOR_TARGET
@@ -238,7 +291,13 @@ object MadinahMushafWordMapper {
                 else -> MushafWordSlotStatus.VEILED_BLANK
             }
             MushafBlankMaskMode.SMART_GAPS -> {
-                val isGap = isSmartGapWord(surahNumber, ayahNumber, wordIndexInAyah, totalWordsInAyah)
+                val isGap = isSmartGapWord(
+                    surahNumber = surahNumber,
+                    ayahNumber = ayahNumber,
+                    wordIndexInAyah = wordIndexInAyah,
+                    totalWordsInAyah = totalWordsInAyah,
+                    displayUthmani = displayUthmani
+                )
                 when {
                     isLiveVoiceCursorActive && globalIndex == cursorIdx && isGap -> MushafWordSlotStatus.CURSOR_TARGET
                     isGap -> MushafWordSlotStatus.VEILED_BLANK
@@ -252,7 +311,6 @@ object MadinahMushafWordMapper {
         ayah: AyahPageRegion,
         expList: List<ExpectedPageWord>
     ): List<NormalizedRect> {
-        val n = expList.size
         val glyphs = ayah.words.sortedBy { it.wordPosition }
         if (glyphs.isNotEmpty()) {
             val clippedGlyphs = glyphs.mapNotNull { g ->
@@ -289,8 +347,6 @@ object MadinahMushafWordMapper {
                 mergeRects(sameLine.map { it.bounds })
             }
         }
-        // Fewer DB glyph regions than Uthmani space tokens (common when waw-conjunction is welded)
-        // Distribute slices RTL inside each mapped glyph
         val out = ArrayList<NormalizedRect>(n)
         for (i in 0 until n) {
             val gIdx = ((i * m) / n).coerceIn(0, m - 1)
@@ -302,7 +358,6 @@ object MadinahMushafWordMapper {
                 out += parent
             } else {
                 val sliceW = parent.width / slotCount.toFloat()
-                // RTL order inside a word box: index 0 starts at parent.right
                 val right = (parent.right - slotPos * sliceW).coerceAtLeast(parent.left)
                 val left = (right - sliceW).coerceAtLeast(parent.left)
                 out += NormalizedRect(
@@ -364,7 +419,6 @@ object MadinahMushafWordMapper {
         val totalSpan = lineWidths.sum().coerceAtLeast(0.01f)
         val totalWeight = weights.sum().coerceAtLeast(1).toFloat()
 
-        // Cumulative distance walked RTL across the lines
         val results = ArrayList<NormalizedRect>(weights.size)
         var consumedWeight = 0f
         for (w in weights) {
@@ -394,7 +448,6 @@ object MadinahMushafWordMapper {
             val localEndFrac = ((segEndDist - lineStartSpan) / lineSpan).coerceIn(localStartFrac, 1f)
 
             val bounds = sortedLines[chosenIdx].bounds
-            // RTL slice: right edge is localStartFrac = 0, moves left as fraction grows
             val right = (bounds.right - localStartFrac * bounds.width).coerceIn(bounds.left, bounds.right)
             val left = (bounds.right - localEndFrac * bounds.width).coerceIn(bounds.left, right)
             results += NormalizedRect(
@@ -420,12 +473,25 @@ data class MushafHifzPageRecord(
 )
 
 /**
- * AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 tamper-evident vault tracking mastered Madani Mushaf pages.
+ * Encrypted, HKDF-HMAC authenticated personal Hifz reminder note pinned to a specific Madani page.
+ */
+data class MushafHifzPageNote(
+    val pageNumber: Int,
+    val noteText: String,
+    val updatedAtMillis: Long,
+    val integrityVerified: Boolean = true
+)
+
+/**
+ * AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 tamper-evident vault tracking mastered Madani Mushaf pages
+ * and encrypted personal memorization margin notes.
  */
 object MadinahMushafHifzVault {
     const val PREF_FILE = "noor_mushaf_hifz_vault"
     private const val KEY_RECORDS_JSON = "mastered_pages_json_v1"
+    private const val KEY_NOTES_JSON = "mushaf_page_notes_json_v1"
     private const val HMAC_DOMAIN = "mushaf_hifz_mastery_v1"
+    private const val HMAC_NOTE_DOMAIN = "mushaf_hifz_note_v1"
 
     private val _masteredVersion = MutableStateFlow(0)
     val masteredVersion: StateFlow<Int> = _masteredVersion.asStateFlow()
@@ -438,6 +504,15 @@ object MadinahMushafHifzVault {
     ): String {
         val payload = "p=$pageNumber|acc=$bestAccuracyPercent|m=$modeKey|t=$completedAtMillis"
         return NoorCryptoVault.computeDomainHmac(HMAC_DOMAIN, payload)
+    }
+
+    fun computeNoteIntegrityMac(
+        pageNumber: Int,
+        noteText: String,
+        updatedAtMillis: Long
+    ): String {
+        val payload = "np=$pageNumber|txt=$noteText|t=$updatedAtMillis"
+        return NoorCryptoVault.computeDomainHmac(HMAC_NOTE_DOMAIN, payload)
     }
 
     @Synchronized
@@ -515,6 +590,68 @@ object MadinahMushafHifzVault {
         loadAllMasteredPages(context).values.count { it.integrityVerified && it.bestAccuracyPercent >= 70 }
 
     @Synchronized
+    fun savePageNote(
+        context: Context,
+        pageNumber: Int,
+        noteText: String,
+        updatedAtMillis: Long = System.currentTimeMillis()
+    ): MushafHifzPageNote? {
+        val clampedPage = pageNumber.coerceIn(1, 604)
+        val cleaned = noteText.trim()
+        val notes = loadAllPageNotes(context)
+            .filterValues { it.integrityVerified }
+            .toMutableMap()
+        if (cleaned.isBlank()) {
+            notes.remove(clampedPage)
+            persistNotesMap(context, notes)
+            _masteredVersion.value += 1
+            return null
+        }
+        val entry = MushafHifzPageNote(
+            pageNumber = clampedPage,
+            noteText = cleaned,
+            updatedAtMillis = updatedAtMillis,
+            integrityVerified = true
+        )
+        notes[clampedPage] = entry
+        persistNotesMap(context, notes)
+        _masteredVersion.value += 1
+        return entry
+    }
+
+    @Synchronized
+    fun loadAllPageNotes(context: Context): Map<Int, MushafHifzPageNote> {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val raw = prefs.getString(KEY_NOTES_JSON, "")?.trim().orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val map = LinkedHashMap<Int, MushafHifzPageNote>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val page = obj.optInt("p", 0)
+                if (page !in 1..604) continue
+                val txt = obj.optString("txt", "")
+                val ts = obj.optLong("t", 0L)
+                val storedMac = obj.optString("mac", "")
+                val expectedMac = computeNoteIntegrityMac(page, txt, ts)
+                val valid = storedMac.isNotBlank() &&
+                    storedMac.equals(expectedMac, ignoreCase = true)
+                map[page] = MushafHifzPageNote(
+                    pageNumber = page,
+                    noteText = txt,
+                    updatedAtMillis = ts,
+                    integrityVerified = valid
+                )
+            }
+            map
+        }.getOrDefault(emptyMap())
+    }
+
+    fun getPageNote(context: Context, pageNumber: Int): MushafHifzPageNote? =
+        loadAllPageNotes(context)[pageNumber.coerceIn(1, 604)]
+
+    @Synchronized
     fun clearAll(context: Context) {
         NoorEncryptedPrefs.open(context, PREF_FILE).clear()
         _masteredVersion.value += 1
@@ -540,5 +677,25 @@ object MadinahMushafHifzVault {
             )
         }
         NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_RECORDS_JSON, arr.toString())
+    }
+
+    private fun persistNotesMap(context: Context, map: Map<Int, MushafHifzPageNote>) {
+        val arr = JSONArray()
+        map.values.sortedBy { it.pageNumber }.forEach { note ->
+            val mac = computeNoteIntegrityMac(
+                pageNumber = note.pageNumber,
+                noteText = note.noteText,
+                updatedAtMillis = note.updatedAtMillis
+            )
+            arr.put(
+                JSONObject().apply {
+                    put("p", note.pageNumber)
+                    put("txt", note.noteText)
+                    put("t", note.updatedAtMillis)
+                    put("mac", mac)
+                }
+            )
+        }
+        NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_NOTES_JSON, arr.toString())
     }
 }

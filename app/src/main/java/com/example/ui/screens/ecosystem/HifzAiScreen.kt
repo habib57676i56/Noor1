@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,33 +19,44 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +76,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -71,6 +84,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +98,13 @@ import com.example.audio.RecitationRecordingStatus
 import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
+import com.example.data.quran.MushafCoordinateRepository
+import com.example.data.quran.MushafPageImageManager
+import com.example.domain.model.QuranReadingTheme
+import com.example.domain.model.QuranVerse
+import com.example.domain.quran.MadinahMushafHifzVault
+import com.example.domain.quran.MadinahMushafWordMapper
+import com.example.domain.quran.MushafBlankMaskMode
 import com.example.domain.quran.RecitationAssessmentReport
 import com.example.domain.quran.RecitationOverallLevel
 import com.example.domain.quran.WordEvaluationStatus
@@ -95,6 +116,8 @@ import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.WarmIvoryParchmentCard
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.screens.MadinahMushafEmbeddedPageCard
+import com.example.ui.screens.MadinahMushafEncryptedNoteDialog
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
@@ -118,6 +141,12 @@ private enum class HifzTestMode(val key: String, val labelAr: String, val labelE
     MISTAKE_REVISION("MISTAKE_REVISION", "مراجعة الأخطاء", "Mistake Review")
 }
 
+private enum class HifzReciteDisplayTab {
+    MADANI_MUSHAF,
+    PROGRESSIVE_TEXT,
+    SINGLE_AYAH
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HifzAiScreen(
@@ -127,8 +156,14 @@ fun HifzAiScreen(
     initialSurah: Int = 1,
     initialAyah: Int = 1,
     onOpenMushaf: (Int) -> Unit = {},
-    onOpenVisualMadinahHifz: (pageNumber: Int, primarySurah: Int) -> Unit = { _, surah -> onOpenMushaf(surah) }
+    onOpenVisualMadinahHifz: (pageNumber: Int, primarySurah: Int) -> Unit = { _, surah -> onOpenMushaf(surah) },
+    imageManager: MushafPageImageManager? = null,
+    coordinateRepository: MushafCoordinateRepository? = null,
+    loadPageVerses: (suspend (Int) -> List<QuranVerse>)? = null,
+    readingTheme: QuranReadingTheme = QuranReadingTheme.LIGHT,
+    onSelectReadingTheme: (QuranReadingTheme) -> Unit = {}
 ) {
+    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
 
@@ -151,11 +186,22 @@ fun HifzAiScreen(
     val logs by viewModel.hifzRevisionLogs.collectAsStateWithLifecycle()
     val weakVerses by viewModel.hifzWeakVerses.collectAsStateWithLifecycle()
     val recordings by viewModel.recitationRecordings.collectAsStateWithLifecycle()
+    val masteredVaultVersion by MadinahMushafHifzVault.masteredVersion.collectAsStateWithLifecycle()
 
+    val hasMadaniImageCanvas = imageManager != null && coordinateRepository != null
     val clampedInitialSurah = initialSurah.coerceIn(1, 114)
     var selectedSurah by remember(clampedInitialSurah) { mutableIntStateOf(clampedInitialSurah) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var useProgressiveWriteMode by remember { mutableStateOf(true) }
+    var reciteDisplayTab by remember(hasMadaniImageCanvas) {
+        mutableStateOf(
+            if (hasMadaniImageCanvas) HifzReciteDisplayTab.MADANI_MUSHAF
+            else HifzReciteDisplayTab.PROGRESSIVE_TEXT
+        )
+    }
+    val useProgressiveWriteMode = reciteDisplayTab != HifzReciteDisplayTab.SINGLE_AYAH
+    var madaniMaskMode by remember { mutableStateOf(MushafBlankMaskMode.OPEN_BLANKS) }
+    val madaniPeekedWords = remember { mutableStateMapOf<Int, Boolean>() }
+    var showMadaniNoteDialog by remember { mutableStateOf(false) }
     var tajweedColorModeEnabled by remember { mutableStateOf(true) }
     var activeAyahIdx by remember(clampedInitialSurah, initialAyah) { mutableIntStateOf((initialAyah - 1).coerceAtLeast(0)) }
     var pendingInitialAyah by remember(clampedInitialSurah, initialAyah) { mutableStateOf<Int?>(initialAyah.coerceAtLeast(1)) }
@@ -462,31 +508,421 @@ fun HifzAiScreen(
                 0 -> {
                     item {
                         LiquidGlassCard(strong = true, goldBorder = true) {
-                            // Mode Switcher inside Tab 0: Write-As-I-Recite Mushaf vs Single Ayah Card
+                            val activeMadaniPage = if (isPageMode) {
+                                selectedPage.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+                            } else {
+                                verses.firstOrNull {
+                                    it.surahNumber == progressiveState.currentSurahNumber &&
+                                        it.numberInSurah == progressiveState.currentAyahNumber
+                                }?.pageNumber?.takeIf { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+                                    ?: activeVerse?.pageNumber?.takeIf { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+                                    ?: SurahCatalog.findSurah(selectedSurah).startPage
+                            }
+                            LaunchedEffect(activeMadaniPage, madaniMaskMode) {
+                                madaniPeekedWords.clear()
+                            }
+
+                            // Display Mode Switcher inside Tab 0: Basic Madani Mushaf Paper | Progressive Text | Single Ayah
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (hasMadaniImageCanvas) {
+                                    LiquidGlassChip(
+                                        label = L10n.pick(lang, "المصحف المدني", "Madani Page", "Madina sahifa"),
+                                        selected = reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF,
+                                        onClick = { reciteDisplayTab = HifzReciteDisplayTab.MADANI_MUSHAF },
+                                        modifier = Modifier
+                                            .weight(1.1f)
+                                            .testTag("hifz_mode_madani_mushaf_chip")
+                                    )
+                                }
                                 LiquidGlassChip(
-                                    label = L10n.pick(lang, "يكتب وراي (المصحف)", "Write-As-Recite", "Aytganda yozish"),
-                                    selected = useProgressiveWriteMode,
-                                    onClick = { useProgressiveWriteMode = true },
+                                    label = L10n.pick(lang, "يكتب وراي (نص)", "Write-As-Recite", "Aytganda yozish"),
+                                    selected = reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT,
+                                    onClick = { reciteDisplayTab = HifzReciteDisplayTab.PROGRESSIVE_TEXT },
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("hifz_mode_progressive_chip")
                                 )
                                 LiquidGlassChip(
-                                    label = L10n.pick(lang, "آية بآية", "Ayah by Ayah", "Oyatma-oyat"),
-                                    selected = !useProgressiveWriteMode,
-                                    onClick = { useProgressiveWriteMode = false },
+                                    label = L10n.pick(lang, "آية بآية", "Ayah Card", "Oyatma-oyat"),
+                                    selected = reciteDisplayTab == HifzReciteDisplayTab.SINGLE_AYAH,
+                                    onClick = { reciteDisplayTab = HifzReciteDisplayTab.SINGLE_AYAH },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(0.9f)
                                         .testTag("hifz_mode_single_ayah_chip")
                                 )
                             }
                             Spacer(Modifier.height(10.dp))
 
-                            if (useProgressiveWriteMode) {
+                            if (reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF && hasMadaniImageCanvas) {
+                                val madaniPageMastered = remember(activeMadaniPage, masteredVaultVersion) {
+                                    MadinahMushafHifzVault.getPageRecord(context, activeMadaniPage)
+                                }
+                                val madaniPageNote = remember(activeMadaniPage, masteredVaultVersion) {
+                                    MadinahMushafHifzVault.getPageNote(context, activeMadaniPage)
+                                }
+                                val madaniMeta = remember(activeMadaniPage) {
+                                    MadinahMushafPageCatalog.pageMeta(activeMadaniPage)
+                                }
+                                LaunchedEffect(progressiveReport, activeMadaniPage) {
+                                    val rep = progressiveReport ?: return@LaunchedEffect
+                                    if (rep.accuracyPercent >= 70 && rep.reachedWordCount >= 3) {
+                                        MadinahMushafHifzVault.recordPageMastery(
+                                            context = context,
+                                            pageNumber = activeMadaniPage,
+                                            accuracyPercent = rep.accuracyPercent,
+                                            modeKey = madaniMaskMode.key
+                                        )
+                                    }
+                                }
+
+                                // Top Embedded Madani Mushaf Bar: Page Info + Prev/Next Page + Fullscreen
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Column {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = L10n.pick(
+                                                        lang,
+                                                        "المصحف المدني · ص $activeMadaniPage",
+                                                        "Madani Mushaf · p.$activeMadaniPage"
+                                                    ),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = noorColors.goldAccent
+                                                )
+                                                if (madaniPageMastered != null) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.VerifiedUser,
+                                                        contentDescription = null,
+                                                        tint = if (madaniPageMastered.integrityVerified) SemanticSuccess else SemanticError,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = L10n.pick(
+                                                    lang,
+                                                    "سورة ${madaniMeta.primarySurahNameAr} · جزء ${madaniMeta.juzNumber}",
+                                                    "Surah ${madaniMeta.primarySurahNameEn} · Juz ${madaniMeta.juzNumber}"
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                if (activeMadaniPage > 1) {
+                                                    viewModel.loadHifzMushafPage(activeMadaniPage - 1)
+                                                }
+                                            },
+                                            enabled = activeMadaniPage > 1,
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("hifz_madani_prev_page_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = L10n.pick(lang, "الصفحة السابقة", "Previous Page"),
+                                                tint = noorColors.goldAccent
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                if (activeMadaniPage < MadinahMushafPageCatalog.TOTAL_PAGES) {
+                                                    viewModel.loadHifzMushafPage(activeMadaniPage + 1)
+                                                }
+                                            },
+                                            enabled = activeMadaniPage < MadinahMushafPageCatalog.TOTAL_PAGES,
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("hifz_madani_next_page_btn")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                                contentDescription = L10n.pick(lang, "الصفحة التالية", "Next Page"),
+                                                tint = noorColors.goldAccent
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+
+                                // Blank Mode Selector (Defaults to Non-Blocking OPEN_BLANKS so important words stay legible)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val blankModes = listOf(
+                                        MushafBlankMaskMode.OPEN_BLANKS to L10n.pick(lang, "فراغات مفتوحة", "Open Blanks"),
+                                        MushafBlankMaskMode.SMART_GAPS to L10n.pick(lang, "فراغات ذكية", "Smart Gaps"),
+                                        MushafBlankMaskMode.PROGRESSIVE_WORDS to L10n.pick(lang, "تدرّج الكلمات", "Progressive"),
+                                        MushafBlankMaskMode.HIDE_ALL_WORDS to L10n.pick(lang, "إخفاء مع الإشارة", "Full Mask")
+                                    )
+                                    blankModes.forEach { (mode, label) ->
+                                        val isModeSelected = madaniMaskMode == mode
+                                        LiquidGlassChip(
+                                            label = label,
+                                            selected = isModeSelected,
+                                            onClick = {
+                                                madaniMaskMode = mode
+                                                madaniPeekedWords.clear()
+                                            },
+                                            modifier = Modifier.testTag("hifz_madani_blank_${mode.key}")
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+
+                                // Eye-Comfort Paper Theme Swatches for the Embedded Basic Madinah Mushaf
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val themeChips = listOf(
+                                        QuranReadingTheme.LIGHT to L10n.pick(lang, "ورقي أصلي", "Cream Paper"),
+                                        QuranReadingTheme.SEPIA to L10n.pick(lang, "أثري دافئ", "Antique"),
+                                        QuranReadingTheme.EMERALD_COMFORT to L10n.pick(lang, "زمردي", "Emerald"),
+                                        QuranReadingTheme.NIGHT to L10n.pick(lang, "ليلي", "Night")
+                                    )
+                                    themeChips.forEach { (t, lbl) ->
+                                        val active = readingTheme == t ||
+                                            (readingTheme == QuranReadingTheme.AUTO && t == QuranReadingTheme.LIGHT)
+                                        LiquidGlassChip(
+                                            label = lbl,
+                                            selected = active,
+                                            onClick = { onSelectReadingTheme(t) },
+                                            modifier = Modifier.testTag("hifz_madani_theme_${t.key}")
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+
+                                // Authentic Printed 604-Page Basic Madinah Mushaf Canvas inside Hifz & Tasmee
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1024f / 1656f)
+                                        .heightIn(min = 380.dp, max = 560.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.60f)),
+                                    shadowElevation = 4.dp
+                                ) {
+                                    MadinahMushafEmbeddedPageCard(
+                                        pageNumber = activeMadaniPage,
+                                        imageManager = imageManager!!,
+                                        coordinateRepository = coordinateRepository!!,
+                                        loadPageVerses = loadPageVerses ?: { emptyList() },
+                                        progressiveState = progressiveState,
+                                        maskMode = madaniMaskMode,
+                                        isLiveVoiceCursorActive = liveState.isActive || liveState.isContinuousSessionActive,
+                                        readingTheme = readingTheme,
+                                        peekedWordIndices = madaniPeekedWords.keys.toSet(),
+                                        onTogglePeekWord = { slot ->
+                                            if (slot.globalIndex in madaniPeekedWords) {
+                                                madaniPeekedWords.remove(slot.globalIndex)
+                                            } else {
+                                                madaniPeekedWords[slot.globalIndex] = true
+                                            }
+                                        },
+                                        onJumpToAyah = { s, a ->
+                                            viewModel.jumpProgressiveToAyah(s, a)
+                                        },
+                                        onSwitchToTextMushaf = {
+                                            reciteDisplayTab = HifzReciteDisplayTab.PROGRESSIVE_TEXT
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag("hifz_embedded_madani_mushaf")
+                                    )
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+
+                                // Quick Utility Strip under Madani Page: Encrypted Note | Hint Word | Reset | Beep
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { showMadaniNoteDialog = true },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("hifz_madani_note_btn"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (madaniPageNote != null) SemanticSuccess.copy(alpha = 0.65f)
+                                            else GoldPrimary.copy(alpha = 0.45f)
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (madaniPageNote != null) Icons.Rounded.Lock else Icons.Rounded.EditNote,
+                                            contentDescription = null,
+                                            tint = if (madaniPageNote != null) SemanticSuccess else GoldPrimary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (madaniPageNote != null) {
+                                                L10n.pick(lang, "ملاحظة مشفّرة ✓", "Encrypted Note ✓")
+                                            } else {
+                                                L10n.pick(lang, "ملاحظة مشفّرة", "Page Note")
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            if (madaniMaskMode == MushafBlankMaskMode.OPEN_BLANKS ||
+                                                madaniMaskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS ||
+                                                liveState.isActive
+                                            ) {
+                                                viewModel.nudgeProgressiveSingleWord()
+                                            } else {
+                                                val nextHidden = progressiveState.words.firstOrNull { w ->
+                                                    w.globalIndex !in madaniPeekedWords &&
+                                                        (madaniMaskMode == MushafBlankMaskMode.HIDE_ALL_WORDS ||
+                                                            MadinahMushafWordMapper.isSmartGapWord(
+                                                                surahNumber = w.surahNumber,
+                                                                ayahNumber = w.ayahNumber,
+                                                                wordIndexInAyah = w.wordIndexInAyah,
+                                                                totalWordsInAyah = progressiveState.words.count {
+                                                                    it.surahNumber == w.surahNumber && it.ayahNumber == w.ayahNumber
+                                                                },
+                                                                displayUthmani = w.displayUthmani
+                                                            ))
+                                                }
+                                                if (nextHidden != null) {
+                                                    madaniPeekedWords[nextHidden.globalIndex] = true
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("hifz_madani_hint_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lightbulb,
+                                            contentDescription = L10n.pick(lang, "تلميح كلمة", "Hint Word"),
+                                            tint = GoldPrimary
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { viewModel.toggleMistakeSoundEnabled() },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("hifz_madani_sound_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (mistakeSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                                            contentDescription = L10n.pick(lang, "صوت التنبيه", "Mistake Beep"),
+                                            tint = if (mistakeSoundEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            madaniPeekedWords.clear()
+                                            viewModel.resetProgressiveRecitation()
+                                        },
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .testTag("hifz_madani_reset_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = L10n.pick(lang, "إعادة البدء", "Reset"),
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+
+                                if (madaniPageNote != null && madaniPageNote.noteText.isNotBlank()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Surface(
+                                        onClick = { showMadaniNoteDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = GoldPrimary.copy(alpha = 0.12f),
+                                        border = BorderStroke(0.8.dp, GoldPrimary.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("hifz_madani_note_preview")
+                                    ) {
+                                        Text(
+                                            text = "🔒 ${madaniPageNote.noteText}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val meta = MadinahMushafPageCatalog.pageMeta(activeMadaniPage)
+                                        onOpenVisualMadinahHifz(activeMadaniPage, meta.primarySurahNumber)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("hifz_open_madinah_visual_btn"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.72f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoStories,
+                                        contentDescription = null,
+                                        tint = GoldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "فتح في القارئ الكامل (ملء الشاشة · ص $activeMadaniPage)",
+                                            "Open Fullscreen Madani Reader (p.$activeMadaniPage)"
+                                        ),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else if (reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT) {
                                 ProgressiveMushafDictationSection(
                                     state = progressiveState,
                                     isPageMode = isPageMode,
@@ -1564,6 +2000,31 @@ fun HifzAiScreen(
                 }) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showMadaniNoteDialog) {
+        val noteTargetPage = if (isPageMode) {
+            selectedPage.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+        } else {
+            verses.firstOrNull {
+                it.surahNumber == progressiveState.currentSurahNumber &&
+                    it.numberInSurah == progressiveState.currentAyahNumber
+            }?.pageNumber?.takeIf { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+                ?: activeVerse?.pageNumber?.takeIf { it in 1..MadinahMushafPageCatalog.TOTAL_PAGES }
+                ?: currentSurahMeta.startPage
+        }
+        val existingNote = remember(noteTargetPage, masteredVaultVersion) {
+            MadinahMushafHifzVault.getPageNote(context, noteTargetPage)
+        }
+        MadinahMushafEncryptedNoteDialog(
+            pageNumber = noteTargetPage,
+            existingNote = existingNote,
+            onSaveNote = { rawNote ->
+                MadinahMushafHifzVault.savePageNote(context, noteTargetPage, rawNote)
+                showMadaniNoteDialog = false
+            },
+            onDismiss = { showMadaniNoteDialog = false }
         )
     }
 }

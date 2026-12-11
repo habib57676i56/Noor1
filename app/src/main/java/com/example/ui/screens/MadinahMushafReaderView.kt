@@ -280,6 +280,7 @@ fun MadinahMushafReaderView(
     ecosystemViewModel: EcosystemViewModel? = null,
     pendingVisualHifzPageRequest: Pair<Int, Int>? = null,
     onConsumeVisualHifzRequest: () -> Unit = {},
+    startVisualHifzMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -484,8 +485,19 @@ fun MadinahMushafReaderView(
     val currentMasteredRecord = remember(currentPageNumber, masteredVaultVersion) {
         MadinahMushafHifzVault.getPageRecord(context, currentPageNumber)
     }
+    val currentPageNote = remember(currentPageNumber, masteredVaultVersion) {
+        MadinahMushafHifzVault.getPageNote(context, currentPageNumber)
+    }
+    var showPageNoteDialog by remember { mutableStateOf(false) }
     val masteredPagesCount = remember(masteredVaultVersion) {
         MadinahMushafHifzVault.getMasteredPageCount(context)
+    }
+
+    LaunchedEffect(startVisualHifzMode) {
+        if (startVisualHifzMode && hifzMaskMode == MushafBlankMaskMode.OFF) {
+            hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
+            peekedWordIndices.clear()
+        }
     }
 
     var pendingHifzMicAction by remember { mutableStateOf<String?>(null) }
@@ -524,7 +536,7 @@ fun MadinahMushafReaderView(
         if (pagerState.currentPage != targetIndex) {
             runCatching { pagerState.scrollToPage(targetIndex) }
         }
-        hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+        hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
         peekedWordIndices.clear()
         if (isOverlayVisible) onToggleOverlay()
         onConsumeVisualHifzRequest()
@@ -1100,7 +1112,7 @@ fun MadinahMushafReaderView(
                         IconButton(
                             onClick = {
                                 if (hifzMaskMode == MushafBlankMaskMode.OFF) {
-                                    hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+                                    hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
                                     peekedWordIndices.clear()
                                     if (isOverlayVisible) onToggleOverlay()
                                 } else {
@@ -1200,7 +1212,7 @@ fun MadinahMushafReaderView(
                                 leadingIcon = { Icon(Icons.Rounded.AutoFixHigh, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
-                                    hifzMaskMode = MushafBlankMaskMode.SMART_GAPS
+                                    hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
                                     peekedWordIndices.clear()
                                     if (isOverlayVisible) onToggleOverlay()
                                 },
@@ -1392,6 +1404,8 @@ fun MadinahMushafReaderView(
                 revealedInMaskCount = revealedMaskCount,
                 totalVeilableCount = progressiveState.totalWords,
                 isLoadingVerses = hifzVersesLoading,
+                pageNote = currentPageNote,
+                onOpenPageNoteDialog = { showPageNoteDialog = true },
                 onSelectMode = { chosen ->
                     hifzMaskMode = chosen
                     peekedWordIndices.clear()
@@ -1453,7 +1467,10 @@ fun MadinahMushafReaderView(
                     }
                 },
                 onHintOneWord = {
-                    if (hifzMaskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS || isLiveMicOpen) {
+                    if (hifzMaskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS ||
+                        hifzMaskMode == MushafBlankMaskMode.OPEN_BLANKS ||
+                        isLiveMicOpen
+                    ) {
                         ecosystemViewModel?.nudgeProgressiveSingleWord()
                     } else {
                         val nextHidden = progressiveState.words.firstOrNull { w ->
@@ -1465,7 +1482,8 @@ fun MadinahMushafReaderView(
                                         wordIndexInAyah = w.wordIndexInAyah,
                                         totalWordsInAyah = progressiveState.words.count {
                                             it.surahNumber == w.surahNumber && it.ayahNumber == w.ayahNumber
-                                        }
+                                        },
+                                        displayUthmani = w.displayUthmani
                                     ))
                         }
                         if (nextHidden != null) {
@@ -1484,6 +1502,9 @@ fun MadinahMushafReaderView(
                     hifzMaskMode = MushafBlankMaskMode.OFF
                     peekedWordIndices.clear()
                     ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
+                    if (startVisualHifzMode) {
+                        onSwitchDisplayMode(QuranDisplayMode.MUSHAF)
+                    }
                 }
             )
         }
@@ -1944,6 +1965,93 @@ fun MadinahMushafReaderView(
             }
         )
     }
+    // Encrypted Personal Page Hifz Margin Note Dialog (AES-256-GCM + HKDF HMAC)
+    if (showPageNoteDialog) {
+        MadinahMushafEncryptedNoteDialog(
+            pageNumber = currentPageNumber,
+            existingNote = currentPageNote,
+            onSaveNote = { rawNote ->
+                MadinahMushafHifzVault.savePageNote(context, currentPageNumber, rawNote)
+                showPageNoteDialog = false
+            },
+            onDismiss = { showPageNoteDialog = false }
+        )
+    }
+}
+
+/**
+ * Reusable single-page Basic Pictured Madinah Mushaf embeddable canvas for the Hifz & Tasmee
+ * screen, keeping the exact 604-page printed parchment paper, script, lines, live word-by-word
+ * highlight, pinch zoom, and non-blocking open blanks overlay inside the Hifz workspace.
+ */
+@Composable
+fun MadinahMushafEmbeddedPageCard(
+    pageNumber: Int,
+    imageManager: MushafPageImageManager,
+    coordinateRepository: MushafCoordinateRepository,
+    loadPageVerses: suspend (Int) -> List<QuranVerse>,
+    progressiveState: ProgressiveRecitationState,
+    maskMode: MushafBlankMaskMode,
+    isLiveVoiceCursorActive: Boolean,
+    readingTheme: QuranReadingTheme = QuranReadingTheme.LIGHT,
+    peekedWordIndices: Set<Int> = emptySet(),
+    onTogglePeekWord: (MushafWordSlot) -> Unit = {},
+    onJumpToAyah: (surah: Int, ayah: Int) -> Unit = { _, _ -> },
+    onSwitchToTextMushaf: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val safePage = pageNumber.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+    val meta = remember(safePage) { MadinahMushafPageCatalog.pageMeta(safePage) }
+    val paperStyle = remember(readingTheme) {
+        resolveMushafPaperStyle(readingTheme, readingTheme == QuranReadingTheme.NIGHT)
+    }
+    var zoomScale by remember(safePage) { mutableFloatStateOf(1f) }
+    var zoomOffset by remember(safePage) { mutableStateOf(Offset.Zero) }
+    val activeAyahPair = remember(progressiveState.currentSurahNumber, progressiveState.currentAyahNumber) {
+        if (progressiveState.words.isNotEmpty()) {
+            progressiveState.currentSurahNumber to progressiveState.currentAyahNumber
+        } else null
+    }
+    val activeWordPos = remember(progressiveState.words, progressiveState.revealedCount) {
+        progressiveState.words.getOrNull(progressiveState.revealedCount)?.wordIndexInAyah
+    }
+
+    MadinahMushafSinglePageCard(
+        pageNumber = safePage,
+        juzNumber = meta.juzNumber,
+        surahNameAr = meta.primarySurahNameAr,
+        isRightPage = meta.isRightPage,
+        imageManager = imageManager,
+        coordinateRepository = coordinateRepository,
+        coordReloadNonce = 0,
+        loadPageVerses = loadPageVerses,
+        activeRecitedAyah = activeAyahPair,
+        activeWordPosition = activeWordPos,
+        selectedAyah = null,
+        highlightStyle = MushafHighlightStyle(),
+        nightInvertEnabled = readingTheme == QuranReadingTheme.NIGHT,
+        paperStyle = paperStyle,
+        zoomScale = zoomScale,
+        zoomOffset = zoomOffset,
+        onZoomChange = { s, o ->
+            zoomScale = s
+            zoomOffset = o
+        },
+        onSwipeNextPage = {},
+        onSwipePrevPage = {},
+        onSingleTapPage = {},
+        onAyahLongPressed = { hit ->
+            onJumpToAyah(hit.surahNumber, hit.ayahNumber)
+        },
+        onSwitchToTextMushaf = onSwitchToTextMushaf,
+        hifzMaskMode = maskMode,
+        progressiveState = progressiveState,
+        isLiveVoiceCursorActive = isLiveVoiceCursorActive,
+        peekedWordIndices = peekedWordIndices,
+        onTogglePeekWord = onTogglePeekWord,
+        compactEmbedded = true,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -1974,7 +2082,9 @@ private fun MadinahMushafSinglePageCard(
     progressiveState: ProgressiveRecitationState = ProgressiveRecitationState(),
     isLiveVoiceCursorActive: Boolean = false,
     peekedWordIndices: Set<Int> = emptySet(),
-    onTogglePeekWord: (MushafWordSlot) -> Unit = {}
+    onTogglePeekWord: (MushafWordSlot) -> Unit = {},
+    compactEmbedded: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -2130,7 +2240,7 @@ private fun MadinahMushafSinglePageCard(
     val effectiveIsDark = paperStyle.isDark
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(paperBg)
             .testTag("mushaf_interactive_page_$pageNumber")
@@ -2158,13 +2268,13 @@ private fun MadinahMushafSinglePageCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .then(if (compactEmbedded) Modifier else Modifier.statusBarsPadding())
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { latestOnSingleTap() }
                     )
-                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = if (compactEmbedded) 4.dp else 6.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -2196,7 +2306,7 @@ private fun MadinahMushafSinglePageCard(
                             onTap = { tapOffset ->
                                 if (latestHifzMaskMode != MushafBlankMaskMode.OFF) {
                                     val wordHit = resolveWordSlotAt(tapOffset)
-                                    if (wordHit != null && (wordHit.isMaskingText || wordHit.isTapPeeked)) {
+                                    if (wordHit != null && (wordHit.isMaskingText || wordHit.isTapPeeked || wordHit.isNonBlockingMode)) {
                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         latestOnTogglePeekWord(wordHit)
                                         return@detectTapGestures
@@ -2401,13 +2511,13 @@ private fun MadinahMushafSinglePageCard(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .then(if (compactEmbedded) Modifier else Modifier.navigationBarsPadding())
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { latestOnSingleTap() }
                     )
-                    .padding(top = 2.dp, bottom = 8.dp)
+                    .padding(top = 2.dp, bottom = if (compactEmbedded) 4.dp else 8.dp)
             )
         }
     }

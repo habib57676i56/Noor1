@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -36,15 +35,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -54,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +90,7 @@ import com.example.data.local.catalog.SurahCatalog
 import com.example.data.quran.MushafCoordinateTransform
 import com.example.data.quran.MushafPageLayout
 import com.example.domain.quran.MushafBlankMaskMode
+import com.example.domain.quran.MushafHifzPageNote
 import com.example.domain.quran.MushafHifzPageRecord
 import com.example.domain.quran.MushafWordSlot
 import com.example.domain.quran.MushafWordSlotStatus
@@ -109,8 +110,13 @@ import com.example.ui.theme.SemanticSuccess
 
 /**
  * Pixel-locked word-level blanks & live Tasmee kinetic overlay drawn directly over the
- * untouched printed Madinah Mushaf page bitmap. Shares the exact `graphicsLayer` zoom & pan
- * transform as the page Image so every veiled word pill stays locked to its printed glyph.
+ * untouched basic printed Madinah Mushaf page bitmap.
+ *
+ * Supports both:
+ * 1) Non-blocking Open Blanks (`OPEN_TRACK_SLOT` / open `CURSOR_TARGET`) so words stay 100% readable
+ *    while guiding word-by-word memorization and live voice Tasmee ("ما تسكر وما تخفي المهم").
+ * 2) Selective Smart Gaps / Progressive Hide keeping Ayah starters, landmark words, headers, and
+ *    end medallions unobstructed.
  */
 @Composable
 fun MadinahMushafHifzBlankOverlay(
@@ -130,10 +136,10 @@ fun MadinahMushafHifzBlankOverlay(
     val cursorPulse = if (hasCursorTarget) {
         val transition = rememberInfiniteTransition(label = "mushaf_hifz_cursor_pulse")
         transition.animateFloat(
-            initialValue = 0.55f,
+            initialValue = 0.52f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 950, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "mushaf_hifz_cursor_alpha"
@@ -164,12 +170,12 @@ fun MadinahMushafHifzBlankOverlay(
                 red = (paperTintColor.red * 0.90f).coerceIn(0f, 1f),
                 green = (paperTintColor.green * 0.88f).coerceIn(0f, 1f),
                 blue = (paperTintColor.blue * 0.80f).coerceIn(0f, 1f),
-                alpha = 0.97f
+                alpha = 0.94f
             )
         }
     }
     val cursorVeilColor = if (nightMode) Color(0xFF1B3E30) else Color(0xFFF3E2AF)
-    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(7f, 5f), 0f) }
 
     Canvas(
         modifier = modifier
@@ -202,12 +208,24 @@ fun MadinahMushafHifzBlankOverlay(
             val corner = CornerRadius(radius, radius)
 
             when (slot.status) {
+                MushafWordSlotStatus.OPEN_TRACK_SLOT -> {
+                    // Transparent over the sacred Madinah ink; subtle golden slot underline guide underneath
+                    val lineY = boxTop + boxH - (strokePx * 0.5f)
+                    drawLine(
+                        color = if (nightMode) GoldBright.copy(alpha = 0.45f) else GoldPrimary.copy(alpha = 0.55f),
+                        start = Offset(boxLeft + 2f, lineY),
+                        end = Offset(boxLeft + boxW - 2f, lineY),
+                        strokeWidth = strokePx * 0.9f,
+                        pathEffect = dashEffect
+                    )
+                }
+
                 MushafWordSlotStatus.VEILED_BLANK -> {
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                veilBaseColor.copy(alpha = 0.97f),
-                                veilBaseColor.copy(alpha = 0.93f)
+                                veilBaseColor.copy(alpha = 0.94f),
+                                veilBaseColor.copy(alpha = 0.90f)
                             )
                         ),
                         topLeft = topLeft,
@@ -215,18 +233,17 @@ fun MadinahMushafHifzBlankOverlay(
                         cornerRadius = corner
                     )
                     drawRoundRect(
-                        color = if (nightMode) GoldBright.copy(alpha = 0.34f) else GoldPrimary.copy(alpha = 0.45f),
+                        color = if (nightMode) GoldBright.copy(alpha = 0.36f) else GoldPrimary.copy(alpha = 0.48f),
                         topLeft = topLeft,
                         size = boxSize,
                         cornerRadius = corner,
-                        style = Stroke(width = strokePx * 0.75f)
+                        style = Stroke(width = strokePx * 0.8f)
                     )
-                    // Subtle calligraphy blank line inside the veiled word capsule
                     val midY = boxTop + boxH * 0.56f
                     val insetX = (boxW * 0.22f).coerceAtMost(10f)
                     if (boxW > insetX * 2f + 4f) {
                         drawLine(
-                            color = if (nightMode) GoldBright.copy(alpha = 0.42f) else EmeraldDeep.copy(alpha = 0.28f),
+                            color = if (nightMode) GoldBright.copy(alpha = 0.44f) else EmeraldDeep.copy(alpha = 0.28f),
                             start = Offset(boxLeft + insetX, midY),
                             end = Offset(boxLeft + boxW - insetX, midY),
                             strokeWidth = strokePx * 0.9f
@@ -235,27 +252,44 @@ fun MadinahMushafHifzBlankOverlay(
                 }
 
                 MushafWordSlotStatus.CURSOR_TARGET -> {
-                    drawRoundRect(
-                        color = cursorVeilColor.copy(alpha = 0.96f),
-                        topLeft = topLeft,
-                        size = boxSize,
-                        cornerRadius = corner
-                    )
-                    drawRoundRect(
-                        color = GoldBright.copy(alpha = cursorPulse),
-                        topLeft = topLeft,
-                        size = boxSize,
-                        cornerRadius = corner,
-                        style = Stroke(width = strokePx * 1.45f)
-                    )
-                    val dotY = boxTop + boxH * 0.52f
-                    val dotX = boxLeft + boxW * 0.5f
-                    drawCircle(
-                        color = if (nightMode) GoldBright else EmeraldPrimary,
-                        radius = (boxH * 0.14f).coerceIn(2.5f, 4.5f),
-                        center = Offset(dotX, dotY),
-                        alpha = cursorPulse
-                    )
+                    if (slot.isNonBlockingMode) {
+                        // Luminous transparent gold focus frame around the printed Madinah word
+                        drawRoundRect(
+                            color = GoldBright.copy(alpha = if (nightMode) 0.20f else 0.14f),
+                            topLeft = topLeft,
+                            size = boxSize,
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = GoldBright.copy(alpha = cursorPulse),
+                            topLeft = topLeft,
+                            size = boxSize,
+                            cornerRadius = corner,
+                            style = Stroke(width = strokePx * 1.45f)
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = cursorVeilColor.copy(alpha = 0.93f),
+                            topLeft = topLeft,
+                            size = boxSize,
+                            cornerRadius = corner
+                        )
+                        drawRoundRect(
+                            color = GoldBright.copy(alpha = cursorPulse),
+                            topLeft = topLeft,
+                            size = boxSize,
+                            cornerRadius = corner,
+                            style = Stroke(width = strokePx * 1.45f)
+                        )
+                        val dotY = boxTop + boxH * 0.52f
+                        val dotX = boxLeft + boxW * 0.5f
+                        drawCircle(
+                            color = if (nightMode) GoldBright else EmeraldPrimary,
+                            radius = (boxH * 0.14f).coerceIn(2.5f, 4.5f),
+                            center = Offset(dotX, dotY),
+                            alpha = cursorPulse
+                        )
+                    }
                 }
 
                 MushafWordSlotStatus.REVEALED_CORRECT -> {
@@ -267,7 +301,7 @@ fun MadinahMushafHifzBlankOverlay(
                     )
                     val lineY = boxTop + boxH - strokePx
                     drawLine(
-                        color = SemanticSuccess.copy(alpha = 0.75f),
+                        color = SemanticSuccess.copy(alpha = 0.80f),
                         start = Offset(boxLeft + 2f, lineY),
                         end = Offset(boxLeft + boxW - 2f, lineY),
                         strokeWidth = strokePx
@@ -299,11 +333,11 @@ fun MadinahMushafHifzBlankOverlay(
                         cornerRadius = corner
                     )
                     drawRoundRect(
-                        color = SemanticError.copy(alpha = 0.85f),
+                        color = SemanticError.copy(alpha = 0.88f),
                         topLeft = topLeft,
                         size = boxSize,
                         cornerRadius = corner,
-                        style = Stroke(width = strokePx * 1.1f)
+                        style = Stroke(width = strokePx * 1.15f)
                     )
                 }
 
@@ -315,8 +349,9 @@ fun MadinahMushafHifzBlankOverlay(
 
 /**
  * Compact docked Hifz & Live Voice Tasmee HUD inside the 604-page Pictured Madinah Mushaf.
- * Lets the user switch blank modes, tap veiled words on the page to peek, recite via live
- * Arabic STT, record real M4A audio, and review Shatibiyyah mastery without leaving the page!
+ * Lets the user keep the basic Madinah Mushaf script fully open (`OPEN_BLANKS`) or switch to
+ * safe Smart Gaps / Progressive Hide, recite via live Arabic STT, record real M4A audio,
+ * and store HKDF-authenticated private Hifz margin notes per page!
  */
 @Composable
 fun MadinahMushafHifzHud(
@@ -342,12 +377,18 @@ fun MadinahMushafHifzHud(
     onToggleMistakeSound: () -> Unit,
     onResetSession: () -> Unit,
     onClose: () -> Unit,
+    pageNote: MushafHifzPageNote? = null,
+    onOpenPageNoteDialog: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
     val isLiveMicOpen = liveState.isActive ||
         liveState.isContinuousSessionActive ||
         liveState.status == LiveRecitationStatus.PAUSED
+    val evaluatedCount = progressiveState.correctCount + progressiveState.mistakeCount + progressiveState.skippedCount
+    val liveAccuracyPct = if (evaluatedCount > 0) {
+        ((progressiveState.correctCount.toFloat() / evaluatedCount.toFloat()) * 100f).toInt().coerceIn(0, 100)
+    } else null
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Surface(
@@ -367,7 +408,7 @@ fun MadinahMushafHifzHud(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Header row: Title, Encrypted Mastery Shield badge, Progress, Reset, Close
+                // Header row: Title, Encrypted Mastery Shield / Live Accuracy badge, Note, Reset, Close
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -400,8 +441,8 @@ fun MadinahMushafHifzHud(
                                 Text(
                                     text = L10n.pick(
                                         lang,
-                                        "تسميع المصحف المدني · ص $pageNumber",
-                                        "Madani Hifz · p.$pageNumber"
+                                        "المصحف المدني · ص $pageNumber",
+                                        "Madani Mushaf · p.$pageNumber"
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
@@ -409,7 +450,8 @@ fun MadinahMushafHifzHud(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (masteredRecord != null && masteredRecord.integrityVerified) {
+                                val badgeAccuracy = liveAccuracyPct ?: masteredRecord?.takeIf { it.integrityVerified }?.bestAccuracyPercent
+                                if (badgeAccuracy != null) {
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = SemanticSuccess.copy(alpha = 0.22f),
@@ -427,7 +469,7 @@ fun MadinahMushafHifzHud(
                                                 modifier = Modifier.size(11.dp)
                                             )
                                             Text(
-                                                text = "${masteredRecord.bestAccuracyPercent}%",
+                                                text = "$badgeAccuracy%",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
@@ -437,7 +479,10 @@ fun MadinahMushafHifzHud(
                                     }
                                 }
                             }
-                            val shownProgress = if (maskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS && progressiveState.totalWords > 0) {
+                            val shownProgress = if (
+                                (maskMode == MushafBlankMaskMode.PROGRESSIVE_WORDS || maskMode == MushafBlankMaskMode.OPEN_BLANKS) &&
+                                progressiveState.totalWords > 0
+                            ) {
                                 "${progressiveState.revealedCount}/${progressiveState.totalWords}"
                             } else {
                                 "$revealedInMaskCount/${totalVeilableCount.coerceAtLeast(progressiveState.totalWords)}"
@@ -445,13 +490,28 @@ fun MadinahMushafHifzHud(
                             Text(
                                 text = L10n.pick(
                                     lang,
-                                    "الكلمات: $shownProgress · أخطاء: ${progressiveState.mistakeCount} · صفحات متقنة: $masteredPagesCount",
+                                    "الكلمات: $shownProgress · أخطاء: ${progressiveState.mistakeCount} · متقنة: $masteredPagesCount",
                                     "Words: $shownProgress · Mistakes: ${progressiveState.mistakeCount} · Mastered: $masteredPagesCount"
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFC2D7CE),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (onOpenPageNoteDialog != null) {
+                        IconButton(
+                            onClick = onOpenPageNoteDialog,
+                            modifier = Modifier
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .testTag("mushaf_hifz_note_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = L10n.pick(lang, "ملاحظة حفظ مشفّرة للصفحة", "Encrypted Page Note"),
+                                tint = if (pageNote != null && pageNote.integrityVerified) GoldBright else Color(0xFFC2D7CE)
                             )
                         }
                     }
@@ -464,7 +524,7 @@ fun MadinahMushafHifzHud(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = L10n.pick(lang, "إعادة الفراغات", "Reset Blanks"),
+                            contentDescription = L10n.pick(lang, "إعادة التسميع", "Reset"),
                             tint = GoldBright
                         )
                     }
@@ -483,7 +543,47 @@ fun MadinahMushafHifzHud(
                     }
                 }
 
-                // Mode Switcher Row: Smart Gaps | Hide Page | Word-by-Word
+                // Encrypted note preview chip when saved on this Madani page
+                if (pageNote != null && pageNote.noteText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = GoldPrimary.copy(alpha = 0.14f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (pageNote.integrityVerified) GoldPrimary.copy(alpha = 0.5f) else SemanticError.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = onOpenPageNoteDialog != null) { onOpenPageNoteDialog?.invoke() }
+                            .testTag("mushaf_hifz_note_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = if (pageNote.integrityVerified) GoldBright else SemanticError,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (pageNote.integrityVerified) {
+                                    pageNote.noteText
+                                } else {
+                                    L10n.pick(lang, "تحذير: تم تعديل الملاحظة خارجياً", "Warning: note integrity check failed")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Mode Switcher Row: Open Blanks (never obscures!) | Smart Gaps | Hide Page | Word-by-Word
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -491,13 +591,19 @@ fun MadinahMushafHifzHud(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MushafHifzModeChip(
+                        label = L10n.pick(lang, "فراغات مفتوحة", "Open Blanks"),
+                        selected = maskMode == MushafBlankMaskMode.OPEN_BLANKS,
+                        testTag = "mushaf_hifz_mode_open",
+                        onClick = { onSelectMode(MushafBlankMaskMode.OPEN_BLANKS) }
+                    )
+                    MushafHifzModeChip(
                         label = L10n.pick(lang, "فراغات ذكية", "Smart Blanks"),
                         selected = maskMode == MushafBlankMaskMode.SMART_GAPS,
                         testTag = "mushaf_hifz_mode_gaps",
                         onClick = { onSelectMode(MushafBlankMaskMode.SMART_GAPS) }
                     )
                     MushafHifzModeChip(
-                        label = L10n.pick(lang, "إخفاء الصفحة", "Hide Page"),
+                        label = L10n.pick(lang, "إخفاء متدرج", "Hide Page"),
                         selected = maskMode == MushafBlankMaskMode.HIDE_ALL_WORDS,
                         testTag = "mushaf_hifz_mode_hide",
                         onClick = { onSelectMode(MushafBlankMaskMode.HIDE_ALL_WORDS) }
@@ -575,8 +681,8 @@ fun MadinahMushafHifzHud(
                             text = if (preview.isBlank()) {
                                 L10n.pick(
                                     lang,
-                                    "ابدأ التسميع بصوتك الآن — سيُفتح كل موضع على المصحف تلقائياً",
-                                    "Start reciting aloud — words reveal directly on the Mushaf page"
+                                    "ابدأ التسميع بصوتك الآن — التتبع يضيء كل كلمة على المصحف المدني",
+                                    "Start reciting aloud — highlighting tracks directly on the Madani page"
                                 )
                             } else {
                                 "«...$preview»"
@@ -597,11 +703,19 @@ fun MadinahMushafHifzHud(
                     }
                 } else {
                     Text(
-                        text = L10n.pick(
-                            lang,
-                            "اضغط أي فراغ على صفحة المصحف لكشفه، أو ابدأ التسميع الصوتي مباشرة.",
-                            "Tap any veiled word on the Mushaf page to peek, or start live voice Tasmee."
-                        ),
+                        text = if (maskMode == MushafBlankMaskMode.OPEN_BLANKS) {
+                            L10n.pick(
+                                lang,
+                                "كلمات المصحف المدني ظاهرة بالكامل مع مؤشرات التسميع؛ المس أي كلمة لتجاوزها أو ابدأ الميكروفون.",
+                                "Madani script stays clearly open with word tracking; tap any word or start voice Tasmee."
+                            )
+                        } else {
+                            L10n.pick(
+                                lang,
+                                "اضغط أي فراغ على صفحة المصحف لكشفه مع بقاء المهم ظاهراً، أو ابدأ التسميع الصوتي.",
+                                "Tap any blank to peek while landmarks remain clear, or start voice Tasmee."
+                            )
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFB0CCC1),
                         maxLines = 1,
@@ -615,7 +729,7 @@ fun MadinahMushafHifzHud(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 1) Live Voice Tasmee (Arabic STT directly driving pictured Mushaf words)
+                    // 1) Live Voice Tasmee (Arabic STT directly driving Madani page words)
                     Button(
                         onClick = onToggleLiveMic,
                         modifier = Modifier
@@ -703,7 +817,7 @@ fun MadinahMushafHifzHud(
                         }
                     }
 
-                    // 4) Reveal 1 Word Hint
+                    // 4) Reveal / Advance 1 Word Hint
                     IconButton(
                         onClick = onHintOneWord,
                         modifier = Modifier
@@ -771,6 +885,90 @@ private fun MushafHifzModeChip(
             )
         }
     }
+}
+
+/**
+ * Dialog for saving/reading an AES-256-GCM + HKDF-HMAC authenticated personal Hifz reminder
+ * pinned to the current Madinah Mushaf page.
+ */
+@Composable
+fun MadinahMushafEncryptedNoteDialog(
+    pageNumber: Int,
+    existingNote: MushafHifzPageNote?,
+    onSaveNote: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    var text by remember(pageNumber, existingNote?.noteText) {
+        mutableStateOf(existingNote?.noteText.orEmpty())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = GoldPrimary)
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "ملاحظة حفظ مشفّرة · ص $pageNumber",
+                        "Encrypted Hifz Note · p.$pageNumber"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "تُحفظ الملاحظة بتشفير AES-256-GCM وتوقيع HMAC الخاص بالصفحة.",
+                        "Sealed with AES-256-GCM & RFC-5869 HKDF HMAC for this page."
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = {
+                        Text(L10n.pick(lang, "ملاحظة المتشابهات أو التنبيه...", "Mutashabihat or Hifz reminder..."))
+                    },
+                    maxLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("mushaf_hifz_note_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSaveNote(text) },
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
+                modifier = Modifier.testTag("mushaf_hifz_note_save_btn")
+            ) {
+                Text(L10n.pick(lang, "حفظ مشفّر", "Save Encrypted"))
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (existingNote != null) {
+                    TextButton(
+                        onClick = { onSaveNote("") },
+                        modifier = Modifier.testTag("mushaf_hifz_note_clear_btn")
+                    ) {
+                        Text(L10n.pick(lang, "مسح", "Delete"), color = SemanticError)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(L10n.pick(lang, "إلغاء", "Cancel"))
+                }
+            }
+        }
+    )
 }
 
 /**
