@@ -477,7 +477,10 @@ data class NoorVisualSettings(
     val effectsStarlightEnabled: Boolean = true,
     val effectsAuroraEnabled: Boolean = true,
     val effects3DSplashEnabled: Boolean = true,
-    val effectsIntensity: Float = 1.0f
+    val effectsIntensity: Float = 1.0f,
+    val effects3dTransitionsEnabled: Boolean = true,
+    val effects3dCardsEnabled: Boolean = true,
+    val effectsGoldShimmerEnabled: Boolean = true
 )
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }

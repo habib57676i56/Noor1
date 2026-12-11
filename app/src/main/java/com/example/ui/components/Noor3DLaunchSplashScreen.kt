@@ -382,42 +382,132 @@ fun Noor3DLaunchSplashOverlay(
             ) {
                 // 1. Centerpiece 3D Emblem Stage synced to the active App Launcher Icon & Animation Style
                 Box(
-                    modifier = Modifier
-                        .size(232.dp)
-                        .graphicsLayer {
-                            cameraDistance = 11.5f * density
-                            rotationY = spin3DY.value
-                            rotationX = tilt3DX.value
-                            translationY = iconTranslateY.value
-                            val s = when (effectiveStyle) {
-                                NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> 0.54f + 0.46f * formation.value
-                                NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> 0.72f + 0.28f * formation.value
-                                else -> 0.66f + 0.34f * formation.value
-                            }
-                            scaleX = s
-                            scaleY = s
-                        },
+                    modifier = Modifier.size(252.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Geometric 3D Frame / Sacred Orbits drawn behind & around the real icon
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawCenterpieceGeometry(
-                            style = effectiveStyle,
-                            palette = palette,
-                            f = formation.value,
-                            glow = coreRadiance.value,
-                            orbitAngle = orbitAngle,
-                            counterOrbitAngle = counterOrbitAngle,
-                            pulseGlow = pulseGlow,
-                            scratchPath = centerScratchPath
+                    // Levitating 3D floor shadow beneath the suspended medallion
+                    Canvas(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .size(width = 160.dp, height = 26.dp)
+                            .graphicsLayer {
+                                val shadowScale = (0.65f + 0.35f * formation.value) * (1.03f - 0.04f * pulseGlow)
+                                scaleX = shadowScale
+                                scaleY = shadowScale
+                                alpha = 0.58f * formation.value
+                            }
+                    ) {
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    palette.primaryAccent.copy(alpha = 0.20f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width / 2f, size.height / 2f),
+                                radius = size.width * 0.52f
+                            )
                         )
                     }
 
-                    // Active External Launcher Icon displayed cleanly inside a sculpted 3D Golden Medallion
-                    val iconShape = if (effectiveStyle == NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS ||
-                        effectiveStyle == NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM
+                    // Dual 3D Gimbal-Tilted Astrolabe Gyroscopic Orbital Rings in true 3D perspective
+                    Canvas(
+                        modifier = Modifier
+                            .size(242.dp)
+                            .graphicsLayer {
+                                cameraDistance = 12f * density
+                                rotationX = 68f
+                                rotationY = (spin3DY.value * 0.32f) + 18f
+                                rotationZ = orbitAngle * 0.65f
+                                val s = 0.48f + 0.52f * formation.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (formation.value * 1.25f).coerceIn(0f, 1f)
+                            }
                     ) {
-                        RoundedCornerShape(30.dp)
+                        val ringRadius = size.minDimension * 0.46f
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    palette.brightAccent.copy(alpha = 0.92f),
+                                    palette.primaryAccent.copy(alpha = 0.45f),
+                                    Color.Transparent,
+                                    palette.secondaryGlow.copy(alpha = 0.85f),
+                                    Color.Transparent
+                                )
+                            ),
+                            radius = ringRadius,
+                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .size(224.dp)
+                            .graphicsLayer {
+                                cameraDistance = 12f * density
+                                rotationX = -64f
+                                rotationY = (-spin3DY.value * 0.25f) - 20f
+                                rotationZ = counterOrbitAngle * 0.55f
+                                val s = 0.52f + 0.48f * formation.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (coreRadiance.value * 1.15f).coerceIn(0f, 0.95f)
+                            }
+                    ) {
+                        val ringRadius = size.minDimension * 0.45f
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    palette.primaryAccent.copy(alpha = 0.78f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.65f),
+                                    Color.Transparent,
+                                    palette.brightAccent.copy(alpha = 0.60f)
+                                )
+                            ),
+                            radius = ringRadius,
+                            style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(232.dp)
+                            .graphicsLayer {
+                                cameraDistance = 11.5f * density
+                                rotationY = spin3DY.value
+                                rotationX = tilt3DX.value
+                                translationY = iconTranslateY.value - (4f * (pulseGlow - 1f) * density)
+                                val s = when (effectiveStyle) {
+                                    NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> 0.54f + 0.46f * formation.value
+                                    NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> 0.72f + 0.28f * formation.value
+                                    else -> 0.66f + 0.34f * formation.value
+                                }
+                                scaleX = s
+                                scaleY = s
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Geometric 3D Frame / Sacred Orbits drawn behind & around the real icon
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawCenterpieceGeometry(
+                                style = effectiveStyle,
+                                palette = palette,
+                                f = formation.value,
+                                glow = coreRadiance.value,
+                                orbitAngle = orbitAngle,
+                                counterOrbitAngle = counterOrbitAngle,
+                                pulseGlow = pulseGlow,
+                                scratchPath = centerScratchPath
+                            )
+                        }
+
+                        // Active External Launcher Icon displayed cleanly inside a sculpted 3D Golden Medallion
+                        val iconShape = if (effectiveStyle == NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS ||
+                            effectiveStyle == NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM
+                        ) {
+                            RoundedCornerShape(30.dp)
                     } else {
                         CircleShape
                     }
@@ -472,6 +562,7 @@ fun Noor3DLaunchSplashOverlay(
                                 )
                             }
                         }
+                    }
                     }
                 }
 
@@ -607,8 +698,8 @@ private fun DrawScope.drawAtmosphericBackdrop(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                palette.brightAccent.copy(alpha = 0.24f * radiance * pulseGlow),
-                palette.secondaryGlow.copy(alpha = 0.15f * radiance),
+                palette.brightAccent.copy(alpha = 0.28f * radiance * pulseGlow),
+                palette.secondaryGlow.copy(alpha = 0.16f * radiance),
                 Color.Transparent
             ),
             center = Offset(cx, cy),
@@ -617,6 +708,30 @@ private fun DrawScope.drawAtmosphericBackdrop(
         radius = maxR,
         center = Offset(cx, cy)
     )
+
+    // 3D Starfield Warp Streaks radiating from depth center during launch expansion
+    val warpCount = 24
+    val maxWarpLen = size.maxDimension * 0.54f
+    for (i in 0 until warpCount) {
+        val baseAngle = (i * 15.0 + orbitAngle * 0.08) * (PI / 180.0)
+        val phase = ((formation * (0.85f + (i % 4) * 0.18f) + (i % 5) * 0.14f) % 1f)
+        val innerDist = maxR * 0.18f + maxWarpLen * phase * 0.72f
+        val outerDist = innerDist + (14f + (i % 3) * 10f).dp.toPx() * (0.4f + 0.6f * formation)
+        val sx = cx + (cos(baseAngle) * innerDist).toFloat()
+        val sy = cy + (sin(baseAngle) * innerDist).toFloat()
+        val ex = cx + (cos(baseAngle) * outerDist).toFloat()
+        val ey = cy + (sin(baseAngle) * outerDist).toFloat()
+        val starAlpha = (0.34f * (1f - phase * 0.55f) * radiance).coerceIn(0f, 0.45f)
+        if (starAlpha > 0.02f) {
+            drawLine(
+                color = if (i % 2 == 0) palette.brightAccent.copy(alpha = starAlpha) else Color.White.copy(alpha = starAlpha * 0.8f),
+                start = Offset(sx, sy),
+                end = Offset(ex, ey),
+                strokeWidth = (1.1f + (i % 2) * 0.7f).dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
 
     when (style) {
         NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> {

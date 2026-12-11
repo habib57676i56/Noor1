@@ -1,0 +1,157 @@
+package com.example
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.prefs.UserPreferences
+import com.example.data.local.prefs.UserPreferencesRepository
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.ThemeMode
+import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.Noor3DLaunchSplashOverlay
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.NoorTheme
+import com.example.ui.theme.NoorVisualSettings
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class Noor3DEffectsStudioAndHifzRestoreTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun userPreferences_3dEffectsDefaultsAndTogglesPersistCleanly() = runBlocking {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val repo = UserPreferencesRepository(context)
+        repo.clearAll()
+
+        val defaults = UserPreferences()
+        assertTrue(defaults.effects3dLaunchEnabled)
+        assertTrue(defaults.effects3dTransitionsEnabled)
+        assertTrue(defaults.effects3dCardsEnabled)
+        assertTrue(defaults.effectsGoldShimmerEnabled)
+
+        repo.setAllVisualEffectsEnabled(false)
+        val allOff = repo.getPreferencesOnce()
+        assertFalse(allOff.backgroundStarsEnabled)
+        assertFalse(allOff.backgroundAuroraEnabled)
+        assertFalse(allOff.effects3dLaunchEnabled)
+        assertFalse(allOff.effects3dTransitionsEnabled)
+        assertFalse(allOff.effects3dCardsEnabled)
+        assertFalse(allOff.effectsGoldShimmerEnabled)
+
+        repo.setEffects3dLaunchEnabled(true)
+        repo.setEffectsGoldShimmerEnabled(true)
+        val selective = repo.getPreferencesOnce()
+        assertTrue(selective.effects3dLaunchEnabled)
+        assertTrue(selective.effectsGoldShimmerEnabled)
+        assertFalse(selective.effects3dTransitionsEnabled)
+        assertFalse(selective.effects3dCardsEnabled)
+
+        repo.setAllVisualEffectsEnabled(true)
+        val restored = repo.getPreferencesOnce()
+        assertTrue(restored.backgroundStarsEnabled)
+        assertTrue(restored.backgroundAuroraEnabled)
+        assertTrue(restored.effects3dLaunchEnabled)
+        assertTrue(restored.effects3dTransitionsEnabled)
+        assertTrue(restored.effects3dCardsEnabled)
+        assertTrue(restored.effectsGoldShimmerEnabled)
+    }
+
+    @Test
+    fun noor3dLaunchSplashOverlay_displaysAndInvokesOnFinishedOnTap() {
+        var finishedCount = 0
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                NoorTheme(themeMode = ThemeMode.DARK) {
+                    Noor3DLaunchSplashOverlay(
+                        visible = true,
+                        appNameAr = "نور",
+                        appNameEn = "NOOR",
+                        onFinished = { finishedCount += 1 }
+                    )
+                }
+            }
+        }
+        repeat(5) {
+            composeRule.mainClock.advanceTimeBy(220)
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("noor_3d_launch_splash").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_dua_message", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("noor_3d_launch_splash").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, finishedCount)
+    }
+
+    @Test
+    fun liquidGlassCard_supportsToggling3dTiltAndGoldShimmerOnAndOff() {
+        var clicks3d = 0
+        var clicksFlat = 0
+        composeRule.setContent {
+            Column(modifier = Modifier.padding(12.dp)) {
+                NoorTheme(
+                    themeMode = ThemeMode.DARK,
+                    visualSettings = NoorVisualSettings(
+                        effects3dCardsEnabled = true,
+                        effectsGoldShimmerEnabled = true,
+                        effects3dTransitionsEnabled = true
+                    )
+                ) {
+                    LiquidGlassCard(
+                        goldBorder = true,
+                        onClick = { clicks3d += 1 },
+                        modifier = Modifier.testTag("card_3d_enabled")
+                    ) {
+                        Text("بطاقة 3D مفعلة")
+                    }
+                }
+                NoorTheme(
+                    themeMode = ThemeMode.DARK,
+                    visualSettings = NoorVisualSettings(
+                        effects3dCardsEnabled = false,
+                        effectsGoldShimmerEnabled = false,
+                        effects3dTransitionsEnabled = false
+                    )
+                ) {
+                    LiquidGlassCard(
+                        goldBorder = true,
+                        onClick = { clicksFlat += 1 },
+                        modifier = Modifier.testTag("card_3d_disabled")
+                    ) {
+                        Text("بطاقة هادئة بدون مؤثرات")
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithText("بطاقة 3D مفعلة").assertIsDisplayed()
+        composeRule.onNodeWithText("بطاقة هادئة بدون مؤثرات").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_3d_enabled").performClick()
+        composeRule.onNodeWithTag("card_3d_disabled").performClick()
+        assertEquals(1, clicks3d)
+        assertEquals(1, clicksFlat)
+    }
+}

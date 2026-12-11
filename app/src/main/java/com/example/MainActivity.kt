@@ -124,7 +124,16 @@ class MainActivity : ComponentActivity() {
             var appLockUnlocked by rememberSaveable {
                 mutableStateOf(!NoorBiometricLockManager.state.value.requireAppLock)
             }
+            val replaySplashCount by viewModel.replay3dSplashTrigger.collectAsStateWithLifecycle()
             var show3DLaunchSplash by rememberSaveable { mutableStateOf(true) }
+            var forceReplaySplash by rememberSaveable { mutableStateOf(false) }
+
+            LaunchedEffect(replaySplashCount) {
+                if (replaySplashCount > 0) {
+                    forceReplaySplash = true
+                    show3DLaunchSplash = true
+                }
+            }
 
             LaunchedEffect(manualLockRequested) {
                 if (manualLockRequested) {
@@ -165,7 +174,10 @@ class MainActivity : ComponentActivity() {
                 globalConfig.effects3DSplashEnabled,
                 globalConfig.effectsIntensity,
                 prefs.backgroundStarsEnabled,
-                prefs.backgroundAuroraEnabled
+                prefs.backgroundAuroraEnabled,
+                prefs.effects3dTransitionsEnabled,
+                prefs.effects3dCardsEnabled,
+                prefs.effectsGoldShimmerEnabled
             ) {
                 NoorVisualSettings(
                     themePreset = effectiveThemePreset,
@@ -174,8 +186,11 @@ class MainActivity : ComponentActivity() {
                     glassOpacity = globalConfig.glassOpacity.toFloat().coerceIn(0.45f, 1.0f),
                     effectsStarlightEnabled = globalConfig.effectsStarlightEnabled && prefs.backgroundStarsEnabled,
                     effectsAuroraEnabled = globalConfig.effectsAuroraEnabled && prefs.backgroundAuroraEnabled,
-                    effects3DSplashEnabled = globalConfig.effects3DSplashEnabled,
-                    effectsIntensity = globalConfig.effectsIntensity.toFloat().coerceIn(0.2f, 1.5f)
+                    effects3DSplashEnabled = globalConfig.effects3DSplashEnabled && prefs.effects3dLaunchEnabled,
+                    effectsIntensity = globalConfig.effectsIntensity.toFloat().coerceIn(0.2f, 1.5f),
+                    effects3dTransitionsEnabled = prefs.effects3dTransitionsEnabled,
+                    effects3dCardsEnabled = prefs.effects3dCardsEnabled,
+                    effectsGoldShimmerEnabled = prefs.effectsGoldShimmerEnabled
                 )
             }
 
@@ -281,7 +296,7 @@ class MainActivity : ComponentActivity() {
                             NoorBiometricGateOverlay(
                                 sectionTitleAr = "تطبيق نور الإسلامي (NOOR)",
                                 sectionTitleEn = "NOOR Islamic Companion",
-                                autoPromptOnMount = !show3DLaunchSplash || !globalConfig.effects3DSplashEnabled,
+                                autoPromptOnMount = !show3DLaunchSplash || !(globalConfig.effects3DSplashEnabled && prefs.effects3dLaunchEnabled),
                                 onUnlocked = { appLockUnlocked = true },
                                 onCancel = null
                             )
@@ -388,12 +403,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         Noor3DLaunchSplashOverlay(
-                            visible = show3DLaunchSplash && globalConfig.effects3DSplashEnabled,
+                            visible = show3DLaunchSplash && (forceReplaySplash || (globalConfig.effects3DSplashEnabled && prefs.effects3dLaunchEnabled)),
                             appNameAr = globalConfig.appNameAr.ifBlank { "نور" },
                             appNameEn = globalConfig.appNameEn.ifBlank { "NOOR" },
                             iconPresetKey = effectiveSplashIconKey,
                             animationStyleKey = effectiveSplashAnimKey,
-                            onFinished = { show3DLaunchSplash = false }
+                            onFinished = {
+                                show3DLaunchSplash = false
+                                forceReplaySplash = false
+                            }
                         )
                     }
                 }

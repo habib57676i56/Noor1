@@ -232,6 +232,13 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     private val _pendingShortcutRoute = MutableStateFlow<String?>(null)
     val pendingShortcutRoute: StateFlow<String?> = _pendingShortcutRoute.asStateFlow()
 
+    private val _replay3dSplashTrigger = MutableStateFlow(0)
+    val replay3dSplashTrigger: StateFlow<Int> = _replay3dSplashTrigger.asStateFlow()
+
+    fun triggerReplay3dLaunchSplash() {
+        _replay3dSplashTrigger.value += 1
+    }
+
     // --- NOOR 3.0 Auth, RBAC, Live Cloud Config, Announcements & CMS Streams ---
     val currentUser: StateFlow<FirebaseUser?> = FirebaseAuthHelper.observeAuthState()
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -1003,6 +1010,26 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBackgroundAuroraEnabled(enabled: Boolean) = viewModelScope.launch {
         repo.prefs.setBackgroundAuroraEnabled(enabled)
+    }
+
+    fun setEffects3dLaunchEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dLaunchEnabled(enabled)
+    }
+
+    fun setEffects3dTransitionsEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dTransitionsEnabled(enabled)
+    }
+
+    fun setEffects3dCardsEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dCardsEnabled(enabled)
+    }
+
+    fun setEffectsGoldShimmerEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffectsGoldShimmerEnabled(enabled)
+    }
+
+    fun setAllVisualEffectsEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setAllVisualEffectsEnabled(enabled)
     }
 
     fun setHomeDashboardConfig(config: HomeDashboardConfig) = viewModelScope.launch {

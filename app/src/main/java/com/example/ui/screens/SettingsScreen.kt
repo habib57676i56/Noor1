@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
@@ -675,13 +677,199 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                val allEffectsActive = prefs.backgroundStarsEnabled &&
+                    prefs.backgroundAuroraEnabled &&
+                    prefs.effects3dLaunchEnabled &&
+                    prefs.effects3dTransitionsEnabled &&
+                    prefs.effects3dCardsEnabled &&
+                    prefs.effectsGoldShimmerEnabled
+
                 Text(
-                    text = L10n.pick(lang, "تأثيرات الخلفية والنجوم", "Background Stars & Effects"),
+                    text = L10n.pick(lang, "استوديو المؤثرات والأنيميشن 3D", "3D Animation & Visual Effects Studio"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = noorColors.goldAccent
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+
+                // Master Switch: Enable/Disable All 3D & Atmospheric Effects
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "تفعيل كل المؤثرات والأنيميشن 3D", "Enable All 3D & Visual Effects"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تشغيل أو إطفاء جميع المؤثرات البصرية بضغطة واحدة للوضع الهادئ",
+                                "One-tap master toggle for all 3D motion & glowing effects"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = allEffectsActive,
+                        onCheckedChange = { viewModel.setAllVisualEffectsEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_all_effects")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Live Preview Trigger for 3D Launch Intro Animation
+                OutlinedButton(
+                    onClick = { viewModel.triggerReplay3dLaunchSplash() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_replay_3d_splash_btn"),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayCircle,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "معاينة وتشغيل أنيميشن الدخول 3D الآن ✨",
+                            "Preview 3D Launch Intro Animation Now"
+                        ),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 3D App Launch Splash Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "أنيميشن الدخول السينمائي 3D", "3D Cinematic Launch Intro"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "ميدالية 3D مع حلقات الإسطرلاب ونجوم العمق عند فتح التطبيق",
+                                "Rotating 3D medallion, astrolabe gimbal rings & warp stars on launch"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effects3dLaunchEnabled,
+                        onCheckedChange = { viewModel.setEffects3dLaunchEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_launch")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 3D Depth Screen Transitions Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "انتقالات الشاشات بالعمق 3D", "3D Depth Screen Transitions"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "انزلاق وتكبير ثلاثي الأبعاد عند التنقّل بين الصفحات",
+                                "Smooth depth zoom & spatial slide when navigating screens"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effects3dTransitionsEnabled,
+                        onCheckedChange = { viewModel.setEffects3dTransitionsEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_transitions")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 3D Interactive Card Tilt Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "تفاعل وإمالة البطاقات 3D", "3D Interactive Card Tilt"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "انحناء مجسّم وارتداد مرن عند لمس البطاقات الزجاجية",
+                                "Perspective tilt & spring depth press physics on Liquid Glass cards"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effects3dCardsEnabled,
+                        onCheckedChange = { viewModel.setEffects3dCardsEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_cards")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Liquid-Gold Specular Shimmer Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "بريق الذهب المتحرّك على البطاقات", "Liquid-Gold Card Shimmer"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "لمعان ذهبي عابر فوق البطاقات المميزة وإطاراتها",
+                                "Sweep of liquid-gold specular glare across hero & gold cards"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effectsGoldShimmerEnabled,
+                        onCheckedChange = { viewModel.setEffectsGoldShimmerEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_gold_shimmer")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

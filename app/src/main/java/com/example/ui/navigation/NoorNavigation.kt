@@ -8,6 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -103,6 +106,7 @@ import com.example.ui.components.Ios27LiquidGlassBottomDock
 import com.example.ui.components.IslamicGeometricBackground
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.LocalNoorVisualSettings
 import com.example.ui.screens.AdhanSettingsScreen
 import com.example.ui.screens.AdhkarDetailScreen
 import com.example.ui.screens.AdhkarScreen
@@ -534,20 +538,61 @@ fun NoorAppShell(
                             .padding(top = if (isReaderFullScreen) 0.dp else innerPadding.calculateTopPadding())
                             .clipToBounds()
                     ) {
+                        val effects3dTransitions = LocalNoorVisualSettings.current.effects3dTransitionsEnabled
                         NavHost(
                             navController = navController,
                             startDestination = NoorRoutes.HOME,
                             enterTransition = {
-                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing))
+                                if (effects3dTransitions) {
+                                    slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> fullWidth / 6 },
+                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
+                                    ) + scaleIn(
+                                        initialScale = 0.93f,
+                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                } else {
+                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                }
                             },
                             exitTransition = {
-                                fadeOut(animationSpec = tween(130))
+                                if (effects3dTransitions) {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> -fullWidth / 8 },
+                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                    ) + scaleOut(
+                                        targetScale = 0.95f,
+                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(170))
+                                } else {
+                                    fadeOut(animationSpec = tween(110))
+                                }
                             },
                             popEnterTransition = {
-                                fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing))
+                                if (effects3dTransitions) {
+                                    slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> -fullWidth / 8 },
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    ) + scaleIn(
+                                        initialScale = 0.94f,
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing))
+                                } else {
+                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                }
                             },
                             popExitTransition = {
-                                fadeOut(animationSpec = tween(130))
+                                if (effects3dTransitions) {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> fullWidth / 6 },
+                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                    ) + scaleOut(
+                                        targetScale = 0.94f,
+                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(170))
+                                } else {
+                                    fadeOut(animationSpec = tween(110))
+                                }
                             }
                         ) {
                             composable(NoorRoutes.HOME) {

@@ -111,9 +111,13 @@ data class UserPreferences(
     val customAdhanRecords: List<CustomAdhanRecord> = emptyList(),
     val persistentPrayerNotificationEnabled: Boolean = false,
     val quranAutoScrollSpeed: Float = 1.0f,
-    // User-side Background Visual Effects Controls
+    // User-side Background & 3D Visual Effects Controls
     val backgroundStarsEnabled: Boolean = true,
-    val backgroundAuroraEnabled: Boolean = true
+    val backgroundAuroraEnabled: Boolean = true,
+    val effects3dLaunchEnabled: Boolean = true,
+    val effects3dTransitionsEnabled: Boolean = true,
+    val effects3dCardsEnabled: Boolean = true,
+    val effectsGoldShimmerEnabled: Boolean = true
 ) {
     fun isPrayerNotificationEnabled(prayer: PrayerName): Boolean = when (prayer) {
         PrayerName.FAJR -> notifyFajr
@@ -230,6 +234,10 @@ class UserPreferencesRepository(private val context: Context) {
         val QURAN_AUTO_SCROLL_SPEED = floatPreferencesKey("quran_auto_scroll_speed")
         val BACKGROUND_STARS_ENABLED = booleanPreferencesKey("background_stars_enabled")
         val BACKGROUND_AURORA_ENABLED = booleanPreferencesKey("background_aurora_enabled")
+        val EFFECTS_3D_LAUNCH_ENABLED = booleanPreferencesKey("effects_3d_launch_enabled")
+        val EFFECTS_3D_TRANSITIONS_ENABLED = booleanPreferencesKey("effects_3d_transitions_enabled")
+        val EFFECTS_3D_CARDS_ENABLED = booleanPreferencesKey("effects_3d_cards_enabled")
+        val EFFECTS_GOLD_SHIMMER_ENABLED = booleanPreferencesKey("effects_gold_shimmer_enabled")
     }
 
     private fun resolveSystemLocale(): java.util.Locale {
@@ -371,7 +379,11 @@ class UserPreferencesRepository(private val context: Context) {
             persistentPrayerNotificationEnabled = p[Keys.PERSISTENT_PRAYER_NOTIF] ?: false,
             quranAutoScrollSpeed = p[Keys.QURAN_AUTO_SCROLL_SPEED] ?: 1.0f,
             backgroundStarsEnabled = p[Keys.BACKGROUND_STARS_ENABLED] ?: true,
-            backgroundAuroraEnabled = p[Keys.BACKGROUND_AURORA_ENABLED] ?: true
+            backgroundAuroraEnabled = p[Keys.BACKGROUND_AURORA_ENABLED] ?: true,
+            effects3dLaunchEnabled = p[Keys.EFFECTS_3D_LAUNCH_ENABLED] ?: true,
+            effects3dTransitionsEnabled = p[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] ?: true,
+            effects3dCardsEnabled = p[Keys.EFFECTS_3D_CARDS_ENABLED] ?: true,
+            effectsGoldShimmerEnabled = p[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] ?: true
         )
     }
 
@@ -740,6 +752,33 @@ class UserPreferencesRepository(private val context: Context) {
         context.noorDataStore.edit { it[Keys.BACKGROUND_AURORA_ENABLED] = enabled }
     }
 
+    suspend fun setEffects3dLaunchEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = enabled }
+    }
+
+    suspend fun setEffects3dTransitionsEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setEffects3dCardsEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_CARDS_ENABLED] = enabled }
+    }
+
+    suspend fun setEffectsGoldShimmerEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = enabled }
+    }
+
+    suspend fun setAllVisualEffectsEnabled(enabled: Boolean) {
+        context.noorDataStore.edit {
+            it[Keys.BACKGROUND_STARS_ENABLED] = enabled
+            it[Keys.BACKGROUND_AURORA_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_CARDS_ENABLED] = enabled
+            it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = enabled
+        }
+    }
+
     suspend fun restoreFromPreferences(prefs: UserPreferences) {
         context.noorDataStore.edit {
             it[Keys.USER_NAME] = NoorCryptoVault.encryptString(prefs.userName, "prefs:user_name")
@@ -816,6 +855,10 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_EVENTS] = prefs.homeConfig.showUpcomingEvent
             it[Keys.BACKGROUND_STARS_ENABLED] = prefs.backgroundStarsEnabled
             it[Keys.BACKGROUND_AURORA_ENABLED] = prefs.backgroundAuroraEnabled
+            it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = prefs.effects3dLaunchEnabled
+            it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = prefs.effects3dTransitionsEnabled
+            it[Keys.EFFECTS_3D_CARDS_ENABLED] = prefs.effects3dCardsEnabled
+            it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = prefs.effectsGoldShimmerEnabled
         }
     }
 

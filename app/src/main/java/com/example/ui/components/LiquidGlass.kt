@@ -1,10 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -588,10 +594,67 @@ fun LiquidGlassCard(
         )
     }
 
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val use3dCards = visualSettings.effects3dCardsEnabled
+    val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled && goldBorder
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (use3dCards && isPressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_card_3d_scale"
+    )
+    val pressTiltX by animateFloatAsState(
+        targetValue = if (use3dCards && isPressed) 3.4f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_card_3d_tilt_x"
+    )
+    val pressTiltY by animateFloatAsState(
+        targetValue = if (use3dCards && isPressed) -2.2f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "liquid_card_3d_tilt_y"
+    )
+
+    val shimmerProgressState: androidx.compose.runtime.State<Float>? = if (useGoldShimmer) {
+        val goldTransition = rememberInfiniteTransition(label = "liquid_gold_card_shimmer")
+        goldTransition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "gold_sheen_sweep"
+        )
+    } else {
+        null
+    }
+
+    val depth3dMod = if (use3dCards) {
+        Modifier.graphicsLayer {
+            cameraDistance = 16f * density
+            scaleX = pressScale
+            scaleY = pressScale
+            rotationX = pressTiltX
+            rotationY = pressTiltY
+        }
+    } else {
+        Modifier
+    }
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = androidx.compose.foundation.LocalIndication.current,
+            onClick = onClick
+        )
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
+            .then(depth3dMod)
             .then(elevationMod)
             .clip(shape)
             .background(fillBrush)
@@ -609,6 +672,22 @@ fun LiquidGlassCard(
                 onDrawWithContent {
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
+                    val sweepNorm = shimmerProgressState?.value
+                    if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {
+                        val sx = size.width * sweepNorm
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    GoldBright.copy(alpha = if (noorColors.isDark) 0.11f else 0.18f),
+                                    Color.White.copy(alpha = if (noorColors.isDark) 0.08f else 0.22f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(sx - size.width * 0.24f, 0f),
+                                end = Offset(sx + size.width * 0.24f, size.height)
+                            )
+                        )
+                    }
                     drawContent()
                 }
             }
