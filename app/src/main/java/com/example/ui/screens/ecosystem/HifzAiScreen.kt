@@ -32,6 +32,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -41,7 +48,9 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
@@ -58,6 +67,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -118,6 +128,7 @@ import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.screens.MadinahMushafEmbeddedPageCard
 import com.example.ui.screens.MadinahMushafEncryptedNoteDialog
+import com.example.ui.screens.MadinahMushafSessionHistoryDialog
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
@@ -129,6 +140,7 @@ import com.example.ui.theme.SemanticError
 import com.example.ui.theme.SemanticSuccess
 import com.example.ui.theme.SemanticWarning
 import com.example.viewmodel.EcosystemViewModel
+import kotlinx.coroutines.delay
 
 private enum class HifzTestMode(val key: String, val labelAr: String, val labelEn: String) {
     HIDDEN_TEXT("HIDDEN_TEXT", "إخفاء النص", "Hidden Text"),
@@ -192,13 +204,11 @@ fun HifzAiScreen(
     val clampedInitialSurah = initialSurah.coerceIn(1, 114)
     var selectedSurah by remember(clampedInitialSurah) { mutableIntStateOf(clampedInitialSurah) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var reciteDisplayTab by remember(hasMadaniImageCanvas) {
-        mutableStateOf(
-            if (hasMadaniImageCanvas) HifzReciteDisplayTab.MADANI_MUSHAF
-            else HifzReciteDisplayTab.PROGRESSIVE_TEXT
-        )
-    }
+    var reciteDisplayTab by remember { mutableStateOf(HifzReciteDisplayTab.PROGRESSIVE_TEXT) }
     val useProgressiveWriteMode = reciteDisplayTab != HifzReciteDisplayTab.SINGLE_AYAH
+    var ghostPreviewEnabled by remember { mutableStateOf(false) }
+    var elapsedSeconds by remember { mutableIntStateOf(0) }
+    var showSessionHistoryDialog by remember { mutableStateOf(false) }
     var madaniMaskMode by remember { mutableStateOf(MushafBlankMaskMode.OPEN_BLANKS) }
     val madaniPeekedWords = remember { mutableStateMapOf<Int, Boolean>() }
     var showMadaniNoteDialog by remember { mutableStateOf(false) }
@@ -290,6 +300,17 @@ fun HifzAiScreen(
     val activeVerse = verses.getOrNull(activeAyahIdx.coerceIn(0, (verses.size - 1).coerceAtLeast(0)))
     val currentSurahMeta = remember(selectedSurah) { SurahCatalog.findSurah(selectedSurah) }
     val currentPageMeta = remember(selectedPage) { MadinahMushafPageCatalog.pageMeta(selectedPage) }
+    val vaultSecuritySummary = remember(masteredVaultVersion) {
+        MadinahMushafHifzVault.getVaultSecuritySummary(context)
+    }
+
+    val isLiveSessionCounting = liveState.isActive || liveState.isContinuousSessionActive
+    LaunchedEffect(isLiveSessionCounting) {
+        while (isLiveSessionCounting) {
+            delay(1000L)
+            elapsedSeconds += 1
+        }
+    }
 
     LaunchedEffect(liveState.effectiveTranscript, activeVerse?.numberInSurah, liveState.isActive) {
         val spoken = liveState.effectiveTranscript
@@ -306,9 +327,48 @@ fun HifzAiScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         NoorScreenHeader(
-            title = L10n.pick(lang, "الحفظ والتسميع", "Quran Memorization"),
-            subtitle = L10n.pick(lang, "واجهة هادئة للحفظ والتسميع والمراجعة", "Calm space for memorization, recitation & review"),
-            onBack = onBack
+            title = L10n.pick(lang, "تسميع ${currentSurahMeta.nameAr}", "Tasmee · ${currentSurahMeta.nameEn}"),
+            subtitle = L10n.pick(lang, "القرآن الكريم · حفظ وتسميع مشفّر", "Holy Quran · Encrypted Hifz Vault"),
+            onBack = onBack,
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { ghostPreviewEnabled = !ghostPreviewEnabled },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("hifz_ghost_eye_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (ghostPreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            contentDescription = L10n.pick(lang, "إظهار تلميح باهت للكلمات", "Toggle Ghost Peek"),
+                            tint = if (ghostPreviewEnabled) SemanticSuccess else noorColors.goldAccent
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSessionHistoryDialog = true },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("hifz_history_vault_btn")
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = L10n.pick(lang, "سجل التسميع المشفّر", "Encrypted History"),
+                                tint = noorColors.goldAccent
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (vaultSecuritySummary.allVerified) SemanticSuccess else SemanticError)
+                            )
+                        }
+                    }
+                }
+            }
         )
 
         if (!globalConfig.featureMemorizationEnabled) {
@@ -522,29 +582,29 @@ fun HifzAiScreen(
                                 madaniPeekedWords.clear()
                             }
 
-                            // Display Mode Switcher inside Tab 0: Basic Madani Mushaf Paper | Progressive Text | Single Ayah
+                            // Display Mode Switcher inside Tab 0: Write-As-Recite (Shatibiyyah) | Basic Madani Mushaf | Ayah Card
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (hasMadaniImageCanvas) {
-                                    LiquidGlassChip(
-                                        label = L10n.pick(lang, "المصحف المدني", "Madani Page", "Madina sahifa"),
-                                        selected = reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF,
-                                        onClick = { reciteDisplayTab = HifzReciteDisplayTab.MADANI_MUSHAF },
-                                        modifier = Modifier
-                                            .weight(1.1f)
-                                            .testTag("hifz_mode_madani_mushaf_chip")
-                                    )
-                                }
                                 LiquidGlassChip(
-                                    label = L10n.pick(lang, "يكتب وراي (نص)", "Write-As-Recite", "Aytganda yozish"),
+                                    label = L10n.pick(lang, "يكتب النصوص", "Write-As-Recite", "Aytganda yozish"),
                                     selected = reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT,
                                     onClick = { reciteDisplayTab = HifzReciteDisplayTab.PROGRESSIVE_TEXT },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(1.05f)
                                         .testTag("hifz_mode_progressive_chip")
                                 )
+                                if (hasMadaniImageCanvas) {
+                                    LiquidGlassChip(
+                                        label = L10n.pick(lang, "المصحف المصوّر", "Madani Page", "Madina sahifa"),
+                                        selected = reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF,
+                                        onClick = { reciteDisplayTab = HifzReciteDisplayTab.MADANI_MUSHAF },
+                                        modifier = Modifier
+                                            .weight(1.05f)
+                                            .testTag("hifz_mode_madani_mushaf_chip")
+                                    )
+                                }
                                 LiquidGlassChip(
                                     label = L10n.pick(lang, "آية بآية", "Ayah Card", "Oyatma-oyat"),
                                     selected = reciteDisplayTab == HifzReciteDisplayTab.SINGLE_AYAH,
@@ -556,7 +616,9 @@ fun HifzAiScreen(
                             }
                             Spacer(Modifier.height(10.dp))
 
-                            if (reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF && hasMadaniImageCanvas) {
+                            val imgMgr = imageManager
+                            val coordRepo = coordinateRepository
+                            if (reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF && imgMgr != null && coordRepo != null) {
                                 val madaniPageMastered = remember(activeMadaniPage, masteredVaultVersion) {
                                     MadinahMushafHifzVault.getPageRecord(context, activeMadaniPage)
                                 }
@@ -735,8 +797,8 @@ fun HifzAiScreen(
                                 ) {
                                     MadinahMushafEmbeddedPageCard(
                                         pageNumber = activeMadaniPage,
-                                        imageManager = imageManager!!,
-                                        coordinateRepository = coordinateRepository!!,
+                                        imageManager = imgMgr,
+                                        coordinateRepository = coordRepo,
                                         loadPageVerses = loadPageVerses ?: { emptyList() },
                                         progressiveState = progressiveState,
                                         maskMode = madaniMaskMode,
@@ -923,6 +985,32 @@ fun HifzAiScreen(
                                     )
                                 }
                             } else if (reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT) {
+                                // Paper comfort swatches cleanly available above the Shatibiyyah page canvas
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val themeChips = listOf(
+                                        QuranReadingTheme.LIGHT to L10n.pick(lang, "ورقي شاطبي", "Parchment"),
+                                        QuranReadingTheme.SEPIA to L10n.pick(lang, "أثري دافئ", "Antique"),
+                                        QuranReadingTheme.EMERALD_COMFORT to L10n.pick(lang, "زمردي", "Emerald"),
+                                        QuranReadingTheme.NIGHT to L10n.pick(lang, "ليلي", "Night")
+                                    )
+                                    themeChips.forEach { (t, lbl) ->
+                                        val active = readingTheme == t ||
+                                            (readingTheme == QuranReadingTheme.AUTO && t == QuranReadingTheme.LIGHT)
+                                        LiquidGlassChip(
+                                            label = lbl,
+                                            selected = active,
+                                            onClick = { onSelectReadingTheme(t) },
+                                            modifier = Modifier.testTag("hifz_shatibiyyah_theme_${t.key}")
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+
                                 ProgressiveMushafDictationSection(
                                     state = progressiveState,
                                     isPageMode = isPageMode,
@@ -931,14 +1019,23 @@ fun HifzAiScreen(
                                     loadError = versesLoadError,
                                     mistakeSoundEnabled = mistakeSoundEnabled,
                                     onToggleMistakeSound = { viewModel.toggleMistakeSoundEnabled() },
-                                    onReset = { viewModel.resetProgressiveRecitation() },
+                                    onReset = {
+                                        elapsedSeconds = 0
+                                        viewModel.resetProgressiveRecitation()
+                                    },
                                     onNudgeWord = { viewModel.nudgeProgressiveSingleWord() },
                                     onJumpToAyah = { s, a -> viewModel.jumpProgressiveToAyah(s, a) },
                                     onPrevPage = {
-                                        if (selectedPage > 1) viewModel.loadHifzMushafPage(selectedPage - 1)
+                                        if (selectedPage > 1) {
+                                            elapsedSeconds = 0
+                                            viewModel.loadHifzMushafPage(selectedPage - 1)
+                                        }
                                     },
                                     onNextPage = {
-                                        if (selectedPage < MadinahMushafPageCatalog.TOTAL_PAGES) viewModel.loadHifzMushafPage(selectedPage + 1)
+                                        if (selectedPage < MadinahMushafPageCatalog.TOTAL_PAGES) {
+                                            elapsedSeconds = 0
+                                            viewModel.loadHifzMushafPage(selectedPage + 1)
+                                        }
                                     },
                                     onRetryLoad = {
                                         if (isPageMode) viewModel.loadHifzMushafPage(selectedPage)
@@ -946,7 +1043,11 @@ fun HifzAiScreen(
                                     },
                                     tajweedColorModeEnabled = tajweedColorModeEnabled,
                                     showTajweedToggle = globalConfig.featureTajweedCoachEnabled,
-                                    onToggleTajweedColorMode = { tajweedColorModeEnabled = !tajweedColorModeEnabled }
+                                    onToggleTajweedColorMode = { tajweedColorModeEnabled = !tajweedColorModeEnabled },
+                                    ghostPreviewEnabled = ghostPreviewEnabled,
+                                    onToggleGhostPreview = { ghostPreviewEnabled = !ghostPreviewEnabled },
+                                    paperTheme = readingTheme,
+                                    elapsedSeconds = elapsedSeconds
                                 )
 
                                 Spacer(Modifier.height(8.dp))
@@ -1067,147 +1168,330 @@ fun HifzAiScreen(
                             if (verses.isNotEmpty() || useProgressiveWriteMode) {
                                 Spacer(Modifier.height(12.dp))
 
-                                // 3 Clean Primary Actions: Listen to Sheikh | Record | Live Recite
+                                // Shatibiyyah-inspired Action Dock: Status Caption + Finish Flag | Pulsing Circular Mic FAB | Hint Bulb + Audio Controls
                                 val isPlayingThisVerse = audioState.isPlaying &&
                                     audioState.playingSurah == controlSurah &&
                                     audioState.playingAyah == controlAyah
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    // 1) Listen to Selected Sheikh
-                                    Button(
-                                        onClick = {
-                                            if (isPlayingThisVerse) {
-                                                viewModel.stopAudio()
-                                            } else {
-                                                viewModel.playReferenceAyah(
-                                                    surahNumber = controlSurah,
-                                                    ayahNumber = controlAyah,
-                                                    explicitReciter = selectedReciter
+                                val isMicSessionOpen = liveState.isActive ||
+                                    liveState.isContinuousSessionActive ||
+                                    liveState.status == LiveRecitationStatus.PAUSED
+                                val finishAndSealSession: () -> Unit = {
+                                    viewModel.stopHifzLiveMic(clearTranscript = false)
+                                    if (useProgressiveWriteMode) {
+                                        if (liveState.effectiveTranscript.isNotBlank()) {
+                                            viewModel.submitProgressiveDictation(liveState.effectiveTranscript)
+                                        }
+                                        viewModel.generateProgressiveSessionReportNow()
+                                        val evaluated = progressiveState.correctCount +
+                                            progressiveState.mistakeCount +
+                                            progressiveState.skippedCount
+                                        val accPct = if (evaluated > 0) {
+                                            ((progressiveState.correctCount.toFloat() / evaluated.toFloat()) * 100f)
+                                                .toInt().coerceIn(0, 100)
+                                        } else if (progressiveState.revealedCount > 0) 100 else 0
+                                        val hintTotal = progressiveState.wordStatuses.values.count {
+                                            it == com.example.domain.quran.WordTasmiaStatus.NUDGED_HINT
+                                        }
+                                        if (progressiveState.revealedCount > 0 || evaluated > 0) {
+                                            MadinahMushafHifzVault.recordTasmeeSession(
+                                                context = context,
+                                                scopeTitleAr = progressiveState.scopeTitleAr,
+                                                scopeTitleEn = progressiveState.scopeTitleEn,
+                                                surahNumber = progressiveState.currentSurahNumber,
+                                                pageNumber = activeMadaniPage,
+                                                revealedWords = progressiveState.revealedCount,
+                                                totalWords = progressiveState.totalWords.coerceAtLeast(1),
+                                                mistakeCount = progressiveState.mistakeCount,
+                                                hintCount = hintTotal,
+                                                durationSeconds = elapsedSeconds,
+                                                accuracyPercent = accPct,
+                                                modeKey = reciteDisplayTab.name
+                                            )
+                                            if (accPct >= 70 && progressiveState.revealedCount >= 3) {
+                                                MadinahMushafHifzVault.recordPageMastery(
+                                                    context = context,
+                                                    pageNumber = activeMadaniPage,
+                                                    accuracyPercent = accPct,
+                                                    modeKey = reciteDisplayTab.name
                                                 )
                                             }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("hifz_listen_sheikh_btn"),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = EmeraldPrimary,
-                                            contentColor = Color.White
-                                        ),
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isPlayingThisVerse) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = if (isPlayingThisVerse) {
-                                                L10n.pick(lang, "إيقاف", "Stop")
-                                            } else {
-                                                L10n.pick(lang, "استماع", "Listen")
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        }
+                                    } else if (activeVerse != null && liveState.effectiveTranscript.isNotBlank()) {
+                                        viewModel.evaluateRecitedVerses(
+                                            listOf(activeVerse),
+                                            liveState.effectiveTranscript,
+                                            testMode = selectedTestMode.key
                                         )
                                     }
+                                }
 
-                                    // 2) Record Voice (Real M4A)
-                                    if (!recState.isRecordingOrPaused) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                pendingMicAction = "RECORD"
-                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("hifz_record_start_btn"),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.FiberManualRecord,
-                                                contentDescription = null,
-                                                tint = SemanticError,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = L10n.pick(lang, "تسجيل", "Record"),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = {
-                                                viewModel.stopRecitationRecording(
-                                                    surahNumber = controlSurah,
-                                                    fromAyah = controlAyah,
-                                                    toAyah = controlAyah,
-                                                    testMode = selectedTestMode.key
+                                val micHaloScale = if (isMicSessionOpen) {
+                                    val micPulse = rememberInfiniteTransition(label = "mic_halo_pulse")
+                                    micPulse.animateFloat(
+                                        initialValue = 1.0f,
+                                        targetValue = 1.24f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "mic_halo_scale"
+                                    ).value
+                                } else 1.0f
+
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hifz_shatibiyyah_mic_dock"),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                    border = BorderStroke(1.dp, noorColors.goldAccent.copy(alpha = 0.28f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isMicSessionOpen -> L10n.pick(
+                                                    lang,
+                                                    "جارٍ الاستماع لتلاوتك... كل كلمة تُنطق بدقة تُكتب فوراً",
+                                                    "Listening live... spoken words write automatically"
+                                                )
+                                                progressiveState.isCompleted -> L10n.pick(
+                                                    lang,
+                                                    "انتهى التسميع. اضغط لتسميع جديد أو توثيق الجلسة",
+                                                    "Tasmee complete. Tap Mic for a new session or Finish to seal"
+                                                )
+                                                else -> L10n.pick(
+                                                    lang,
+                                                    "اضغط الميكروفون وابدأ التلاوة — يُكتب المصحف خلفك كلمة بكلمة",
+                                                    "Tap the mic & recite — the Mushaf writes word-by-word"
                                                 )
                                             },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("hifz_record_stop_btn"),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SemanticError, contentColor = Color.White),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(L10n.pick(lang, "حفظ", "Save"), maxLines = 1)
-                                        }
-                                    }
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isMicSessionOpen) SemanticSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center
+                                        )
 
-                                    // 3) Live Recite & Evaluate (Continuous Arabic STT — stays ON until user taps Stop)
-                                    val isMicSessionOpen = liveState.isActive ||
-                                        liveState.isContinuousSessionActive ||
-                                        liveState.status == LiveRecitationStatus.PAUSED
-                                    if (!isMicSessionOpen) {
-                                        Button(
-                                            onClick = {
-                                                pendingMicAction = "STT"
-                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("hifz_start_mic_btn"),
-                                            colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                        // Hero Row: Finish (إنهاء) | Large Pulsing Circular Mic FAB | Hint (تلميح)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Rounded.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = L10n.pick(lang, "تسميع", "Recite"),
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            // Finish & Cryptographically Seal Session
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable(
+                                                        enabled = progressiveState.revealedCount > 0 ||
+                                                            isMicSessionOpen ||
+                                                            liveState.effectiveTranscript.isNotBlank(),
+                                                        onClick = finishAndSealSession
+                                                    )
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                    .testTag("hifz_finish_seal_btn")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Flag,
+                                                    contentDescription = L10n.pick(lang, "إنهاء وتوثيق", "Finish & Seal"),
+                                                    tint = if (progressiveState.revealedCount > 0 || isMicSessionOpen) {
+                                                        noorColors.goldAccent
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                                    },
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(
+                                                    text = L10n.pick(lang, "إنهاء", "Finish"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (progressiveState.revealedCount > 0 || isMicSessionOpen) {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                    }
+                                                )
+                                            }
+
+                                            // Center Circular Mic FAB
+                                            Box(
+                                                modifier = Modifier.size(82.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isMicSessionOpen) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size((66f * micHaloScale).dp)
+                                                            .clip(CircleShape)
+                                                            .background(GoldBright.copy(alpha = 0.24f))
+                                                    )
+                                                }
+                                                Surface(
+                                                    onClick = {
+                                                        if (!isMicSessionOpen) {
+                                                            pendingMicAction = "STT"
+                                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                        } else {
+                                                            viewModel.stopHifzLiveMic(clearTranscript = false)
+                                                        }
+                                                    },
+                                                    shape = CircleShape,
+                                                    color = if (isMicSessionOpen) SemanticError else Color(0xFF0E445D),
+                                                    shadowElevation = 6.dp,
+                                                    border = BorderStroke(
+                                                        1.5.dp,
+                                                        if (isMicSessionOpen) GoldBright else GoldPrimary.copy(alpha = 0.55f)
+                                                    ),
+                                                    modifier = Modifier
+                                                        .size(66.dp)
+                                                        .testTag(if (!isMicSessionOpen) "hifz_start_mic_btn" else "hifz_stop_mic_btn")
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Icon(
+                                                            imageVector = if (isMicSessionOpen) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                                            contentDescription = if (isMicSessionOpen) {
+                                                                L10n.pick(lang, "إيقاف الميكروفون", "Stop Mic")
+                                                            } else {
+                                                                L10n.pick(lang, "بدء التسميع الصوتي", "Start Live Mic")
+                                                            },
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(30.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            // Hint Word (Reveals 1 word with green dotted underline)
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .clickable(
+                                                        enabled = progressiveState.revealedCount < progressiveState.totalWords
+                                                    ) {
+                                                        viewModel.nudgeProgressiveSingleWord()
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                                    .testTag("hifz_dock_hint_btn")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Lightbulb,
+                                                    contentDescription = L10n.pick(lang, "تلميح كلمة", "Hint Word"),
+                                                    tint = noorColors.goldAccent,
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                Spacer(Modifier.height(2.dp))
+                                                Text(
+                                                    text = L10n.pick(lang, "تلميح", "Hint"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
                                         }
-                                    } else {
-                                        Button(
-                                            onClick = { viewModel.stopHifzLiveMic(clearTranscript = false) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .testTag("hifz_stop_mic_btn"),
-                                            colors = ButtonDefaults.buttonColors(containerColor = GoldBright, contentColor = EmeraldDeep),
-                                            shape = RoundedCornerShape(14.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+
+                                        HorizontalDivider(color = noorColors.goldAccent.copy(alpha = 0.14f))
+
+                                        // Compact Sheikh Reference Playback + M4A Recording Controls
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(L10n.pick(lang, "إنهاء", "Stop"), fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Button(
+                                                onClick = {
+                                                    if (isPlayingThisVerse) {
+                                                        viewModel.stopAudio()
+                                                    } else {
+                                                        viewModel.playReferenceAyah(
+                                                            surahNumber = controlSurah,
+                                                            ayahNumber = controlAyah,
+                                                            explicitReciter = selectedReciter
+                                                        )
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("hifz_listen_sheikh_btn"),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = EmeraldPrimary,
+                                                    contentColor = Color.White
+                                                ),
+                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPlayingThisVerse) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(5.dp))
+                                                Text(
+                                                    text = if (isPlayingThisVerse) {
+                                                        L10n.pick(lang, "إيقاف القراءة", "Stop")
+                                                    } else {
+                                                        L10n.pick(lang, "استماع للشيخ", "Listen")
+                                                    },
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+
+                                            if (!recState.isRecordingOrPaused) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        pendingMicAction = "RECORD"
+                                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("hifz_record_start_btn"),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.FiberManualRecord,
+                                                        contentDescription = null,
+                                                        tint = SemanticError,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(
+                                                        text = L10n.pick(lang, "تسجيل تلاوتك", "Record"),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
+                                                Button(
+                                                    onClick = {
+                                                        viewModel.stopRecitationRecording(
+                                                            surahNumber = controlSurah,
+                                                            fromAyah = controlAyah,
+                                                            toAyah = controlAyah,
+                                                            testMode = selectedTestMode.key
+                                                        )
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("hifz_record_stop_btn"),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = SemanticError, contentColor = Color.White),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(5.dp))
+                                                    Text(L10n.pick(lang, "حفظ التسجيل", "Save"), maxLines = 1)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2000,6 +2284,23 @@ fun HifzAiScreen(
                 }) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("إلغاء") } }
+        )
+    }
+
+    if (showSessionHistoryDialog) {
+        val sessions = remember(masteredVaultVersion, showSessionHistoryDialog) {
+            MadinahMushafHifzVault.loadAllSessionRecords(context)
+        }
+        val summary = remember(masteredVaultVersion, showSessionHistoryDialog) {
+            MadinahMushafHifzVault.getVaultSecuritySummary(context)
+        }
+        MadinahMushafSessionHistoryDialog(
+            sessions = sessions,
+            securitySummary = summary,
+            onClearHistory = {
+                MadinahMushafHifzVault.clearAll(context)
+            },
+            onDismiss = { showSessionHistoryDialog = false }
         )
     }
 

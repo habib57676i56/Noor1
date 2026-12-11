@@ -13,6 +13,10 @@ val AmiriFontFamily = FontFamily(
     Font(R.font.amiri, FontWeight.Bold)
 )
 
+val AmiriQuranFontFamily = FontFamily(
+    Font(R.font.amiri_quran, FontWeight.Normal)
+)
+
 val CairoFontFamily = FontFamily(
     Font(R.font.cairo, FontWeight.Normal),
     Font(R.font.cairo, FontWeight.Medium),

@@ -483,15 +483,48 @@ data class MushafHifzPageNote(
 )
 
 /**
- * AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 tamper-evident vault tracking mastered Madani Mushaf pages
- * and encrypted personal memorization margin notes.
+ * Cryptographically sealed Tasmee session log (accuracy, speed, duration, mistakes)
+ * stored inside AES-256-GCM encrypted prefs and signed with RFC-5869 HKDF HMAC-SHA256.
+ */
+data class MushafHifzSessionRecord(
+    val id: String,
+    val scopeTitleAr: String,
+    val scopeTitleEn: String,
+    val surahNumber: Int,
+    val pageNumber: Int,
+    val revealedWords: Int,
+    val totalWords: Int,
+    val mistakeCount: Int,
+    val hintCount: Int,
+    val durationSeconds: Int,
+    val accuracyPercent: Int,
+    val modeKey: String,
+    val recordedAtMillis: Long,
+    val integrityVerified: Boolean = true
+)
+
+data class MushafHifzVaultSecuritySummary(
+    val totalMasteredPages: Int,
+    val totalNotes: Int,
+    val totalSessions: Int,
+    val verifiedSeals: Int,
+    val tamperedSeals: Int
+) {
+    val allVerified: Boolean get() = tamperedSeals == 0
+}
+
+/**
+ * AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 tamper-evident vault tracking mastered Madani Mushaf pages,
+ * encrypted personal memorization margin notes, and sealed Tasmee session history logs.
  */
 object MadinahMushafHifzVault {
     const val PREF_FILE = "noor_mushaf_hifz_vault"
     private const val KEY_RECORDS_JSON = "mastered_pages_json_v1"
     private const val KEY_NOTES_JSON = "mushaf_page_notes_json_v1"
+    private const val KEY_SESSIONS_JSON = "mushaf_hifz_sessions_json_v1"
     private const val HMAC_DOMAIN = "mushaf_hifz_mastery_v1"
     private const val HMAC_NOTE_DOMAIN = "mushaf_hifz_note_v1"
+    private const val HMAC_SESSION_DOMAIN = "mushaf_hifz_session_v1"
 
     private val _masteredVersion = MutableStateFlow(0)
     val masteredVersion: StateFlow<Int> = _masteredVersion.asStateFlow()
@@ -513,6 +546,24 @@ object MadinahMushafHifzVault {
     ): String {
         val payload = "np=$pageNumber|txt=$noteText|t=$updatedAtMillis"
         return NoorCryptoVault.computeDomainHmac(HMAC_NOTE_DOMAIN, payload)
+    }
+
+    fun computeSessionIntegrityMac(
+        id: String,
+        surahNumber: Int,
+        pageNumber: Int,
+        revealedWords: Int,
+        totalWords: Int,
+        mistakeCount: Int,
+        hintCount: Int,
+        durationSeconds: Int,
+        accuracyPercent: Int,
+        modeKey: String,
+        recordedAtMillis: Long
+    ): String {
+        val payload = "sid=$id|s=$surahNumber|p=$pageNumber|rw=$revealedWords|tw=$totalWords|" +
+            "mk=$mistakeCount|ht=$hintCount|dur=$durationSeconds|acc=$accuracyPercent|m=$modeKey|t=$recordedAtMillis"
+        return NoorCryptoVault.computeDomainHmac(HMAC_SESSION_DOMAIN, payload)
     }
 
     @Synchronized
@@ -652,6 +703,126 @@ object MadinahMushafHifzVault {
         loadAllPageNotes(context)[pageNumber.coerceIn(1, 604)]
 
     @Synchronized
+    fun recordTasmeeSession(
+        context: Context,
+        scopeTitleAr: String,
+        scopeTitleEn: String,
+        surahNumber: Int,
+        pageNumber: Int,
+        revealedWords: Int,
+        totalWords: Int,
+        mistakeCount: Int,
+        hintCount: Int,
+        durationSeconds: Int,
+        accuracyPercent: Int,
+        modeKey: String,
+        recordedAtMillis: Long = System.currentTimeMillis()
+    ): MushafHifzSessionRecord {
+        val existing = loadAllSessionRecords(context)
+            .filter { it.integrityVerified }
+            .toMutableList()
+        val rec = MushafHifzSessionRecord(
+            id = "sess_${recordedAtMillis}_${surahNumber}_${pageNumber}",
+            scopeTitleAr = scopeTitleAr.ifBlank { "سورة $surahNumber" },
+            scopeTitleEn = scopeTitleEn.ifBlank { "Surah $surahNumber" },
+            surahNumber = surahNumber.coerceIn(1, 114),
+            pageNumber = pageNumber.coerceIn(1, 604),
+            revealedWords = revealedWords.coerceAtLeast(0),
+            totalWords = totalWords.coerceAtLeast(1),
+            mistakeCount = mistakeCount.coerceAtLeast(0),
+            hintCount = hintCount.coerceAtLeast(0),
+            durationSeconds = durationSeconds.coerceAtLeast(0),
+            accuracyPercent = accuracyPercent.coerceIn(0, 100),
+            modeKey = modeKey.ifBlank { "SHATIBIYYAH_TEXT" },
+            recordedAtMillis = recordedAtMillis,
+            integrityVerified = true
+        )
+        existing.add(0, rec)
+        persistSessions(context, existing.take(60))
+        _masteredVersion.value += 1
+        return rec
+    }
+
+    @Synchronized
+    fun loadAllSessionRecords(context: Context): List<MushafHifzSessionRecord> {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val raw = prefs.getString(KEY_SESSIONS_JSON, "")?.trim().orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            val list = ArrayList<MushafHifzSessionRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id", "")
+                if (id.isBlank()) continue
+                val titleAr = obj.optString("tar", "")
+                val titleEn = obj.optString("ten", "")
+                val sNum = obj.optInt("s", 1).coerceIn(1, 114)
+                val pNum = obj.optInt("p", 1).coerceIn(1, 604)
+                val rw = obj.optInt("rw", 0)
+                val tw = obj.optInt("tw", 1)
+                val mk = obj.optInt("mk", 0)
+                val ht = obj.optInt("ht", 0)
+                val dur = obj.optInt("dur", 0)
+                val acc = obj.optInt("acc", 0).coerceIn(0, 100)
+                val modeKey = obj.optString("m", "SHATIBIYYAH_TEXT")
+                val ts = obj.optLong("t", 0L)
+                val storedMac = obj.optString("mac", "")
+                val expectedMac = computeSessionIntegrityMac(
+                    id = id,
+                    surahNumber = sNum,
+                    pageNumber = pNum,
+                    revealedWords = rw,
+                    totalWords = tw,
+                    mistakeCount = mk,
+                    hintCount = ht,
+                    durationSeconds = dur,
+                    accuracyPercent = acc,
+                    modeKey = modeKey,
+                    recordedAtMillis = ts
+                )
+                val valid = storedMac.isNotBlank() && storedMac.equals(expectedMac, ignoreCase = true)
+                list += MushafHifzSessionRecord(
+                    id = id,
+                    scopeTitleAr = titleAr,
+                    scopeTitleEn = titleEn,
+                    surahNumber = sNum,
+                    pageNumber = pNum,
+                    revealedWords = rw,
+                    totalWords = tw,
+                    mistakeCount = mk,
+                    hintCount = ht,
+                    durationSeconds = dur,
+                    accuracyPercent = acc,
+                    modeKey = modeKey,
+                    recordedAtMillis = ts,
+                    integrityVerified = valid
+                )
+            }
+            list
+        }.getOrDefault(emptyList())
+    }
+
+    fun getVaultSecuritySummary(context: Context): MushafHifzVaultSecuritySummary {
+        val pages = loadAllMasteredPages(context).values
+        val notes = loadAllPageNotes(context).values
+        val sessions = loadAllSessionRecords(context)
+        val verified = pages.count { it.integrityVerified } +
+            notes.count { it.integrityVerified } +
+            sessions.count { it.integrityVerified }
+        val tampered = pages.count { !it.integrityVerified } +
+            notes.count { !it.integrityVerified } +
+            sessions.count { !it.integrityVerified }
+        return MushafHifzVaultSecuritySummary(
+            totalMasteredPages = pages.count { it.integrityVerified },
+            totalNotes = notes.count { it.integrityVerified },
+            totalSessions = sessions.count { it.integrityVerified },
+            verifiedSeals = verified,
+            tamperedSeals = tampered
+        )
+    }
+
+    @Synchronized
     fun clearAll(context: Context) {
         NoorEncryptedPrefs.open(context, PREF_FILE).clear()
         _masteredVersion.value += 1
@@ -697,5 +868,43 @@ object MadinahMushafHifzVault {
             )
         }
         NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_NOTES_JSON, arr.toString())
+    }
+
+    private fun persistSessions(context: Context, sessions: List<MushafHifzSessionRecord>) {
+        val arr = JSONArray()
+        sessions.forEach { s ->
+            val mac = computeSessionIntegrityMac(
+                id = s.id,
+                surahNumber = s.surahNumber,
+                pageNumber = s.pageNumber,
+                revealedWords = s.revealedWords,
+                totalWords = s.totalWords,
+                mistakeCount = s.mistakeCount,
+                hintCount = s.hintCount,
+                durationSeconds = s.durationSeconds,
+                accuracyPercent = s.accuracyPercent,
+                modeKey = s.modeKey,
+                recordedAtMillis = s.recordedAtMillis
+            )
+            arr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("tar", s.scopeTitleAr)
+                    put("ten", s.scopeTitleEn)
+                    put("s", s.surahNumber)
+                    put("p", s.pageNumber)
+                    put("rw", s.revealedWords)
+                    put("tw", s.totalWords)
+                    put("mk", s.mistakeCount)
+                    put("ht", s.hintCount)
+                    put("dur", s.durationSeconds)
+                    put("acc", s.accuracyPercent)
+                    put("m", s.modeKey)
+                    put("t", s.recordedAtMillis)
+                    put("mac", mac)
+                }
+            )
+        }
+        NoorEncryptedPrefs.open(context, PREF_FILE).putString(KEY_SESSIONS_JSON, arr.toString())
     }
 }

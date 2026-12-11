@@ -39,10 +39,14 @@ import com.example.security.NoorEncryptedPrefs
 import com.example.ui.i18n.LocalAppLanguage
 import androidx.compose.ui.test.performTextReplacement
 import com.example.domain.quran.MushafHifzPageNote
+import com.example.domain.quran.MushafHifzSessionRecord
+import com.example.domain.quran.MushafHifzVaultSecuritySummary
 import com.example.ui.screens.MadinahMushafEncryptedNoteDialog
 import com.example.ui.screens.MadinahMushafHifzBlankOverlay
 import com.example.ui.screens.MadinahMushafHifzHud
 import com.example.ui.screens.MadinahMushafHifzReportDialog
+import com.example.ui.screens.MadinahMushafSessionHistoryDialog
+import com.example.ui.screens.ecosystem.ProgressiveMushafDictationSection
 import com.example.ui.theme.NoorTheme
 import org.json.JSONArray
 import org.junit.After
@@ -497,5 +501,152 @@ class NoorMadinahMushafHifzTest {
         composeRule.onNodeWithText("93%").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_hifz_report_done_btn").performClick()
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun madinahMushafHifzVault_sessionsSealIntegrityTamperAndSecuritySummary() {
+        MadinahMushafHifzVault.recordPageMastery(context, 50, 96, "PROGRESSIVE_TEXT", 1_767_000_000_000L)
+        MadinahMushafHifzVault.savePageNote(context, 50, "انتبه للمد اللازم", 1_767_000_000_100L)
+        val savedSession = MadinahMushafHifzVault.recordTasmeeSession(
+            context = context,
+            scopeTitleAr = "سورة آل عمران",
+            scopeTitleEn = "Aal-i-Imran",
+            surahNumber = 3,
+            pageNumber = 50,
+            revealedWords = 28,
+            totalWords = 35,
+            mistakeCount = 1,
+            hintCount = 2,
+            durationSeconds = 42,
+            accuracyPercent = 91,
+            modeKey = "PROGRESSIVE_TEXT",
+            recordedAtMillis = 1_767_000_000_200L
+        )
+        assertTrue(savedSession.integrityVerified)
+
+        val initialSummary = MadinahMushafHifzVault.getVaultSecuritySummary(context)
+        assertTrue(initialSummary.allVerified)
+        assertEquals(1, initialSummary.totalMasteredPages)
+        assertEquals(1, initialSummary.totalNotes)
+        assertEquals(1, initialSummary.totalSessions)
+        assertEquals(3, initialSummary.verifiedSeals)
+        assertEquals(0, initialSummary.tamperedSeals)
+
+        // Tamper accuracy in encrypted session JSON without recalculating HKDF HMAC
+        val prefs = NoorEncryptedPrefs.open(context, MadinahMushafHifzVault.PREF_FILE)
+        val raw = prefs.getString("mushaf_hifz_sessions_json_v1", "")
+        val arr = JSONArray(raw)
+        arr.getJSONObject(0).put("acc", 100)
+        prefs.putString("mushaf_hifz_sessions_json_v1", arr.toString())
+
+        val reloaded = MadinahMushafHifzVault.loadAllSessionRecords(context)
+        assertEquals(1, reloaded.size)
+        assertFalse("Tampered session accuracy must invalidate HKDF seal", reloaded.first().integrityVerified)
+
+        val tamperedSummary = MadinahMushafHifzVault.getVaultSecuritySummary(context)
+        assertFalse(tamperedSummary.allVerified)
+        assertEquals(1, tamperedSummary.tamperedSeals)
+    }
+
+    @Test
+    fun madinahMushafSessionHistoryDialog_displaysVaultSummaryAndSessions() {
+        var cleared = false
+        var closed = false
+        val session = MushafHifzSessionRecord(
+            id = "sess_ui_1",
+            scopeTitleAr = "سورة الإخلاص",
+            scopeTitleEn = "Al-Ikhlas",
+            surahNumber = 112,
+            pageNumber = 604,
+            revealedWords = 12,
+            totalWords = 15,
+            mistakeCount = 1,
+            hintCount = 1,
+            durationSeconds = 26,
+            accuracyPercent = 92,
+            modeKey = "PROGRESSIVE_TEXT",
+            recordedAtMillis = 1_767_000_000_000L,
+            integrityVerified = true
+        )
+        val summary = MushafHifzVaultSecuritySummary(
+            totalMasteredPages = 2,
+            totalNotes = 1,
+            totalSessions = 1,
+            verifiedSeals = 4,
+            tamperedSeals = 0
+        )
+
+        composeRule.setContent {
+            NoorTheme {
+                CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                    MadinahMushafSessionHistoryDialog(
+                        sessions = listOf(session),
+                        securitySummary = summary,
+                        onClearHistory = { cleared = true },
+                        onDismiss = { closed = true }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mushaf_hifz_history_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_hifz_vault_security_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_hifz_session_item_sess_ui_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_hifz_history_clear_btn").performClick()
+        assertTrue(cleared)
+        composeRule.onNodeWithTag("mushaf_hifz_history_close_btn").performClick()
+        assertTrue(closed)
+    }
+
+    @Test
+    fun progressiveMushafDictationSection_rendersShatibiyyahParchmentCanvasAndStats() {
+        val state = ProgressiveRecitationState(
+            scopeTitleAr = "سورة الإخلاص",
+            scopeTitleEn = "Al-Ikhlas",
+            words = sampleExpectedWords(),
+            revealedCount = 2,
+            totalWords = 4,
+            currentSurahNumber = 112,
+            currentAyahNumber = 1,
+            correctCount = 1,
+            mistakeCount = 0,
+            wordStatuses = mapOf(
+                0 to WordTasmiaStatus.CORRECT,
+                1 to WordTasmiaStatus.NUDGED_HINT
+            )
+        )
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            NoorTheme {
+                CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                    ProgressiveMushafDictationSection(
+                        state = state,
+                        isPageMode = true,
+                        selectedPage = 604,
+                        isLoading = false,
+                        loadError = null,
+                        mistakeSoundEnabled = true,
+                        onToggleMistakeSound = {},
+                        onReset = {},
+                        onNudgeWord = {},
+                        onJumpToAyah = { _, _ -> },
+                        onPrevPage = {},
+                        onNextPage = {},
+                        onRetryLoad = {},
+                        ghostPreviewEnabled = true,
+                        elapsedSeconds = 26
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(150L)
+        composeRule.onNodeWithTag("hifz_shatibiyyah_stats_strip", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_shatibiyyah_timer_text", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_shatibiyyah_parchment_card", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_shatibiyyah_surah_banner", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_progressive_page_canvas", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_progressive_cursor_slot", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("hifz_ayah_medallion_1", useUnmergedTree = true).assertIsDisplayed()
     }
 }

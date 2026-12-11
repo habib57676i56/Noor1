@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -92,11 +94,16 @@ import com.example.data.quran.MushafPageLayout
 import com.example.domain.quran.MushafBlankMaskMode
 import com.example.domain.quran.MushafHifzPageNote
 import com.example.domain.quran.MushafHifzPageRecord
+import com.example.domain.quran.MushafHifzSessionRecord
+import com.example.domain.quran.MushafHifzVaultSecuritySummary
 import com.example.domain.quran.MushafWordSlot
 import com.example.domain.quran.MushafWordSlotStatus
 import com.example.domain.quran.ProgressiveRecitationState
 import com.example.domain.quran.ProgressiveSessionReport
 import com.example.domain.quran.WordTasmiaStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.ui.components.Icon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -1161,6 +1168,232 @@ fun MadinahMushafHifzReportDialog(
                             }
                         }
                     }
+                }
+            }
+        }
+    )
+}
+
+/**
+ * Cryptographically Audited Tasmee History & AES-256-GCM + RFC-5869 HKDF Security Vault Dialog.
+ * Displays past Shatibiyyah / Madani Mushaf sessions with per-record HMAC integrity badges.
+ */
+@Composable
+fun MadinahMushafSessionHistoryDialog(
+    sessions: List<MushafHifzSessionRecord>,
+    securitySummary: MushafHifzVaultSecuritySummary,
+    onClearHistory: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val fmt = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = GoldPrimary
+                )
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "سجل التسميع المشفّر والأمان",
+                        "Encrypted Tasmee Vault & History"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .testTag("mushaf_hifz_history_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    val isClean = securitySummary.allVerified
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isClean) EmeraldPrimary.copy(alpha = 0.12f) else SemanticError.copy(alpha = 0.12f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isClean) SemanticSuccess.copy(alpha = 0.55f) else SemanticError.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("mushaf_hifz_vault_security_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isClean) Icons.Rounded.VerifiedUser else Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = if (isClean) SemanticSuccess else SemanticError,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isClean) {
+                                        L10n.pick(
+                                            lang,
+                                            "تشفير AES-256-GCM + توقيع HKDF سليم ١٠٠٪",
+                                            "AES-256-GCM + HKDF Integrity 100% Verified"
+                                        )
+                                    } else {
+                                        L10n.pick(
+                                            lang,
+                                            "تحذير أمني: تم رصد ${securitySummary.tamperedSeals} سجل متلاعب به",
+                                            "Security Alert: ${securitySummary.tamperedSeals} tampered seal(s) detected"
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isClean) SemanticSuccess else SemanticError
+                                )
+                            }
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "الجلسات: ${securitySummary.totalSessions} · الصفحات المتقنة: ${securitySummary.totalMasteredPages} · الملاحظات المشفرة: ${securitySummary.totalNotes} · الأختام الموثقة: ${securitySummary.verifiedSeals}",
+                                    "Sessions: ${securitySummary.totalSessions} · Mastered Pages: ${securitySummary.totalMasteredPages} · Notes: ${securitySummary.totalNotes} · Seals: ${securitySummary.verifiedSeals}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                if (sessions.isEmpty()) {
+                    item {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "لا توجد جلسات مسجّلة بعد. ابدأ التسميع ثم اضغط «إنهاء» لتوثيق الجلسة.",
+                                "No sealed sessions yet. Recite and tap Finish to save a signed session."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    items(sessions, key = { it.id }) { s ->
+                        val verified = s.integrityVerified
+                        val badgeColor = when {
+                            !verified -> SemanticError
+                            s.accuracyPercent >= 88 -> SemanticSuccess
+                            s.accuracyPercent >= 70 -> GoldPrimary
+                            else -> SemanticError
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                0.8.dp,
+                                if (verified) GoldPrimary.copy(alpha = 0.35f) else SemanticError
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mushaf_hifz_session_item_${s.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (verified) Icons.Rounded.Lock else Icons.Rounded.Warning,
+                                            contentDescription = null,
+                                            tint = if (verified) SemanticSuccess else SemanticError,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = L10n.pick(lang, s.scopeTitleAr, s.scopeTitleEn),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    val min = s.durationSeconds / 60
+                                    val sec = s.durationSeconds % 60
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "ص ${s.pageNumber} · ${s.revealedWords}/${s.totalWords} كلمة · أخطاء: ${s.mistakeCount} · %02d:%02d".format(min, sec),
+                                            "p.${s.pageNumber} · ${s.revealedWords}/${s.totalWords} words · Mistakes: ${s.mistakeCount} · %02d:%02d".format(min, sec)
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = if (verified) {
+                                            "HMAC ✓ · ${fmt.format(Date(s.recordedAtMillis))}"
+                                        } else {
+                                            L10n.pick(lang, "⚠️ فشل التحقق من التوقيع الرقمي", "⚠️ Integrity signature mismatch")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (verified) SemanticSuccess else SemanticError,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = badgeColor.copy(alpha = 0.15f)
+                                ) {
+                                    Text(
+                                        text = "${s.accuracyPercent}%",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = badgeColor,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
+                modifier = Modifier.testTag("mushaf_hifz_history_close_btn")
+            ) {
+                Text(L10n.pick(lang, "إغلاق", "Close"))
+            }
+        },
+        dismissButton = {
+            if (sessions.isNotEmpty()) {
+                TextButton(
+                    onClick = onClearHistory,
+                    modifier = Modifier.testTag("mushaf_hifz_history_clear_btn")
+                ) {
+                    Text(L10n.pick(lang, "مسح السجل", "Clear Vault"), color = SemanticError)
                 }
             }
         }
