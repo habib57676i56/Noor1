@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
 import kotlin.math.abs
 
 /**
@@ -144,6 +145,7 @@ fun Ios27LiquidGlassBottomDock(
     if (tabs.isEmpty()) return
 
     val noorColors = LocalNoorColors.current
+    val visualSettings = LocalNoorVisualSettings.current
     val isDark = noorColors.isDark
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptic = LocalHapticFeedback.current
@@ -229,6 +231,13 @@ fun Ios27LiquidGlassBottomDock(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .height(76.dp)
+            .graphicsLayer {
+                if (visualSettings.effects3dCardsEnabled) {
+                    cameraDistance = 18f * density
+                    rotationY = refractionShiftState.value * 4.2f
+                    rotationX = liquidBloomState.value * 3.6f
+                }
+            }
             .onSizeChanged { sz ->
                 dockWidthPx = sz.width.toFloat()
             }

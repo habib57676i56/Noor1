@@ -682,7 +682,9 @@ fun SettingsScreen(
                     prefs.effects3dLaunchEnabled &&
                     prefs.effects3dTransitionsEnabled &&
                     prefs.effects3dCardsEnabled &&
-                    prefs.effectsGoldShimmerEnabled
+                    prefs.effectsGoldShimmerEnabled &&
+                    prefs.effects3dHeroParallaxEnabled &&
+                    prefs.effectsCelebrationsEnabled
 
                 Text(
                     text = L10n.pick(lang, "استوديو المؤثرات والأنيميشن 3D", "3D Animation & Visual Effects Studio"),
@@ -866,6 +868,66 @@ fun SettingsScreen(
                         checked = prefs.effectsGoldShimmerEnabled,
                         onCheckedChange = { viewModel.setEffectsGoldShimmerEnabled(it) },
                         modifier = Modifier.testTag("settings_toggle_gold_shimmer")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 3D Hero Card Parallax & Touch Tilt Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "عمق وإمالة بطاقة الصلاة 3D", "3D Hero Card Parallax & Tilt"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تفاعل ثلاثي الأبعاد وتحرك السماء والنجوم عند لمس بطاقة الصلاة",
+                                "Interactive 3D touch tilt & floating orbital ring depth on Home Hero"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effects3dHeroParallaxEnabled,
+                        onCheckedChange = { viewModel.setEffects3dHeroParallaxEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_hero_parallax")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // 3D Starbursts & Milestone Celebrations Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "شرارات الذكر والاحتفالات 3D", "3D Dhikr Starbursts & Celebrations"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "انفجار نجوم ذهبية عند كل تسبيحة واحتفالات إتمام الأهداف",
+                                "Golden star bursts on Dhikr taps and goal milestone celebrations"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effectsCelebrationsEnabled,
+                        onCheckedChange = { viewModel.setEffectsCelebrationsEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_celebrations")
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))

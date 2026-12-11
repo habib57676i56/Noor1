@@ -113,6 +113,7 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
 import com.example.viewmodel.NoorViewModel
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -335,7 +336,7 @@ fun TasbihScreen(viewModel: NoorViewModel) {
         }
 
         AdhkarCompletionCelebrationOverlay(
-            visible = showTasbihGoalCelebration,
+            visible = showTasbihGoalCelebration && LocalNoorVisualSettings.current.effectsCelebrationsEnabled,
             collectionTitleAr = "${activePreset.textAr} ($target×)",
             collectionTitleEn = "${activePreset.textEn} ($target×)",
             completedCount = target,

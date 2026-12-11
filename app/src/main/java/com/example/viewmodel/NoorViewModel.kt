@@ -1028,6 +1028,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setEffectsGoldShimmerEnabled(enabled)
     }
 
+    fun setEffects3dHeroParallaxEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dHeroParallaxEnabled(enabled)
+    }
+
+    fun setEffectsCelebrationsEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffectsCelebrationsEnabled(enabled)
+    }
+
     fun setAllVisualEffectsEnabled(enabled: Boolean) = viewModelScope.launch {
         repo.prefs.setAllVisualEffectsEnabled(enabled)
     }

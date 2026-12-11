@@ -1,16 +1,22 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,7 +50,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -59,6 +72,7 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorVisualSettings
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -84,23 +98,119 @@ fun HeroPrayerGlassCard(
     modifier: Modifier = Modifier
 ) {
     val is24Hour = LocalIs24HourFormat.current
+    val visualSettings = LocalNoorVisualSettings.current
+    val heroParallaxEnabled = visualSettings.effects3dHeroParallaxEnabled
+    val goldShimmerEnabled = visualSettings.effectsGoldShimmerEnabled
+    val density = LocalDensity.current.density
     val heroShape = RoundedCornerShape(30.dp)
 
-    val infiniteTransition = rememberInfiniteTransition(label = "hero_emerald_shimmer")
-    val shimmerPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "gold_glow_pulse"
+    var targetTouchTiltX by remember { mutableFloatStateOf(0f) }
+    var targetTouchTiltY by remember { mutableFloatStateOf(0f) }
+
+    val smoothTouchTiltX by animateFloatAsState(
+        targetValue = if (heroParallaxEnabled) targetTouchTiltX else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "hero_touch_tilt_x"
     )
+    val smoothTouchTiltY by animateFloatAsState(
+        targetValue = if (heroParallaxEnabled) targetTouchTiltY else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "hero_touch_tilt_y"
+    )
+
+    val shimmerPhaseState: androidx.compose.runtime.State<Float>?
+    val ambientOrbitState: androidx.compose.runtime.State<Float>?
+    val goldSweepState: androidx.compose.runtime.State<Float>?
+    if (heroParallaxEnabled || goldShimmerEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "hero_emerald_shimmer")
+        shimmerPhaseState = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "gold_glow_pulse"
+        )
+        ambientOrbitState = if (heroParallaxEnabled) {
+            infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2.0 * PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 12000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "hero_parallax_sway"
+            )
+        } else {
+            null
+        }
+        goldSweepState = if (goldShimmerEnabled) {
+            infiniteTransition.animateFloat(
+                initialValue = -0.35f,
+                targetValue = 1.35f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 4600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "hero_gold_sheen_sweep"
+            )
+        } else {
+            null
+        }
+    } else {
+        shimmerPhaseState = null
+        ambientOrbitState = null
+        goldSweepState = null
+    }
+    val shimmerPhase = shimmerPhaseState?.value ?: 0.35f
+    val ambientOrbit = ambientOrbitState?.value ?: 0f
+    val ambientTiltX = if (heroParallaxEnabled) sin(ambientOrbit.toDouble()).toFloat() * 1.6f else 0f
+    val ambientTiltY = if (heroParallaxEnabled) cos(ambientOrbit.toDouble()).toFloat() * 2.2f else 0f
+    val effectiveTiltX = smoothTouchTiltX + ambientTiltX
+    val effectiveTiltY = smoothTouchTiltY + ambientTiltY
+
+    val parallaxTouchModifier = if (heroParallaxEnabled) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val w = size.width.toFloat().coerceAtLeast(1f)
+                val h = size.height.toFloat().coerceAtLeast(1f)
+                fun updateTilt(x: Float, y: Float) {
+                    val nx = ((x / w) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
+                    val ny = ((y / h) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
+                    targetTouchTiltY = nx * 5.2f
+                    targetTouchTiltX = -ny * 4.2f
+                }
+                updateTilt(down.position.x, down.position.y)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
+                        if (change.changedToUpIgnoreConsumed() || !change.pressed) break
+                        updateTilt(change.position.x, change.position.y)
+                    }
+                } finally {
+                    targetTouchTiltX = 0f
+                    targetTouchTiltY = 0f
+                }
+            }
+        }
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(224.dp)
+            .graphicsLayer {
+                if (heroParallaxEnabled) {
+                    cameraDistance = 16f * density
+                    rotationX = effectiveTiltX
+                    rotationY = effectiveTiltY
+                }
+            }
             .shadow(
                 elevation = 16.dp,
                 shape = heroShape,
@@ -109,18 +219,28 @@ fun HeroPrayerGlassCard(
                 clip = false
             )
             .clip(heroShape)
+            .then(parallaxTouchModifier)
             .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
-        // 1. Original signature Royal Emerald & Golden Sunbeam Islamic Geometric Background (vivid, unobscured)
+        // 1. Original signature Royal Emerald & Golden Sunbeam Islamic Geometric Background (parallax depth layer)
         Image(
             painter = painterResource(id = R.drawable.img_noor_hero_bg_1795289370813),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (heroParallaxEnabled) {
+                        scaleX = 1.07f
+                        scaleY = 1.07f
+                        translationX = -effectiveTiltY * 2.1f
+                        translationY = effectiveTiltX * 1.8f
+                    }
+                }
         )
 
-        // 2. Very light edge-depth vignette + subtle animated golden aura so artwork stays crisp and text pops
+        // 2. Depth vignette, breathing sunbeam aura, twinkling sky stars & diagonal gold shimmer sweep
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
@@ -142,6 +262,34 @@ fun HeroPrayerGlassCard(
                     radius = size.width * 0.58f
                 )
             )
+            if (heroParallaxEnabled && visualSettings.effectsStarlightEnabled) {
+                for (i in 0 until 10) {
+                    val sx = ((i * 79 + 17) % 97) / 97f * size.width
+                    val sy = ((i * 37 + 13) % 73) / 100f * size.height
+                    val twinkle = ((sin((ambientOrbit * 2f + i * 1.3f).toDouble()) + 1.0) / 2.0).toFloat()
+                    drawCircle(
+                        color = GoldBright.copy(alpha = 0.18f + twinkle * 0.36f),
+                        radius = (1.2f + (i % 3) * 0.6f).dp.toPx(),
+                        center = Offset(sx - effectiveTiltY * 0.9f, sy + effectiveTiltX * 0.8f)
+                    )
+                }
+            }
+            val sweepNorm = goldSweepState?.value
+            if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {
+                val sx = size.width * sweepNorm
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            GoldBright.copy(alpha = 0.13f),
+                            Color.White.copy(alpha = 0.11f),
+                            Color.Transparent
+                        ),
+                        start = Offset(sx - size.width * 0.20f, 0f),
+                        end = Offset(sx + size.width * 0.20f, size.height)
+                    )
+                )
+            }
         }
 
         // 3. Prismatic Liquid Gold & Emerald outer rim border
@@ -351,14 +499,21 @@ fun HeroPrayerGlassCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Glowing Emerald & Gold Orbital Progress Circle
+                // Glowing Emerald & Gold Orbital Progress Circle (floating foreground 3D layer)
                 CelestialOrbitalProgressRing(
                     progress = nextInfo.progress,
                     prayer = nextInfo.nextPrayer,
                     accentColor = EmeraldSoft,
                     shimmerPhase = shimmerPhase,
                     lang = lang,
-                    modifier = Modifier.size(124.dp)
+                    modifier = Modifier
+                        .size(124.dp)
+                        .graphicsLayer {
+                            if (heroParallaxEnabled) {
+                                translationX = effectiveTiltY * 1.45f
+                                translationY = -effectiveTiltX * 1.25f
+                            }
+                        }
                 )
             }
         }

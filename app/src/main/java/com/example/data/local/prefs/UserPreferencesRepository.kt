@@ -117,7 +117,9 @@ data class UserPreferences(
     val effects3dLaunchEnabled: Boolean = true,
     val effects3dTransitionsEnabled: Boolean = true,
     val effects3dCardsEnabled: Boolean = true,
-    val effectsGoldShimmerEnabled: Boolean = true
+    val effectsGoldShimmerEnabled: Boolean = true,
+    val effects3dHeroParallaxEnabled: Boolean = true,
+    val effectsCelebrationsEnabled: Boolean = true
 ) {
     fun isPrayerNotificationEnabled(prayer: PrayerName): Boolean = when (prayer) {
         PrayerName.FAJR -> notifyFajr
@@ -238,6 +240,8 @@ class UserPreferencesRepository(private val context: Context) {
         val EFFECTS_3D_TRANSITIONS_ENABLED = booleanPreferencesKey("effects_3d_transitions_enabled")
         val EFFECTS_3D_CARDS_ENABLED = booleanPreferencesKey("effects_3d_cards_enabled")
         val EFFECTS_GOLD_SHIMMER_ENABLED = booleanPreferencesKey("effects_gold_shimmer_enabled")
+        val EFFECTS_3D_HERO_PARALLAX_ENABLED = booleanPreferencesKey("effects_3d_hero_parallax_enabled")
+        val EFFECTS_CELEBRATIONS_ENABLED = booleanPreferencesKey("effects_celebrations_enabled")
     }
 
     private fun resolveSystemLocale(): java.util.Locale {
@@ -383,7 +387,9 @@ class UserPreferencesRepository(private val context: Context) {
             effects3dLaunchEnabled = p[Keys.EFFECTS_3D_LAUNCH_ENABLED] ?: true,
             effects3dTransitionsEnabled = p[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] ?: true,
             effects3dCardsEnabled = p[Keys.EFFECTS_3D_CARDS_ENABLED] ?: true,
-            effectsGoldShimmerEnabled = p[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] ?: true
+            effectsGoldShimmerEnabled = p[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] ?: true,
+            effects3dHeroParallaxEnabled = p[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] ?: true,
+            effectsCelebrationsEnabled = p[Keys.EFFECTS_CELEBRATIONS_ENABLED] ?: true
         )
     }
 
@@ -768,6 +774,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.noorDataStore.edit { it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = enabled }
     }
 
+    suspend fun setEffects3dHeroParallaxEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = enabled }
+    }
+
+    suspend fun setEffectsCelebrationsEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled }
+    }
+
     suspend fun setAllVisualEffectsEnabled(enabled: Boolean) {
         context.noorDataStore.edit {
             it[Keys.BACKGROUND_STARS_ENABLED] = enabled
@@ -776,6 +790,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = enabled
             it[Keys.EFFECTS_3D_CARDS_ENABLED] = enabled
             it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = enabled
+            it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled
         }
     }
 
@@ -859,6 +875,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = prefs.effects3dTransitionsEnabled
             it[Keys.EFFECTS_3D_CARDS_ENABLED] = prefs.effects3dCardsEnabled
             it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = prefs.effectsGoldShimmerEnabled
+            it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = prefs.effects3dHeroParallaxEnabled
+            it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = prefs.effectsCelebrationsEnabled
         }
     }
 

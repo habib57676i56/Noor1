@@ -18,10 +18,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.prefs.UserPreferences
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.NextPrayerInfo
+import com.example.domain.model.PrayerName
 import com.example.domain.model.ThemeMode
+import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.Noor3DLaunchSplashOverlay
+import com.example.ui.components.SacredDhikrPulseCard
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.NoorTheme
 import com.example.ui.theme.NoorVisualSettings
 import kotlinx.coroutines.runBlocking
@@ -52,6 +57,8 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(defaults.effects3dTransitionsEnabled)
         assertTrue(defaults.effects3dCardsEnabled)
         assertTrue(defaults.effectsGoldShimmerEnabled)
+        assertTrue(defaults.effects3dHeroParallaxEnabled)
+        assertTrue(defaults.effectsCelebrationsEnabled)
 
         repo.setAllVisualEffectsEnabled(false)
         val allOff = repo.getPreferencesOnce()
@@ -61,12 +68,18 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertFalse(allOff.effects3dTransitionsEnabled)
         assertFalse(allOff.effects3dCardsEnabled)
         assertFalse(allOff.effectsGoldShimmerEnabled)
+        assertFalse(allOff.effects3dHeroParallaxEnabled)
+        assertFalse(allOff.effectsCelebrationsEnabled)
 
         repo.setEffects3dLaunchEnabled(true)
         repo.setEffectsGoldShimmerEnabled(true)
+        repo.setEffects3dHeroParallaxEnabled(true)
+        repo.setEffectsCelebrationsEnabled(true)
         val selective = repo.getPreferencesOnce()
         assertTrue(selective.effects3dLaunchEnabled)
         assertTrue(selective.effectsGoldShimmerEnabled)
+        assertTrue(selective.effects3dHeroParallaxEnabled)
+        assertTrue(selective.effectsCelebrationsEnabled)
         assertFalse(selective.effects3dTransitionsEnabled)
         assertFalse(selective.effects3dCardsEnabled)
 
@@ -78,6 +91,8 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(restored.effects3dTransitionsEnabled)
         assertTrue(restored.effects3dCardsEnabled)
         assertTrue(restored.effectsGoldShimmerEnabled)
+        assertTrue(restored.effects3dHeroParallaxEnabled)
+        assertTrue(restored.effectsCelebrationsEnabled)
     }
 
     @Test
@@ -153,5 +168,52 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         composeRule.onNodeWithTag("card_3d_disabled").performClick()
         assertEquals(1, clicks3d)
         assertEquals(1, clicksFlat)
+    }
+
+    @Test
+    fun heroPrayerGlassCardAndSacredDhikrPulseCard_workWith3dParallaxAndStarburstsOnAndOff() {
+        val nowMs = System.currentTimeMillis()
+        val nextInfo = NextPrayerInfo(
+            nextPrayer = PrayerName.MAGHRIB,
+            nextPrayerMillis = nowMs + 3_600_000L,
+            previousPrayer = PrayerName.ASR,
+            previousPrayerMillis = nowMs - 3_600_000L,
+            remainingMillis = 3_600_000L,
+            progress = 0.62f
+        )
+        var prayerClicks = 0
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.ARABIC,
+                LocalIs24HourFormat provides false
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    NoorTheme(
+                        themeMode = ThemeMode.DARK,
+                        visualSettings = NoorVisualSettings(
+                            effects3dHeroParallaxEnabled = true,
+                            effectsGoldShimmerEnabled = true,
+                            effectsCelebrationsEnabled = true
+                        )
+                    ) {
+                        HeroPrayerGlassCard(
+                            nextInfo = nextInfo,
+                            timezoneId = "Asia/Riyadh",
+                            iqamahDelayMinutes = 10,
+                            tahajjudHour = 2,
+                            tahajjudMinute = 30,
+                            lang = AppLanguage.ARABIC,
+                            onOpenPrayers = { prayerClicks += 1 },
+                            onOpenTahajjudReminders = {}
+                        )
+                        SacredDhikrPulseCard()
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithTag("hero_next_prayer_card").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("sacred_dhikr_pulse_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("sacred_dhikr_pulse_orb").performClick()
+        assertEquals(1, prayerClicks)
     }
 }

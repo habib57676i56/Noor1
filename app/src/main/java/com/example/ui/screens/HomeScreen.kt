@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TouchApp
@@ -235,6 +238,7 @@ fun HomeScreen(
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
+    var showQuickEffectsStudio by remember { mutableStateOf(false) }
     var discoveryHubExpanded by rememberSaveable { mutableStateOf(false) }
     var ecosystemExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -391,6 +395,22 @@ fun HomeScreen(
                                 .background(Color(0xFFE53935))
                         )
                     }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                IconButton(
+                    onClick = { showQuickEffectsStudio = true },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(noorColors.glassSurface)
+                        .border(1.dp, GoldPrimary.copy(alpha = 0.45f), CircleShape)
+                        .testTag("home_effects_3d_studio_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = L10n.pick(lang, "استوديو المؤثرات 3D", "3D Effects Studio"),
+                        tint = noorColors.goldAccent
+                    )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 IconButton(
@@ -1607,6 +1627,112 @@ fun HomeScreen(
                 showCustomizeDialog = false
             },
             onDismiss = { showCustomizeDialog = false }
+        )
+    }
+
+    if (showQuickEffectsStudio) {
+        val allEffectsActive = prefs.backgroundStarsEnabled &&
+            prefs.backgroundAuroraEnabled &&
+            prefs.effects3dLaunchEnabled &&
+            prefs.effects3dTransitionsEnabled &&
+            prefs.effects3dCardsEnabled &&
+            prefs.effectsGoldShimmerEnabled &&
+            prefs.effects3dHeroParallaxEnabled &&
+            prefs.effectsCelebrationsEnabled
+        AlertDialog(
+            onDismissRequest = { showQuickEffectsStudio = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent
+                    )
+                    Text(
+                        text = L10n.pick(lang, "استوديو المؤثرات 3D السريع", "Quick 3D Effects Studio"),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ToggleRow(
+                        L10n.pick(lang, "تفعيل كل المؤثرات 3D", "Enable All 3D Effects"),
+                        allEffectsActive
+                    ) { viewModel.setAllVisualEffectsEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "أنيميشن الدخول 3D", "3D Launch Intro"),
+                        prefs.effects3dLaunchEnabled
+                    ) { viewModel.setEffects3dLaunchEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "إمالة وعمق بطاقة الصلاة 3D", "3D Hero Prayer Parallax"),
+                        prefs.effects3dHeroParallaxEnabled
+                    ) { viewModel.setEffects3dHeroParallaxEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "تفاعل وإمالة البطاقات 3D", "3D Interactive Card Tilt"),
+                        prefs.effects3dCardsEnabled
+                    ) { viewModel.setEffects3dCardsEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "انتقالات الشاشات 3D", "3D Depth Transitions"),
+                        prefs.effects3dTransitionsEnabled
+                    ) { viewModel.setEffects3dTransitionsEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "بريق الذهب وشرارات الذكر", "Gold Shimmer & Starbursts"),
+                        prefs.effectsGoldShimmerEnabled && prefs.effectsCelebrationsEnabled
+                    ) { enabled ->
+                        viewModel.setEffectsGoldShimmerEnabled(enabled)
+                        viewModel.setEffectsCelebrationsEnabled(enabled)
+                    }
+                    ToggleRow(
+                        L10n.pick(lang, "نجوم وشفق الخلفية", "Stars & Aurora Backdrop"),
+                        prefs.backgroundStarsEnabled && prefs.backgroundAuroraEnabled
+                    ) { enabled ->
+                        viewModel.setBackgroundStarsEnabled(enabled)
+                        viewModel.setBackgroundAuroraEnabled(enabled)
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GoldPrimary.copy(alpha = 0.16f))
+                            .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                showQuickEffectsStudio = false
+                                viewModel.triggerReplay3dLaunchSplash()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("home_quick_replay_3d_splash"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayCircle,
+                            contentDescription = null,
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = L10n.pick(lang, "تشغيل أنيميشن الدخول 3D الآن ✨", "Replay 3D Launch Intro Now"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickEffectsStudio = false }) {
+                    Text(L10n.pick(lang, "تم", "Done"))
+                }
+            }
         )
     }
 }

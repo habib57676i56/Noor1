@@ -64,10 +64,14 @@ import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class SacredDhikrFormula(
     val titleAr: String,
@@ -217,6 +221,8 @@ fun SacredDhikrPulseCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
+    val visualSettings = LocalNoorVisualSettings.current
+    val celebrationsEnabled = visualSettings.effectsCelebrationsEnabled
     val haptic = LocalHapticFeedback.current
 
     var snapshot by remember { mutableStateOf(SacredDhikrPulseStore.load(context)) }
@@ -416,7 +422,7 @@ fun SacredDhikrPulseCard(modifier: Modifier = Modifier) {
                     val strokeW = 5.dp.toPx()
                     val radius = size.minDimension / 2f
 
-                    // Expanding shockwave ring on tap
+                    // Expanding shockwave ring + 3D Golden Starburst Particles on tap
                     if (ripple > 0f && ripple < 1f) {
                         val waveRadius = radius * (0.65f + 0.34f * ripple)
                         drawCircle(
@@ -424,6 +430,21 @@ fun SacredDhikrPulseCard(modifier: Modifier = Modifier) {
                             radius = waveRadius,
                             style = Stroke(width = 3.dp.toPx())
                         )
+                        if (celebrationsEnabled) {
+                            val burstCenter = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+                            for (i in 0 until 8) {
+                                val rad = (i * 45.0 + ripple * 28.0) * (PI / 180.0)
+                                val dist = radius * (0.42f + 0.62f * ripple)
+                                val px = burstCenter.x + (cos(rad) * dist).toFloat()
+                                val py = burstCenter.y + (sin(rad) * dist).toFloat()
+                                val moteAlpha = ((1f - ripple) * 0.92f).coerceIn(0f, 1f)
+                                drawCircle(
+                                    color = (if (i % 2 == 0) gold else emerald).copy(alpha = moteAlpha),
+                                    radius = (2.8f * (1f - ripple * 0.45f)).dp.toPx(),
+                                    center = androidx.compose.ui.geometry.Offset(px, py)
+                                )
+                            }
+                        }
                     }
 
                     // Inner luminous fill
