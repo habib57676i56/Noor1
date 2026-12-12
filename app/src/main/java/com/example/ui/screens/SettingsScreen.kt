@@ -354,14 +354,14 @@ fun SettingsScreen(
 
         // NOOR 3D Animation & Visual Effects Studio (Prominent right below Account card)
         item(key = "settings_3d_effects_studio_card") {
-            val allEffectsActive = prefs.backgroundStarsEnabled &&
-                prefs.backgroundAuroraEnabled &&
-                prefs.effects3dLaunchEnabled &&
+            val allEffectsActive = prefs.effects3dLaunchEnabled &&
                 prefs.effects3dTransitionsEnabled &&
                 prefs.effects3dCardsEnabled &&
                 prefs.effectsGoldShimmerEnabled &&
                 prefs.effects3dHeroParallaxEnabled &&
-                prefs.effectsCelebrationsEnabled
+                prefs.effectsCelebrationsEnabled &&
+                prefs.effectsGlassRefractionEnabled &&
+                prefs.effects3dFloatingTilesEnabled
 
             LiquidGlassCard(
                 strong = true,
@@ -666,24 +666,24 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "إظهار النجوم المتلألئة بالخلفية", "Background Floating Stars"),
+                            text = L10n.pick(lang, "انكسار ولمعان حواف الزجاج السائل ✨", "Liquid Glass Edge Refraction ✨"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "يمكنك إطفاء النجوم والذرات الذهبية لخلفية هادئة وتوفير البطارية",
-                                "Turn off floating starlight motes for a calm background & battery savings"
+                                "توهّج بصري ناعم وانعكاس زجاجي فوري عند لمس البطاقات مع خلفية صافية تماماً",
+                                "Optical crystal edge gleam & tactile press glow on cards with a clean backdrop"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = prefs.backgroundStarsEnabled,
-                        onCheckedChange = { viewModel.setBackgroundStarsEnabled(it) },
-                        modifier = Modifier.testTag("settings_toggle_background_stars")
+                        checked = prefs.effectsGlassRefractionEnabled,
+                        onCheckedChange = { viewModel.setEffectsGlassRefractionEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_glass_refraction")
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -694,24 +694,24 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "تأثير الشفق المتحرّك بالخلفية", "Animated Background Aurora"),
+                            text = L10n.pick(lang, "بروز وعمق الأيقونات 3D العائمة", "3D Floating Icon Depth & Glow"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "توهّج الأضواء المتدرجة الهادئة خلف البطاقات الزجاجية",
-                                "Soft moving aurora orbs behind Liquid Glass cards"
+                                "هالة عمق وبريق ثلاثي الأبعاد حول أيقونات المزايا والوصول السريع",
+                                "Subtle 3D depth halo & luminous bevel behind quick tiles and feature icons"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = prefs.backgroundAuroraEnabled,
-                        onCheckedChange = { viewModel.setBackgroundAuroraEnabled(it) },
-                        modifier = Modifier.testTag("settings_toggle_background_aurora")
+                        checked = prefs.effects3dFloatingTilesEnabled,
+                        onCheckedChange = { viewModel.setEffects3dFloatingTilesEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_floating_tiles")
                     )
                 }
             }

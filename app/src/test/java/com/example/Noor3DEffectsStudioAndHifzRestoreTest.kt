@@ -25,6 +25,8 @@ import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.Noor3DLaunchSplashOverlay
 import com.example.ui.components.SacredDhikrPulseCard
+import com.example.ui.components.SunnahDailyTrackerCard
+import com.example.ui.components.SunnahDailyTrackerStore
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.NoorTheme
@@ -53,12 +55,16 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         repo.clearAll()
 
         val defaults = UserPreferences()
+        assertFalse(defaults.backgroundStarsEnabled)
+        assertFalse(defaults.backgroundAuroraEnabled)
         assertTrue(defaults.effects3dLaunchEnabled)
         assertTrue(defaults.effects3dTransitionsEnabled)
         assertTrue(defaults.effects3dCardsEnabled)
         assertTrue(defaults.effectsGoldShimmerEnabled)
         assertTrue(defaults.effects3dHeroParallaxEnabled)
         assertTrue(defaults.effectsCelebrationsEnabled)
+        assertTrue(defaults.effectsGlassRefractionEnabled)
+        assertTrue(defaults.effects3dFloatingTilesEnabled)
         assertEquals(1.25f, defaults.effectsIntensityScale, 0.01f)
 
         repo.setEffectsIntensityScale(1.45f)
@@ -76,29 +82,36 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertFalse(allOff.effectsGoldShimmerEnabled)
         assertFalse(allOff.effects3dHeroParallaxEnabled)
         assertFalse(allOff.effectsCelebrationsEnabled)
+        assertFalse(allOff.effectsGlassRefractionEnabled)
+        assertFalse(allOff.effects3dFloatingTilesEnabled)
 
         repo.setEffects3dLaunchEnabled(true)
         repo.setEffectsGoldShimmerEnabled(true)
         repo.setEffects3dHeroParallaxEnabled(true)
         repo.setEffectsCelebrationsEnabled(true)
+        repo.setEffectsGlassRefractionEnabled(true)
         val selective = repo.getPreferencesOnce()
         assertTrue(selective.effects3dLaunchEnabled)
         assertTrue(selective.effectsGoldShimmerEnabled)
         assertTrue(selective.effects3dHeroParallaxEnabled)
         assertTrue(selective.effectsCelebrationsEnabled)
+        assertTrue(selective.effectsGlassRefractionEnabled)
         assertFalse(selective.effects3dTransitionsEnabled)
         assertFalse(selective.effects3dCardsEnabled)
+        assertFalse(selective.effects3dFloatingTilesEnabled)
 
         repo.setAllVisualEffectsEnabled(true)
         val restored = repo.getPreferencesOnce()
-        assertTrue(restored.backgroundStarsEnabled)
-        assertTrue(restored.backgroundAuroraEnabled)
+        assertFalse(restored.backgroundStarsEnabled)
+        assertFalse(restored.backgroundAuroraEnabled)
         assertTrue(restored.effects3dLaunchEnabled)
         assertTrue(restored.effects3dTransitionsEnabled)
         assertTrue(restored.effects3dCardsEnabled)
         assertTrue(restored.effectsGoldShimmerEnabled)
         assertTrue(restored.effects3dHeroParallaxEnabled)
         assertTrue(restored.effectsCelebrationsEnabled)
+        assertTrue(restored.effectsGlassRefractionEnabled)
+        assertTrue(restored.effects3dFloatingTilesEnabled)
     }
 
     @Test
@@ -221,5 +234,40 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         composeRule.onNodeWithTag("sacred_dhikr_pulse_card").assertIsDisplayed()
         composeRule.onNodeWithTag("sacred_dhikr_pulse_orb").performClick()
         assertEquals(1, prayerClicks)
+    }
+
+    @Test
+    fun sunnahDailyTracker_storeAndCardPersistWithCleanBackgroundSettings() {
+        val visuals = NoorVisualSettings()
+        assertFalse(visuals.effectsStarlightEnabled)
+        assertFalse(visuals.effectsAuroraEnabled)
+        assertTrue(visuals.effectsGlassRefractionEnabled)
+        assertTrue(visuals.effects3dFloatingTilesEnabled)
+
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val initial = SunnahDailyTrackerStore.load(context)
+        assertTrue(initial.sealVerified)
+        assertEquals(5, initial.totalActs)
+
+        SunnahDailyTrackerStore.acts.forEach { act ->
+            val snap = SunnahDailyTrackerStore.toggleAct(context, act)
+            assertTrue(snap.sealVerified)
+        }
+        val completedAll = SunnahDailyTrackerStore.load(context)
+        assertEquals(5, completedAll.completedCount)
+        assertTrue(completedAll.streakDays >= 1)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                NoorTheme(themeMode = ThemeMode.DARK) {
+                    SunnahDailyTrackerCard()
+                }
+            }
+        }
+        composeRule.onNodeWithTag("home_sunnah_daily_tracker_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_sunnah_tracker_expand_btn").performClick()
+        composeRule.onNodeWithTag("sunnah_act_row_0").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(4, SunnahDailyTrackerStore.load(context).completedCount)
     }
 }

@@ -474,15 +474,17 @@ data class NoorVisualSettings(
     val uiShapeStyle: String = NoorShapeStyle.LIQUID_GLASS.key,
     val icon3dShapeStyle: String = Noor3DIconShape.EMERALD_GOLD_PACK_3D.key,
     val glassOpacity: Float = 0.85f,
-    val effectsStarlightEnabled: Boolean = true,
-    val effectsAuroraEnabled: Boolean = true,
+    val effectsStarlightEnabled: Boolean = false,
+    val effectsAuroraEnabled: Boolean = false,
     val effects3DSplashEnabled: Boolean = true,
     val effectsIntensity: Float = 1.0f,
     val effects3dTransitionsEnabled: Boolean = true,
     val effects3dCardsEnabled: Boolean = true,
     val effectsGoldShimmerEnabled: Boolean = true,
     val effects3dHeroParallaxEnabled: Boolean = true,
-    val effectsCelebrationsEnabled: Boolean = true
+    val effectsCelebrationsEnabled: Boolean = true,
+    val effectsGlassRefractionEnabled: Boolean = true,
+    val effects3dFloatingTilesEnabled: Boolean = true
 )
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }

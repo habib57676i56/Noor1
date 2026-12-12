@@ -131,6 +131,7 @@ import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
 import com.example.ui.components.SacredDhikrPulseCard
+import com.example.ui.components.SunnahDailyTrackerCard
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -435,178 +436,6 @@ fun HomeScreen(
                         .testTag("home_settings_button")
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
-                }
-            }
-        }
-
-        // 1A. Prominent 3D Animation & Visual Effects Command Bar (Immediately visible on Home)
-        item(key = "home_3d_effects_command_bar") {
-            val allEffectsActive = prefs.backgroundStarsEnabled &&
-                prefs.backgroundAuroraEnabled &&
-                prefs.effects3dLaunchEnabled &&
-                prefs.effects3dTransitionsEnabled &&
-                prefs.effects3dCardsEnabled &&
-                prefs.effectsGoldShimmerEnabled &&
-                prefs.effects3dHeroParallaxEnabled &&
-                prefs.effectsCelebrationsEnabled
-            val anyEffectActive = prefs.backgroundStarsEnabled ||
-                prefs.backgroundAuroraEnabled ||
-                prefs.effects3dLaunchEnabled ||
-                prefs.effects3dTransitionsEnabled ||
-                prefs.effects3dCardsEnabled ||
-                prefs.effectsGoldShimmerEnabled ||
-                prefs.effects3dHeroParallaxEnabled ||
-                prefs.effectsCelebrationsEnabled
-            val intensityBadge = when {
-                !anyEffectActive -> L10n.pick(lang, "مطفأ (هادئ)", "Off (Calm)")
-                prefs.effectsIntensityScale >= 1.35f -> L10n.pick(lang, "خرافي 3D فائق", "Ultra 3D")
-                prefs.effectsIntensityScale <= 0.75f -> L10n.pick(lang, "ناعم خفيف", "Soft")
-                else -> L10n.pick(lang, "مفعّل 3D", "3D Active")
-            }
-
-            LiquidGlassCard(
-                strong = true,
-                goldBorder = true,
-                contentPadding = PaddingValues(13.dp),
-                modifier = Modifier.testTag("home_3d_effects_command_card")
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Noor3DFeatureIconTile(
-                                icon = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                accentHint = GoldBright,
-                                size = 38.dp,
-                                cornerRadius = 12.dp,
-                                iconSize = 20.dp
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = L10n.pick(lang, "بوابة الأنيميشن 3D والمؤثرات ✨", "3D Animation & Effects Studio ✨"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = noorColors.goldAccent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = L10n.pick(
-                                        lang,
-                                        "وضع العرض: $intensityBadge · قابل للتشغيل والإطفاء بالكامل",
-                                        "Mode: $intensityBadge · Fully toggleable anytime"
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    if (anyEffectActive) EmeraldPrimary.copy(alpha = 0.24f)
-                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                )
-                                .border(
-                                    1.dp,
-                                    if (anyEffectActive) GoldBright.copy(alpha = 0.72f)
-                                    else noorColors.glassBorderBottom,
-                                    RoundedCornerShape(50)
-                                )
-                                .clickable { viewModel.setAllVisualEffectsEnabled(!allEffectsActive) }
-                                .padding(horizontal = 10.dp, vertical = 7.dp)
-                                .testTag("home_banner_master_toggle_btn")
-                        ) {
-                            Text(
-                                text = if (anyEffectActive) {
-                                    L10n.pick(lang, "مفعّل ✓", "ON ✓")
-                                } else {
-                                    L10n.pick(lang, "تشغيل 3D", "Turn ON")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (anyEffectActive) GoldBright else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(GoldPrimary, GoldBright)
-                                    )
-                                )
-                                .clickable { viewModel.triggerReplay3dLaunchSplash() }
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
-                                .testTag("home_banner_replay_3d_btn"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayCircle,
-                                contentDescription = null,
-                                tint = Color(0xFF0A261B),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = L10n.pick(lang, "عرض الدخول 3D 🎬", "Play 3D Intro 🎬"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0A261B),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(noorColors.glassSurface)
-                                .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                                .clickable { showQuickEffectsStudio = true }
-                                .padding(horizontal = 10.dp, vertical = 10.dp)
-                                .testTag("home_banner_open_studio_btn"),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = noorColors.goldAccent,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = L10n.pick(lang, "تخصيص المؤثرات", "Customize 3D"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = noorColors.goldAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -1468,6 +1297,13 @@ fun HomeScreen(
             SacredDhikrPulseCard()
         }
 
+        // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed)
+        if (homeCfg.showSunnahTracker) {
+            item(key = "home_sunnah_daily_tracker") {
+                SunnahDailyTrackerCard()
+            }
+        }
+
         // 7. Dedicated Authentic Morning & Evening Adhkar Cards (with real completion progress)
         if (homeCfg.showAdhkarShortcut) {
             item {
@@ -1804,14 +1640,14 @@ fun HomeScreen(
     }
 
     if (showQuickEffectsStudio) {
-        val allEffectsActive = prefs.backgroundStarsEnabled &&
-            prefs.backgroundAuroraEnabled &&
-            prefs.effects3dLaunchEnabled &&
+        val allEffectsActive = prefs.effects3dLaunchEnabled &&
             prefs.effects3dTransitionsEnabled &&
             prefs.effects3dCardsEnabled &&
             prefs.effectsGoldShimmerEnabled &&
             prefs.effects3dHeroParallaxEnabled &&
-            prefs.effectsCelebrationsEnabled
+            prefs.effectsCelebrationsEnabled &&
+            prefs.effectsGlassRefractionEnabled &&
+            prefs.effects3dFloatingTilesEnabled
         AlertDialog(
             onDismissRequest = { showQuickEffectsStudio = false },
             title = {
@@ -1883,6 +1719,14 @@ fun HomeScreen(
                         prefs.effects3dCardsEnabled
                     ) { viewModel.setEffects3dCardsEnabled(it) }
                     ToggleRow(
+                        L10n.pick(lang, "انكسار ولمعان حواف الزجاج 3D", "Liquid Glass Edge Refraction"),
+                        prefs.effectsGlassRefractionEnabled
+                    ) { viewModel.setEffectsGlassRefractionEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "بروز وعمق الأيقونات 3D العائمة", "3D Floating Icon Depth"),
+                        prefs.effects3dFloatingTilesEnabled
+                    ) { viewModel.setEffects3dFloatingTilesEnabled(it) }
+                    ToggleRow(
                         L10n.pick(lang, "انتقالات الشاشات 3D", "3D Depth Transitions"),
                         prefs.effects3dTransitionsEnabled
                     ) { viewModel.setEffects3dTransitionsEnabled(it) }
@@ -1892,13 +1736,6 @@ fun HomeScreen(
                     ) { enabled ->
                         viewModel.setEffectsGoldShimmerEnabled(enabled)
                         viewModel.setEffectsCelebrationsEnabled(enabled)
-                    }
-                    ToggleRow(
-                        L10n.pick(lang, "نجوم وشفق الخلفية", "Stars & Aurora Backdrop"),
-                        prefs.backgroundStarsEnabled && prefs.backgroundAuroraEnabled
-                    ) { enabled ->
-                        viewModel.setBackgroundStarsEnabled(enabled)
-                        viewModel.setBackgroundAuroraEnabled(enabled)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
@@ -2012,6 +1849,9 @@ private fun CustomizeHomeDialog(
                 }
                 ToggleRow(L10n.pick(lang, "المكتبة الصوتية الأخيرة", "Recent Audio Strip"), draft.showRecentAudio) {
                     draft = draft.copy(showRecentAudio = it)
+                }
+                ToggleRow(L10n.pick(lang, "متابع السنن النبوية اليومية", "Daily Prophetic Sunnah Tracker"), draft.showSunnahTracker) {
+                    draft = draft.copy(showSunnahTracker = it)
                 }
                 ToggleRow(L10n.pick(lang, "المناسبة الإسلامية القادمة", "Upcoming Event"), draft.showUpcomingEvent) {
                     draft = draft.copy(showUpcomingEvent = it)

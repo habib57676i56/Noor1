@@ -96,8 +96,6 @@ fun IslamicGeometricBackground(
     content: @Composable () -> Unit
 ) {
     val noorColors = LocalNoorColors.current
-    val visualSettings = LocalNoorVisualSettings.current
-    val intensity = visualSettings.effectsIntensity.coerceIn(0.2f, 1.5f)
     val baseGradient = remember(noorColors.bgTop, noorColors.bgMid, noorColors.bgBottom) {
         Brush.verticalGradient(
             colors = listOf(
@@ -109,49 +107,13 @@ fun IslamicGeometricBackground(
         )
     }
     val patternColor = noorColors.patternTint
-    val orbPrimary = remember(noorColors.glassOrbPrimary, intensity) {
-        noorColors.glassOrbPrimary.copy(alpha = (noorColors.glassOrbPrimary.alpha * intensity).coerceAtMost(0.85f))
-    }
-    val orbSecondary = remember(noorColors.glassOrbSecondary, intensity) {
-        noorColors.glassOrbSecondary.copy(alpha = (noorColors.glassOrbSecondary.alpha * intensity).coerceAtMost(0.85f))
-    }
-    val orbAccent = remember(noorColors.glassOrbAccent, intensity) {
-        noorColors.glassOrbAccent.copy(alpha = (noorColors.glassOrbAccent.alpha * intensity).coerceAtMost(0.85f))
-    }
-    val lowerJade = remember(noorColors.isDark, noorColors.emeraldGlow, intensity) {
-        (if (noorColors.isDark) noorColors.emeraldGlow.copy(alpha = 0.24f) else noorColors.emeraldGlow.copy(alpha = 0.14f))
-            .let { it.copy(alpha = (it.alpha * intensity).coerceAtMost(0.65f)) }
-    }
-
-    val needsAmbientAnimation = !pauseAnimation &&
-        (visualSettings.effectsAuroraEnabled || visualSettings.effectsStarlightEnabled)
-    val auroraPhaseState: androidx.compose.runtime.State<Float>?
-    val moteProgressState: androidx.compose.runtime.State<Float>?
-    if (needsAmbientAnimation) {
-        val ambientTransition = rememberInfiniteTransition(label = "noor_living_atmosphere")
-        auroraPhaseState = ambientTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
-            label = "aurora_drift_phase"
-        )
-        moteProgressState = ambientTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Restart),
-            label = "starlight_motes"
-        )
-    } else {
-        auroraPhaseState = null
-        moteProgressState = null
-    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(baseGradient)
     ) {
-        // Layer 1: Cached crystal-etched 8-point Rub el Hizb geometric lattice (built ONCE per size change!)
+        // Serene cached 8-point Rub el Hizb geometric lattice without background stars or aurora orbs
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -189,84 +151,6 @@ fun IslamicGeometricBackground(
                     }
                 }
         )
-
-        // Layer 2: Cached aurora gradients overscanned at 1.24x on GPU so drift never pulls away from edges
-        if (needsAmbientAnimation && visualSettings.effectsAuroraEnabled) {
-            Spacer(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val phase = auroraPhaseState?.value ?: 0f
-                        scaleX = 1.24f
-                        scaleY = 1.24f
-                        translationX = sin(phase.toDouble()).toFloat() * size.width * 0.025f
-                        translationY = cos(phase.toDouble()).toFloat() * size.height * 0.02f
-                    }
-                    .drawWithCache {
-                        val orb1 = Brush.radialGradient(
-                            colors = listOf(orbPrimary, Color.Transparent),
-                            center = Offset(size.width * 0.22f, size.height * 0.14f),
-                            radius = size.width * 1.15f
-                        )
-                        val orb2 = Brush.radialGradient(
-                            colors = listOf(orbSecondary, Color.Transparent),
-                            center = Offset(size.width * 0.82f, size.height * 0.20f),
-                            radius = size.width * 1.02f
-                        )
-                        val orb3 = Brush.radialGradient(
-                            colors = listOf(orbAccent, Color.Transparent),
-                            center = Offset(size.width * 0.16f, size.height * 0.56f),
-                            radius = size.width * 1.00f
-                        )
-                        val orb4 = Brush.radialGradient(
-                            colors = listOf(lowerJade, Color.Transparent),
-                            center = Offset(size.width * 0.78f, size.height * 0.84f),
-                            radius = size.width * 1.12f
-                        )
-                        onDrawBehind {
-                            drawRect(brush = orb1)
-                            drawRect(brush = orb2)
-                            drawRect(brush = orb3)
-                            drawRect(brush = orb4)
-                        }
-                    }
-            )
-        }
-
-        // Layer 3: Starlight motes (lightweight glowing orbs scaled by intensity)
-        if (needsAmbientAnimation && visualSettings.effectsStarlightEnabled) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val auroraPhase = auroraPhaseState?.value ?: 0f
-                val moteProgress = moteProgressState?.value ?: 0f
-                val moteCount = (18 * intensity).toInt().coerceIn(6, 24)
-                val moteGold = noorColors.goldSoft
-                val moteJade = noorColors.emeraldGlow
-                for (i in 0 until moteCount) {
-                    val seedX = ((i * 73 + 19) % 97) / 97f
-                    val seedY = ((i * 41 + 11) % 89) / 89f
-                    val speed = 0.65f + (i % 4) * 0.22f
-                    val yNorm = ((seedY - moteProgress * speed) % 1f + 1f) % 1f
-                    val sway = sin((auroraPhase * 1.4f + i * 0.9f).toDouble()).toFloat() * 14.dp.toPx()
-                    val mx = seedX * size.width + sway
-                    val my = yNorm * size.height
-                    val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
-                    val baseAlpha = ((if (noorColors.isDark) 0.48f else 0.28f) * twinkle * intensity).coerceAtMost(0.92f)
-                    val moteColor = if (i % 3 == 0) moteJade else moteGold
-                    val r = (1.6f + (i % 3) * 1.25f).dp.toPx()
-
-                    drawCircle(
-                        color = moteColor.copy(alpha = baseAlpha * 0.28f),
-                        radius = r * 2.8f,
-                        center = Offset(mx, my)
-                    )
-                    drawCircle(
-                        color = moteColor.copy(alpha = (baseAlpha * 1.5f).coerceAtMost(0.95f)),
-                        radius = r * 0.78f,
-                        center = Offset(mx, my)
-                    )
-                }
-            }
-        }
 
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             content()
@@ -598,6 +482,7 @@ fun LiquidGlassCard(
     val isPressed by interactionSource.collectIsPressedAsState()
     val use3dCards = visualSettings.effects3dCardsEnabled
     val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled && goldBorder
+    val useGlassRefraction = visualSettings.effectsGlassRefractionEnabled
     val cardIntensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
 
     val pressScale by animateFloatAsState(
@@ -614,6 +499,11 @@ fun LiquidGlassCard(
         targetValue = if (use3dCards && isPressed) -4.2f else 0f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_y"
+    )
+    val pressHaloAlpha by animateFloatAsState(
+        targetValue = if (useGlassRefraction && isPressed) (0.28f * cardIntensity).coerceAtMost(0.45f) else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "liquid_card_refraction_halo"
     )
 
     val shimmerProgressState: androidx.compose.runtime.State<Float>? = if (useGoldShimmer) {
@@ -670,9 +560,35 @@ fun LiquidGlassCard(
                     center = Offset(size.width * 0.14f, 0f),
                     radius = size.width * 0.68f
                 )
+                val prismEdgeBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = (if (noorColors.isDark) 0.14f else 0.24f) * cardIntensity.coerceAtMost(1.25f)),
+                        EmeraldSoft.copy(alpha = (if (noorColors.isDark) 0.08f else 0.12f) * cardIntensity.coerceAtMost(1.25f)),
+                        Color.Transparent,
+                        GoldBright.copy(alpha = (if (goldBorder) 0.12f else 0.06f) * cardIntensity.coerceAtMost(1.25f))
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height)
+                )
                 onDrawWithContent {
+                    if (useGlassRefraction) {
+                        drawRect(brush = prismEdgeBrush)
+                    }
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
+                    if (pressHaloAlpha > 0.01f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    GoldBright.copy(alpha = pressHaloAlpha),
+                                    EmeraldSoft.copy(alpha = pressHaloAlpha * 0.5f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                                radius = size.maxDimension * 0.68f
+                            )
+                        )
+                    }
                     val sweepNorm = shimmerProgressState?.value
                     if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {
                         val sx = size.width * sweepNorm

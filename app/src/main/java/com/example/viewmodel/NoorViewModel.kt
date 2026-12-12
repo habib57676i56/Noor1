@@ -1053,6 +1053,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setEffectsCelebrationsEnabled(enabled)
     }
 
+    fun setEffectsGlassRefractionEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffectsGlassRefractionEnabled(enabled)
+    }
+
+    fun setEffects3dFloatingTilesEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dFloatingTilesEnabled(enabled)
+    }
+
     fun setEffectsIntensityScale(scale: Float) = viewModelScope.launch {
         repo.prefs.setEffectsIntensityScale(scale)
     }

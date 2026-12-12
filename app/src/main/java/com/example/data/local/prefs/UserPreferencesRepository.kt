@@ -112,14 +112,16 @@ data class UserPreferences(
     val persistentPrayerNotificationEnabled: Boolean = false,
     val quranAutoScrollSpeed: Float = 1.0f,
     // User-side Background & 3D Visual Effects Controls
-    val backgroundStarsEnabled: Boolean = true,
-    val backgroundAuroraEnabled: Boolean = true,
+    val backgroundStarsEnabled: Boolean = false,
+    val backgroundAuroraEnabled: Boolean = false,
     val effects3dLaunchEnabled: Boolean = true,
     val effects3dTransitionsEnabled: Boolean = true,
     val effects3dCardsEnabled: Boolean = true,
     val effectsGoldShimmerEnabled: Boolean = true,
     val effects3dHeroParallaxEnabled: Boolean = true,
     val effectsCelebrationsEnabled: Boolean = true,
+    val effectsGlassRefractionEnabled: Boolean = true,
+    val effects3dFloatingTilesEnabled: Boolean = true,
     val effectsIntensityScale: Float = 1.25f
 ) {
     fun isPrayerNotificationEnabled(prayer: PrayerName): Boolean = when (prayer) {
@@ -221,6 +223,7 @@ class UserPreferencesRepository(private val context: Context) {
         val HOME_SHOW_QURAN = booleanPreferencesKey("home_show_quran")
         val HOME_SHOW_AUDIO = booleanPreferencesKey("home_show_audio")
         val HOME_SHOW_EVENTS = booleanPreferencesKey("home_show_events")
+        val HOME_SHOW_SUNNAH_TRACKER = booleanPreferencesKey("home_show_sunnah_tracker")
 
         val ADHAN_SOUND_ENABLED = booleanPreferencesKey("adhan_sound_enabled")
         val ADHAN_NOTIFICATION_ONLY = booleanPreferencesKey("adhan_notification_only")
@@ -243,6 +246,8 @@ class UserPreferencesRepository(private val context: Context) {
         val EFFECTS_GOLD_SHIMMER_ENABLED = booleanPreferencesKey("effects_gold_shimmer_enabled")
         val EFFECTS_3D_HERO_PARALLAX_ENABLED = booleanPreferencesKey("effects_3d_hero_parallax_enabled")
         val EFFECTS_CELEBRATIONS_ENABLED = booleanPreferencesKey("effects_celebrations_enabled")
+        val EFFECTS_GLASS_REFRACTION_ENABLED = booleanPreferencesKey("effects_glass_refraction_enabled")
+        val EFFECTS_3D_FLOATING_TILES_ENABLED = booleanPreferencesKey("effects_3d_floating_tiles_enabled")
         val EFFECTS_INTENSITY_SCALE = floatPreferencesKey("effects_intensity_scale")
     }
 
@@ -365,7 +370,8 @@ class UserPreferencesRepository(private val context: Context) {
                 showAdhkarShortcut = p[Keys.HOME_SHOW_ADHKAR] ?: true,
                 showQuranProgress = p[Keys.HOME_SHOW_QURAN] ?: true,
                 showRecentAudio = p[Keys.HOME_SHOW_AUDIO] ?: true,
-                showUpcomingEvent = p[Keys.HOME_SHOW_EVENTS] ?: true
+                showUpcomingEvent = p[Keys.HOME_SHOW_EVENTS] ?: true,
+                showSunnahTracker = p[Keys.HOME_SHOW_SUNNAH_TRACKER] ?: true
             ),
             adhanSoundEnabled = p[Keys.ADHAN_SOUND_ENABLED] ?: true,
             adhanNotificationOnly = p[Keys.ADHAN_NOTIFICATION_ONLY] ?: false,
@@ -384,14 +390,16 @@ class UserPreferencesRepository(private val context: Context) {
             ),
             persistentPrayerNotificationEnabled = p[Keys.PERSISTENT_PRAYER_NOTIF] ?: false,
             quranAutoScrollSpeed = p[Keys.QURAN_AUTO_SCROLL_SPEED] ?: 1.0f,
-            backgroundStarsEnabled = p[Keys.BACKGROUND_STARS_ENABLED] ?: true,
-            backgroundAuroraEnabled = p[Keys.BACKGROUND_AURORA_ENABLED] ?: true,
+            backgroundStarsEnabled = false,
+            backgroundAuroraEnabled = false,
             effects3dLaunchEnabled = p[Keys.EFFECTS_3D_LAUNCH_ENABLED] ?: true,
             effects3dTransitionsEnabled = p[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] ?: true,
             effects3dCardsEnabled = p[Keys.EFFECTS_3D_CARDS_ENABLED] ?: true,
             effectsGoldShimmerEnabled = p[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] ?: true,
             effects3dHeroParallaxEnabled = p[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] ?: true,
             effectsCelebrationsEnabled = p[Keys.EFFECTS_CELEBRATIONS_ENABLED] ?: true,
+            effectsGlassRefractionEnabled = p[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] ?: true,
+            effects3dFloatingTilesEnabled = p[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] ?: true,
             effectsIntensityScale = (p[Keys.EFFECTS_INTENSITY_SCALE] ?: 1.25f).coerceIn(0.5f, 1.5f)
         )
     }
@@ -659,6 +667,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_QURAN] = config.showQuranProgress
             it[Keys.HOME_SHOW_AUDIO] = config.showRecentAudio
             it[Keys.HOME_SHOW_EVENTS] = config.showUpcomingEvent
+            it[Keys.HOME_SHOW_SUNNAH_TRACKER] = config.showSunnahTracker
         }
     }
 
@@ -754,11 +763,11 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setBackgroundStarsEnabled(enabled: Boolean) {
-        context.noorDataStore.edit { it[Keys.BACKGROUND_STARS_ENABLED] = enabled }
+        context.noorDataStore.edit { it[Keys.BACKGROUND_STARS_ENABLED] = false }
     }
 
     suspend fun setBackgroundAuroraEnabled(enabled: Boolean) {
-        context.noorDataStore.edit { it[Keys.BACKGROUND_AURORA_ENABLED] = enabled }
+        context.noorDataStore.edit { it[Keys.BACKGROUND_AURORA_ENABLED] = false }
     }
 
     suspend fun setEffects3dLaunchEnabled(enabled: Boolean) {
@@ -785,20 +794,30 @@ class UserPreferencesRepository(private val context: Context) {
         context.noorDataStore.edit { it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled }
     }
 
+    suspend fun setEffectsGlassRefractionEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] = enabled }
+    }
+
+    suspend fun setEffects3dFloatingTilesEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = enabled }
+    }
+
     suspend fun setEffectsIntensityScale(scale: Float) {
         context.noorDataStore.edit { it[Keys.EFFECTS_INTENSITY_SCALE] = scale.coerceIn(0.5f, 1.5f) }
     }
 
     suspend fun setAllVisualEffectsEnabled(enabled: Boolean) {
         context.noorDataStore.edit {
-            it[Keys.BACKGROUND_STARS_ENABLED] = enabled
-            it[Keys.BACKGROUND_AURORA_ENABLED] = enabled
+            it[Keys.BACKGROUND_STARS_ENABLED] = false
+            it[Keys.BACKGROUND_AURORA_ENABLED] = false
             it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = enabled
             it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = enabled
             it[Keys.EFFECTS_3D_CARDS_ENABLED] = enabled
             it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = enabled
             it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = enabled
             it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled
+            it[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = enabled
         }
     }
 
@@ -876,14 +895,17 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_QURAN] = prefs.homeConfig.showQuranProgress
             it[Keys.HOME_SHOW_AUDIO] = prefs.homeConfig.showRecentAudio
             it[Keys.HOME_SHOW_EVENTS] = prefs.homeConfig.showUpcomingEvent
-            it[Keys.BACKGROUND_STARS_ENABLED] = prefs.backgroundStarsEnabled
-            it[Keys.BACKGROUND_AURORA_ENABLED] = prefs.backgroundAuroraEnabled
+            it[Keys.HOME_SHOW_SUNNAH_TRACKER] = prefs.homeConfig.showSunnahTracker
+            it[Keys.BACKGROUND_STARS_ENABLED] = false
+            it[Keys.BACKGROUND_AURORA_ENABLED] = false
             it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = prefs.effects3dLaunchEnabled
             it[Keys.EFFECTS_3D_TRANSITIONS_ENABLED] = prefs.effects3dTransitionsEnabled
             it[Keys.EFFECTS_3D_CARDS_ENABLED] = prefs.effects3dCardsEnabled
             it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = prefs.effectsGoldShimmerEnabled
             it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = prefs.effects3dHeroParallaxEnabled
             it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = prefs.effectsCelebrationsEnabled
+            it[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] = prefs.effectsGlassRefractionEnabled
+            it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = prefs.effects3dFloatingTilesEnabled
             it[Keys.EFFECTS_INTENSITY_SCALE] = prefs.effectsIntensityScale.coerceIn(0.5f, 1.5f)
         }
     }

@@ -1,0 +1,554 @@
+package com.example.ui.components
+
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
+import com.example.ui.i18n.L10n
+import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+data class DailySunnahAct(
+    val id: Int,
+    val bitMask: Int,
+    val titleAr: String,
+    val titleEn: String,
+    val virtueAr: String,
+    val virtueEn: String,
+    val icon: ImageVector
+)
+
+data class SunnahDailySnapshot(
+    val dayKey: String,
+    val completedMask: Int,
+    val completedCount: Int,
+    val totalActs: Int,
+    val streakDays: Int,
+    val lifetimeActsCompleted: Int,
+    val sealVerified: Boolean
+) {
+    fun isDone(bitMask: Int): Boolean = (completedMask and bitMask) != 0
+}
+
+/**
+ * Hardware AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 verified daily Prophetic Sunnah habit store.
+ */
+object SunnahDailyTrackerStore {
+    private const val PREF_FILE = "noor_sunnah_daily_tracker"
+    private const val KEY_DAY = "sunnah_day_key"
+    private const val KEY_MASK = "sunnah_completed_mask"
+    private const val KEY_STREAK = "sunnah_streak_days"
+    private const val KEY_LIFETIME = "sunnah_lifetime_acts"
+    private const val KEY_LAST_FULL_DAY = "sunnah_last_full_day"
+    private const val KEY_SEAL = "sunnah_hkdf_seal"
+    private const val HMAC_DOMAIN = "sunnah_daily_tracker_v1"
+
+    val acts: List<DailySunnahAct> = listOf(
+        DailySunnahAct(
+            id = 0,
+            bitMask = 1 shl 0,
+            titleAr = "ركعتا سنة الفجر",
+            titleEn = "2 Raka'at Fajr Sunnah",
+            virtueAr = "«خيرٌ من الدنيا وما فيها»",
+            virtueEn = "Better than the world & all within it",
+            icon = Icons.Rounded.WbTwilight
+        ),
+        DailySunnahAct(
+            id = 1,
+            bitMask = 1 shl 1,
+            titleAr = "صلاة الضحى (الأوابين)",
+            titleEn = "Salat al-Duha",
+            virtueAr = "«صدقةٌ عن ٣٦٠ مفصلاً كل يوم»",
+            virtueEn = "Charity for all 360 joints daily",
+            icon = Icons.Rounded.WbSunny
+        ),
+        DailySunnahAct(
+            id = 2,
+            bitMask = 1 shl 2,
+            titleAr = "السنن الرواتب (١٢ ركعة)",
+            titleEn = "12 Sunnah Rawatib",
+            virtueAr = "«بُني له بيتٌ في الجنة»",
+            virtueEn = "A house built in Paradise",
+            icon = Icons.Rounded.Mosque
+        ),
+        DailySunnahAct(
+            id = 3,
+            bitMask = 1 shl 3,
+            titleAr = "سورة الملك وآية الكرسي",
+            titleEn = "Surah Al-Mulk & Ayat Al-Kursi",
+            virtueAr = "«المانعة المنجية وحفظُ الليلة»",
+            virtueEn = "Protection throughout the night",
+            icon = Icons.Rounded.MenuBook
+        ),
+        DailySunnahAct(
+            id = 4,
+            bitMask = 1 shl 4,
+            titleAr = "صلاة الوتر",
+            titleEn = "Witr Night Prayer",
+            virtueAr = "«اجعلوا آخر صلاتكم بالليل وتراً»",
+            virtueEn = "Seal your night prayers with Witr",
+            icon = Icons.Rounded.NightsStay
+        )
+    )
+
+    private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun sealPayload(
+        day: String,
+        mask: Int,
+        streak: Int,
+        lifetime: Int,
+        lastFullDay: String
+    ): String = "$day|$mask|$streak|$lifetime|$lastFullDay"
+
+    fun load(context: Context): SunnahDailySnapshot {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val currentDay = todayKey()
+        val storedDay = prefs.getString(KEY_DAY, currentDay).orEmpty().ifBlank { currentDay }
+        val rawMask = prefs.getInt(KEY_MASK, 0)
+        val rawStreak = prefs.getInt(KEY_STREAK, 0).coerceAtLeast(0)
+        val rawLifetime = prefs.getInt(KEY_LIFETIME, 0).coerceAtLeast(0)
+        val lastFullDay = prefs.getString(KEY_LAST_FULL_DAY, "").orEmpty()
+        val storedSeal = prefs.getString(KEY_SEAL, "").orEmpty()
+
+        val sealOk = if (storedSeal.isBlank() && rawMask == 0 && rawStreak == 0 && rawLifetime == 0) {
+            true
+        } else {
+            NoorCryptoVault.verifyDomainHmac(
+                domain = HMAC_DOMAIN,
+                data = sealPayload(storedDay, rawMask, rawStreak, rawLifetime, lastFullDay),
+                expectedHex = storedSeal
+            )
+        }
+
+        if (storedDay != currentDay) {
+            persist(context, currentDay, 0, rawStreak, rawLifetime, lastFullDay)
+            return SunnahDailySnapshot(
+                dayKey = currentDay,
+                completedMask = 0,
+                completedCount = 0,
+                totalActs = acts.size,
+                streakDays = rawStreak,
+                lifetimeActsCompleted = rawLifetime,
+                sealVerified = sealOk
+            )
+        }
+
+        val count = acts.count { (rawMask and it.bitMask) != 0 }
+        return SunnahDailySnapshot(
+            dayKey = currentDay,
+            completedMask = rawMask,
+            completedCount = count,
+            totalActs = acts.size,
+            streakDays = rawStreak,
+            lifetimeActsCompleted = rawLifetime,
+            sealVerified = sealOk
+        )
+    }
+
+    fun toggleAct(context: Context, act: DailySunnahAct): SunnahDailySnapshot {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val current = load(context)
+        val wasDone = current.isDone(act.bitMask)
+        val nextMask = if (wasDone) {
+            current.completedMask and act.bitMask.inv()
+        } else {
+            current.completedMask or act.bitMask
+        }
+        val nextLifetime = if (wasDone) {
+            (current.lifetimeActsCompleted - 1).coerceAtLeast(0)
+        } else {
+            current.lifetimeActsCompleted + 1
+        }
+        val nextCount = acts.count { (nextMask and it.bitMask) != 0 }
+        var lastFullDay = prefs.getString(KEY_LAST_FULL_DAY, "").orEmpty()
+        var nextStreak = current.streakDays
+        if (nextCount >= acts.size && lastFullDay != current.dayKey) {
+            nextStreak += 1
+            lastFullDay = current.dayKey
+        }
+        persist(context, current.dayKey, nextMask, nextStreak, nextLifetime, lastFullDay)
+        return SunnahDailySnapshot(
+            dayKey = current.dayKey,
+            completedMask = nextMask,
+            completedCount = nextCount,
+            totalActs = acts.size,
+            streakDays = nextStreak,
+            lifetimeActsCompleted = nextLifetime,
+            sealVerified = true
+        )
+    }
+
+    private fun persist(
+        context: Context,
+        day: String,
+        mask: Int,
+        streak: Int,
+        lifetime: Int,
+        lastFullDay: String
+    ) {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val seal = NoorCryptoVault.computeDomainHmac(
+            domain = HMAC_DOMAIN,
+            data = sealPayload(day, mask, streak, lifetime, lastFullDay)
+        )
+        prefs.putString(KEY_DAY, day)
+        prefs.putInt(KEY_MASK, mask)
+        prefs.putInt(KEY_STREAK, streak)
+        prefs.putInt(KEY_LIFETIME, lifetime)
+        prefs.putString(KEY_LAST_FULL_DAY, lastFullDay)
+        prefs.putString(KEY_SEAL, seal)
+    }
+}
+
+/**
+ * Interactive collapsible Home Card for tracking daily Prophetic Sunnah prayers & nightly Adhkar.
+ * Hardware AES-256-GCM + HKDF HMAC-SHA256 verified with optional 3D starburst celebration on 5/5 completion.
+ */
+@Composable
+fun SunnahDailyTrackerCard(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
+    val visualSettings = LocalNoorVisualSettings.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var snapshot by remember {
+        mutableStateOf(
+            SunnahDailySnapshot(
+                dayKey = "",
+                completedMask = 0,
+                completedCount = 0,
+                totalActs = SunnahDailyTrackerStore.acts.size,
+                streakDays = 0,
+                lifetimeActsCompleted = 0,
+                sealVerified = true
+            )
+        )
+    }
+    LaunchedEffect(Unit) {
+        snapshot = SunnahDailyTrackerStore.load(context)
+    }
+
+    val burstAnim = remember { Animatable(0f) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "sunnah_tracker_arrow"
+    )
+    val allCompleted = snapshot.completedCount >= snapshot.totalActs && snapshot.totalActs > 0
+
+    LiquidGlassCard(
+        goldBorder = allCompleted || expanded,
+        contentPadding = PaddingValues(14.dp),
+        modifier = modifier.testTag("home_sunnah_daily_tracker_card")
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (visualSettings.effectsCelebrationsEnabled && burstAnim.value > 0f && burstAnim.value < 1f) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val t = burstAnim.value
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.35f
+                    val maxR = size.minDimension * 0.45f
+                    for (i in 0 until 12) {
+                        val angle = (i * 30.0) * PI / 180.0
+                        val r = maxR * (0.25f + t * 0.75f)
+                        val px = cx + (r * cos(angle)).toFloat()
+                        val py = cy + (r * sin(angle)).toFloat()
+                        drawCircle(
+                            color = (if (i % 2 == 0) GoldBright else EmeraldBright).copy(alpha = (1f - t) * 0.78f),
+                            radius = (2.8f + (1f - t) * 2.5f).dp.toPx(),
+                            center = Offset(px, py)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Noor3DFeatureIconTile(
+                            icon = if (allCompleted) Icons.Rounded.AutoAwesome else Icons.Rounded.WbSunny,
+                            contentDescription = null,
+                            accentHint = if (allCompleted) GoldBright else noorColors.emeraldAccent,
+                            size = 38.dp,
+                            cornerRadius = 12.dp,
+                            iconSize = 20.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = L10n.pick(lang, "متابع السنن النبوية اليومية ✨", "Daily Prophetic Sunnah Tracker ✨"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = noorColors.goldAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (snapshot.sealVerified) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VerifiedUser,
+                                        contentDescription = L10n.pick(lang, "موثق ومشفّر", "Encrypted & Verified"),
+                                        tint = noorColors.emeraldAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "منجز اليوم: ${snapshot.completedCount}/${snapshot.totalActs} · إجمالي: ${snapshot.lifetimeActsCompleted}",
+                                    "Today: ${snapshot.completedCount}/${snapshot.totalActs} · Lifetime: ${snapshot.lifetimeActsCompleted}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+                    if (snapshot.streakDays > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "${snapshot.streakDays}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = noorColors.goldAccent
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(EmeraldPrimary.copy(alpha = 0.14f))
+                            .border(1.dp, GoldPrimary.copy(alpha = 0.38f), CircleShape)
+                            .testTag("home_sunnah_tracker_expand_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = L10n.pick(lang, "توسيع أو طي السنن", "Expand or collapse Sunnah tracker"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.rotate(arrowRotation)
+                        )
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = {
+                        if (snapshot.totalActs <= 0) 0f
+                        else (snapshot.completedCount.toFloat() / snapshot.totalActs.toFloat()).coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = if (allCompleted) GoldBright else noorColors.emeraldAccent,
+                    trackColor = EmeraldPrimary.copy(alpha = 0.18f)
+                )
+
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                    ) + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(top = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SunnahDailyTrackerStore.acts.forEach { act ->
+                            val isDone = snapshot.isDone(act.bitMask)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isDone) EmeraldPrimary.copy(alpha = 0.16f)
+                                        else noorColors.glassSurface.copy(alpha = 0.55f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (isDone) GoldBright.copy(alpha = 0.55f) else noorColors.glassBorderBottom,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        val prevCount = snapshot.completedCount
+                                        val updated = SunnahDailyTrackerStore.toggleAct(context, act)
+                                        snapshot = updated
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (visualSettings.effectsCelebrationsEnabled &&
+                                            updated.completedCount >= updated.totalActs &&
+                                            prevCount < updated.totalActs
+                                        ) {
+                                            scope.launch {
+                                                burstAnim.snapTo(0f)
+                                                burstAnim.animateTo(
+                                                    1f,
+                                                    animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .testTag("sunnah_act_row_${act.id}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Noor3DFeatureIconTile(
+                                    icon = act.icon,
+                                    contentDescription = null,
+                                    accentHint = if (isDone) GoldBright else noorColors.emeraldAccent,
+                                    size = 32.dp,
+                                    cornerRadius = 10.dp,
+                                    iconSize = 17.dp
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = L10n.pick(lang, act.titleAr, act.titleEn),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (isDone) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = if (isDone) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = L10n.pick(lang, act.virtueAr, act.virtueEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                    contentDescription = null,
+                                    tint = if (isDone) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

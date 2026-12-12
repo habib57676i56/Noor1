@@ -263,25 +263,19 @@ fun HeroPrayerGlassCard(
                     radius = size.width * 0.58f
                 )
             )
-            if (heroParallaxEnabled && visualSettings.effectsStarlightEnabled) {
-                for (i in 0 until 16) {
-                    val sx = ((i * 79 + 17) % 97) / 97f * size.width
-                    val sy = ((i * 37 + 13) % 73) / 100f * size.height
-                    val twinkle = ((sin((ambientOrbit * 2.2f + i * 1.3f).toDouble()) + 1.0) / 2.0).toFloat()
-                    val r = (1.3f + (i % 3) * 0.75f).dp.toPx()
-                    val cx = sx - effectiveTiltY * 1.15f
-                    val cy = sy + effectiveTiltX * 1.05f
-                    drawCircle(
-                        color = GoldBright.copy(alpha = (0.14f + twinkle * 0.22f) * intensity.coerceAtMost(1.3f)),
-                        radius = r * 2.2f,
-                        center = Offset(cx, cy)
+            if (visualSettings.effectsGlassRefractionEnabled) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.14f * intensity.coerceAtMost(1.25f)),
+                            Color.Transparent,
+                            EmeraldSoft.copy(alpha = 0.08f * intensity.coerceAtMost(1.25f)),
+                            GoldBright.copy(alpha = 0.10f * intensity.coerceAtMost(1.25f))
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
                     )
-                    drawCircle(
-                        color = GoldBright.copy(alpha = (0.34f + twinkle * 0.48f).coerceAtMost(0.95f)),
-                        radius = r,
-                        center = Offset(cx, cy)
-                    )
-                }
+                )
             }
             val sweepNorm = goldSweepState?.value
             if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {

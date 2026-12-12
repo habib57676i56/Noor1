@@ -708,18 +708,6 @@ fun AdminSettingsAndSupportTab(
 
                         Spacer(modifier = Modifier.height(6.dp))
                         AdminSwitchRow(
-                            label = L10n.pick(lang, "مؤثرات الذرات والنجوم الذهبية المتحركة", "Floating Golden Starlight Motes"),
-                            checked = draftConfig.effectsStarlightEnabled,
-                            enabled = isSuperAdmin,
-                            onCheckedChange = { draftConfig = draftConfig.copy(effectsStarlightEnabled = it) }
-                        )
-                        AdminSwitchRow(
-                            label = L10n.pick(lang, "مؤثر الشفق السائل والأضواء المتدرجة", "Living Liquid Aurora Orbs"),
-                            checked = draftConfig.effectsAuroraEnabled,
-                            enabled = isSuperAdmin,
-                            onCheckedChange = { draftConfig = draftConfig.copy(effectsAuroraEnabled = it) }
-                        )
-                        AdminSwitchRow(
                             label = L10n.pick(lang, "شاشة الفتح ثلاثية الأبعاد (3D Splash)", "3D Launch Splash Animation"),
                             checked = draftConfig.effects3DSplashEnabled,
                             enabled = isSuperAdmin,

@@ -49,8 +49,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoor3DIconShape
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
 import com.example.ui.theme.Noor3DIconShape
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1205,14 +1207,39 @@ fun Noor3DFeatureIconTile(
     val noorColors = LocalNoorColors.current
     val cs = MaterialTheme.colorScheme
     val iconShape = LocalNoor3DIconShape.current
+    val visualSettings = LocalNoorVisualSettings.current
+    val useFloatingDepth = visualSettings.effects3dFloatingTilesEnabled
+    val tileGlowAlpha = if (useFloatingDepth) (0.28f * visualSettings.effectsIntensity).coerceIn(0.14f, 0.44f) else 0f
     if (iconShape == Noor3DIconShape.EMERALD_GOLD_PACK_3D) {
         val packAssetPath = remember(icon.name) {
             NoorPremium3DIconPackCatalog.resolveFeatureTileAssetPath(icon.name)
         }
         val packBitmap = NoorPremium3DIconPackCatalog.rememberPackIconBitmap(packAssetPath, sampleSize = 2)
         if (packBitmap != null) {
+            val haloColor = if (accentHint != Color.Unspecified) accentHint else GoldBright
             Box(
-                modifier = modifier.size(size),
+                modifier = modifier
+                    .size(size)
+                    .then(
+                        if (useFloatingDepth) {
+                            Modifier.drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            haloColor.copy(alpha = tileGlowAlpha),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(this.size.width * 0.5f, this.size.height * 0.62f),
+                                        radius = this.size.maxDimension * 0.72f
+                                    ),
+                                    radius = this.size.maxDimension * 0.72f,
+                                    center = Offset(this.size.width * 0.5f, this.size.height * 0.62f)
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -1280,11 +1307,12 @@ fun Noor3DFeatureIconTile(
                     val h = this.size.height
                     val lipOffset = if (iconShape == Noor3DIconShape.ISOMETRIC_BLOCK_3D) 4.dp.toPx() else 2.2.dp.toPx()
                     val bodyH = h - lipOffset * 0.65f
+                    val glowAlphaFactor = if (useFloatingDepth) visualSettings.effectsIntensity.coerceIn(0.6f, 1.4f) else 0f
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(
                             when (iconShape) {
-                                Noor3DIconShape.NEON_PRISM_3D -> Color(0xFF00F0FF).copy(alpha = 0.55f)
-                                else -> tilePalette.midFace.copy(alpha = if (noorColors.isDark) 0.46f else 0.34f)
+                                Noor3DIconShape.NEON_PRISM_3D -> Color(0xFF00F0FF).copy(alpha = (0.55f * glowAlphaFactor).coerceAtMost(0.75f))
+                                else -> tilePalette.midFace.copy(alpha = ((if (noorColors.isDark) 0.46f else 0.34f) * glowAlphaFactor).coerceAtMost(0.65f))
                             },
                             Color.Transparent
                         ),

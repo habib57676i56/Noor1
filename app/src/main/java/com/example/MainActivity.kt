@@ -169,17 +169,16 @@ class MainActivity : ComponentActivity() {
                 effectiveShapeStyle,
                 effectiveIcon3dShape,
                 globalConfig.glassOpacity,
-                globalConfig.effectsStarlightEnabled,
-                globalConfig.effectsAuroraEnabled,
                 globalConfig.effects3DSplashEnabled,
                 globalConfig.effectsIntensity,
-                prefs.backgroundStarsEnabled,
-                prefs.backgroundAuroraEnabled,
+                prefs.effects3dLaunchEnabled,
                 prefs.effects3dTransitionsEnabled,
                 prefs.effects3dCardsEnabled,
                 prefs.effectsGoldShimmerEnabled,
                 prefs.effects3dHeroParallaxEnabled,
                 prefs.effectsCelebrationsEnabled,
+                prefs.effectsGlassRefractionEnabled,
+                prefs.effects3dFloatingTilesEnabled,
                 prefs.effectsIntensityScale
             ) {
                 NoorVisualSettings(
@@ -187,15 +186,17 @@ class MainActivity : ComponentActivity() {
                     uiShapeStyle = effectiveShapeStyle,
                     icon3dShapeStyle = effectiveIcon3dShape,
                     glassOpacity = globalConfig.glassOpacity.toFloat().coerceIn(0.45f, 1.0f),
-                    effectsStarlightEnabled = globalConfig.effectsStarlightEnabled && prefs.backgroundStarsEnabled,
-                    effectsAuroraEnabled = globalConfig.effectsAuroraEnabled && prefs.backgroundAuroraEnabled,
+                    effectsStarlightEnabled = false,
+                    effectsAuroraEnabled = false,
                     effects3DSplashEnabled = globalConfig.effects3DSplashEnabled && prefs.effects3dLaunchEnabled,
                     effectsIntensity = (globalConfig.effectsIntensity.toFloat() * prefs.effectsIntensityScale).coerceIn(0.25f, 1.5f),
                     effects3dTransitionsEnabled = prefs.effects3dTransitionsEnabled,
                     effects3dCardsEnabled = prefs.effects3dCardsEnabled,
                     effectsGoldShimmerEnabled = prefs.effectsGoldShimmerEnabled,
                     effects3dHeroParallaxEnabled = prefs.effects3dHeroParallaxEnabled,
-                    effectsCelebrationsEnabled = prefs.effectsCelebrationsEnabled
+                    effectsCelebrationsEnabled = prefs.effectsCelebrationsEnabled,
+                    effectsGlassRefractionEnabled = prefs.effectsGlassRefractionEnabled,
+                    effects3dFloatingTilesEnabled = prefs.effects3dFloatingTilesEnabled
                 )
             }
 
