@@ -50,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -500,11 +501,15 @@ fun LiquidGlassCard(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_y"
     )
-    val pressHaloAlpha by animateFloatAsState(
+    val pressHaloState = animateFloatAsState(
         targetValue = if (useGlassRefraction && isPressed) (0.28f * cardIntensity).coerceAtMost(0.45f) else 0f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "liquid_card_refraction_halo"
     )
+    val latestUseGlassRefraction = rememberUpdatedState(useGlassRefraction)
+    val latestIsDark = rememberUpdatedState(noorColors.isDark)
+    val latestGoldBorder = rememberUpdatedState(goldBorder)
+    val latestCardIntensity = rememberUpdatedState(cardIntensity)
 
     val shimmerProgressState: androidx.compose.runtime.State<Float>? = if (useGoldShimmer) {
         val goldTransition = rememberInfiniteTransition(label = "liquid_gold_card_shimmer")
@@ -562,26 +567,27 @@ fun LiquidGlassCard(
                 )
                 val prismEdgeBrush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (if (noorColors.isDark) 0.14f else 0.24f) * cardIntensity.coerceAtMost(1.25f)),
-                        EmeraldSoft.copy(alpha = (if (noorColors.isDark) 0.08f else 0.12f) * cardIntensity.coerceAtMost(1.25f)),
+                        Color.White.copy(alpha = (if (latestIsDark.value) 0.14f else 0.24f) * latestCardIntensity.value.coerceAtMost(1.25f)),
+                        EmeraldSoft.copy(alpha = (if (latestIsDark.value) 0.08f else 0.12f) * latestCardIntensity.value.coerceAtMost(1.25f)),
                         Color.Transparent,
-                        GoldBright.copy(alpha = (if (goldBorder) 0.12f else 0.06f) * cardIntensity.coerceAtMost(1.25f))
+                        GoldBright.copy(alpha = (if (latestGoldBorder.value) 0.12f else 0.06f) * latestCardIntensity.value.coerceAtMost(1.25f))
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
                 )
                 onDrawWithContent {
-                    if (useGlassRefraction) {
+                    if (latestUseGlassRefraction.value) {
                         drawRect(brush = prismEdgeBrush)
                     }
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
-                    if (pressHaloAlpha > 0.01f) {
+                    val haloAlpha = pressHaloState.value
+                    if (haloAlpha > 0.01f) {
                         drawRect(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    GoldBright.copy(alpha = pressHaloAlpha),
-                                    EmeraldSoft.copy(alpha = pressHaloAlpha * 0.5f),
+                                    GoldBright.copy(alpha = haloAlpha),
+                                    EmeraldSoft.copy(alpha = haloAlpha * 0.5f),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.5f, size.height * 0.5f),

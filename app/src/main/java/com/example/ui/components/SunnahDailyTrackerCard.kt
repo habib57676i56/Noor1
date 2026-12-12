@@ -79,7 +79,9 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.LocalNoorVisualSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -310,7 +312,9 @@ fun SunnahDailyTrackerCard(
         )
     }
     LaunchedEffect(Unit) {
-        snapshot = SunnahDailyTrackerStore.load(context)
+        snapshot = withContext(Dispatchers.IO) {
+            SunnahDailyTrackerStore.load(context)
+        }
     }
 
     val burstAnim = remember { Animatable(0f) }

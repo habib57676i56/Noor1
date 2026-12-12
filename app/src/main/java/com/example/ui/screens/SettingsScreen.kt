@@ -614,7 +614,7 @@ fun SettingsScreen(
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تفاعل ثلاثي الأبعاد وتحرك السماء والنجوم عند لمس بطاقة الصلاة",
+                                "تفاعل ثلاثي الأبعاد وتحرك الحلقة المدارية عند لمس بطاقة الصلاة",
                                 "Interactive 3D touch tilt & floating orbital ring depth on Home Hero"
                             ),
                             style = MaterialTheme.typography.labelSmall,
