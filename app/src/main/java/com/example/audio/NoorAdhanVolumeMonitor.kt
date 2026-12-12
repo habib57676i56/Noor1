@@ -101,6 +101,13 @@ object NoorAdhanVolumeMonitor {
     private const val EXTRA_VOLUME_STREAM_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
     private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
     private const val EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
+    private const val INTERNAL_TARGET_WINDOW_MS = 2_500L
+    private const val VOLUME_POLL_INTERVAL_MS = 120L
+
+    private data class InternalStreamTarget(
+        val expectedVolume: Int,
+        val expiresAtElapsedMs: Long
+    )
 
     private val monitoredStreams = intArrayOf(
         AudioManager.STREAM_ALARM,
@@ -127,8 +134,10 @@ object NoorAdhanVolumeMonitor {
     private var registeredContext: Context? = null
     private var volumeReceiver: BroadcastReceiver? = null
     private var settingsObserver: ContentObserver? = null
+    private var pollRunnable: Runnable? = null
     private val baselineVolumes = mutableMapOf<Int, Int>()
     private val baselineMutes = mutableMapOf<Int, Boolean>()
+    private val internalStreamTargets = mutableMapOf<Int, InternalStreamTarget>()
     private var baselineRingerMode: Int = -1
 
     fun armedElapsedTimestampMs(): Long = armedAtElapsedMs
@@ -137,19 +146,50 @@ object NoorAdhanVolumeMonitor {
         lastInternalAdjustmentElapsedMs = SystemClock.elapsedRealtime()
     }
 
+    fun registerInternalStreamTarget(
+        streamType: Int,
+        expectedVolume: Int,
+        windowMs: Long = INTERNAL_TARGET_WINDOW_MS
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(lock) {
+            internalStreamTargets[streamType] = InternalStreamTarget(
+                expectedVolume = expectedVolume,
+                expiresAtElapsedMs = now + windowMs
+            )
+            baselineVolumes[streamType] = expectedVolume
+        }
+    }
+
     fun refreshBaseline(context: Context) {
         synchronized(lock) {
             captureBaselinesLocked(context.applicationContext)
         }
     }
 
+    fun refreshStreamBaseline(context: Context, streamType: Int) {
+        val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        synchronized(lock) {
+            runCatching {
+                baselineVolumes[streamType] = am.getStreamVolume(streamType)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    baselineMutes[streamType] = am.isStreamMute(streamType)
+                }
+            }
+        }
+    }
+
     fun arm(context: Context, onStopRequested: () -> Unit) {
         val appCtx = context.applicationContext
         synchronized(lock) {
+            val alreadyArmedActive = armedAtElapsedMs > 0L && !stopDispatchedForCurrentSession
             stopCallback = onStopRequested
-            armedAtElapsedMs = SystemClock.elapsedRealtime()
-            stopDispatchedForCurrentSession = false
-            captureBaselinesLocked(appCtx)
+            if (!alreadyArmedActive) {
+                armedAtElapsedMs = SystemClock.elapsedRealtime()
+                stopDispatchedForCurrentSession = false
+                internalStreamTargets.clear()
+                captureBaselinesLocked(appCtx)
+            }
 
             if (volumeReceiver == null) {
                 val receiver = object : BroadcastReceiver() {
@@ -162,6 +202,9 @@ object NoorAdhanVolumeMonitor {
                                 val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
                                 val prevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
                                 val newVol = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
+                                if (consumeIfInternalTargetLocked(streamType, newVol, now)) {
+                                    return
+                                }
                                 val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                                 val maxCheckStream = if (streamType != -1) streamType else AudioManager.STREAM_ALARM
                                 val streamMax = runCatching { am?.getStreamMaxVolume(maxCheckStream) ?: 0 }.getOrDefault(0)
@@ -246,7 +289,7 @@ object NoorAdhanVolumeMonitor {
                     }
 
                     override fun onChange(selfChange: Boolean, uri: Uri?) {
-                        handleSettingsSystemChange(appCtx, uri)
+                        checkLiveAudioDelta(appCtx)
                     }
                 }
                 val registeredObserver = runCatching {
@@ -261,17 +304,22 @@ object NoorAdhanVolumeMonitor {
                     registeredContext = appCtx
                 }
             }
+
+            startVolumePollLocked(appCtx)
         }
     }
 
     fun disarm() {
         synchronized(lock) {
             armedAtElapsedMs = 0L
+            lastInternalAdjustmentElapsedMs = 0L
             stopDispatchedForCurrentSession = false
             stopCallback = null
             baselineVolumes.clear()
             baselineMutes.clear()
+            internalStreamTargets.clear()
             baselineRingerMode = -1
+            stopVolumePollLocked()
             val ctx = registeredContext
             volumeReceiver?.let { receiver ->
                 if (ctx != null) {
@@ -289,9 +337,61 @@ object NoorAdhanVolumeMonitor {
         }
     }
 
-    private fun handleSettingsSystemChange(context: Context, uri: Uri?) {
+    private fun startVolumePollLocked(appCtx: Context) {
+        if (pollRunnable != null) return
+        val runnable = object : Runnable {
+            override fun run() {
+                val shouldContinue = synchronized(lock) {
+                    armedAtElapsedMs > 0L && !stopDispatchedForCurrentSession
+                }
+                if (!shouldContinue) {
+                    synchronized(lock) { pollRunnable = null }
+                    return
+                }
+                checkLiveAudioDelta(appCtx)
+                val stillActive = synchronized(lock) {
+                    armedAtElapsedMs > 0L && !stopDispatchedForCurrentSession
+                }
+                if (stillActive) {
+                    mainHandler.postDelayed(this, VOLUME_POLL_INTERVAL_MS)
+                } else {
+                    synchronized(lock) { pollRunnable = null }
+                }
+            }
+        }
+        pollRunnable = runnable
+        mainHandler.postDelayed(runnable, VOLUME_POLL_INTERVAL_MS)
+    }
+
+    private fun stopVolumePollLocked() {
+        pollRunnable?.let { mainHandler.removeCallbacks(it) }
+        pollRunnable = null
+    }
+
+    private fun consumeIfInternalTargetLocked(
+        streamType: Int,
+        newVolume: Int,
+        nowElapsedMs: Long
+    ): Boolean {
+        if (streamType == -1 || newVolume < 0) return false
+        synchronized(lock) {
+            val target = internalStreamTargets[streamType] ?: return false
+            if (nowElapsedMs > target.expiresAtElapsedMs) {
+                internalStreamTargets.remove(streamType)
+                return false
+            }
+            if (newVolume == target.expectedVolume) {
+                baselineVolumes[streamType] = newVolume
+                return true
+            }
+            internalStreamTargets.remove(streamType)
+            return false
+        }
+    }
+
+    private fun checkLiveAudioDelta(context: Context) {
         val now = SystemClock.elapsedRealtime()
-        if (armedAtElapsedMs <= 0L) return
+        if (armedAtElapsedMs <= 0L || stopDispatchedForCurrentSession) return
         if (now - armedAtElapsedMs < AdhanVolumeStopPolicy.STARTUP_IGNORE_WINDOW_MS) return
         if (lastInternalAdjustmentElapsedMs > 0L &&
             now - lastInternalAdjustmentElapsedMs < AdhanVolumeStopPolicy.INTERNAL_ADJUSTMENT_IGNORE_MS
@@ -302,21 +402,35 @@ object NoorAdhanVolumeMonitor {
 
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val changed = synchronized(lock) {
-            if (armedAtElapsedMs <= 0L) return
+            if (armedAtElapsedMs <= 0L || stopDispatchedForCurrentSession) return
             var streamChanged = false
-            for (stream in monitoredStreams) {
-                val liveVol = runCatching { am.getStreamVolume(stream) }.getOrNull()
-                val baseVol = baselineVolumes[stream]
-                if (liveVol != null && baseVol != null && liveVol != baseVol) {
-                    streamChanged = true
-                    break
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    val liveMute = runCatching { am.isStreamMute(stream) }.getOrNull()
-                    val baseMute = baselineMutes[stream]
-                    if (liveMute != null && baseMute != null && liveMute != baseMute) {
-                        streamChanged = true
-                        break
+            val liveRinger = runCatching { am.ringerMode }.getOrDefault(-1)
+            if (baselineRingerMode != -1 && liveRinger != -1 && liveRinger != baselineRingerMode) {
+                streamChanged = true
+            }
+            if (!streamChanged) {
+                for (stream in monitoredStreams) {
+                    val liveVol = runCatching { am.getStreamVolume(stream) }.getOrNull()
+                    val baseVol = baselineVolumes[stream]
+                    if (liveVol != null && baseVol != null && liveVol != baseVol) {
+                        val internalTarget = internalStreamTargets[stream]
+                        if (internalTarget != null && now <= internalTarget.expiresAtElapsedMs &&
+                            liveVol == internalTarget.expectedVolume
+                        ) {
+                            baselineVolumes[stream] = liveVol
+                        } else {
+                            internalStreamTargets.remove(stream)
+                            streamChanged = true
+                            break
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        val liveMute = runCatching { am.isStreamMute(stream) }.getOrNull()
+                        val baseMute = baselineMutes[stream]
+                        if (liveMute != null && baseMute != null && liveMute != baseMute) {
+                            streamChanged = true
+                            break
+                        }
                     }
                 }
             }
@@ -334,6 +448,7 @@ object NoorAdhanVolumeMonitor {
                 null
             } else {
                 stopDispatchedForCurrentSession = true
+                stopVolumePollLocked()
                 stopCallback
             }
         } ?: return

@@ -375,6 +375,109 @@ class NoorBackgroundAdhanReliabilityTest {
 
         com.example.audio.NoorAdhanVolumeMonitor.disarm()
     }
+
+    @Test
+    fun noorAdhanVolumeMonitor_tracksExactInternalHeadroomAndCatchesSilentLivePollDelta() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM).coerceAtLeast(5)
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, maxVol, 0)
+
+        var stoppedCount = 0
+        com.example.audio.NoorAdhanVolumeMonitor.arm(context) { stoppedCount++ }
+
+        // Internal headroom step-down (max -> max - 1) must NEVER cause self-stop
+        val headroomLevel = maxVol - 1
+        com.example.audio.NoorAdhanVolumeMonitor.registerInternalStreamTarget(
+            android.media.AudioManager.STREAM_ALARM,
+            headroomLevel
+        )
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, headroomLevel, 0)
+        com.example.audio.NoorAdhanVolumeMonitor.refreshStreamBaseline(context, android.media.AudioManager.STREAM_ALARM)
+
+        val mainLooperShadow = Shadows.shadowOf(android.os.Looper.getMainLooper())
+        mainLooperShadow.idleFor(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+
+        val internalBroadcast = Intent("android.media.VOLUME_CHANGED_ACTION").apply {
+            setPackage(context.packageName)
+            putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", android.media.AudioManager.STREAM_ALARM)
+            putExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", maxVol)
+            putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", headroomLevel)
+        }
+        context.sendBroadcast(internalBroadcast)
+        mainLooperShadow.idle()
+        assertEquals("Internal headroom adjustment must not self-stop Adhan", 0, stoppedCount)
+
+        // Simulate OEM ROM suppressing broadcasts/ContentObserver while changing live volume on Volume Up press (headroom -> maxVol)
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, maxVol, 0)
+        mainLooperShadow.idleFor(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals("120ms live AudioManager poll must catch silent volume button press at max boundary", 1, stoppedCount)
+
+        com.example.audio.NoorAdhanVolumeMonitor.disarm()
+    }
+
+    @Test
+    fun adhanPlaybackService_volumeProviderStopsActiveAdhanWhenScreenOffOrLocked() {
+        val serviceController = org.robolectric.Robolectric.buildService(AdhanPlaybackService::class.java).create()
+        val startIntent = Intent(context, AdhanPlaybackService::class.java).apply {
+            action = AdhanPlaybackService.ACTION_PLAY_ADHAN
+            putExtra(AdhanPlaybackService.EXTRA_PRAYER_KEY, PrayerName.ASR.name)
+            putExtra(AdhanPlaybackService.EXTRA_TITLE, "حان الآن موعد صلاة العصر")
+            putExtra(AdhanPlaybackService.EXTRA_BODY, "حيّ على الصلاة")
+            putExtra(AdhanPlaybackService.EXTRA_IS_TEST_ALARM, true)
+        }
+        serviceController.startCommand(0, 0)
+        serviceController.get().onStartCommand(startIntent, 0, 1)
+        assertTrue("Service should mark Adhan active immediately", AdhanPlaybackService.isAdhanPlaying.value)
+
+        // Simulate MediaSession VolumeProvider receiving hardware Volume Down while screen is OFF/locked
+        serviceController.get().dispatchRemoteVolumeAdjustForTest(-1)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        org.junit.Assert.assertFalse(
+            "VolumeProvider hardware volume press must immediately silence AdhanPlaybackService",
+            AdhanPlaybackService.isAdhanPlaying.value
+        )
+    }
+
+    @Test
+    fun rescheduleAll_doesNotSkipPrayerOccurringWithinTenSeconds() {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val shadowAlarm = Shadows.shadowOf(alarmManager)
+        shadowAlarm.scheduledAlarms.clear()
+
+        val prefs = UserPreferences()
+        val now = System.currentTimeMillis()
+        val tz = java.util.TimeZone.getTimeZone(prefs.timezoneId)
+        val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = now }
+        val dateKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            timeZone = tz
+        }.format(cal.time)
+
+        val upcomingAsr = now + 10_000L
+        val todayOfficial = com.example.domain.model.DailyPrayerSchedule(
+            dateKey = dateKey,
+            epochDay = now / 86_400_000L,
+            fajrMillis = now - 36_000_000L,
+            sunriseMillis = now - 30_000_000L,
+            dhuhrMillis = now - 10_000_000L,
+            asrMillis = upcomingAsr,
+            maghribMillis = now + 10_000_000L,
+            ishaMillis = now + 15_000_000L
+        )
+        NoorAlarmScheduler.saveOfficialSchedules(context, prefs, todayOfficial, null)
+        NoorAlarmScheduler.rescheduleAll(context, prefs)
+
+        val asrAlarm = shadowAlarm.scheduledAlarms.lastOrNull {
+            val saved = Shadows.shadowOf(it.operation).savedIntent
+            saved?.getBooleanExtra(NoorAlarmScheduler.EXTRA_IS_EXACT_PRAYER, false) == true &&
+                saved.getStringExtra(NoorAlarmScheduler.EXTRA_PRAYER_KEY) == PrayerName.ASR.name
+        }
+        assertNotNull("Asr alarm must be scheduled", asrAlarm)
+        assertTrue(
+            "Prayer occurring 10s from now must stay scheduled for today (not skipped 24h to tomorrow)",
+            asrAlarm!!.triggerAtTime <= now + 60_000L
+        )
+    }
 }
 
 

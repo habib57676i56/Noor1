@@ -12,6 +12,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -20,6 +21,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.view.KeyEvent
+import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.content.IntentCompat
 import com.example.MainActivity
@@ -59,6 +61,7 @@ class AdhanPlaybackService : Service() {
     private var activePlayJob: Job? = null
     private var safetyStopJob: Job? = null
     private var mediaSession: MediaSession? = null
+    private var volumeProvider: VolumeProvider? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -93,6 +96,11 @@ class AdhanPlaybackService : Service() {
         }
     }
 
+    @VisibleForTesting
+    internal fun dispatchRemoteVolumeAdjustForTest(direction: Int) {
+        volumeProvider?.onAdjustVolume(direction)
+    }
+
     private fun armVolumeButtonStopControls() {
         _isAdhanPlaying.value = true
         NoorAdhanVolumeMonitor.arm(applicationContext) {
@@ -101,7 +109,31 @@ class AdhanPlaybackService : Service() {
 
         if (mediaSession == null) {
             runCatching {
+                val remoteProvider = object : VolumeProvider(
+                    VOLUME_CONTROL_RELATIVE,
+                    100,
+                    50
+                ) {
+                    override fun onAdjustVolume(direction: Int) {
+                        if (direction != 0) {
+                            Handler(Looper.getMainLooper()).post { finishAndStop() }
+                        }
+                    }
+
+                    override fun onSetVolumeTo(volume: Int) {
+                        if (volume != 50) {
+                            Handler(Looper.getMainLooper()).post { finishAndStop() }
+                        }
+                    }
+                }
+                volumeProvider = remoteProvider
+
                 val session = MediaSession(this, "NOORAdhanControlSession").apply {
+                    @Suppress("DEPRECATION")
+                    setFlags(
+                        MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                            MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+                    )
                     setCallback(object : MediaSession.Callback() {
                         override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                             val keyEvent = IntentCompat.getParcelableExtra(
@@ -119,29 +151,46 @@ class AdhanPlaybackService : Service() {
                             return super.onMediaButtonEvent(mediaButtonIntent)
                         }
 
+                        override fun onPause() {
+                            Handler(Looper.getMainLooper()).post { finishAndStop() }
+                        }
+
                         override fun onStop() {
                             val armedAt = NoorAdhanVolumeMonitor.armedElapsedTimestampMs()
                             val elapsedSinceArm = android.os.SystemClock.elapsedRealtime() - armedAt
-                            if (armedAt <= 0L || elapsedSinceArm >= 1_800L) {
+                            if (armedAt <= 0L || elapsedSinceArm >= 600L) {
                                 Handler(Looper.getMainLooper()).post { finishAndStop() }
                             }
                         }
                     })
-                    setPlaybackToLocal(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
+                    setPlaybackToRemote(remoteProvider)
                     setPlaybackState(
                         PlaybackState.Builder()
                             .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
-                            .setActions(PlaybackState.ACTION_STOP or PlaybackState.ACTION_PAUSE)
+                            .setActions(
+                                PlaybackState.ACTION_STOP or
+                                    PlaybackState.ACTION_PAUSE or
+                                    PlaybackState.ACTION_PLAY_PAUSE
+                            )
                             .build()
                     )
                     isActive = true
                 }
                 mediaSession = session
+            }
+        } else {
+            runCatching {
+                mediaSession?.setPlaybackState(
+                    PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
+                        .setActions(
+                            PlaybackState.ACTION_STOP or
+                                PlaybackState.ACTION_PAUSE or
+                                PlaybackState.ACTION_PLAY_PAUSE
+                        )
+                        .build()
+                )
+                mediaSession?.isActive = true
             }
         }
     }
@@ -149,6 +198,7 @@ class AdhanPlaybackService : Service() {
     private fun disarmVolumeButtonStopControls() {
         _isAdhanPlaying.value = false
         NoorAdhanVolumeMonitor.disarm()
+        volumeProvider = null
         mediaSession?.let { session ->
             runCatching {
                 session.setPlaybackState(
@@ -316,7 +366,8 @@ class AdhanPlaybackService : Service() {
                             val updatedNotif = buildNotification(
                                 title = title,
                                 subtitle = subText,
-                                includeFullScreenAlarm = false
+                                includeFullScreenAlarm = true,
+                                onlyAlertOnce = true
                             )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             nm.notify(NOTIFICATION_ID, updatedNotif)
@@ -434,8 +485,9 @@ class AdhanPlaybackService : Service() {
                             val updatedNotif = buildNotification(
                                 title = title,
                                 subtitle = subText,
-                                includeFullScreenAlarm = false,
-                                reminderType = reminderType
+                                includeFullScreenAlarm = true,
+                                reminderType = reminderType,
+                                onlyAlertOnce = true
                             )
                             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                             nm.notify(NOTIFICATION_ID, updatedNotif)
@@ -516,7 +568,8 @@ class AdhanPlaybackService : Service() {
         title: String,
         subtitle: String,
         includeFullScreenAlarm: Boolean = true,
-        reminderType: String = ""
+        reminderType: String = "",
+        onlyAlertOnce: Boolean = false
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -548,6 +601,7 @@ class AdhanPlaybackService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setSilent(true)
+            .setOnlyAlertOnce(onlyAlertOnce)
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(contentPendingIntent)

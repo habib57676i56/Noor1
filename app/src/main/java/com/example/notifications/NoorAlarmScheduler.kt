@@ -254,7 +254,7 @@ object NoorAlarmScheduler {
             val preReq = REQ_PRE_PRAYER_BASE + idx
 
             if (prefs.isPrayerNotificationEnabled(prayer)) {
-                val targetTime = if (todaySchedule.timeFor(prayer) > now + 30_000L) {
+                val targetTime = if (todaySchedule.timeFor(prayer) > now + 3_000L) {
                     todaySchedule.timeFor(prayer)
                 } else {
                     tomorrowSchedule.timeFor(prayer)

@@ -243,7 +243,6 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     }
                     player.setVolume(volume, volume)
                     player.start()
-                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
@@ -423,7 +422,6 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     _isBuffering.value = false
                     player.setVolume(volume, volume)
                     player.start()
-                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
                     onStarted?.invoke()
                 }
                 setOnCompletionListener {
@@ -599,19 +597,38 @@ class AdhanAudioPlayer(private val appContext: Context) {
         try {
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
             if (maxVol <= 0) return
+            val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { am.getStreamMinVolume(AudioManager.STREAM_ALARM) }.getOrDefault(0)
+            } else {
+                0
+            }.coerceIn(0, maxVol - 1)
             val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
-            // Only lift STREAM_ALARM if completely muted (0). Never pull down max volume,
-            // as mutating volume on alarm start emits delayed OS volume broadcasts while locked.
-            if (currentVol == 0) {
-                val minAudible = (maxVol * 0.30f).roundToInt().coerceAtLeast(1)
-                val desired = (maxVol * targetFraction.coerceIn(0.45f, 1.0f)).roundToInt().coerceIn(minAudible, maxVol)
-                if (desired > 0) {
-                    savedAlarmStreamVolume = currentVol
-                    NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
-                    am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
-                    NoorAdhanVolumeMonitor.refreshBaseline(appContext)
-                    mainHandler.postDelayed({ NoorAdhanVolumeMonitor.refreshBaseline(appContext) }, 250L)
+
+            val desired: Int? = if (maxVol >= 3 && maxVol - minVol >= 2) {
+                val lowHeadroom = (minVol + 1).coerceAtMost(maxVol - 1)
+                val highHeadroom = maxVol - 1
+                when {
+                    currentVol <= minVol -> {
+                        val minAudible = (maxVol * 0.30f).roundToInt().coerceAtLeast(lowHeadroom)
+                        (maxVol * targetFraction.coerceIn(0.45f, 0.85f)).roundToInt()
+                            .coerceIn(minAudible.coerceAtMost(highHeadroom), highHeadroom)
+                    }
+                    currentVol >= maxVol -> highHeadroom
+                    else -> null
                 }
+            } else if (currentVol == 0) {
+                1.coerceAtMost(maxVol)
+            } else {
+                null
+            }
+
+            if (desired != null && desired != currentVol) {
+                if (savedAlarmStreamVolume == null) {
+                    savedAlarmStreamVolume = currentVol
+                }
+                NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, desired)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
             }
         } catch (_: SecurityException) {
             // Some devices restrict volume mutation in Total Silence DND; USAGE_ALARM still plays at system level
@@ -624,7 +641,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         savedAlarmStreamVolume = null
         val am = audioManager ?: return
         try {
-            NoorAdhanVolumeMonitor.markInternalVolumeAdjustment()
+            NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, prev)
             am.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
         } catch (_: Exception) {
         }
