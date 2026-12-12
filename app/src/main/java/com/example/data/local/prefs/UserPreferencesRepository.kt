@@ -119,7 +119,8 @@ data class UserPreferences(
     val effects3dCardsEnabled: Boolean = true,
     val effectsGoldShimmerEnabled: Boolean = true,
     val effects3dHeroParallaxEnabled: Boolean = true,
-    val effectsCelebrationsEnabled: Boolean = true
+    val effectsCelebrationsEnabled: Boolean = true,
+    val effectsIntensityScale: Float = 1.25f
 ) {
     fun isPrayerNotificationEnabled(prayer: PrayerName): Boolean = when (prayer) {
         PrayerName.FAJR -> notifyFajr
@@ -242,6 +243,7 @@ class UserPreferencesRepository(private val context: Context) {
         val EFFECTS_GOLD_SHIMMER_ENABLED = booleanPreferencesKey("effects_gold_shimmer_enabled")
         val EFFECTS_3D_HERO_PARALLAX_ENABLED = booleanPreferencesKey("effects_3d_hero_parallax_enabled")
         val EFFECTS_CELEBRATIONS_ENABLED = booleanPreferencesKey("effects_celebrations_enabled")
+        val EFFECTS_INTENSITY_SCALE = floatPreferencesKey("effects_intensity_scale")
     }
 
     private fun resolveSystemLocale(): java.util.Locale {
@@ -389,7 +391,8 @@ class UserPreferencesRepository(private val context: Context) {
             effects3dCardsEnabled = p[Keys.EFFECTS_3D_CARDS_ENABLED] ?: true,
             effectsGoldShimmerEnabled = p[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] ?: true,
             effects3dHeroParallaxEnabled = p[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] ?: true,
-            effectsCelebrationsEnabled = p[Keys.EFFECTS_CELEBRATIONS_ENABLED] ?: true
+            effectsCelebrationsEnabled = p[Keys.EFFECTS_CELEBRATIONS_ENABLED] ?: true,
+            effectsIntensityScale = (p[Keys.EFFECTS_INTENSITY_SCALE] ?: 1.25f).coerceIn(0.5f, 1.5f)
         )
     }
 
@@ -782,6 +785,10 @@ class UserPreferencesRepository(private val context: Context) {
         context.noorDataStore.edit { it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled }
     }
 
+    suspend fun setEffectsIntensityScale(scale: Float) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_INTENSITY_SCALE] = scale.coerceIn(0.5f, 1.5f) }
+    }
+
     suspend fun setAllVisualEffectsEnabled(enabled: Boolean) {
         context.noorDataStore.edit {
             it[Keys.BACKGROUND_STARS_ENABLED] = enabled
@@ -877,6 +884,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EFFECTS_GOLD_SHIMMER_ENABLED] = prefs.effectsGoldShimmerEnabled
             it[Keys.EFFECTS_3D_HERO_PARALLAX_ENABLED] = prefs.effects3dHeroParallaxEnabled
             it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = prefs.effectsCelebrationsEnabled
+            it[Keys.EFFECTS_INTENSITY_SCALE] = prefs.effectsIntensityScale.coerceIn(0.5f, 1.5f)
         }
     }
 

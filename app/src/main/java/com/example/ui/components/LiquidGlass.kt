@@ -233,12 +233,12 @@ fun IslamicGeometricBackground(
             )
         }
 
-        // Layer 3: Starlight motes (lightweight drawCircle only)
+        // Layer 3: Starlight motes (lightweight glowing orbs scaled by intensity)
         if (needsAmbientAnimation && visualSettings.effectsStarlightEnabled) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val auroraPhase = auroraPhaseState?.value ?: 0f
                 val moteProgress = moteProgressState?.value ?: 0f
-                val moteCount = (12 * intensity).toInt().coerceIn(5, 16)
+                val moteCount = (18 * intensity).toInt().coerceIn(6, 24)
                 val moteGold = noorColors.goldSoft
                 val moteJade = noorColors.emeraldGlow
                 for (i in 0 until moteCount) {
@@ -250,18 +250,18 @@ fun IslamicGeometricBackground(
                     val mx = seedX * size.width + sway
                     val my = yNorm * size.height
                     val twinkle = (0.35f + 0.65f * ((sin((auroraPhase * 2.5f + i * 1.7f).toDouble()) + 1.0) / 2.0)).toFloat()
-                    val baseAlpha = ((if (noorColors.isDark) 0.42f else 0.24f) * twinkle * intensity).coerceAtMost(0.85f)
+                    val baseAlpha = ((if (noorColors.isDark) 0.48f else 0.28f) * twinkle * intensity).coerceAtMost(0.92f)
                     val moteColor = if (i % 3 == 0) moteJade else moteGold
-                    val r = (1.5f + (i % 3) * 1.1f).dp.toPx()
+                    val r = (1.6f + (i % 3) * 1.25f).dp.toPx()
 
                     drawCircle(
-                        color = moteColor.copy(alpha = baseAlpha * 0.24f),
-                        radius = r * 2.5f,
+                        color = moteColor.copy(alpha = baseAlpha * 0.28f),
+                        radius = r * 2.8f,
                         center = Offset(mx, my)
                     )
                     drawCircle(
-                        color = moteColor.copy(alpha = (baseAlpha * 1.45f).coerceAtMost(0.90f)),
-                        radius = r * 0.72f,
+                        color = moteColor.copy(alpha = (baseAlpha * 1.5f).coerceAtMost(0.95f)),
+                        radius = r * 0.78f,
                         center = Offset(mx, my)
                     )
                 }
@@ -598,20 +598,21 @@ fun LiquidGlassCard(
     val isPressed by interactionSource.collectIsPressedAsState()
     val use3dCards = visualSettings.effects3dCardsEnabled
     val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled && goldBorder
+    val cardIntensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
 
     val pressScale by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (use3dCards && isPressed) 0.962f else 1f,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_scale"
     )
     val pressTiltX by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) 3.4f else 0f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (use3dCards && isPressed) 5.8f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_x"
     )
     val pressTiltY by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) -2.2f else 0f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (use3dCards && isPressed) -4.2f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_y"
     )
 
@@ -621,7 +622,7 @@ fun LiquidGlassCard(
             initialValue = -0.35f,
             targetValue = 1.35f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "gold_sheen_sweep"
@@ -632,7 +633,7 @@ fun LiquidGlassCard(
 
     val depth3dMod = if (use3dCards) {
         Modifier.graphicsLayer {
-            cameraDistance = 16f * density
+            cameraDistance = 14f * density
             scaleX = pressScale
             scaleY = pressScale
             rotationX = pressTiltX
@@ -679,12 +680,12 @@ fun LiquidGlassCard(
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    GoldBright.copy(alpha = if (noorColors.isDark) 0.11f else 0.18f),
-                                    Color.White.copy(alpha = if (noorColors.isDark) 0.08f else 0.22f),
+                                    GoldBright.copy(alpha = ((if (noorColors.isDark) 0.22f else 0.28f) * cardIntensity).coerceAtMost(0.42f)),
+                                    Color.White.copy(alpha = ((if (noorColors.isDark) 0.14f else 0.28f) * cardIntensity).coerceAtMost(0.38f)),
                                     Color.Transparent
                                 ),
-                                start = Offset(sx - size.width * 0.24f, 0f),
-                                end = Offset(sx + size.width * 0.24f, size.height)
+                                start = Offset(sx - size.width * 0.26f, 0f),
+                                end = Offset(sx + size.width * 0.26f, size.height)
                             )
                         )
                     }

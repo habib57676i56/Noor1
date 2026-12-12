@@ -59,6 +59,12 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(defaults.effectsGoldShimmerEnabled)
         assertTrue(defaults.effects3dHeroParallaxEnabled)
         assertTrue(defaults.effectsCelebrationsEnabled)
+        assertEquals(1.25f, defaults.effectsIntensityScale, 0.01f)
+
+        repo.setEffectsIntensityScale(1.45f)
+        assertEquals(1.45f, repo.getPreferencesOnce().effectsIntensityScale, 0.01f)
+        repo.setEffectsIntensityScale(0.6f)
+        assertEquals(0.6f, repo.getPreferencesOnce().effectsIntensityScale, 0.01f)
 
         repo.setAllVisualEffectsEnabled(false)
         val allOff = repo.getPreferencesOnce()

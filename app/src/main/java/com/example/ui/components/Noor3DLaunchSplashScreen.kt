@@ -255,8 +255,8 @@ fun Noor3DLaunchSplashOverlay(
                 iconTranslateY.snapTo(0f)
             }
             else -> { // RUB_EL_HIZB_3D
-                spin3DY.snapTo(-130f)
-                tilt3DX.snapTo(28f)
+                spin3DY.snapTo(-180f)
+                tilt3DX.snapTo(30f)
                 iconTranslateY.snapTo(0f)
             }
         }
@@ -470,6 +470,25 @@ fun Noor3DLaunchSplashOverlay(
                             style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
+                    // Orbiting 3D golden geometric stars revolving around the suspended medallion
+                    Canvas(
+                        modifier = Modifier
+                            .size(252.dp)
+                            .graphicsLayer {
+                                alpha = (formation.value * 1.25f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val orbitR = size.minDimension * 0.45f
+                        for (sIdx in 0 until 6) {
+                            val angleRad = (orbitAngle * 1.25f + sIdx * 60f) * (PI / 180.0)
+                            val sx = cx + (cos(angleRad) * orbitR).toFloat()
+                            val sy = cy + (sin(angleRad) * orbitR * 0.68f).toFloat()
+                            val starSize = (5.5f + (sIdx % 2) * 3f).dp.toPx() * pulseGlow
+                            drawNoorStar(sx, sy, starSize, palette.brightAccent, centerScratchPath)
+                        }
+                    }
 
                     Box(
                         modifier = Modifier
@@ -675,6 +694,14 @@ fun Noor3DLaunchSplashOverlay(
                             )
                     )
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = L10n.pick(lang, "اضغط في أي مكان للمتابعة ✕", "Tap anywhere to continue ✕"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
             }
         }
     }

@@ -1036,6 +1036,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setEffectsCelebrationsEnabled(enabled)
     }
 
+    fun setEffectsIntensityScale(scale: Float) = viewModelScope.launch {
+        repo.prefs.setEffectsIntensityScale(scale)
+    }
+
     fun setAllVisualEffectsEnabled(enabled: Boolean) = viewModelScope.launch {
         repo.prefs.setAllVisualEffectsEnabled(enabled)
     }

@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -748,6 +753,11 @@ private fun TasbihCounterAndBeadArena(
     var dragProgress by remember { mutableFloatStateOf(0f) }
     var arenaWidthPx by remember { mutableFloatStateOf(1080f) }
 
+    val visualSettings = LocalNoorVisualSettings.current
+    val celebrationsEnabled = visualSettings.effectsCelebrationsEnabled
+    val card3dEnabled = visualSettings.effects3dCardsEnabled
+    val shockwaveAnim = remember { Animatable(0f) }
+
     val latestOnIncrement by rememberUpdatedState(onIncrement)
     val latestOnDecrement by rememberUpdatedState(onDecrement)
 
@@ -764,6 +774,14 @@ private fun TasbihCounterAndBeadArena(
                 density = density,
                 layoutDirection = layoutDirection
             )
+        }
+    }
+
+    LaunchedEffect(liveCountState.value) {
+        if (celebrationsEnabled && liveCountState.value > 0) {
+            shockwaveAnim.snapTo(0.05f)
+            shockwaveAnim.animateTo(1f, animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing))
+            shockwaveAnim.snapTo(0f)
         }
     }
 
@@ -881,14 +899,82 @@ private fun TasbihCounterAndBeadArena(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        TasbihCounterReadout(
-            liveCountState = liveCountState,
-            target = target,
-            accessibleLiveAccent = accessibleLiveAccent,
-            onBg = onBg,
-            lang = lang,
-            onEditTarget = onEditTarget
-        )
+        val haloOrbitAngleState = if (card3dEnabled || celebrationsEnabled) {
+            val haloTrans = rememberInfiniteTransition(label = "tasbih_3d_halo_orbit")
+            haloTrans.animateFloat(
+                initialValue = 0f,
+                targetValue = (2.0 * PI).toFloat(),
+                animationSpec = infiniteRepeatable(tween(8000, easing = LinearEasing), RepeatMode.Restart),
+                label = "tasbih_halo_angle"
+            )
+        } else {
+            null
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(vertical = 4.dp)
+        ) {
+            if (card3dEnabled || celebrationsEnabled) {
+                Canvas(modifier = Modifier.size(188.dp)) {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val baseR = size.minDimension * 0.42f
+                    val orbitAng = haloOrbitAngleState?.value ?: 0f
+                    if (card3dEnabled) {
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    GoldBright.copy(alpha = 0.55f),
+                                    accessibleLiveAccent.copy(alpha = 0.42f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx, cy)
+                            ),
+                            radius = baseR,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        val satX = cx + (baseR * cos(orbitAng.toDouble())).toFloat()
+                        val satY = cy + (baseR * sin(orbitAng.toDouble())).toFloat()
+                        drawCircle(
+                            color = GoldBright.copy(alpha = 0.90f),
+                            radius = 3.2.dp.toPx(),
+                            center = Offset(satX, satY)
+                        )
+                    }
+                    val shock = shockwaveAnim.value
+                    if (celebrationsEnabled && shock > 0.01f) {
+                        val waveR = baseR * (0.72f + shock * 0.42f)
+                        val waveAlpha = (1f - shock).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = GoldBright.copy(alpha = waveAlpha * 0.65f),
+                            radius = waveR,
+                            center = Offset(cx, cy),
+                            style = Stroke(width = (3.4f * waveAlpha + 0.8f).dp.toPx())
+                        )
+                        for (i in 0 until 8) {
+                            val rayRad = (i * 45.0) * (PI / 180.0)
+                            val px = cx + (waveR * cos(rayRad)).toFloat()
+                            val py = cy + (waveR * sin(rayRad)).toFloat()
+                            drawCircle(
+                                color = GoldBright.copy(alpha = waveAlpha * 0.88f),
+                                radius = (2.8f * waveAlpha + 0.8f).dp.toPx(),
+                                center = Offset(px, py)
+                            )
+                        }
+                    }
+                }
+            }
+            TasbihCounterReadout(
+                liveCountState = liveCountState,
+                target = target,
+                accessibleLiveAccent = accessibleLiveAccent,
+                onBg = onBg,
+                lang = lang,
+                onEditTarget = onEditTarget
+            )
+        }
 
         Spacer(modifier = Modifier.height(20.dp))
 

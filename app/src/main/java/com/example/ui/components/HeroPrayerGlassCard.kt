@@ -165,8 +165,9 @@ fun HeroPrayerGlassCard(
     }
     val shimmerPhase = shimmerPhaseState?.value ?: 0.35f
     val ambientOrbit = ambientOrbitState?.value ?: 0f
-    val ambientTiltX = if (heroParallaxEnabled) sin(ambientOrbit.toDouble()).toFloat() * 1.6f else 0f
-    val ambientTiltY = if (heroParallaxEnabled) cos(ambientOrbit.toDouble()).toFloat() * 2.2f else 0f
+    val intensity = visualSettings.effectsIntensity.coerceIn(0.4f, 1.5f)
+    val ambientTiltX = if (heroParallaxEnabled) sin(ambientOrbit.toDouble()).toFloat() * (2.6f * intensity) else 0f
+    val ambientTiltY = if (heroParallaxEnabled) cos(ambientOrbit.toDouble()).toFloat() * (3.6f * intensity) else 0f
     val effectiveTiltX = smoothTouchTiltX + ambientTiltX
     val effectiveTiltY = smoothTouchTiltY + ambientTiltY
 
@@ -179,8 +180,8 @@ fun HeroPrayerGlassCard(
                 fun updateTilt(x: Float, y: Float) {
                     val nx = ((x / w) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
                     val ny = ((y / h) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
-                    targetTouchTiltY = nx * 5.2f
-                    targetTouchTiltX = -ny * 4.2f
+                    targetTouchTiltY = nx * 8.6f
+                    targetTouchTiltX = -ny * 6.8f
                 }
                 updateTilt(down.position.x, down.position.y)
                 try {
@@ -263,14 +264,22 @@ fun HeroPrayerGlassCard(
                 )
             )
             if (heroParallaxEnabled && visualSettings.effectsStarlightEnabled) {
-                for (i in 0 until 10) {
+                for (i in 0 until 16) {
                     val sx = ((i * 79 + 17) % 97) / 97f * size.width
                     val sy = ((i * 37 + 13) % 73) / 100f * size.height
-                    val twinkle = ((sin((ambientOrbit * 2f + i * 1.3f).toDouble()) + 1.0) / 2.0).toFloat()
+                    val twinkle = ((sin((ambientOrbit * 2.2f + i * 1.3f).toDouble()) + 1.0) / 2.0).toFloat()
+                    val r = (1.3f + (i % 3) * 0.75f).dp.toPx()
+                    val cx = sx - effectiveTiltY * 1.15f
+                    val cy = sy + effectiveTiltX * 1.05f
                     drawCircle(
-                        color = GoldBright.copy(alpha = 0.18f + twinkle * 0.36f),
-                        radius = (1.2f + (i % 3) * 0.6f).dp.toPx(),
-                        center = Offset(sx - effectiveTiltY * 0.9f, sy + effectiveTiltX * 0.8f)
+                        color = GoldBright.copy(alpha = (0.14f + twinkle * 0.22f) * intensity.coerceAtMost(1.3f)),
+                        radius = r * 2.2f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = GoldBright.copy(alpha = (0.34f + twinkle * 0.48f).coerceAtMost(0.95f)),
+                        radius = r,
+                        center = Offset(cx, cy)
                     )
                 }
             }
@@ -281,12 +290,12 @@ fun HeroPrayerGlassCard(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            GoldBright.copy(alpha = 0.13f),
-                            Color.White.copy(alpha = 0.11f),
+                            GoldBright.copy(alpha = (0.24f * intensity).coerceAtMost(0.38f)),
+                            Color.White.copy(alpha = (0.20f * intensity).coerceAtMost(0.34f)),
                             Color.Transparent
                         ),
-                        start = Offset(sx - size.width * 0.20f, 0f),
-                        end = Offset(sx + size.width * 0.20f, size.height)
+                        start = Offset(sx - size.width * 0.24f, 0f),
+                        end = Offset(sx + size.width * 0.24f, size.height)
                     )
                 )
             }
@@ -505,13 +514,18 @@ fun HeroPrayerGlassCard(
                     prayer = nextInfo.nextPrayer,
                     accentColor = EmeraldSoft,
                     shimmerPhase = shimmerPhase,
+                    ambientOrbit = ambientOrbit,
+                    show3dOrbitHalo = heroParallaxEnabled,
                     lang = lang,
                     modifier = Modifier
                         .size(124.dp)
                         .graphicsLayer {
                             if (heroParallaxEnabled) {
-                                translationX = effectiveTiltY * 1.45f
-                                translationY = -effectiveTiltX * 1.25f
+                                cameraDistance = 12f * density
+                                translationX = effectiveTiltY * 1.85f
+                                translationY = -effectiveTiltX * 1.65f
+                                rotationY = effectiveTiltY * 0.45f
+                                rotationX = effectiveTiltX * 0.45f
                             }
                         }
                 )
@@ -530,6 +544,8 @@ private fun CelestialOrbitalProgressRing(
     prayer: PrayerName,
     accentColor: Color,
     shimmerPhase: Float,
+    ambientOrbit: Float,
+    show3dOrbitHalo: Boolean,
     lang: AppLanguage,
     modifier: Modifier = Modifier
 ) {
@@ -547,6 +563,33 @@ private fun CelestialOrbitalProgressRing(
             val cy = h / 2f
             val strokePx = 7.5.dp.toPx()
             val outerGlowRadius = size.minDimension / 2f - strokePx * 0.9f
+
+            // 0. 3D Outer Astrolabe Halo & Orbiting Gold Satellite Dot
+            if (show3dOrbitHalo) {
+                val haloR = outerGlowRadius + 4.5.dp.toPx()
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            GoldBright.copy(alpha = 0.62f),
+                            Color.Transparent,
+                            accentColor.copy(alpha = 0.45f),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, cy)
+                    ),
+                    radius = haloR,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+                val satX = cx + (haloR * cos(ambientOrbit.toDouble())).toFloat()
+                val satY = cy + (haloR * sin(ambientOrbit.toDouble())).toFloat()
+                drawCircle(
+                    color = GoldBright.copy(alpha = 0.92f),
+                    radius = 2.6.dp.toPx(),
+                    center = Offset(satX, satY)
+                )
+            }
 
             // 1. Frosted liquid emerald-glass circular medallion interior
             drawCircle(

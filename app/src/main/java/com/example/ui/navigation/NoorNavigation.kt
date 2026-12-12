@@ -545,12 +545,12 @@ fun NoorAppShell(
                             enterTransition = {
                                 if (effects3dTransitions) {
                                     slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> fullWidth / 6 },
-                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
+                                        initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                        animationSpec = tween(290, easing = FastOutSlowInEasing)
                                     ) + scaleIn(
-                                        initialScale = 0.93f,
-                                        animationSpec = tween(250, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                        initialScale = 0.89f,
+                                        animationSpec = tween(290, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing))
                                 } else {
                                     fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
                                 }
@@ -558,12 +558,12 @@ fun NoorAppShell(
                             exitTransition = {
                                 if (effects3dTransitions) {
                                     slideOutHorizontally(
-                                        targetOffsetX = { fullWidth -> -fullWidth / 8 },
-                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                        targetOffsetX = { fullWidth -> -fullWidth / 6 },
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
                                     ) + scaleOut(
-                                        targetScale = 0.95f,
-                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(170))
+                                        targetScale = 0.92f,
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(190))
                                 } else {
                                     fadeOut(animationSpec = tween(110))
                                 }
@@ -571,12 +571,12 @@ fun NoorAppShell(
                             popEnterTransition = {
                                 if (effects3dTransitions) {
                                     slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> -fullWidth / 8 },
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                        initialOffsetX = { fullWidth -> -fullWidth / 6 },
+                                        animationSpec = tween(270, easing = FastOutSlowInEasing)
                                     ) + scaleIn(
-                                        initialScale = 0.94f,
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(210, easing = FastOutSlowInEasing))
+                                        initialScale = 0.90f,
+                                        animationSpec = tween(270, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
                                 } else {
                                     fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
                                 }
@@ -584,12 +584,12 @@ fun NoorAppShell(
                             popExitTransition = {
                                 if (effects3dTransitions) {
                                     slideOutHorizontally(
-                                        targetOffsetX = { fullWidth -> fullWidth / 6 },
-                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
+                                        targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
                                     ) + scaleOut(
-                                        targetScale = 0.94f,
-                                        animationSpec = tween(210, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(170))
+                                        targetScale = 0.90f,
+                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(190))
                                 } else {
                                     fadeOut(animationSpec = tween(110))
                                 }

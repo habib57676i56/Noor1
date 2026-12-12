@@ -179,7 +179,8 @@ class MainActivity : ComponentActivity() {
                 prefs.effects3dCardsEnabled,
                 prefs.effectsGoldShimmerEnabled,
                 prefs.effects3dHeroParallaxEnabled,
-                prefs.effectsCelebrationsEnabled
+                prefs.effectsCelebrationsEnabled,
+                prefs.effectsIntensityScale
             ) {
                 NoorVisualSettings(
                     themePreset = effectiveThemePreset,
@@ -189,7 +190,7 @@ class MainActivity : ComponentActivity() {
                     effectsStarlightEnabled = globalConfig.effectsStarlightEnabled && prefs.backgroundStarsEnabled,
                     effectsAuroraEnabled = globalConfig.effectsAuroraEnabled && prefs.backgroundAuroraEnabled,
                     effects3DSplashEnabled = globalConfig.effects3DSplashEnabled && prefs.effects3dLaunchEnabled,
-                    effectsIntensity = globalConfig.effectsIntensity.toFloat().coerceIn(0.2f, 1.5f),
+                    effectsIntensity = (globalConfig.effectsIntensity.toFloat() * prefs.effectsIntensityScale).coerceIn(0.25f, 1.5f),
                     effects3dTransitionsEnabled = prefs.effects3dTransitionsEnabled,
                     effects3dCardsEnabled = prefs.effects3dCardsEnabled,
                     effectsGoldShimmerEnabled = prefs.effectsGoldShimmerEnabled,
