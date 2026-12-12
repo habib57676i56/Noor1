@@ -280,7 +280,8 @@ class AdhanPlaybackService : Service() {
                 val notification = buildNotification(title, body, includeFullScreenAlarm = true)
                 val inForeground = promoteToForegroundSafely(notification)
                 if (!inForeground) {
-                    // If an OEM ROM rejected startForeground(), still post a loud alarm banner while playing directly
+                    // If OS rejected startForeground(), immediately post loud alarm banner, hand off to app player,
+                    // and stopSelf() so Android never throws ForegroundServiceDidNotStartInTimeException.
                     NoorNotificationHelper.showNotification(
                         context = applicationContext,
                         notificationId = NOTIFICATION_ID,
@@ -290,6 +291,17 @@ class AdhanPlaybackService : Service() {
                         silentBecauseAdhanPlays = false,
                         attachFullScreenAdhan = true
                     )
+                    val prayer = runCatching { PrayerName.valueOf(prayerKey) }.getOrDefault(PrayerName.FAJR)
+                    (applicationContext as? com.example.NoorApplication)?.playFallbackAdhan(
+                        prayer = prayer,
+                        voiceId = intentVoiceId,
+                        localPath = intentLocalPath,
+                        isTestAlarm = isTestAlarm
+                    )
+                    disarmVolumeButtonStopControls()
+                    releasePlaybackWakeLock()
+                    runCatching { stopSelf() }
+                    return START_NOT_STICKY
                 }
 
                 activePlayJob = scope.launch {
@@ -369,8 +381,8 @@ class AdhanPlaybackService : Service() {
                                 includeFullScreenAlarm = true,
                                 onlyAlertOnce = true
                             )
-                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                            nm.notify(NOTIFICATION_ID, updatedNotif)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                            nm?.notify(NOTIFICATION_ID, updatedNotif)
                         }
 
                         if (!isActive || playGen != servicePlayGeneration.get()) return@launch
@@ -437,7 +449,22 @@ class AdhanPlaybackService : Service() {
                     includeFullScreenAlarm = true,
                     reminderType = reminderType
                 )
-                promoteToForegroundSafely(notification)
+                val inForeground = promoteToForegroundSafely(notification)
+                if (!inForeground) {
+                    NoorNotificationHelper.showNotification(
+                        context = applicationContext,
+                        notificationId = 2290,
+                        channelId = NoorNotificationHelper.CHANNEL_REMINDER,
+                        title = title,
+                        body = body,
+                        silentBecauseAdhanPlays = false,
+                        attachFullScreenAdhan = true
+                    )
+                    disarmVolumeButtonStopControls()
+                    releasePlaybackWakeLock()
+                    runCatching { stopSelf() }
+                    return START_NOT_STICKY
+                }
 
                 activePlayJob = scope.launch {
                     try {
@@ -489,8 +516,8 @@ class AdhanPlaybackService : Service() {
                                 reminderType = reminderType,
                                 onlyAlertOnce = true
                             )
-                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                            nm.notify(NOTIFICATION_ID, updatedNotif)
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                            nm?.notify(NOTIFICATION_ID, updatedNotif)
                         }
 
                         armSafetyAutoStop()
@@ -548,7 +575,7 @@ class AdhanPlaybackService : Service() {
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "NOOR Adhan Playback",

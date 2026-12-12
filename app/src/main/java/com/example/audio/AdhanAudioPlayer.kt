@@ -623,16 +623,33 @@ class AdhanAudioPlayer(private val appContext: Context) {
             }
 
             if (desired != null && desired != currentVol) {
-                if (savedAlarmStreamVolume == null) {
-                    savedAlarmStreamVolume = currentVol
-                }
+                val hadSavedVolume = savedAlarmStreamVolume != null
                 NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, desired)
-                am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                runCatching {
+                    am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                }
+                val actualAfter = runCatching {
+                    am.getStreamVolume(AudioManager.STREAM_ALARM)
+                }.getOrDefault(currentVol)
+
+                if (actualAfter != currentVol) {
+                    if (!hadSavedVolume) {
+                        savedAlarmStreamVolume = currentVol
+                    }
+                    if (actualAfter != desired) {
+                        NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, actualAfter)
+                    }
+                } else {
+                    NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
+                }
                 NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
             }
         } catch (_: SecurityException) {
-            // Some devices restrict volume mutation in Total Silence DND; USAGE_ALARM still plays at system level
+            NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
+            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
         } catch (_: Exception) {
+            NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
+            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
         }
     }
 

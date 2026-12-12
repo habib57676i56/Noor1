@@ -544,8 +544,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             offlineToday
         }
-        val tomorrowSchedule = if (matchedOfficial?.second != null) {
-            val officialWithOffsets = AlAdhanPrayerApiService.applyOffsets(matchedOfficial.second!!, prefs.offsets)
+        val officialTomorrow = matchedOfficial?.second
+        val tomorrowSchedule = if (officialTomorrow != null) {
+            val officialWithOffsets = AlAdhanPrayerApiService.applyOffsets(officialTomorrow, prefs.offsets)
             AlAdhanPrayerApiService.mergeOfficialWithSubSecondPrecision(officialWithOffsets, offlineTomorrow)
         } else {
             offlineTomorrow
@@ -901,8 +902,12 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                         val effectiveKey = buildPrayerSyncKey(todayResult.schedule.dateKey, prefs)
                         _officialPrayerSchedules.value = effectiveKey to (todayResult.schedule to tomorrowResult?.schedule)
                         val appCtx = getApplication<Application>()
-                        NoorAlarmScheduler.saveOfficialSchedules(appCtx, prefs, todayResult.schedule, tomorrowResult?.schedule)
-                        NoorAlarmScheduler.rescheduleAll(appCtx, prefs)
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                NoorAlarmScheduler.saveOfficialSchedules(appCtx, prefs, todayResult.schedule, tomorrowResult?.schedule)
+                                NoorAlarmScheduler.rescheduleAll(appCtx, prefs)
+                            }
+                        }
                     } else if (_officialPrayerSchedules.value?.first != syncKey) {
                         _officialPrayerSchedules.value = null
                     }
@@ -916,11 +921,23 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     tasbihHydrated = true
                 }
                 quranAudioPlayer.setPlaybackSpeed(prefs.audioPlaybackSpeed)
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            var hasScheduledOnce = false
+            preferences.collectLatest { prefs ->
+                if (hasScheduledOnce) {
+                    delay(150L)
+                }
+                hasScheduledOnce = true
                 val app = getApplication<Application>()
-                NoorAlarmScheduler.rescheduleAll(app, prefs)
-                NoorShortcutManager.publishShortcuts(app, prefs)
-                PrayerTimesWidgetProvider.requestUpdate(app)
-                QuranPlayerWidgetProvider.requestUpdate(app)
+                runCatching {
+                    NoorAlarmScheduler.rescheduleAll(app, prefs)
+                    NoorShortcutManager.publishShortcuts(app, prefs)
+                    PrayerTimesWidgetProvider.requestUpdate(app)
+                    QuranPlayerWidgetProvider.requestUpdate(app)
+                }
             }
         }
     }

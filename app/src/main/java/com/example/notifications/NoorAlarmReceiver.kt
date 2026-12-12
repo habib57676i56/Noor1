@@ -29,9 +29,11 @@ class NoorAlarmReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             lastAsyncJob = CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    val prefs = UserPreferencesRepository(context).getPreferencesOnce()
-                    PrayerNotificationController.updateOrCancel(context, prefs)
-                    PrayerTimesWidgetProvider.requestUpdate(context)
+                    runCatching {
+                        val prefs = UserPreferencesRepository(context).getPreferencesOnce()
+                        PrayerNotificationController.updateOrCancel(context, prefs)
+                        PrayerTimesWidgetProvider.requestUpdate(context)
+                    }
                 } finally {
                     runCatching { pendingResult?.finish() }
                 }
@@ -118,55 +120,58 @@ class NoorAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         lastAsyncJob = CoroutineScope(Dispatchers.IO).launch {
             try {
-                val prefs = UserPreferencesRepository(context).getPreferencesOnce()
+                runCatching {
+                    val prefs = UserPreferencesRepository(context).getPreferencesOnce()
 
-                // Fallback audio playback if an OEM ROM blocked background startForegroundService.
-                // Crucial: wait until MediaPlayer actually prepares & starts on the Main Looper
-                // BEFORE releasing receiverWakeLock and calling pendingResult.finish()!
-                if (willPlayAdhanAudio && prayer != null && !fgsStarted) {
-                    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    val isSilentOrVibrate = audioManager != null &&
-                        audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
-                    val canPlayAudio = (isTestAlarm || (prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly)) &&
-                        (isTestAlarm || !(prefs.adhanRespectSilentMode && isSilentOrVibrate)) &&
-                        AdhanDuplicateGuard.shouldAllowPlayback(context, prayer, isTestAlarm = isTestAlarm)
+                    // Fallback audio playback if an OEM ROM blocked background startForegroundService.
+                    // Crucial: wait briefly while MediaPlayer prepares & kicks off playback on Main Looper
+                    // BEFORE releasing receiverWakeLock and calling pendingResult.finish(), while staying safely
+                    // within Android's 10-second BroadcastReceiver.goAsync() window.
+                    if (willPlayAdhanAudio && prayer != null && !fgsStarted) {
+                        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        val isSilentOrVibrate = audioManager != null &&
+                            audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
+                        val canPlayAudio = (isTestAlarm || (prefs.adhanSoundEnabled && !prefs.adhanNotificationOnly)) &&
+                            (isTestAlarm || !(prefs.adhanRespectSilentMode && isSilentOrVibrate)) &&
+                            AdhanDuplicateGuard.shouldAllowPlayback(context, prayer, isTestAlarm = isTestAlarm)
 
-                    if (canPlayAudio) {
-                        if (!isTestAlarm) {
-                            AdhanDuplicateGuard.markPlayed(context, prayer)
-                        }
-                        val voiceId = prefs.adhanConfig.voiceIdForPrayer(prayer)
-                            .ifBlank { customVoiceId.orEmpty() }
-                            .ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
-                        var voice = AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, context)
-                        if (voice.localFilePath.isNullOrBlank() &&
-                            !customLocalPath.isNullOrBlank() &&
-                            File(customLocalPath).let { it.exists() && it.length() > 0L }
-                        ) {
-                            voice = voice.copy(localFilePath = customLocalPath, isDownloadedOffline = true)
-                        }
-                        val fallbackOfflinePath = AdhanCatalog.findAnyVerifiedOfflineFile(context)?.absolutePath
-                        val appPlayer = (context.applicationContext as? NoorApplication)?.adhanAudioPlayer
-                        if (appPlayer != null) {
-                            val startedSignal = CompletableDeferred<Boolean>()
-                            appPlayer.playVoice(
-                                voice = voice,
-                                isAlarmPlayback = true,
-                                volume = prefs.adhanVolume,
-                                fallbackOfflinePath = fallbackOfflinePath,
-                                onStarted = { startedSignal.complete(true) },
-                                onCompleted = { startedSignal.complete(false) }
-                            )
-                            // Keep receiver alive while MediaPlayer prepares and kicks off playback
-                            withTimeoutOrNull(7_000L) {
-                                startedSignal.await()
+                        if (canPlayAudio) {
+                            if (!isTestAlarm) {
+                                AdhanDuplicateGuard.markPlayed(context, prayer)
+                            }
+                            val voiceId = prefs.adhanConfig.voiceIdForPrayer(prayer)
+                                .ifBlank { customVoiceId.orEmpty() }
+                                .ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }
+                            var voice = AdhanCatalog.resolveVoice(voiceId, prefs.customAdhanRecords, context)
+                            if (voice.localFilePath.isNullOrBlank() &&
+                                !customLocalPath.isNullOrBlank() &&
+                                File(customLocalPath).let { it.exists() && it.length() > 0L }
+                            ) {
+                                voice = voice.copy(localFilePath = customLocalPath, isDownloadedOffline = true)
+                            }
+                            val fallbackOfflinePath = AdhanCatalog.findAnyVerifiedOfflineFile(context)?.absolutePath
+                            val appPlayer = (context.applicationContext as? NoorApplication)?.adhanAudioPlayer
+                            if (appPlayer != null) {
+                                val startedSignal = CompletableDeferred<Boolean>()
+                                appPlayer.playVoice(
+                                    voice = voice,
+                                    isAlarmPlayback = true,
+                                    volume = prefs.adhanVolume,
+                                    fallbackOfflinePath = fallbackOfflinePath,
+                                    onStarted = { startedSignal.complete(true) },
+                                    onCompleted = { startedSignal.complete(false) }
+                                )
+                                // Keep receiver alive briefly while MediaPlayer prepares & starts (strictly < 10s ANR limit)
+                                withTimeoutOrNull(4_000L) {
+                                    startedSignal.await()
+                                }
                             }
                         }
                     }
-                }
 
-                if (!isTestAlarm) {
-                    NoorAlarmScheduler.rescheduleAll(context, prefs)
+                    if (!isTestAlarm) {
+                        NoorAlarmScheduler.rescheduleAll(context, prefs)
+                    }
                 }
             } finally {
                 runCatching {

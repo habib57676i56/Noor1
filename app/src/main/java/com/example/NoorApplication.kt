@@ -69,6 +69,43 @@ class NoorApplication : Application() {
         startupJob = null
     }
 
+    internal fun playFallbackAdhan(
+        prayer: com.example.domain.model.PrayerName,
+        voiceId: String,
+        localPath: String,
+        isTestAlarm: Boolean
+    ) {
+        appScope.launch {
+            runCatching {
+                val p = UserPreferencesRepository(applicationContext).getPreferencesOnce()
+                val audioManager = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+                val isSilentOrVibrate = audioManager != null &&
+                    audioManager.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL
+                val audioEnabled = isTestAlarm || (p.adhanSoundEnabled && !p.adhanNotificationOnly)
+                val mutedByPreference = !isTestAlarm && p.adhanRespectSilentMode && isSilentOrVibrate
+                if (!audioEnabled || mutedByPreference) return@launch
+
+                val resolvedVoiceId = p.adhanConfig.voiceIdForPrayer(prayer)
+                    .ifBlank { voiceId }
+                    .ifBlank { com.example.audio.AdhanCatalog.DEFAULT_VOICE_ID }
+                var voice = com.example.audio.AdhanCatalog.resolveVoice(resolvedVoiceId, p.customAdhanRecords, applicationContext)
+                if (voice.localFilePath.isNullOrBlank() &&
+                    localPath.isNotBlank() &&
+                    java.io.File(localPath).let { it.exists() && it.length() > 0L }
+                ) {
+                    voice = voice.copy(localFilePath = localPath, isDownloadedOffline = true)
+                }
+                val fallbackOffline = com.example.audio.AdhanCatalog.findAnyVerifiedOfflineFile(applicationContext)?.absolutePath
+                adhanAudioPlayer.playVoice(
+                    voice = voice,
+                    isAlarmPlayback = true,
+                    volume = p.adhanVolume,
+                    fallbackOfflinePath = fallbackOffline
+                )
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         try {

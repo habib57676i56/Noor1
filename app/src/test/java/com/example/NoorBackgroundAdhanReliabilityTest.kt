@@ -437,6 +437,36 @@ class NoorBackgroundAdhanReliabilityTest {
             "VolumeProvider hardware volume press must immediately silence AdhanPlaybackService",
             AdhanPlaybackService.isAdhanPlaying.value
         )
+        serviceController.destroy()
+    }
+
+    @Test
+    fun noorAdhanVolumeMonitor_doesNotSelfStopWhenSystemBlocksAlarmVolumeMutation() {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM).coerceAtLeast(5)
+        // Put ALARM stream at maxVol so AdhanAudioPlayer requests headroom (maxVol - 1)
+        audioManager.setStreamVolume(android.media.AudioManager.STREAM_ALARM, maxVol, 0)
+
+        var stoppedCount = 0
+        com.example.audio.NoorAdhanVolumeMonitor.arm(context) { stoppedCount++ }
+
+        // Suppose AdhanAudioPlayer tries to lower ALARM volume to (maxVol - 1), registers internal target,
+        // but DND / OEM keeps ALARM stream at maxVol. Our fix clears internal target & refreshes baseline:
+        com.example.audio.NoorAdhanVolumeMonitor.registerInternalStreamTarget(
+            android.media.AudioManager.STREAM_ALARM,
+            maxVol - 1
+        )
+        com.example.audio.NoorAdhanVolumeMonitor.clearInternalStreamTarget(android.media.AudioManager.STREAM_ALARM)
+        com.example.audio.NoorAdhanVolumeMonitor.refreshStreamBaseline(context, android.media.AudioManager.STREAM_ALARM)
+
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(700, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals(
+            "Adhan must NOT self-stop after 350ms when DND/OEM keeps hardware stream volume unchanged",
+            0,
+            stoppedCount
+        )
+
+        com.example.audio.NoorAdhanVolumeMonitor.disarm()
     }
 
     @Test

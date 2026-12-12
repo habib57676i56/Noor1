@@ -161,6 +161,12 @@ object NoorAdhanVolumeMonitor {
         }
     }
 
+    fun clearInternalStreamTarget(streamType: Int) {
+        synchronized(lock) {
+            internalStreamTargets.remove(streamType)
+        }
+    }
+
     fun refreshBaseline(context: Context) {
         synchronized(lock) {
             captureBaselinesLocked(context.applicationContext)
