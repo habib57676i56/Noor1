@@ -179,6 +179,8 @@ class MainActivity : ComponentActivity() {
                 prefs.effectsCelebrationsEnabled,
                 prefs.effectsGlassRefractionEnabled,
                 prefs.effects3dFloatingTilesEnabled,
+                prefs.effectsHolographicBordersEnabled,
+                prefs.effects3dScrollRevealEnabled,
                 prefs.effectsIntensityScale
             ) {
                 NoorVisualSettings(
@@ -196,7 +198,9 @@ class MainActivity : ComponentActivity() {
                     effects3dHeroParallaxEnabled = prefs.effects3dHeroParallaxEnabled,
                     effectsCelebrationsEnabled = prefs.effectsCelebrationsEnabled,
                     effectsGlassRefractionEnabled = prefs.effectsGlassRefractionEnabled,
-                    effects3dFloatingTilesEnabled = prefs.effects3dFloatingTilesEnabled
+                    effects3dFloatingTilesEnabled = prefs.effects3dFloatingTilesEnabled,
+                    effectsHolographicBordersEnabled = prefs.effectsHolographicBordersEnabled,
+                    effects3dScrollRevealEnabled = prefs.effects3dScrollRevealEnabled
                 )
             }
 

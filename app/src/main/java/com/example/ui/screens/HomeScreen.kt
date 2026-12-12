@@ -130,8 +130,10 @@ import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
+import com.example.ui.components.PrivateWishesAndDuaHomeCard
 import com.example.ui.components.SacredDhikrPulseCard
 import com.example.ui.components.SunnahDailyTrackerCard
+import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -1119,7 +1121,8 @@ fun HomeScreen(
                 tahajjudMinute = prefs.tahajjudReminderMinute,
                 lang = lang,
                 onOpenPrayers = onOpenPrayers,
-                onOpenTahajjudReminders = onOpenSettings
+                onOpenTahajjudReminders = onOpenSettings,
+                modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }
 
@@ -1294,13 +1297,20 @@ fun HomeScreen(
 
         // 6b. Interactive Kinetic Sacred Dhikr Pulse Card (AES-256-GCM + HKDF sealed)
         item {
-            SacredDhikrPulseCard()
+            SacredDhikrPulseCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 50))
         }
 
         // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed)
         if (homeCfg.showSunnahTracker) {
             item(key = "home_sunnah_daily_tracker") {
-                SunnahDailyTrackerCard()
+                SunnahDailyTrackerCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 75))
+            }
+        }
+
+        // 6d. Encrypted Private Wishes & Duas Vault Card (AES-256-GCM + HKDF sealed)
+        if (homeCfg.showPrivateWishesCard) {
+            item(key = "home_private_wishes_vault") {
+                PrivateWishesAndDuaHomeCard()
             }
         }
 
@@ -1647,7 +1657,9 @@ fun HomeScreen(
             prefs.effects3dHeroParallaxEnabled &&
             prefs.effectsCelebrationsEnabled &&
             prefs.effectsGlassRefractionEnabled &&
-            prefs.effects3dFloatingTilesEnabled
+            prefs.effects3dFloatingTilesEnabled &&
+            prefs.effectsHolographicBordersEnabled &&
+            prefs.effects3dScrollRevealEnabled
         AlertDialog(
             onDismissRequest = { showQuickEffectsStudio = false },
             title = {
@@ -1726,6 +1738,14 @@ fun HomeScreen(
                         L10n.pick(lang, "بروز وعمق الأيقونات 3D العائمة", "3D Floating Icon Depth"),
                         prefs.effects3dFloatingTilesEnabled
                     ) { viewModel.setEffects3dFloatingTilesEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "إطارات الماس الهولوغرافية 3D ✨", "Holographic Crystal Borders ✨"),
+                        prefs.effectsHolographicBordersEnabled
+                    ) { viewModel.setEffectsHolographicBordersEnabled(it) }
+                    ToggleRow(
+                        L10n.pick(lang, "دخول البطاقات بالمنظور 3D", "3D Perspective Card Reveal"),
+                        prefs.effects3dScrollRevealEnabled
+                    ) { viewModel.setEffects3dScrollRevealEnabled(it) }
                     ToggleRow(
                         L10n.pick(lang, "انتقالات الشاشات 3D", "3D Depth Transitions"),
                         prefs.effects3dTransitionsEnabled
@@ -1852,6 +1872,9 @@ private fun CustomizeHomeDialog(
                 }
                 ToggleRow(L10n.pick(lang, "متابع السنن النبوية اليومية", "Daily Prophetic Sunnah Tracker"), draft.showSunnahTracker) {
                     draft = draft.copy(showSunnahTracker = it)
+                }
+                ToggleRow(L10n.pick(lang, "خزنة الأماني والأدعية المشفّرة", "Encrypted Wishes & Private Duas"), draft.showPrivateWishesCard) {
+                    draft = draft.copy(showPrivateWishesCard = it)
                 }
                 ToggleRow(L10n.pick(lang, "المناسبة الإسلامية القادمة", "Upcoming Event"), draft.showUpcomingEvent) {
                     draft = draft.copy(showUpcomingEvent = it)

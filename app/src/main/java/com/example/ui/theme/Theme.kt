@@ -484,7 +484,9 @@ data class NoorVisualSettings(
     val effects3dHeroParallaxEnabled: Boolean = true,
     val effectsCelebrationsEnabled: Boolean = true,
     val effectsGlassRefractionEnabled: Boolean = true,
-    val effects3dFloatingTilesEnabled: Boolean = true
+    val effects3dFloatingTilesEnabled: Boolean = true,
+    val effectsHolographicBordersEnabled: Boolean = true,
+    val effects3dScrollRevealEnabled: Boolean = true
 )
 
 val LocalNoorVisualSettings = staticCompositionLocalOf { NoorVisualSettings() }

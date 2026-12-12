@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoor3DIconShape
 import com.example.ui.theme.LocalNoorColors
@@ -1227,13 +1228,28 @@ fun Noor3DFeatureIconTile(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
                                             haloColor.copy(alpha = tileGlowAlpha),
+                                            EmeraldSoft.copy(alpha = tileGlowAlpha * 0.45f),
                                             Color.Transparent
                                         ),
                                         center = Offset(this.size.width * 0.5f, this.size.height * 0.62f),
-                                        radius = this.size.maxDimension * 0.72f
+                                        radius = this.size.maxDimension * 0.78f
                                     ),
-                                    radius = this.size.maxDimension * 0.72f,
+                                    radius = this.size.maxDimension * 0.78f,
                                     center = Offset(this.size.width * 0.5f, this.size.height * 0.62f)
+                                )
+                                val cornerPx = cornerRadius.toPx().coerceAtMost(this.size.minDimension * 0.45f)
+                                drawRoundRect(
+                                    brush = Brush.linearGradient(
+                                        colors = listOf(
+                                            Color.White.copy(alpha = (0.34f * visualSettings.effectsIntensity).coerceAtMost(0.55f)),
+                                            haloColor.copy(alpha = (0.28f * visualSettings.effectsIntensity).coerceAtMost(0.45f)),
+                                            Color.Transparent
+                                        ),
+                                        start = Offset.Zero,
+                                        end = Offset(this.size.width, this.size.height)
+                                    ),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = 1.1.dp.toPx())
                                 )
                             }
                         } else {

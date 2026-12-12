@@ -13,6 +13,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.prefs.UserPreferences
@@ -21,12 +22,16 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.NextPrayerInfo
 import com.example.domain.model.PrayerName
 import com.example.domain.model.ThemeMode
+import com.example.security.PrivateDuaVault
 import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.Noor3DLaunchSplashOverlay
+import com.example.ui.components.PrivateWishFulfilledStore
+import com.example.ui.components.PrivateWishesAndDuaHomeCard
 import com.example.ui.components.SacredDhikrPulseCard
 import com.example.ui.components.SunnahDailyTrackerCard
 import com.example.ui.components.SunnahDailyTrackerStore
+import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.NoorTheme
@@ -65,6 +70,8 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(defaults.effectsCelebrationsEnabled)
         assertTrue(defaults.effectsGlassRefractionEnabled)
         assertTrue(defaults.effects3dFloatingTilesEnabled)
+        assertTrue(defaults.effectsHolographicBordersEnabled)
+        assertTrue(defaults.effects3dScrollRevealEnabled)
         assertEquals(1.25f, defaults.effectsIntensityScale, 0.01f)
 
         repo.setEffectsIntensityScale(1.45f)
@@ -84,18 +91,24 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertFalse(allOff.effectsCelebrationsEnabled)
         assertFalse(allOff.effectsGlassRefractionEnabled)
         assertFalse(allOff.effects3dFloatingTilesEnabled)
+        assertFalse(allOff.effectsHolographicBordersEnabled)
+        assertFalse(allOff.effects3dScrollRevealEnabled)
 
         repo.setEffects3dLaunchEnabled(true)
         repo.setEffectsGoldShimmerEnabled(true)
         repo.setEffects3dHeroParallaxEnabled(true)
         repo.setEffectsCelebrationsEnabled(true)
         repo.setEffectsGlassRefractionEnabled(true)
+        repo.setEffectsHolographicBordersEnabled(true)
+        repo.setEffects3dScrollRevealEnabled(true)
         val selective = repo.getPreferencesOnce()
         assertTrue(selective.effects3dLaunchEnabled)
         assertTrue(selective.effectsGoldShimmerEnabled)
         assertTrue(selective.effects3dHeroParallaxEnabled)
         assertTrue(selective.effectsCelebrationsEnabled)
         assertTrue(selective.effectsGlassRefractionEnabled)
+        assertTrue(selective.effectsHolographicBordersEnabled)
+        assertTrue(selective.effects3dScrollRevealEnabled)
         assertFalse(selective.effects3dTransitionsEnabled)
         assertFalse(selective.effects3dCardsEnabled)
         assertFalse(selective.effects3dFloatingTilesEnabled)
@@ -112,6 +125,8 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(restored.effectsCelebrationsEnabled)
         assertTrue(restored.effectsGlassRefractionEnabled)
         assertTrue(restored.effects3dFloatingTilesEnabled)
+        assertTrue(restored.effectsHolographicBordersEnabled)
+        assertTrue(restored.effects3dScrollRevealEnabled)
     }
 
     @Test
@@ -269,5 +284,46 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         composeRule.onNodeWithTag("sunnah_act_row_0").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(4, SunnahDailyTrackerStore.load(context).completedCount)
+    }
+
+    @Test
+    fun privateWishesCardAndHolographic3dEffects_saveMarkAnsweredAndPersist() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        PrivateDuaVault.clearAll(context)
+        PrivateWishFulfilledStore.clearAll(context)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                NoorTheme(
+                    themeMode = ThemeMode.DARK,
+                    visualSettings = NoorVisualSettings(
+                        effectsHolographicBordersEnabled = true,
+                        effects3dScrollRevealEnabled = true,
+                        effectsCelebrationsEnabled = true
+                    )
+                ) {
+                    Column(modifier = Modifier.noor3dCardEntrance()) {
+                        PrivateWishesAndDuaHomeCard()
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithTag("home_private_wishes_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_wishes_expand_btn").performClick()
+        composeRule.onNodeWithTag("home_wish_text_input").performTextInput("اللهم ارزقنا حفظ القرآن وتيسير الأمور")
+        composeRule.onNodeWithTag("home_wish_save_btn").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            PrivateDuaVault.loadAll(context).isNotEmpty()
+        }
+        val savedEntry = PrivateDuaVault.loadAll(context).first()
+        assertEquals("اللهم ارزقنا حفظ القرآن وتيسير الأمور", savedEntry.text)
+        assertTrue(savedEntry.integrityVerified)
+
+        composeRule.onNodeWithTag("home_wish_item_${savedEntry.id}").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_wish_answered_btn_${savedEntry.id}").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            PrivateWishFulfilledStore.loadFulfilledIds(context).contains(savedEntry.id)
+        }
+        assertTrue(PrivateWishFulfilledStore.loadFulfilledIds(context).contains(savedEntry.id))
     }
 }

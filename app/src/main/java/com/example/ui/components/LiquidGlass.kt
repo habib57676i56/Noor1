@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +73,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.domain.model.PrayerName
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldPrimary
@@ -484,6 +489,7 @@ fun LiquidGlassCard(
     val use3dCards = visualSettings.effects3dCardsEnabled
     val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled && goldBorder
     val useGlassRefraction = visualSettings.effectsGlassRefractionEnabled
+    val useHolographicBorder = visualSettings.effectsHolographicBordersEnabled && goldBorder
     val cardIntensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
 
     val pressScale by animateFloatAsState(
@@ -507,6 +513,7 @@ fun LiquidGlassCard(
         label = "liquid_card_refraction_halo"
     )
     val latestUseGlassRefraction = rememberUpdatedState(useGlassRefraction)
+    val latestUseHolographicBorder = rememberUpdatedState(useHolographicBorder)
     val latestIsDark = rememberUpdatedState(noorColors.isDark)
     val latestGoldBorder = rememberUpdatedState(goldBorder)
     val latestCardIntensity = rememberUpdatedState(cardIntensity)
@@ -521,6 +528,21 @@ fun LiquidGlassCard(
                 repeatMode = RepeatMode.Restart
             ),
             label = "gold_sheen_sweep"
+        )
+    } else {
+        null
+    }
+
+    val holoOrbitState: androidx.compose.runtime.State<Float>? = if (useHolographicBorder) {
+        val holoTransition = rememberInfiniteTransition(label = "liquid_holographic_rim")
+        holoTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "holographic_rim_angle"
         )
     } else {
         null
@@ -555,6 +577,8 @@ fun LiquidGlassCard(
             .clip(shape)
             .background(fillBrush)
             .drawWithCache {
+                val cardOutline = shape.createOutline(size, layoutDirection, this)
+                val holoRimStroke = Stroke(width = 2.4.dp.toPx())
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(specularTop, Color.Transparent),
                     startY = 0f,
@@ -612,6 +636,31 @@ fun LiquidGlassCard(
                         )
                     }
                     drawContent()
+                    val holoAngle = holoOrbitState?.value
+                    if (latestUseHolographicBorder.value && holoAngle != null) {
+                        val cx = size.width * 0.5f
+                        val cy = size.height * 0.5f
+                        val rx = size.width * 0.55f
+                        val ry = size.height * 0.55f
+                        val dx = (cos(holoAngle.toDouble()) * rx).toFloat()
+                        val dy = (sin(holoAngle.toDouble()) * ry).toFloat()
+                        val alphaBoost = (0.52f * latestCardIntensity.value).coerceIn(0.35f, 0.85f)
+                        drawOutline(
+                            outline = cardOutline,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    GoldBright.copy(alpha = alphaBoost),
+                                    Color(0xFF38BDF8).copy(alpha = alphaBoost * 0.72f),
+                                    EmeraldBright.copy(alpha = alphaBoost * 0.80f),
+                                    Color.White.copy(alpha = alphaBoost * 0.85f),
+                                    GoldPrimary.copy(alpha = alphaBoost * 0.65f)
+                                ),
+                                start = Offset(cx - dx, cy - dy),
+                                end = Offset(cx + dx, cy + dy)
+                            ),
+                            style = holoRimStroke
+                        )
+                    }
                 }
             }
             .border(width = if (goldBorder) 1.25.dp else 1.1.dp, brush = borderBrush, shape = shape)
@@ -848,4 +897,38 @@ fun prayerIcon(prayer: PrayerName): ImageVector = when (prayer) {
     PrayerName.ASR -> Icons.Rounded.Brightness6
     PrayerName.MAGHRIB -> Icons.Rounded.NightsStay
     PrayerName.ISHA -> Icons.Rounded.Bedtime
+}
+
+/**
+ * 3D Perspective Card Reveal modifier triggered once when a card enters the viewport.
+ * Honors `LocalNoorVisualSettings.current.effects3dScrollRevealEnabled` and `effectsIntensity`
+ * with zero continuous animation cost once settled.
+ */
+@Composable
+fun Modifier.noor3dCardEntrance(delayMillis: Int = 0): Modifier {
+    val visualSettings = LocalNoorVisualSettings.current
+    if (!visualSettings.effects3dScrollRevealEnabled) return this
+    val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMillis > 0) delay(delayMillis.toLong())
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.74f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+    return this.graphicsLayer {
+        val t = progress.value.coerceIn(0f, 1.05f)
+        val inv = (1f - t).coerceAtLeast(0f)
+        cameraDistance = 16f * density
+        rotationX = inv * (7.5f * intensity)
+        val s = (1f - inv * 0.045f * intensity).coerceIn(0.88f, 1f)
+        scaleX = s
+        scaleY = s
+        alpha = (0.35f + t * 0.65f).coerceIn(0f, 1f)
+        translationY = inv * 18f * density * 0.45f
+    }
 }

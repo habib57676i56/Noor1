@@ -122,6 +122,8 @@ data class UserPreferences(
     val effectsCelebrationsEnabled: Boolean = true,
     val effectsGlassRefractionEnabled: Boolean = true,
     val effects3dFloatingTilesEnabled: Boolean = true,
+    val effectsHolographicBordersEnabled: Boolean = true,
+    val effects3dScrollRevealEnabled: Boolean = true,
     val effectsIntensityScale: Float = 1.25f
 ) {
     fun isPrayerNotificationEnabled(prayer: PrayerName): Boolean = when (prayer) {
@@ -224,6 +226,7 @@ class UserPreferencesRepository(private val context: Context) {
         val HOME_SHOW_AUDIO = booleanPreferencesKey("home_show_audio")
         val HOME_SHOW_EVENTS = booleanPreferencesKey("home_show_events")
         val HOME_SHOW_SUNNAH_TRACKER = booleanPreferencesKey("home_show_sunnah_tracker")
+        val HOME_SHOW_PRIVATE_WISHES = booleanPreferencesKey("home_show_private_wishes")
 
         val ADHAN_SOUND_ENABLED = booleanPreferencesKey("adhan_sound_enabled")
         val ADHAN_NOTIFICATION_ONLY = booleanPreferencesKey("adhan_notification_only")
@@ -248,6 +251,8 @@ class UserPreferencesRepository(private val context: Context) {
         val EFFECTS_CELEBRATIONS_ENABLED = booleanPreferencesKey("effects_celebrations_enabled")
         val EFFECTS_GLASS_REFRACTION_ENABLED = booleanPreferencesKey("effects_glass_refraction_enabled")
         val EFFECTS_3D_FLOATING_TILES_ENABLED = booleanPreferencesKey("effects_3d_floating_tiles_enabled")
+        val EFFECTS_HOLOGRAPHIC_BORDERS_ENABLED = booleanPreferencesKey("effects_holographic_borders_enabled")
+        val EFFECTS_3D_SCROLL_REVEAL_ENABLED = booleanPreferencesKey("effects_3d_scroll_reveal_enabled")
         val EFFECTS_INTENSITY_SCALE = floatPreferencesKey("effects_intensity_scale")
     }
 
@@ -371,7 +376,8 @@ class UserPreferencesRepository(private val context: Context) {
                 showQuranProgress = p[Keys.HOME_SHOW_QURAN] ?: true,
                 showRecentAudio = p[Keys.HOME_SHOW_AUDIO] ?: true,
                 showUpcomingEvent = p[Keys.HOME_SHOW_EVENTS] ?: true,
-                showSunnahTracker = p[Keys.HOME_SHOW_SUNNAH_TRACKER] ?: true
+                showSunnahTracker = p[Keys.HOME_SHOW_SUNNAH_TRACKER] ?: true,
+                showPrivateWishesCard = p[Keys.HOME_SHOW_PRIVATE_WISHES] ?: true
             ),
             adhanSoundEnabled = p[Keys.ADHAN_SOUND_ENABLED] ?: true,
             adhanNotificationOnly = p[Keys.ADHAN_NOTIFICATION_ONLY] ?: false,
@@ -400,6 +406,8 @@ class UserPreferencesRepository(private val context: Context) {
             effectsCelebrationsEnabled = p[Keys.EFFECTS_CELEBRATIONS_ENABLED] ?: true,
             effectsGlassRefractionEnabled = p[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] ?: true,
             effects3dFloatingTilesEnabled = p[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] ?: true,
+            effectsHolographicBordersEnabled = p[Keys.EFFECTS_HOLOGRAPHIC_BORDERS_ENABLED] ?: true,
+            effects3dScrollRevealEnabled = p[Keys.EFFECTS_3D_SCROLL_REVEAL_ENABLED] ?: true,
             effectsIntensityScale = (p[Keys.EFFECTS_INTENSITY_SCALE] ?: 1.25f).coerceIn(0.5f, 1.5f)
         )
     }
@@ -802,6 +810,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.noorDataStore.edit { it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = enabled }
     }
 
+    suspend fun setEffectsHolographicBordersEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_HOLOGRAPHIC_BORDERS_ENABLED] = enabled }
+    }
+
+    suspend fun setEffects3dScrollRevealEnabled(enabled: Boolean) {
+        context.noorDataStore.edit { it[Keys.EFFECTS_3D_SCROLL_REVEAL_ENABLED] = enabled }
+    }
+
     suspend fun setEffectsIntensityScale(scale: Float) {
         context.noorDataStore.edit { it[Keys.EFFECTS_INTENSITY_SCALE] = scale.coerceIn(0.5f, 1.5f) }
     }
@@ -818,6 +834,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = enabled
             it[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] = enabled
             it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = enabled
+            it[Keys.EFFECTS_HOLOGRAPHIC_BORDERS_ENABLED] = enabled
+            it[Keys.EFFECTS_3D_SCROLL_REVEAL_ENABLED] = enabled
         }
     }
 
@@ -896,6 +914,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_AUDIO] = prefs.homeConfig.showRecentAudio
             it[Keys.HOME_SHOW_EVENTS] = prefs.homeConfig.showUpcomingEvent
             it[Keys.HOME_SHOW_SUNNAH_TRACKER] = prefs.homeConfig.showSunnahTracker
+            it[Keys.HOME_SHOW_PRIVATE_WISHES] = prefs.homeConfig.showPrivateWishesCard
             it[Keys.BACKGROUND_STARS_ENABLED] = false
             it[Keys.BACKGROUND_AURORA_ENABLED] = false
             it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = prefs.effects3dLaunchEnabled
@@ -906,6 +925,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.EFFECTS_CELEBRATIONS_ENABLED] = prefs.effectsCelebrationsEnabled
             it[Keys.EFFECTS_GLASS_REFRACTION_ENABLED] = prefs.effectsGlassRefractionEnabled
             it[Keys.EFFECTS_3D_FLOATING_TILES_ENABLED] = prefs.effects3dFloatingTilesEnabled
+            it[Keys.EFFECTS_HOLOGRAPHIC_BORDERS_ENABLED] = prefs.effectsHolographicBordersEnabled
+            it[Keys.EFFECTS_3D_SCROLL_REVEAL_ENABLED] = prefs.effects3dScrollRevealEnabled
             it[Keys.EFFECTS_INTENSITY_SCALE] = prefs.effectsIntensityScale.coerceIn(0.5f, 1.5f)
         }
     }

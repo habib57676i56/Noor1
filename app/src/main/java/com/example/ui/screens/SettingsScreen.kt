@@ -361,7 +361,9 @@ fun SettingsScreen(
                 prefs.effects3dHeroParallaxEnabled &&
                 prefs.effectsCelebrationsEnabled &&
                 prefs.effectsGlassRefractionEnabled &&
-                prefs.effects3dFloatingTilesEnabled
+                prefs.effects3dFloatingTilesEnabled &&
+                prefs.effectsHolographicBordersEnabled &&
+                prefs.effects3dScrollRevealEnabled
 
             LiquidGlassCard(
                 strong = true,
@@ -712,6 +714,62 @@ fun SettingsScreen(
                         checked = prefs.effects3dFloatingTilesEnabled,
                         onCheckedChange = { viewModel.setEffects3dFloatingTilesEnabled(it) },
                         modifier = Modifier.testTag("settings_toggle_3d_floating_tiles")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "إطارات الماس الهولوغرافية 3D ✨", "Holographic Crystal Rim Borders ✨"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "هالة متلألئة ثلاثية الألوان تدور بنعومة على حواف البطاقات المميزة",
+                                "Subtle iridescent emerald-gold-sky prism gleam orbiting gold-framed cards"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effectsHolographicBordersEnabled,
+                        onCheckedChange = { viewModel.setEffectsHolographicBordersEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_holographic_borders")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "دخول البطاقات بالمنظور 3D", "3D Perspective Card Reveal"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "انسياب وبروز مجسّم للبطاقات عند ظهورها في الشاشة",
+                                "Smooth 3D depth tilt & spring reveal as cards enter screen"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.effects3dScrollRevealEnabled,
+                        onCheckedChange = { viewModel.setEffects3dScrollRevealEnabled(it) },
+                        modifier = Modifier.testTag("settings_toggle_3d_scroll_reveal")
                     )
                 }
             }

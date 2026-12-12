@@ -1061,6 +1061,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setEffects3dFloatingTilesEnabled(enabled)
     }
 
+    fun setEffectsHolographicBordersEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffectsHolographicBordersEnabled(enabled)
+    }
+
+    fun setEffects3dScrollRevealEnabled(enabled: Boolean) = viewModelScope.launch {
+        repo.prefs.setEffects3dScrollRevealEnabled(enabled)
+    }
+
     fun setEffectsIntensityScale(scale: Float) = viewModelScope.launch {
         repo.prefs.setEffectsIntensityScale(scale)
     }
