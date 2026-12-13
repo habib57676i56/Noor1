@@ -56,6 +56,7 @@ import com.example.domain.model.HijriDateModel
 import com.example.security.NoorEncryptedPrefs
 import com.example.ui.i18n.L10n
 import com.example.ui.theme.LocalNoorColors
+import com.example.ui.theme.LocalNoorVisualSettings
 import java.util.Calendar
 
 data class FastingRecommendation(
@@ -297,26 +298,36 @@ fun SunnahFastingCompanionCard(
         mutableIntStateOf(SunnahFastingTracker.getTotalFastedDays(context))
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "dawn_shimmer")
-    val shimmerOffset by infiniteTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_sweep"
-    )
-
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            Color(0xFF38BDF8).copy(alpha = 0.28f),
-            noorColors.goldAccent.copy(alpha = 0.72f),
-            Color(0xFF34D399).copy(alpha = 0.34f)
-        ),
-        start = Offset(shimmerOffset * 600f, 0f),
-        end = Offset(shimmerOffset * 600f + 260f, 220f)
-    )
+    val visualSettings = LocalNoorVisualSettings.current
+    val shimmerBrush = if (visualSettings.effectsGoldShimmerEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "dawn_shimmer")
+        val shimmerOffset by infiniteTransition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shimmer_sweep"
+        )
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF38BDF8).copy(alpha = 0.28f),
+                noorColors.goldAccent.copy(alpha = 0.72f),
+                Color(0xFF34D399).copy(alpha = 0.34f)
+            ),
+            start = Offset(shimmerOffset * 600f, 0f),
+            end = Offset(shimmerOffset * 600f + 260f, 220f)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF38BDF8).copy(alpha = 0.28f),
+                noorColors.goldAccent.copy(alpha = 0.58f),
+                Color(0xFF34D399).copy(alpha = 0.34f)
+            )
+        )
+    }
 
     val suhoorTimeText = remember(schedule.fajrMillis, prefs.timezoneId, lang, is24Hour) {
         L10n.formatPrayerTime(schedule.fajrMillis, prefs.timezoneId, lang, is24Hour, includeSeconds = false)

@@ -65,7 +65,7 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(defaults.effects3dLaunchEnabled)
         assertTrue(defaults.effects3dTransitionsEnabled)
         assertTrue(defaults.effects3dCardsEnabled)
-        assertTrue(defaults.effectsGoldShimmerEnabled)
+        assertFalse(defaults.effectsGoldShimmerEnabled)
         assertTrue(defaults.effects3dHeroParallaxEnabled)
         assertTrue(defaults.effectsCelebrationsEnabled)
         assertTrue(defaults.effectsGlassRefractionEnabled)
@@ -256,6 +256,7 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         val visuals = NoorVisualSettings()
         assertFalse(visuals.effectsStarlightEnabled)
         assertFalse(visuals.effectsAuroraEnabled)
+        assertFalse(visuals.effectsGoldShimmerEnabled)
         assertTrue(visuals.effectsGlassRefractionEnabled)
         assertTrue(visuals.effects3dFloatingTilesEnabled)
 

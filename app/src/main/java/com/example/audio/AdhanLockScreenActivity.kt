@@ -215,13 +215,14 @@ class AdhanLockScreenActivity : ComponentActivity() {
             }
             return runCatching {
                 val options = ActivityOptions.makeBasic()
-                options.setPendingIntentBackgroundActivityStartMode(
+                val mode = if (Build.VERSION.SDK_INT >= 36) {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                } else {
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                )
+                }
+                options.setPendingIntentBackgroundActivityStartMode(mode)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    options.setPendingIntentCreatorBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    )
+                    options.setPendingIntentCreatorBackgroundActivityStartMode(mode)
                 }
                 options.toBundle()
             }.getOrNull()
