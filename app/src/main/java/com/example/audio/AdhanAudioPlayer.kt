@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import com.example.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var isCurrentPlaybackAlarm: Boolean = false
+    @Volatile
+    private var alarmStartedAtElapsedMs: Long = 0L
     private var savedAlarmStreamVolume: Int? = null
     private var prepareTimeoutRunnable: Runnable? = null
     private var fallbackAutoStopRunnable: Runnable? = null
@@ -54,10 +57,17 @@ class AdhanAudioPlayer(private val appContext: Context) {
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (isCurrentPlaybackAlarm) {
-            // During live prayer Adhan, ignore transient notification dips so system chimes never kill the Adhan;
-            // only stop on permanent loss (e.g. an incoming phone call).
+            // During live prayer Adhan, ignore transient notification dips and initial routing transitions;
+            // stop only on active calls/ringtone or genuine permanent takeover after warmup.
             if (change == AudioManager.AUDIOFOCUS_LOSS) {
-                stop()
+                val mode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+                val inCallOrRing = mode == AudioManager.MODE_IN_CALL ||
+                    mode == AudioManager.MODE_IN_COMMUNICATION ||
+                    mode == AudioManager.MODE_RINGTONE
+                val pastWarmup = SystemClock.elapsedRealtime() - alarmStartedAtElapsedMs >= 1_500L
+                if (inCallOrRing || pastWarmup) {
+                    stop()
+                }
             }
         } else if (change == AudioManager.AUDIOFOCUS_LOSS ||
             change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
@@ -81,7 +91,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
         fallbackOfflinePath: String? = null,
         onStarted: (() -> Unit)? = null,
         onCompleted: (() -> Unit)? = null,
-        onFallbackNotice: ((String) -> Unit)? = null
+        onFallbackNotice: ((String) -> Unit)? = null,
+        onRoutingReady: ((hasBidirectionalHeadroom: Boolean) -> Unit)? = null
     ) {
         if (!isAlarmPlayback && activePlaybackRequested.get() && _playingVoiceId.value == voice.id) {
             stop()
@@ -102,7 +113,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 fallbackOfflinePath = fallbackOfflinePath,
                 onStarted = onStarted,
                 onCompleted = onCompleted,
-                onFallbackNotice = onFallbackNotice
+                onFallbackNotice = onFallbackNotice,
+                onRoutingReady = onRoutingReady
             )
         }
     }
@@ -115,7 +127,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
         fallbackOfflinePath: String?,
         onStarted: (() -> Unit)?,
         onCompleted: (() -> Unit)?,
-        onFallbackNotice: ((String) -> Unit)?
+        onFallbackNotice: ((String) -> Unit)?,
+        onRoutingReady: ((hasBidirectionalHeadroom: Boolean) -> Unit)?
     ) {
         if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
             return
@@ -126,12 +139,15 @@ class AdhanAudioPlayer(private val appContext: Context) {
         isCurrentPlaybackAlarm = isAlarmPlayback
         val clampedVol = volume.coerceIn(0.05f, 1.0f)
 
-        NoorAdhanVolumeMonitor.arm(appContext) {
-            AdhanPlaybackService.stopAdhan(appContext)
-        }
-
         if (isAlarmPlayback) {
-            ensureAudibleAlarmStream(clampedVol)
+            alarmStartedAtElapsedMs = SystemClock.elapsedRealtime()
+            NoorAdhanVolumeMonitor.arm(appContext) {
+                AdhanPlaybackService.stopAdhan(appContext)
+            }
+            val hasBidirectionalHeadroom = ensureAudibleAlarmStream(clampedVol)
+            onRoutingReady?.invoke(hasBidirectionalHeadroom)
+        } else {
+            onRoutingReady?.invoke(false)
         }
 
         if (voice.isSystemDefault) {
@@ -245,8 +261,13 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     player.start()
                     onStarted?.invoke()
                 }
-                setOnCompletionListener {
-                    if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) return@setOnCompletionListener
+                setOnCompletionListener { player ->
+                    if (requestGen != playbackGeneration.get() ||
+                        !activePlaybackRequested.get() ||
+                        mediaPlayer !== player
+                    ) {
+                        return@setOnCompletionListener
+                    }
                     if (repeatRemaining > 0) {
                         startRawResourcePlayback(
                             requestGen = requestGen,
@@ -390,6 +411,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         try {
             val usage = if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
             var handledFailure = false
+            var playbackStartedAtElapsedMs = 0L
             val mp = MediaPlayer().apply {
                 if (isAlarmPlayback) {
                     runCatching { setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK) }
@@ -421,11 +443,42 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     cancelWatchdogs()
                     _isBuffering.value = false
                     player.setVolume(volume, volume)
+                    playbackStartedAtElapsedMs = SystemClock.elapsedRealtime()
                     player.start()
                     onStarted?.invoke()
                 }
-                setOnCompletionListener {
-                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
+                setOnCompletionListener { player ->
+                    if (handledFailure ||
+                        requestGen != playbackGeneration.get() ||
+                        !activePlaybackRequested.get() ||
+                        mediaPlayer !== player
+                    ) {
+                        return@setOnCompletionListener
+                    }
+                    // Guard against remote HTTPS Adhan streams truncating right after "Allahu Akbar" (< 20s)
+                    // on TCP drop/Doze socket close: automatically fall back to verified offline Adhan.
+                    val playedMs = if (playbackStartedAtElapsedMs > 0L) {
+                        SystemClock.elapsedRealtime() - playbackStartedAtElapsedMs
+                    } else {
+                        0L
+                    }
+                    if (!isLocal && isAlarmPlayback && playedMs < MIN_FULL_ADHAN_DURATION_MS) {
+                        handledFailure = true
+                        cancelWatchdogs()
+                        advanceAfterFailure(
+                            requestGen = requestGen,
+                            voice = voice,
+                            secondaryUrl = secondaryUrl,
+                            fallbackOfflinePath = fallbackOfflinePath,
+                            isLocal = false,
+                            isAlarmPlayback = true,
+                            volume = volume,
+                            onStarted = onStarted,
+                            onCompleted = onCompleted,
+                            onFallbackNotice = onFallbackNotice
+                        )
+                        return@setOnCompletionListener
+                    }
                     cancelWatchdogs()
                     stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
@@ -549,8 +602,13 @@ class AdhanAudioPlayer(private val appContext: Context) {
                     player.start()
                     onStarted?.invoke()
                 }
-                setOnCompletionListener {
-                    if (requestGen != playbackGeneration.get()) return@setOnCompletionListener
+                setOnCompletionListener { player ->
+                    if (requestGen != playbackGeneration.get() ||
+                        !activePlaybackRequested.get() ||
+                        mediaPlayer !== player
+                    ) {
+                        return@setOnCompletionListener
+                    }
                     cancelWatchdogs()
                     stopOnMain(clearPlaybackState = true)
                     onCompleted?.invoke()
@@ -592,11 +650,11 @@ class AdhanAudioPlayer(private val appContext: Context) {
      * If the user's ALARM stream was accidentally left at 0 or near-silent, temporarily lift it to an audible level
      * and restore the previous level cleanly once Adhan finishes or is stopped.
      */
-    private fun ensureAudibleAlarmStream(targetFraction: Float) {
-        val am = audioManager ?: return
-        try {
+    private fun ensureAudibleAlarmStream(targetFraction: Float): Boolean {
+        val am = audioManager ?: return false
+        return try {
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
-            if (maxVol <= 0) return
+            if (maxVol <= 0) return false
             val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 runCatching { am.getStreamMinVolume(AudioManager.STREAM_ALARM) }.getOrDefault(0)
             } else {
@@ -622,6 +680,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 null
             }
 
+            var finalVol = currentVol
             if (desired != null && desired != currentVol) {
                 val hadSavedVolume = savedAlarmStreamVolume != null
                 NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, desired)
@@ -631,6 +690,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 val actualAfter = runCatching {
                     am.getStreamVolume(AudioManager.STREAM_ALARM)
                 }.getOrDefault(currentVol)
+                finalVol = actualAfter
 
                 if (actualAfter != currentVol) {
                     if (!hadSavedVolume) {
@@ -644,12 +704,15 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 }
                 NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
             }
+            finalVol > minVol && finalVol < maxVol
         } catch (_: SecurityException) {
             NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
             NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
+            false
         } catch (_: Exception) {
             NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
             NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
+            false
         }
     }
 
@@ -725,10 +788,17 @@ class AdhanAudioPlayer(private val appContext: Context) {
         safelyDisposeDetachedPlayer(mp)
     }
 
+    fun stopPreviewOnly() {
+        if (!isCurrentPlaybackAlarm) {
+            stop()
+        }
+    }
+
     fun stop() {
         playbackGeneration.incrementAndGet()
         activePlaybackRequested.set(false)
         isCurrentPlaybackAlarm = false
+        alarmStartedAtElapsedMs = 0L
         _playingVoiceId.value = null
         _isBuffering.value = false
         runOnMain { stopOnMain(clearPlaybackState = true) }
@@ -740,6 +810,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         abandonFocus()
         restoreAlarmStreamIfAdjusted()
         isCurrentPlaybackAlarm = false
+        alarmStartedAtElapsedMs = 0L
         if (clearPlaybackState) {
             activePlaybackRequested.set(false)
             _playingVoiceId.value = null
@@ -754,5 +825,6 @@ class AdhanAudioPlayer(private val appContext: Context) {
         private const val REMOTE_ALARM_PREPARE_TIMEOUT_MS = 6_000L
         private const val REMOTE_PREVIEW_PREPARE_TIMEOUT_MS = 12_000L
         private const val SYSTEM_FALLBACK_MAX_MS = 25_000L
+        private const val MIN_FULL_ADHAN_DURATION_MS = 20_000L
     }
 }

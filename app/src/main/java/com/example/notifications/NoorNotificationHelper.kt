@@ -111,6 +111,21 @@ object NoorNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.setFullScreenIntent(fsPendingIntent, true)
+
+            val stopIntent = Intent(context, NoorAlarmReceiver::class.java).apply {
+                action = com.example.audio.AdhanPlaybackService.ACTION_STOP_ADHAN
+            }
+            val stopPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId + 9100,
+                stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_media_pause,
+                "إيقاف الأذان / Stop",
+                stopPendingIntent
+            )
         }
 
         val notification = builder.build()

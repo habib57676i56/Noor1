@@ -3034,10 +3034,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopAdhanPreview() {
-        adhanAudioPlayer.stop()
-        if (AdhanPlaybackService.isAnyAdhanActive(getApplication())) {
-            AdhanPlaybackService.stopAdhan(getApplication())
-        }
+        adhanAudioPlayer.stopPreviewOnly()
     }
 
     fun testAdhanPlaybackNow(prayer: PrayerName = PrayerName.FAJR) {
@@ -3202,7 +3199,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         // Keep quranAudioPlayer running in background via QuranAudioService so playback survives Activity closure!
         liveRecitationListener.stopListening()
-        adhanAudioPlayer.stop()
+        adhanAudioPlayer.stopPreviewOnly()
         dhikrTtsHelper.shutdown()
     }
 

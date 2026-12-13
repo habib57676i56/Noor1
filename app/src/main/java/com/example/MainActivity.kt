@@ -448,7 +448,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (com.example.audio.AdhanLockScreenActivity.isStopKeyCode(event.keyCode)) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (com.example.audio.AdhanPlaybackService.isAnyAdhanActive(this)) {
                     com.example.audio.AdhanPlaybackService.stopAdhan(this)
                     consumeNextVolumeKeyUp = true

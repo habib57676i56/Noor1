@@ -45,8 +45,9 @@ object AdhanVolumeStopPolicy {
         ) {
             return false
         }
-        // Trigger on any stream volume delta, OR any clamped boundary press (0 or max)
-        return previousVolume != newVolume || previousVolume >= 0 || newVolume >= 0
+        if (previousVolume < 0 || newVolume < 0) return false
+        // Trigger on any stream volume delta, or clamped ceiling press (vol > 0 && prev == new)
+        return previousVolume != newVolume || (previousVolume > 0 && newVolume > 0)
     }
 
     fun shouldStopOnVolumeBroadcast(
@@ -61,6 +62,7 @@ object AdhanVolumeStopPolicy {
     ): Boolean {
         if (isInitialSticky) return false
         if (!isButtonAdjustableStream(streamType)) return false
+        if (previousVolume < 0 || newVolume < 0) return false
         if (!shouldStopOnVolumeChange(
                 playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
                 nowElapsedMs = nowElapsedMs,
@@ -71,12 +73,16 @@ object AdhanVolumeStopPolicy {
         ) {
             return false
         }
-        // Ignore mid-range no-op broadcasts (prev == new when NOT at 0 and NOT at max):
-        // Android emits these on focus/routing/screen-on transitions without any button press.
-        if (previousVolume == newVolume && previousVolume > 0 &&
-            streamMaxVolume > 0 && newVolume < streamMaxVolume
-        ) {
-            return false
+        // Only allow equal previous==new broadcasts when STREAM_ALARM is clamped at its max ceiling
+        // (user pressing Volume Up while already at max). Ignore equal broadcasts on muted streams (0==0),
+        // mid-range levels, or secondary streams (MUSIC/RING/NOTIFICATION) emitted during audio focus/routing.
+        if (previousVolume == newVolume) {
+            val isAlarmAtMax = streamType == AudioManager.STREAM_ALARM &&
+                streamMaxVolume > 0 &&
+                newVolume == streamMaxVolume
+            if (!isAlarmAtMax) {
+                return false
+            }
         }
         return true
     }
@@ -102,10 +108,11 @@ object NoorAdhanVolumeMonitor {
     private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
     private const val EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
     private const val INTERNAL_TARGET_WINDOW_MS = 2_500L
-    private const val VOLUME_POLL_INTERVAL_MS = 120L
+    private const val VOLUME_POLL_INTERVAL_MS = 80L
 
     private data class InternalStreamTarget(
         val expectedVolume: Int,
+        val expectedMuted: Boolean,
         val expiresAtElapsedMs: Long
     )
 
@@ -152,12 +159,15 @@ object NoorAdhanVolumeMonitor {
         windowMs: Long = INTERNAL_TARGET_WINDOW_MS
     ) {
         val now = SystemClock.elapsedRealtime()
+        val expectedMuted = expectedVolume <= 0
         synchronized(lock) {
             internalStreamTargets[streamType] = InternalStreamTarget(
                 expectedVolume = expectedVolume,
+                expectedMuted = expectedMuted,
                 expiresAtElapsedMs = now + windowMs
             )
             baselineVolumes[streamType] = expectedVolume
+            baselineMutes[streamType] = expectedMuted
         }
     }
 
@@ -234,8 +244,19 @@ object NoorAdhanVolumeMonitor {
                                 val hasMutedExtra = intent.hasExtra(EXTRA_STREAM_VOLUME_MUTED)
                                 val newMuted = intent.getBooleanExtra(EXTRA_STREAM_VOLUME_MUTED, false)
                                 val changedVsBaseline = synchronized(lock) {
-                                    if (!hasMutedExtra || streamType == -1) false
-                                    else baselineMutes[streamType]?.let { it != newMuted } ?: false
+                                    if (!hasMutedExtra || streamType == -1) {
+                                        false
+                                    } else {
+                                        val target = internalStreamTargets[streamType]
+                                        if (target != null && now <= target.expiresAtElapsedMs &&
+                                            newMuted == target.expectedMuted
+                                        ) {
+                                            baselineMutes[streamType] = newMuted
+                                            false
+                                        } else {
+                                            baselineMutes[streamType]?.let { it != newMuted } ?: false
+                                        }
+                                    }
                                 }
                                 if (changedVsBaseline &&
                                     AdhanVolumeStopPolicy.shouldStopOnVolumeChange(
@@ -434,8 +455,15 @@ object NoorAdhanVolumeMonitor {
                         val liveMute = runCatching { am.isStreamMute(stream) }.getOrNull()
                         val baseMute = baselineMutes[stream]
                         if (liveMute != null && baseMute != null && liveMute != baseMute) {
-                            streamChanged = true
-                            break
+                            val internalTarget = internalStreamTargets[stream]
+                            if (internalTarget != null && now <= internalTarget.expiresAtElapsedMs &&
+                                liveMute == internalTarget.expectedMuted
+                            ) {
+                                baselineMutes[stream] = liveMute
+                            } else {
+                                streamChanged = true
+                                break
+                            }
                         }
                     }
                 }
