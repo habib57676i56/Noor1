@@ -108,7 +108,8 @@ object NoorNotificationHelper {
                 context,
                 notificationId + 9000,
                 fsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                com.example.audio.AdhanLockScreenActivity.createBalActivityOptionsBundle()
             )
             builder.setFullScreenIntent(fsPendingIntent, true)
 

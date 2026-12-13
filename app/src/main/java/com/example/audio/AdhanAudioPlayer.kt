@@ -1,5 +1,6 @@
 package com.example.audio
 
+import android.app.NotificationManager
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -22,6 +23,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
+data class AdhanAudioRouting(
+    val usage: Int,
+    val streamType: Int,
+    val hasBidirectionalHeadroom: Boolean
+)
+
 /**
  * Dedicated Adhan Audio Player supporting:
  * - Instant preview in Adhan Settings
@@ -37,9 +44,11 @@ class AdhanAudioPlayer(private val appContext: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var isCurrentPlaybackAlarm: Boolean = false
+    private var activePlaybackUsage: Int = AudioAttributes.USAGE_ALARM
+    private var activeStreamType: Int = AudioManager.STREAM_ALARM
     @Volatile
     private var alarmStartedAtElapsedMs: Long = 0L
-    private var savedAlarmStreamVolume: Int? = null
+    private var savedStreamAdjustment: Pair<Int, Int>? = null
     private var prepareTimeoutRunnable: Runnable? = null
     private var fallbackAutoStopRunnable: Runnable? = null
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -92,7 +101,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onStarted: (() -> Unit)? = null,
         onCompleted: (() -> Unit)? = null,
         onFallbackNotice: ((String) -> Unit)? = null,
-        onRoutingReady: ((hasBidirectionalHeadroom: Boolean) -> Unit)? = null
+        onRoutingReady: ((AdhanAudioRouting) -> Unit)? = null
     ) {
         if (!isAlarmPlayback && activePlaybackRequested.get() && _playingVoiceId.value == voice.id) {
             stop()
@@ -128,7 +137,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         onStarted: (() -> Unit)?,
         onCompleted: (() -> Unit)?,
         onFallbackNotice: ((String) -> Unit)?,
-        onRoutingReady: ((hasBidirectionalHeadroom: Boolean) -> Unit)?
+        onRoutingReady: ((AdhanAudioRouting) -> Unit)?
     ) {
         if (requestGen != playbackGeneration.get() || !activePlaybackRequested.get()) {
             return
@@ -144,10 +153,21 @@ class AdhanAudioPlayer(private val appContext: Context) {
             NoorAdhanVolumeMonitor.arm(appContext) {
                 AdhanPlaybackService.stopAdhan(appContext)
             }
-            val hasBidirectionalHeadroom = ensureAudibleAlarmStream(clampedVol)
-            onRoutingReady?.invoke(hasBidirectionalHeadroom)
+            val routing = resolveAlarmRouting(clampedVol)
+            activePlaybackUsage = routing.usage
+            activeStreamType = routing.streamType
+            NoorAdhanVolumeMonitor.setActivePrimaryStream(routing.streamType)
+            onRoutingReady?.invoke(routing)
         } else {
-            onRoutingReady?.invoke(false)
+            activePlaybackUsage = AudioAttributes.USAGE_MEDIA
+            activeStreamType = AudioManager.STREAM_MUSIC
+            onRoutingReady?.invoke(
+                AdhanAudioRouting(
+                    usage = AudioAttributes.USAGE_MEDIA,
+                    streamType = AudioManager.STREAM_MUSIC,
+                    hasBidirectionalHeadroom = false
+                )
+            )
         }
 
         if (voice.isSystemDefault) {
@@ -232,7 +252,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         _playingVoiceId.value = voiceId
         _isBuffering.value = false
         try {
-            val usage = if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+            val usage = if (isAlarmPlayback) activePlaybackUsage else AudioAttributes.USAGE_MEDIA
             val mp = MediaPlayer().apply {
                 if (isAlarmPlayback) {
                     runCatching { setWakeMode(appContext, PowerManager.PARTIAL_WAKE_LOCK) }
@@ -409,7 +429,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
         _isBuffering.value = !isLocal
 
         try {
-            val usage = if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA
+            val usage = if (isAlarmPlayback) activePlaybackUsage else AudioAttributes.USAGE_MEDIA
             var handledFailure = false
             var playbackStartedAtElapsedMs = 0L
             val mp = MediaPlayer().apply {
@@ -587,8 +607,14 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 }
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .setUsage(if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(
+                            if (isAlarmPlayback && activePlaybackUsage == AudioAttributes.USAGE_MEDIA) {
+                                AudioAttributes.CONTENT_TYPE_MUSIC
+                            } else {
+                                AudioAttributes.CONTENT_TYPE_SONIFICATION
+                            }
+                        )
+                        .setUsage(if (isAlarmPlayback) activePlaybackUsage else AudioAttributes.USAGE_NOTIFICATION)
                         .build()
                 )
                 isLooping = false
@@ -645,22 +671,63 @@ class AdhanAudioPlayer(private val appContext: Context) {
         }
     }
 
+    private fun resolveAlarmRouting(targetFraction: Float): AdhanAudioRouting {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val isDndActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null) {
+            runCatching {
+                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        val am = audioManager
+        val isRingerSilent = runCatching { am?.ringerMode }.getOrNull() == AudioManager.RINGER_MODE_SILENT
+
+        // When DND and Silent mode are NOT active, play on USAGE_MEDIA (STREAM_MUSIC) with headroom.
+        // On locked / screen-off Android 12–16 devices, Keyguard / OEM policies commonly block hardware
+        // Volume buttons from adjusting STREAM_ALARM without unlocking, whereas active USAGE_MEDIA +
+        // MediaSession is controllable immediately with Volume Up/Down WITHOUT unlocking the screen.
+        if (!isDndActive && !isRingerSilent && am != null) {
+            val hasMediaHeadroom = ensureAudibleStreamWithHeadroom(AudioManager.STREAM_MUSIC, targetFraction)
+            val mediaMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+            } else {
+                false
+            }
+            val mediaVol = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(0)
+            if (!mediaMuted && mediaVol > 0) {
+                return AdhanAudioRouting(
+                    usage = AudioAttributes.USAGE_MEDIA,
+                    streamType = AudioManager.STREAM_MUSIC,
+                    hasBidirectionalHeadroom = hasMediaHeadroom
+                )
+            }
+            restoreAdjustedStreamIfNeeded()
+        }
+
+        val hasAlarmHeadroom = ensureAudibleStreamWithHeadroom(AudioManager.STREAM_ALARM, targetFraction)
+        return AdhanAudioRouting(
+            usage = AudioAttributes.USAGE_ALARM,
+            streamType = AudioManager.STREAM_ALARM,
+            hasBidirectionalHeadroom = hasAlarmHeadroom
+        )
+    }
+
     /**
-     * USAGE_ALARM bypasses Do Not Disturb & Silent/Vibrate mode on Android.
-     * If the user's ALARM stream was accidentally left at 0 or near-silent, temporarily lift it to an audible level
-     * and restore the previous level cleanly once Adhan finishes or is stopped.
+     * Ensures the target playback stream has an audible volume inside [min+1 .. max-1] so both
+     * Volume Up and Volume Down produce an immediate hardware delta, and restores the prior level on stop.
      */
-    private fun ensureAudibleAlarmStream(targetFraction: Float): Boolean {
+    private fun ensureAudibleStreamWithHeadroom(streamType: Int, targetFraction: Float): Boolean {
         val am = audioManager ?: return false
         return try {
-            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val maxVol = am.getStreamMaxVolume(streamType)
             if (maxVol <= 0) return false
             val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                runCatching { am.getStreamMinVolume(AudioManager.STREAM_ALARM) }.getOrDefault(0)
+                runCatching { am.getStreamMinVolume(streamType) }.getOrDefault(0)
             } else {
                 0
             }.coerceIn(0, maxVol - 1)
-            val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val currentVol = am.getStreamVolume(streamType)
 
             val desired: Int? = if (maxVol >= 3 && maxVol - minVol >= 2) {
                 val lowHeadroom = (minVol + 1).coerceAtMost(maxVol - 1)
@@ -682,47 +749,54 @@ class AdhanAudioPlayer(private val appContext: Context) {
 
             var finalVol = currentVol
             if (desired != null && desired != currentVol) {
-                val hadSavedVolume = savedAlarmStreamVolume != null
-                NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, desired)
+                val hadSavedVolume = savedStreamAdjustment != null
+                NoorAdhanVolumeMonitor.registerInternalStreamTarget(streamType, desired)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    runCatching { am.isStreamMute(streamType) }.getOrDefault(false)
+                ) {
+                    runCatching { am.adjustStreamVolume(streamType, AudioManager.ADJUST_UNMUTE, 0) }
+                }
                 runCatching {
-                    am.setStreamVolume(AudioManager.STREAM_ALARM, desired, 0)
+                    am.setStreamVolume(streamType, desired, 0)
                 }
                 val actualAfter = runCatching {
-                    am.getStreamVolume(AudioManager.STREAM_ALARM)
+                    am.getStreamVolume(streamType)
                 }.getOrDefault(currentVol)
                 finalVol = actualAfter
 
                 if (actualAfter != currentVol) {
                     if (!hadSavedVolume) {
-                        savedAlarmStreamVolume = currentVol
+                        savedStreamAdjustment = streamType to currentVol
                     }
                     if (actualAfter != desired) {
-                        NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, actualAfter)
+                        NoorAdhanVolumeMonitor.registerInternalStreamTarget(streamType, actualAfter)
                     }
                 } else {
-                    NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
+                    NoorAdhanVolumeMonitor.clearInternalStreamTarget(streamType)
                 }
-                NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
+                NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, streamType)
+            } else {
+                NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, streamType)
             }
             finalVol > minVol && finalVol < maxVol
         } catch (_: SecurityException) {
-            NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
-            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
+            NoorAdhanVolumeMonitor.clearInternalStreamTarget(streamType)
+            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, streamType)
             false
         } catch (_: Exception) {
-            NoorAdhanVolumeMonitor.clearInternalStreamTarget(AudioManager.STREAM_ALARM)
-            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, AudioManager.STREAM_ALARM)
+            NoorAdhanVolumeMonitor.clearInternalStreamTarget(streamType)
+            NoorAdhanVolumeMonitor.refreshStreamBaseline(appContext, streamType)
             false
         }
     }
 
-    private fun restoreAlarmStreamIfAdjusted() {
-        val prev = savedAlarmStreamVolume ?: return
-        savedAlarmStreamVolume = null
+    private fun restoreAdjustedStreamIfNeeded() {
+        val (streamType, prev) = savedStreamAdjustment ?: return
+        savedStreamAdjustment = null
         val am = audioManager ?: return
         try {
-            NoorAdhanVolumeMonitor.registerInternalStreamTarget(AudioManager.STREAM_ALARM, prev)
-            am.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
+            NoorAdhanVolumeMonitor.registerInternalStreamTarget(streamType, prev)
+            am.setStreamVolume(streamType, prev, 0)
         } catch (_: Exception) {
         }
     }
@@ -734,11 +808,13 @@ class AdhanAudioPlayer(private val appContext: Context) {
         } else {
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
         }
+        val usage = if (isAlarmPlayback) activePlaybackUsage else AudioAttributes.USAGE_MEDIA
+        val legacyStream = if (isAlarmPlayback) activeStreamType else AudioManager.STREAM_MUSIC
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val attrs = AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(if (isAlarmPlayback) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
+                    .setUsage(usage)
                     .build()
                 val req = AudioFocusRequest.Builder(focusGain)
                     .setAudioAttributes(attrs)
@@ -750,7 +826,7 @@ class AdhanAudioPlayer(private val appContext: Context) {
                 @Suppress("DEPRECATION")
                 am.requestAudioFocus(
                     focusListener,
-                    if (isAlarmPlayback) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC,
+                    legacyStream,
                     focusGain
                 )
             }
@@ -798,6 +874,8 @@ class AdhanAudioPlayer(private val appContext: Context) {
         playbackGeneration.incrementAndGet()
         activePlaybackRequested.set(false)
         isCurrentPlaybackAlarm = false
+        activePlaybackUsage = AudioAttributes.USAGE_ALARM
+        activeStreamType = AudioManager.STREAM_ALARM
         alarmStartedAtElapsedMs = 0L
         _playingVoiceId.value = null
         _isBuffering.value = false
@@ -808,8 +886,10 @@ class AdhanAudioPlayer(private val appContext: Context) {
         cancelWatchdogs()
         releaseMediaPlayerOnly()
         abandonFocus()
-        restoreAlarmStreamIfAdjusted()
+        restoreAdjustedStreamIfNeeded()
         isCurrentPlaybackAlarm = false
+        activePlaybackUsage = AudioAttributes.USAGE_ALARM
+        activeStreamType = AudioManager.STREAM_ALARM
         alarmStartedAtElapsedMs = 0L
         if (clearPlaybackState) {
             activePlaybackRequested.set(false)

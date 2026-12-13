@@ -486,4 +486,137 @@ class NoorAdhanBugFixVerificationTest {
         assertTrue(android.Manifest.permission.WAKE_LOCK in perms)
         assertTrue("android.permission.USE_FULL_SCREEN_INTENT" in perms)
     }
+
+    @Test
+    fun lockedScreenOffNormalMode_launchesLockOverlayRoutesMediaWithHeadroomAndStopsOnVolumePressWithoutUnlock() {
+        kotlinx.coroutines.runBlocking {
+            com.example.data.local.prefs.UserPreferencesRepository(context)
+                .setDefaultAdhanVoice("adhan_alafasy")
+        }
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val shadowApp = Shadows.shadowOf(context as android.app.Application)
+        shadowApp.clearNextStartedActivities()
+
+        // Screen completely OFF & PIN/Fingerprint locked, Normal ringer & DND OFF
+        Shadows.shadowOf(pm).setIsInteractive(false)
+        Shadows.shadowOf(km).setKeyguardLocked(true)
+        audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+
+        // Even if user left Media volume at 0 before locking, Adhan must lift & create bidirectional headroom
+        val maxMusic = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(10)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+
+        val serviceController = startRealAdhanService(prayer = PrayerName.MAGHRIB, isTestAlarm = true)
+        for (i in 0 until 160) {
+            looper.idle()
+            if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) > 0 && shadowApp.peekNextStartedActivity() != null) {
+                break
+            }
+            Thread.sleep(25L)
+        }
+        looper.idleFor(450L, TimeUnit.MILLISECONDS)
+
+        val boostedVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        assertTrue("STREAM_MUSIC must be temporarily boosted for audibility and headroom ($boostedVol)", boostedVol in 1 until maxMusic)
+        assertTrue("Adhan MUST stay playing cleanly after lifting STREAM_MUSIC headroom", AdhanPlaybackService.isAdhanPlaying.value)
+
+        // Direct lockscreen overlay must also be requested while screen is off / locked
+        val launchedOverlay = shadowApp.nextStartedActivity
+        assertNotNull("AdhanLockScreenActivity must launch directly over lock screen when screen is off or locked", launchedOverlay)
+        assertEquals(AdhanLockScreenActivity::class.java.name, launchedOverlay!!.component?.className)
+
+        // Single physical Volume Down press on STREAM_MUSIC while still locked stops Adhan & restores media volume!
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, boostedVol - 1, 0)
+        looper.idleFor(150L, TimeUnit.MILLISECONDS)
+        assertFalse(
+            "Single Volume Down on STREAM_MUSIC while screen is OFF & LOCKED must stop Adhan immediately",
+            AdhanPlaybackService.isAdhanPlaying.value
+        )
+        assertEquals(
+            "Original STREAM_MUSIC volume (0) must be restored cleanly after Adhan stops",
+            0,
+            audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        )
+
+        serviceController.destroy()
+    }
+
+    @Test
+    fun lockedScreenInDndOrSilentMode_bypassesViaAlarmStreamAndPolicyAcceptsActiveStreamCeilingPress() {
+        kotlinx.coroutines.runBlocking {
+            com.example.data.local.prefs.UserPreferencesRepository(context)
+                .setDefaultAdhanVoice("adhan_alafasy")
+        }
+        val looper = Shadows.shadowOf(Looper.getMainLooper())
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val shadowApp = Shadows.shadowOf(context as android.app.Application)
+        shadowApp.clearNextStartedActivities()
+
+        Shadows.shadowOf(pm).setIsInteractive(false)
+        Shadows.shadowOf(km).setKeyguardLocked(true)
+        // Put device into Silent mode where USAGE_ALARM must be used to guarantee audible Adhan bypass
+        audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
+
+        val maxAlarm = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(5)
+        audioManager.setStreamVolume(AudioManager.STREAM_ALARM, 0, 0)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+
+        val serviceController = startRealAdhanService(prayer = PrayerName.ISHA, isTestAlarm = true)
+        for (i in 0 until 160) {
+            looper.idle()
+            if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) > 0 && shadowApp.peekNextStartedActivity() != null) {
+                break
+            }
+            Thread.sleep(25L)
+        }
+        looper.idleFor(450L, TimeUnit.MILLISECONDS)
+
+        // In Silent/DND, STREAM_MUSIC stays untouched at 0 while STREAM_ALARM is boosted to bypass!
+        assertEquals(0, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+        assertTrue(
+            "In Silent/DND mode, Adhan must route over STREAM_ALARM to bypass mute",
+            audioManager.getStreamVolume(AudioManager.STREAM_ALARM) in 1 until maxAlarm
+        )
+        assertTrue(AdhanPlaybackService.isAdhanPlaying.value)
+        assertNotNull(
+            "Lockscreen overlay should launch over Keyguard even during Silent/DND",
+            shadowApp.nextStartedActivity
+        )
+
+        // Restore ringer mode and stop cleanly
+        audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+        AdhanPlaybackService.stopAdhan(context)
+        looper.idle()
+        serviceController.destroy()
+
+        // Verify Volume Up ceiling press works when STREAM_MUSIC is the active primary stream, while 0==0 stays rejected
+        val t0 = 50_000L
+        assertTrue(
+            AdhanVolumeStopPolicy.shouldStopOnVolumeBroadcast(
+                playbackStartedAtElapsedMs = t0,
+                nowElapsedMs = t0 + 1_000L,
+                previousVolume = 15,
+                newVolume = 15,
+                streamType = AudioManager.STREAM_MUSIC,
+                streamMaxVolume = 15,
+                isInitialSticky = false,
+                activePrimaryStream = AudioManager.STREAM_MUSIC
+            )
+        )
+        assertFalse(
+            AdhanVolumeStopPolicy.shouldStopOnVolumeBroadcast(
+                playbackStartedAtElapsedMs = t0,
+                nowElapsedMs = t0 + 1_000L,
+                previousVolume = 0,
+                newVolume = 0,
+                streamType = AudioManager.STREAM_MUSIC,
+                streamMaxVolume = 15,
+                isInitialSticky = false,
+                activePrimaryStream = AudioManager.STREAM_MUSIC
+            )
+        )
+    }
 }

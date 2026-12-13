@@ -58,7 +58,8 @@ object AdhanVolumeStopPolicy {
         streamType: Int,
         streamMaxVolume: Int,
         isInitialSticky: Boolean,
-        lastInternalAdjustmentElapsedMs: Long = 0L
+        lastInternalAdjustmentElapsedMs: Long = 0L,
+        activePrimaryStream: Int = AudioManager.STREAM_ALARM
     ): Boolean {
         if (isInitialSticky) return false
         if (!isButtonAdjustableStream(streamType)) return false
@@ -73,14 +74,15 @@ object AdhanVolumeStopPolicy {
         ) {
             return false
         }
-        // Only allow equal previous==new broadcasts when STREAM_ALARM is clamped at its max ceiling
+        // Only allow equal previous==new broadcasts when the active Adhan stream is clamped at max
         // (user pressing Volume Up while already at max). Ignore equal broadcasts on muted streams (0==0),
-        // mid-range levels, or secondary streams (MUSIC/RING/NOTIFICATION) emitted during audio focus/routing.
+        // mid-range levels, or secondary streams emitted during audio focus/routing.
         if (previousVolume == newVolume) {
-            val isAlarmAtMax = streamType == AudioManager.STREAM_ALARM &&
+            val isTrackedPrimaryAtMax = (streamType == AudioManager.STREAM_ALARM ||
+                (activePrimaryStream != -1 && streamType == activePrimaryStream)) &&
                 streamMaxVolume > 0 &&
                 newVolume == streamMaxVolume
-            if (!isAlarmAtMax) {
+            if (!isTrackedPrimaryAtMax) {
                 return false
             }
         }
@@ -133,6 +135,9 @@ object NoorAdhanVolumeMonitor {
     private var lastInternalAdjustmentElapsedMs: Long = 0L
 
     @Volatile
+    private var activePrimaryStream: Int = AudioManager.STREAM_ALARM
+
+    @Volatile
     private var stopDispatchedForCurrentSession: Boolean = false
 
     @Volatile
@@ -148,6 +153,10 @@ object NoorAdhanVolumeMonitor {
     private var baselineRingerMode: Int = -1
 
     fun armedElapsedTimestampMs(): Long = armedAtElapsedMs
+
+    fun setActivePrimaryStream(streamType: Int) {
+        activePrimaryStream = streamType
+    }
 
     fun markInternalVolumeAdjustment() {
         lastInternalAdjustmentElapsedMs = SystemClock.elapsedRealtime()
@@ -222,7 +231,7 @@ object NoorAdhanVolumeMonitor {
                                     return
                                 }
                                 val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                                val maxCheckStream = if (streamType != -1) streamType else AudioManager.STREAM_ALARM
+                                val maxCheckStream = if (streamType != -1) streamType else activePrimaryStream
                                 val streamMax = runCatching { am?.getStreamMaxVolume(maxCheckStream) ?: 0 }.getOrDefault(0)
                                 if (AdhanVolumeStopPolicy.shouldStopOnVolumeBroadcast(
                                         playbackStartedAtElapsedMs = armedAtElapsedMs,
@@ -232,7 +241,8 @@ object NoorAdhanVolumeMonitor {
                                         streamType = streamType,
                                         streamMaxVolume = streamMax,
                                         isInitialSticky = false,
-                                        lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
+                                        lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs,
+                                        activePrimaryStream = activePrimaryStream
                                     )
                                 ) {
                                     triggerStop()
@@ -340,6 +350,7 @@ object NoorAdhanVolumeMonitor {
         synchronized(lock) {
             armedAtElapsedMs = 0L
             lastInternalAdjustmentElapsedMs = 0L
+            activePrimaryStream = AudioManager.STREAM_ALARM
             stopDispatchedForCurrentSession = false
             stopCallback = null
             baselineVolumes.clear()

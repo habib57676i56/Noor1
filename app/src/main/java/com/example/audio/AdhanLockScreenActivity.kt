@@ -1,9 +1,12 @@
 package com.example.audio
 
+import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -203,6 +206,51 @@ class AdhanLockScreenActivity : ComponentActivity() {
             if (reminderType.isNotBlank()) {
                 putExtra(AdhanPlaybackService.EXTRA_REMINDER_TYPE, reminderType)
             }
+        }
+
+        @Suppress("DEPRECATION")
+        fun createBalActivityOptionsBundle(): Bundle? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return null
+            }
+            return runCatching {
+                val options = ActivityOptions.makeBasic()
+                options.setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    options.setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                }
+                options.toBundle()
+            }.getOrNull()
+        }
+
+        fun isScreenOffOrLocked(context: Context): Boolean {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val screenOff = pm != null && !pm.isInteractive
+            val keyguardLocked = km?.isKeyguardLocked == true
+            return screenOff || keyguardLocked
+        }
+
+        fun launchIfScreenOffOrLocked(
+            context: Context,
+            title: String,
+            subtitle: String,
+            reminderType: String = ""
+        ): Boolean {
+            if (!isScreenOffOrLocked(context)) return false
+            val lockIntent = createIntent(context, title, subtitle, reminderType)
+            val balOptions = createBalActivityOptionsBundle()
+            return runCatching {
+                if (balOptions != null) {
+                    context.startActivity(lockIntent, balOptions)
+                } else {
+                    context.startActivity(lockIntent)
+                }
+            }.isSuccess
         }
     }
 }

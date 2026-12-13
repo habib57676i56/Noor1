@@ -139,6 +139,11 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                             if (!isTestAlarm) {
                                 AdhanDuplicateGuard.markPlayed(context, prayer)
                             }
+                            com.example.audio.AdhanLockScreenActivity.launchIfScreenOffOrLocked(
+                                context = context,
+                                title = title,
+                                subtitle = body
+                            )
                             val voiceId = prefs.adhanConfig.voiceIdForPrayer(prayer)
                                 .ifBlank { customVoiceId.orEmpty() }
                                 .ifBlank { AdhanCatalog.DEFAULT_VOICE_ID }

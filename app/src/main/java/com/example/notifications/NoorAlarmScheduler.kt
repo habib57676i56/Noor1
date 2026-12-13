@@ -578,7 +578,8 @@ object NoorAlarmScheduler {
                     context,
                     requestCode + REQ_ALARM_CLOCK_SHOW_OFFSET,
                     showIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    com.example.audio.AdhanLockScreenActivity.createBalActivityOptionsBundle()
                 )
                 val clockInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showPendingIntent)
                 alarmManager.setAlarmClock(clockInfo, pendingIntent)
