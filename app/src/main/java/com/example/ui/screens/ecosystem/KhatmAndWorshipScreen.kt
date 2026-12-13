@@ -1,6 +1,12 @@
 package com.example.ui.screens.ecosystem
 
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,17 +15,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,20 +44,35 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.db.FastingLogEntity
 import com.example.data.local.db.KhatmPlanEntity
+import com.example.domain.certificates.CertificateCategory
+import com.example.domain.certificates.CertificateTheme
+import com.example.domain.certificates.NoorCertificateRenderer
+import com.example.domain.certificates.NoorCertificateSpec
+import com.example.domain.model.AppLanguage
+import com.example.security.NoorCryptoVault
+import com.example.security.NoorEncryptedPrefs
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -54,12 +80,79 @@ import com.example.ui.components.NoorSectionHeader
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.SemanticError
 import com.example.ui.theme.SemanticSuccess
 import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.viewmodel.EcosystemViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+
+/**
+ * Hardware AES-256-GCM + RFC-5869 HKDF HMAC-SHA256 verified store for the
+ * Visual 30-Day / 30-Juz Khatm Progress Grid.
+ */
+object Khatm30JuzGridStore {
+    private const val PREF_FILE = "noor_khatm_30juz_grid"
+    private const val KEY_JUZ = "completed_juz_json"
+    private const val KEY_SEAL = "completed_juz_hkdf_seal"
+    private const val HMAC_DOMAIN = "khatm_30juz_v1"
+
+    fun loadCompletedJuz(context: Context): Set<Int> {
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        val raw = prefs.getString(KEY_JUZ, "").orEmpty()
+        if (raw.isBlank()) return emptySet()
+        val seal = prefs.getString(KEY_SEAL, "").orEmpty()
+        val ok = seal.isNotBlank() && NoorCryptoVault.verifyDomainHmac(
+            domain = HMAC_DOMAIN,
+            data = raw,
+            expectedHex = seal
+        )
+        if (!ok) return emptySet()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptySet()
+        return buildSet {
+            for (i in 0 until arr.length()) {
+                val j = arr.optInt(i, -1)
+                if (j in 1..30) add(j)
+            }
+        }
+    }
+
+    fun toggleJuz(context: Context, juz: Int): Set<Int> {
+        if (juz !in 1..30) return loadCompletedJuz(context)
+        val next = loadCompletedJuz(context).toMutableSet()
+        if (!next.add(juz)) {
+            next.remove(juz)
+        }
+        persist(context, next)
+        return next
+    }
+
+    fun markNextJuz(context: Context): Set<Int> {
+        val current = loadCompletedJuz(context)
+        val nextMissing = (1..30).firstOrNull { !current.contains(it) } ?: return current
+        val next = current + nextMissing
+        persist(context, next)
+        return next
+    }
+
+    fun clearAll(context: Context): Set<Int> {
+        NoorEncryptedPrefs.open(context, PREF_FILE).clear()
+        return emptySet()
+    }
+
+    private fun persist(context: Context, juzSet: Set<Int>) {
+        val raw = JSONArray(juzSet.sorted()).toString()
+        val seal = NoorCryptoVault.computeDomainHmac(domain = HMAC_DOMAIN, data = raw)
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+        prefs.putString(KEY_JUZ, raw)
+        prefs.putString(KEY_SEAL, seal)
+    }
+}
 
 @Composable
 fun KhatmAndWorshipScreen(
@@ -67,8 +160,12 @@ fun KhatmAndWorshipScreen(
     currentReaderPage: Int,
     onBack: () -> Unit,
     onOpenQuran: () -> Unit,
-    globalConfig: GlobalAppConfigDoc = GlobalAppConfigDoc()
+    globalConfig: GlobalAppConfigDoc = GlobalAppConfigDoc(),
+    defaultRecipientName: String = ""
 ) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
 
@@ -82,6 +179,14 @@ fun KhatmAndWorshipScreen(
     var showCreateFastDialog by remember { mutableStateOf(false) }
     var pendingExtraWirdPlan by remember { mutableStateOf<KhatmPlanEntity?>(null) }
     var pendingDeleteFast by remember { mutableStateOf<FastingLogEntity?>(null) }
+    var showKhatmCertificateDialog by remember { mutableStateOf(false) }
+
+    var completedJuzSet by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    LaunchedEffect(Unit) {
+        completedJuzSet = withContext(Dispatchers.IO) {
+            Khatm30JuzGridStore.loadCompletedJuz(context)
+        }
+    }
 
     val todayKey = remember { viewModel.todayKey() }
 
@@ -239,6 +344,16 @@ fun KhatmAndWorshipScreen(
                                 color = if (pagesReadToday > 0) SemanticSuccess else noorColors.goldAccent
                             )
                         }
+                    }
+
+                    // Visual 30-Day / 30-Juz Mastery Grid + Instant Completion Certificate
+                    item(key = "khatm_30_juz_grid_card") {
+                        Khatm30JuzGridCard(
+                            completedJuzSet = completedJuzSet,
+                            hasCompletedPlan = plans.any { it.isCompleted },
+                            onUpdateCompletedJuz = { completedJuzSet = it },
+                            onOpenCertificate = { showKhatmCertificateDialog = true }
+                        )
                     }
 
                     if (plans.isEmpty()) {
@@ -686,6 +801,357 @@ fun KhatmAndWorshipScreen(
             }
         )
     }
+
+    // Personal Quran Khatm Completion Certificate Export / Share Dialog
+    if (showKhatmCertificateDialog) {
+        KhatmCertificateDialog(
+            defaultRecipientName = defaultRecipientName,
+            completedJuzCount = completedJuzSet.size,
+            hasCompletedPlan = plans.any { it.isCompleted },
+            onDismiss = { showKhatmCertificateDialog = false }
+        )
+    }
+}
+
+@Composable
+fun Khatm30JuzGridCard(
+    completedJuzSet: Set<Int>,
+    hasCompletedPlan: Boolean,
+    onUpdateCompletedJuz: (Set<Int>) -> Unit,
+    onOpenCertificate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val lang = LocalAppLanguage.current
+    val noorColors = LocalNoorColors.current
+
+    val juzDoneCount = completedJuzSet.size
+    val pctGrid = (juzDoneCount / 30f).coerceIn(0f, 1f)
+    val isAllDone = juzDoneCount >= 30 || hasCompletedPlan
+
+    LiquidGlassCard(
+        strong = true,
+        goldBorder = true,
+        modifier = modifier.testTag("khatm_30juz_grid_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = L10n.pick(lang, "جدول ختمة ٣٠ يوماً (٣٠ جزءاً) ✨", "30-Day Khatm Visual Grid (30 Juz) ✨"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = noorColors.goldAccent
+                )
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "الأجزاء المكتملة: $juzDoneCount / 30 (${(pctGrid * 100).toInt()}٪) · اضغط على أي جزء لتحديثه",
+                        "Completed: $juzDoneCount / 30 Juz (${(pctGrid * 100).toInt()}%) · Tap any Juz to toggle"
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (juzDoneCount > 0) {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val cleared = withContext(Dispatchers.IO) {
+                                Khatm30JuzGridStore.clearAll(context)
+                            }
+                            onUpdateCompletedJuz(cleared)
+                        }
+                    },
+                    modifier = Modifier.testTag("khatm_grid_reset_btn")
+                ) {
+                    Text(L10n.pick(lang, "تصفير", "Reset"), color = SemanticError)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { pctGrid },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(RoundedCornerShape(6.dp)),
+            color = if (isAllDone) SemanticSuccess else GoldPrimary,
+            trackColor = EmeraldPrimary.copy(alpha = 0.20f)
+        )
+        Spacer(Modifier.height(10.dp))
+
+        // 6 columns x 5 rows = 30 Juz interactive cells
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            (1..30).chunked(6).forEach { rowJuz ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowJuz.forEach { juz ->
+                        val done = completedJuzSet.contains(juz)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (done) SemanticSuccess.copy(alpha = 0.24f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f)
+                                )
+                                .border(
+                                    1.2.dp,
+                                    if (done) SemanticSuccess else GoldPrimary.copy(alpha = 0.30f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch {
+                                        val next = withContext(Dispatchers.IO) {
+                                            Khatm30JuzGridStore.toggleJuz(context, juz)
+                                        }
+                                        onUpdateCompletedJuz(next)
+                                    }
+                                }
+                                .testTag("khatm_juz_cell_$juz"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (done) "✓ $juz" else "$juz",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (done) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (done) SemanticSuccess else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    scope.launch {
+                        val next = withContext(Dispatchers.IO) {
+                            Khatm30JuzGridStore.markNextJuz(context)
+                        }
+                        onUpdateCompletedJuz(next)
+                    }
+                },
+                enabled = juzDoneCount < 30,
+                colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("khatm_grid_mark_next_btn"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (juzDoneCount >= 30) {
+                        L10n.pick(lang, "أتممت ٣٠ جزءاً ✓", "All 30 Juz Done ✓")
+                    } else {
+                        L10n.pick(lang, "إتمام الجزء التالي", "Complete Next Juz")
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
+                )
+            }
+            OutlinedButton(
+                onClick = onOpenCertificate,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("khatm_open_cert_dialog_btn"),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isAllDone) {
+                        L10n.pick(lang, "شهادة الختمة 🏆", "Khatm Certificate 🏆")
+                    } else {
+                        L10n.pick(lang, "معاينة الشهادة", "Certificate Preview")
+                    },
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun KhatmCertificateDialog(
+    defaultRecipientName: String,
+    completedJuzCount: Int,
+    hasCompletedPlan: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val isAr = lang == AppLanguage.ARABIC
+    var recipientName by remember(defaultRecipientName) { mutableStateOf(defaultRecipientName) }
+    var selectedTheme by remember { mutableStateOf(CertificateTheme.EMERALD_ROYAL) }
+    val scoreBadge = if (completedJuzCount >= 30 || hasCompletedPlan) {
+        L10n.pick(lang, "ختمة كاملة ٣٠ / ٣٠ جزء ✓", "Full 30/30 Juz Khatm ✓")
+    } else {
+        L10n.pick(lang, "$completedJuzCount / ٣٠ جزء مكتمل", "$completedJuzCount / 30 Juz Progress")
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = L10n.pick(lang, "شهادة إتمام ختمة القرآن الكريم 🏆", "Quran Khatm Certificate 🏆"),
+                fontWeight = FontWeight.ExtraBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = recipientName,
+                    onValueChange = { recipientName = it },
+                    singleLine = true,
+                    label = { Text(L10n.pick(lang, "الاسم على الشهادة", "Name on Certificate")) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("khatm_cert_name_input")
+                )
+                Text(
+                    text = L10n.pick(lang, "اختر تصميم الشهادة الفخمة:", "Select Certificate Design:"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(CertificateTheme.entries, key = { it.id }) { theme ->
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, theme.titleAr, theme.titleEn),
+                            selected = selectedTheme == theme,
+                            onClick = { selectedTheme = theme }
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val bmp = NoorCertificateRenderer.renderCertificateBitmap(
+                                context = context,
+                                spec = NoorCertificateSpec(
+                                    recipientName = recipientName,
+                                    category = CertificateCategory.QURAN_KHATM,
+                                    achievementTitle = L10n.pick(
+                                        lang,
+                                        "إتمام تلاوة المصحف الشريف (ختمة نور)",
+                                        "Completion of the Holy Quran Recitation"
+                                    ),
+                                    detailLine = L10n.pick(
+                                        lang,
+                                        "سائلين الله أن يجعله شفيعاً ونوراً في الدنيا والآخرة",
+                                        "May Allah make it an intercessor and light in this world and the Hereafter"
+                                    ),
+                                    scoreBadge = scoreBadge,
+                                    theme = selectedTheme,
+                                    isArabic = isAr
+                                )
+                            )
+                            NoorCertificateRenderer.shareImageBitmap(
+                                context = context,
+                                bitmap = bmp,
+                                filePrefix = "noor_khatm_certificate"
+                            ).onFailure {
+                                Toast.makeText(
+                                    context,
+                                    L10n.pick(lang, "تعذر فتح نافذة المشاركة", "Could not open share sheet"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = GoldPrimary, contentColor = EmeraldDeep),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("khatm_cert_share_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(L10n.pick(lang, "مشاركة", "Share"), fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val bmp = NoorCertificateRenderer.renderCertificateBitmap(
+                                context = context,
+                                spec = NoorCertificateSpec(
+                                    recipientName = recipientName,
+                                    category = CertificateCategory.QURAN_KHATM,
+                                    achievementTitle = L10n.pick(
+                                        lang,
+                                        "إتمام تلاوة المصحف الشريف (ختمة نور)",
+                                        "Completion of the Holy Quran Recitation"
+                                    ),
+                                    detailLine = L10n.pick(
+                                        lang,
+                                        "سائلين الله أن يجعله شفيعاً ونوراً في الدنيا والآخرة",
+                                        "May Allah make it an intercessor and light in this world and the Hereafter"
+                                    ),
+                                    scoreBadge = scoreBadge,
+                                    theme = selectedTheme,
+                                    isArabic = isAr
+                                )
+                            )
+                            NoorCertificateRenderer.saveImageToGallery(
+                                context = context,
+                                bitmap = bmp,
+                                filePrefix = "NOOR_Khatm_Cert"
+                            ).onSuccess {
+                                Toast.makeText(
+                                    context,
+                                    L10n.pick(lang, "تم حفظ شهادة الختمة في المعرض ✓", "Khatm certificate saved to Gallery ✓"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    L10n.pick(lang, "تعذر حفظ الشهادة بالمعرض", "Could not save certificate"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("khatm_cert_save_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(L10n.pick(lang, "حفظ PNG", "Save PNG"), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(L10n.pick(lang, "إغلاق", "Close"))
+            }
+        }
+    )
 }
 
 private fun fastTypeLabelAr(type: String): String = when (type) {

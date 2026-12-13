@@ -80,6 +80,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -106,6 +108,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -129,10 +132,12 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
+import com.example.ui.components.NoorSupporterStore
 import com.example.ui.components.NoorUserAvatar
 import com.example.ui.components.PrivateWishesAndDuaHomeCard
 import com.example.ui.components.SacredDhikrPulseCard
 import com.example.ui.components.SunnahDailyTrackerCard
+import com.example.ui.components.SupporterSadaqahCard
 import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
@@ -145,6 +150,8 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 @Composable
@@ -216,8 +223,10 @@ fun HomeScreen(
     onOpenShareInvite: () -> Unit = {},
     onOpenSharedKhatm: () -> Unit = {},
     onOpenSpiritualWrapped: () -> Unit = {},
-    onOpenLockScreenCalligraphy: () -> Unit = {}
+    onOpenLockScreenCalligraphy: () -> Unit = {},
+    onOpenKhushuMode: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
     val noorColors = LocalNoorColors.current
@@ -237,8 +246,12 @@ fun HomeScreen(
     val eveningItems by viewModel.eveningAdhkarItems.collectAsStateWithLifecycle()
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
 
+    var supporterBadgeEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
+        supporterBadgeEnabled = withContext(Dispatchers.IO) {
+            NoorSupporterStore.load(context).supporterBadgeEnabled
+        }
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
@@ -319,6 +332,20 @@ fun HomeScreen(
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                                 .testTag("home_app_version_badge")
                         )
+                        if (supporterBadgeEnabled) {
+                            Text(
+                                text = L10n.pick(lang, "داعم الخير ✨", "Supporter ✨"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = noorColors.goldAccent,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(GoldPrimary.copy(alpha = 0.18f))
+                                    .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    .testTag("home_supporter_header_badge")
+                            )
+                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -439,6 +466,39 @@ fun HomeScreen(
                 ) {
                     Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onBackground)
                 }
+            }
+        }
+
+        // 1A. Quick 1-Tap Action Strip: Compact Mode, Khushu Mosque Mode, 30-Day Khatm
+        item(key = "home_quick_mode_bar") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidGlassChip(
+                    label = if (homeCfg.compactMode) {
+                        L10n.pick(lang, "مختصر ✓ (عرض الكل)", "Compact ✓ (Full)")
+                    } else {
+                        L10n.pick(lang, "الوضع المختصر", "Compact Home")
+                    },
+                    selected = homeCfg.compactMode,
+                    onClick = {
+                        viewModel.setHomeDashboardConfig(homeCfg.copy(compactMode = !homeCfg.compactMode))
+                    },
+                    modifier = Modifier.weight(1f).testTag("home_compact_mode_toggle")
+                )
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "وضع الخشوع 🕌", "Mosque Mode 🕌"),
+                    selected = false,
+                    onClick = onOpenKhushuMode,
+                    modifier = Modifier.weight(1f).testTag("home_khushu_mode_chip")
+                )
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "ختمة ٣٠ يوماً", "30-Day Khatm"),
+                    selected = false,
+                    onClick = onOpenKhatm,
+                    modifier = Modifier.weight(1f).testTag("home_30day_khatm_chip")
+                )
             }
         }
 
@@ -669,7 +729,7 @@ fun HomeScreen(
         }
 
         // 1F. Quick Discovery Hub (Compact & Collapsible, 1-Tap Hideable from Home — Always Available in Settings)
-        if (homeCfg.showDiscoveryHub) {
+        if (!homeCfg.compactMode && homeCfg.showDiscoveryHub) {
         item {
             val hubArrowRotation by animateFloatAsState(
                 targetValue = if (discoveryHubExpanded) 180f else 0f,
@@ -898,7 +958,7 @@ fun HomeScreen(
 
         // 2B. NOOR Complete Islamic Ecosystem Quick Launch Card (Collapsible by Default, Smoothly Expands Downward)
         // 2. Collapsible NOOR Ecosystem Hub Drawer (controlled live by Super Admin feature flags)
-        if (globalConfig.featureEcosystemHubEnabled) {
+        if (!homeCfg.compactMode && globalConfig.featureEcosystemHubEnabled) {
         item {
             val arrowRotation by animateFloatAsState(
                 targetValue = if (ecosystemExpanded) 180f else 0f,
@@ -1296,26 +1356,39 @@ fun HomeScreen(
         }
 
         // 6b. Interactive Kinetic Sacred Dhikr Pulse Card (AES-256-GCM + HKDF sealed)
-        item {
-            SacredDhikrPulseCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 50))
+        if (!homeCfg.compactMode) {
+            item {
+                SacredDhikrPulseCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 50))
+            }
         }
 
         // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed)
-        if (homeCfg.showSunnahTracker) {
+        if (!homeCfg.compactMode && homeCfg.showSunnahTracker) {
             item(key = "home_sunnah_daily_tracker") {
                 SunnahDailyTrackerCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 75))
             }
         }
 
         // 6d. Encrypted Private Wishes & Duas Vault Card (AES-256-GCM + HKDF sealed)
-        if (homeCfg.showPrivateWishesCard) {
+        if (!homeCfg.compactMode && homeCfg.showPrivateWishesCard) {
             item(key = "home_private_wishes_vault") {
                 PrivateWishesAndDuaHomeCard()
             }
         }
 
+        // 6e. Voluntary NOOR Supporter & Sadaqah Jariyah Hub (100% Free, Zero Paywall)
+        if (!homeCfg.compactMode && homeCfg.showSupporterCard) {
+            item(key = "home_supporter_sadaqah_hub") {
+                SupporterSadaqahCard(
+                    onOpenShareInvite = onOpenShareInvite,
+                    onOpenSupport = onOpenSupport,
+                    onBadgeChanged = { supporterBadgeEnabled = it }
+                )
+            }
+        }
+
         // 7. Dedicated Authentic Morning & Evening Adhkar Cards (with real completion progress)
-        if (homeCfg.showAdhkarShortcut) {
+        if (!homeCfg.compactMode && homeCfg.showAdhkarShortcut) {
             item {
                 NoorSectionHeader(
                     title = L10n.pick(lang, "أذكار الصباح والمساء الموثقة", "Authentic Morning & Evening Adhkar"),
@@ -1411,7 +1484,7 @@ fun HomeScreen(
         }
 
         // 8. Authentic Hadith of the Day
-        if (homeCfg.showDailyHadith) {
+        if (!homeCfg.compactMode && homeCfg.showDailyHadith) {
             item {
                 val hadith = dashboard.dailyHadith
                 LiquidGlassCard(contentPadding = PaddingValues(16.dp)) {
@@ -1446,7 +1519,7 @@ fun HomeScreen(
         }
 
         // 9. Quran Reading Progress Card
-        if (homeCfg.showQuranProgress) {
+        if (!homeCfg.compactMode && homeCfg.showQuranProgress) {
             item {
                 val readToday = todayActivity?.quranVersesRead ?: 0
                 val goal = prefs.dailyQuranGoalVerses.coerceAtLeast(1)
@@ -1497,7 +1570,7 @@ fun HomeScreen(
         }
 
         // 10. Recently Played / Yasser Al-Dosari Featured Audio
-        if (homeCfg.showRecentAudio) {
+        if (!homeCfg.compactMode && homeCfg.showRecentAudio) {
             item {
                 val latest = recentAudio.firstOrNull()
                 LiquidGlassCard(
@@ -1556,7 +1629,7 @@ fun HomeScreen(
         }
 
         // 11. Upcoming Islamic Event
-        if (homeCfg.showUpcomingEvent && upcomingEvent != null) {
+        if (!homeCfg.compactMode && homeCfg.showUpcomingEvent && upcomingEvent != null) {
             item {
                 LiquidGlassCard(
                     onClick = onOpenCalendar,
@@ -1592,6 +1665,7 @@ fun HomeScreen(
         }
 
         // 12. Founder Profile (Osama) & Official Support Center Shortcuts
+        if (!homeCfg.compactMode) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 LiquidGlassCard(
@@ -1635,6 +1709,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -1848,7 +1923,13 @@ private fun CustomizeHomeDialog(
         onDismissRequest = onDismiss,
         title = { Text(L10n.pick(lang, "تخصيص بطاقات الرئيسية", "Customize Home Cards")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ToggleRow(L10n.pick(lang, "الوضع المختصر للرئيسية (إبقاء الأساسيات فقط)", "Compact Home Mode (Essentials Only)"), draft.compactMode) {
+                    draft = draft.copy(compactMode = it)
+                }
                 ToggleRow(L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت", "Guide, Khatm, Certificates & Widget"), draft.showDiscoveryHub) {
                     draft = draft.copy(showDiscoveryHub = it)
                 }
@@ -1875,6 +1956,9 @@ private fun CustomizeHomeDialog(
                 }
                 ToggleRow(L10n.pick(lang, "خزنة الأماني والأدعية المشفّرة", "Encrypted Wishes & Private Duas"), draft.showPrivateWishesCard) {
                     draft = draft.copy(showPrivateWishesCard = it)
+                }
+                ToggleRow(L10n.pick(lang, "بطاقة داعم نور والصدقة الجارية", "Supporter & Sadaqah Jariyah Card"), draft.showSupporterCard) {
+                    draft = draft.copy(showSupporterCard = it)
                 }
                 ToggleRow(L10n.pick(lang, "المناسبة الإسلامية القادمة", "Upcoming Event"), draft.showUpcomingEvent) {
                     draft = draft.copy(showUpcomingEvent = it)

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
@@ -123,7 +124,8 @@ fun SettingsScreen(
     onOpenShareInvite: () -> Unit = {},
     onOpenSharedKhatm: () -> Unit = {},
     onOpenSpiritualWrapped: () -> Unit = {},
-    onOpenLockScreenCalligraphy: () -> Unit = {}
+    onOpenLockScreenCalligraphy: () -> Unit = {},
+    onOpenKhushuMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -820,8 +822,48 @@ fun SettingsScreen(
                         }
                     )
                 }
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_toggle_compact_home"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "الوضع المختصر للشاشة الرئيسية", "Compact Home Screen Mode"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "يُبقي الصلاة والقبلة والوصول السريع وآية اليوم فقط ويخفي البطاقات الإضافية",
+                                "Shows essentials only (Prayer, Quick Access & Daily Ayah)"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = prefs.homeConfig.compactMode,
+                        onCheckedChange = { enabled ->
+                            viewModel.setHomeDashboardConfig(prefs.homeConfig.copy(compactMode = enabled))
+                        }
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onOpenKhushuMode,
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_khushu_mode_btn"),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsOff, null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(L10n.pick(lang, "وضع الخشوع والمسجد (كتم المشتتات والتسبيح الصامت)", "Khushu & Mosque Focus Mode (Silent & DND)"))
+                    }
                     OutlinedButton(
                         onClick = onOpenSharedKhatm,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_shared_khatm_btn"),

@@ -522,5 +522,7 @@ data class HomeDashboardConfig(
     val showRecentAudio: Boolean = true,
     val showUpcomingEvent: Boolean = true,
     val showSunnahTracker: Boolean = true,
-    val showPrivateWishesCard: Boolean = true
+    val showPrivateWishesCard: Boolean = true,
+    val showSupporterCard: Boolean = true,
+    val compactMode: Boolean = false
 )

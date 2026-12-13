@@ -227,6 +227,8 @@ class UserPreferencesRepository(private val context: Context) {
         val HOME_SHOW_EVENTS = booleanPreferencesKey("home_show_events")
         val HOME_SHOW_SUNNAH_TRACKER = booleanPreferencesKey("home_show_sunnah_tracker")
         val HOME_SHOW_PRIVATE_WISHES = booleanPreferencesKey("home_show_private_wishes")
+        val HOME_SHOW_SUPPORTER_CARD = booleanPreferencesKey("home_show_supporter_card")
+        val HOME_COMPACT_MODE = booleanPreferencesKey("home_compact_mode")
 
         val ADHAN_SOUND_ENABLED = booleanPreferencesKey("adhan_sound_enabled")
         val ADHAN_NOTIFICATION_ONLY = booleanPreferencesKey("adhan_notification_only")
@@ -377,7 +379,9 @@ class UserPreferencesRepository(private val context: Context) {
                 showRecentAudio = p[Keys.HOME_SHOW_AUDIO] ?: true,
                 showUpcomingEvent = p[Keys.HOME_SHOW_EVENTS] ?: true,
                 showSunnahTracker = p[Keys.HOME_SHOW_SUNNAH_TRACKER] ?: true,
-                showPrivateWishesCard = p[Keys.HOME_SHOW_PRIVATE_WISHES] ?: true
+                showPrivateWishesCard = p[Keys.HOME_SHOW_PRIVATE_WISHES] ?: true,
+                showSupporterCard = p[Keys.HOME_SHOW_SUPPORTER_CARD] ?: true,
+                compactMode = p[Keys.HOME_COMPACT_MODE] ?: false
             ),
             adhanSoundEnabled = p[Keys.ADHAN_SOUND_ENABLED] ?: true,
             adhanNotificationOnly = p[Keys.ADHAN_NOTIFICATION_ONLY] ?: false,
@@ -676,6 +680,9 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_AUDIO] = config.showRecentAudio
             it[Keys.HOME_SHOW_EVENTS] = config.showUpcomingEvent
             it[Keys.HOME_SHOW_SUNNAH_TRACKER] = config.showSunnahTracker
+            it[Keys.HOME_SHOW_PRIVATE_WISHES] = config.showPrivateWishesCard
+            it[Keys.HOME_SHOW_SUPPORTER_CARD] = config.showSupporterCard
+            it[Keys.HOME_COMPACT_MODE] = config.compactMode
         }
     }
 
@@ -915,6 +922,8 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.HOME_SHOW_EVENTS] = prefs.homeConfig.showUpcomingEvent
             it[Keys.HOME_SHOW_SUNNAH_TRACKER] = prefs.homeConfig.showSunnahTracker
             it[Keys.HOME_SHOW_PRIVATE_WISHES] = prefs.homeConfig.showPrivateWishesCard
+            it[Keys.HOME_SHOW_SUPPORTER_CARD] = prefs.homeConfig.showSupporterCard
+            it[Keys.HOME_COMPACT_MODE] = prefs.homeConfig.compactMode
             it[Keys.BACKGROUND_STARS_ENABLED] = false
             it[Keys.BACKGROUND_AURORA_ENABLED] = false
             it[Keys.EFFECTS_3D_LAUNCH_ENABLED] = prefs.effects3dLaunchEnabled

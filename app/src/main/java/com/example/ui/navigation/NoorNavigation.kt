@@ -116,6 +116,7 @@ import com.example.ui.screens.EveningAdhkarScreen
 import com.example.ui.screens.FounderProfileScreen
 import com.example.ui.screens.HijriCalendarScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.KhushuMosqueModeScreen
 import com.example.ui.screens.MorningAdhkarScreen
 import com.example.ui.screens.MosqueFinderScreen
 import com.example.ui.screens.NoorAppGuideScreen
@@ -279,6 +280,7 @@ object NoorRoutes {
     const val SHARED_KHATM_ROOM = "shared_khatm_room"
     const val SPIRITUAL_WRAPPED = "spiritual_wrapped"
     const val LOCKSCREEN_CALLIGRAPHY = "lockscreen_calligraphy"
+    const val KHUSHU_MODE = "khushu_mode"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -674,7 +676,8 @@ fun NoorAppShell(
                                     onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) },
                                     onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
                                     onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
-                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) }
+                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) },
+                                    onOpenKhushuMode = { navController.navigate(NoorRoutes.KHUSHU_MODE) }
                                 )
                             }
                             composable(NoorRoutes.PRAYERS) {
@@ -898,7 +901,8 @@ fun NoorAppShell(
                                     onOpenShareInvite = { navController.navigate(NoorRoutes.SHARE_INVITE) },
                                     onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
                                     onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
-                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) }
+                                    onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) },
+                                    onOpenKhushuMode = { navController.navigate(NoorRoutes.KHUSHU_MODE) }
                                 )
                             }
                             composable(NoorRoutes.ADHAN_SETTINGS) {
@@ -1109,13 +1113,16 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.KHATM) {
                                 val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
+                                val authUser by viewModel.currentUser.collectAsStateWithLifecycle()
                                 val currentPage = com.example.data.local.catalog.SurahCatalog.findSurah(prefs.lastReadSurah).startPage
+                                val recipientName = prefs.userName.ifBlank { authUser?.displayName.orEmpty() }
                                 KhatmAndWorshipScreen(
                                     viewModel = ecosystemViewModel,
                                     currentReaderPage = currentPage,
                                     onBack = { navController.popBackStack() },
                                     onOpenQuran = { navigateToTab(NoorRoutes.QURAN) },
-                                    globalConfig = globalConfig
+                                    globalConfig = globalConfig,
+                                    defaultRecipientName = recipientName
                                 )
                             }
                             composable(NoorRoutes.QUIZ) {
@@ -1420,6 +1427,12 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) {
                                 LockScreenCalligraphyScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.KHUSHU_MODE) {
+                                KhushuMosqueModeScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
                                 )
