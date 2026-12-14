@@ -148,10 +148,18 @@ fun AdhanSettingsScreen(
     }
 
     val allVoices = remember(prefs.customAdhanRecords, downloadStates) {
-        AdhanCatalog.allVoices(prefs.customAdhanRecords, context)
+        AdhanCatalog.allVoices(prefs.customAdhanRecords, context = null).map { voice ->
+            val verified = downloadStates[voice.id] as? AdhanDownloadState.VerifiedOffline
+            if (verified != null && !voice.isCustomImported) {
+                voice.copy(localFilePath = verified.filePath, isDownloadedOffline = true)
+            } else {
+                voice
+            }
+        }
     }
-    val activeDefaultVoice = remember(prefs.adhanConfig.defaultVoiceId, prefs.customAdhanRecords, downloadStates) {
-        AdhanCatalog.resolveVoice(prefs.adhanConfig.defaultVoiceId, prefs.customAdhanRecords, context)
+    val activeDefaultVoice = remember(prefs.adhanConfig.defaultVoiceId, allVoices) {
+        allVoices.firstOrNull { it.id == prefs.adhanConfig.defaultVoiceId }
+            ?: AdhanCatalog.builtInVoices.first()
     }
     val activeVoiceOfflineReady = activeDefaultVoice.isSystemDefault ||
         activeDefaultVoice.isCustomImported ||
@@ -608,7 +616,15 @@ fun AdhanSettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
-                    onClick = { importAudioLauncher.launch(AdhanCatalog.supportedMimeTypes + arrayOf("audio/*")) },
+                    onClick = {
+                        runCatching {
+                            importAudioLauncher.launch(AdhanCatalog.supportedMimeTypes + arrayOf("audio/*"))
+                        }.onFailure {
+                            viewModel.showBannerMessage(
+                                L10n.pick(lang, "لا يتوفر متصفح ملفات صوتية على هذا الجهاز", "No file picker available on this device")
+                            )
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -623,14 +639,15 @@ fun AdhanSettingsScreen(
         }
 
         // Custom Imported Voices
-        if (prefs.customAdhanRecords.isNotEmpty()) {
+        val distinctCustomRecords = prefs.customAdhanRecords.distinctBy { it.id }
+        if (distinctCustomRecords.isNotEmpty()) {
             item {
                 NoorSectionHeader(
                     title = L10n.pick(lang, "أصواتك المستوردة", "Your Imported Adhan Files"),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
-            items(prefs.customAdhanRecords, key = { it.id }) { rec ->
+            items(distinctCustomRecords, key = { it.id }) { rec ->
                 val option = allVoices.firstOrNull { it.id == rec.id } ?: return@items
                 val isSelected = prefs.adhanConfig.defaultVoiceId == rec.id
                 val isPlaying = playingVoiceId == rec.id
@@ -717,11 +734,9 @@ fun AdhanSettingsScreen(
                 PrayerName.fardPrayers.forEach { prayer ->
                     val enabled = prefs.isPrayerNotificationEnabled(prayer)
                     val hasOverride = prefs.adhanConfig.hasCustomOverride(prayer)
-                    val resolved = AdhanCatalog.resolveVoice(
-                        prefs.adhanConfig.voiceIdForPrayer(prayer),
-                        prefs.customAdhanRecords,
-                        context
-                    )
+                    val voiceIdForPrayer = prefs.adhanConfig.voiceIdForPrayer(prayer)
+                    val resolved = allVoices.firstOrNull { it.id == voiceIdForPrayer }
+                        ?: AdhanCatalog.builtInVoices.first()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

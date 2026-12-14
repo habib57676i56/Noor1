@@ -51,7 +51,13 @@ object PrayerNotificationController {
         }
     }
 
-    fun updateOrCancel(context: Context, prefs: UserPreferences) {
+    @Volatile
+    private var lastPostedSignature: String? = null
+
+    @Volatile
+    private var lastPostedUptimeMs: Long = 0L
+
+    fun updateOrCancel(context: Context, prefs: UserPreferences, force: Boolean = false) {
         if (!prefs.persistentPrayerNotificationEnabled) {
             cancel(context)
             return
@@ -63,12 +69,37 @@ object PrayerNotificationController {
         val tz = TimeZone.getTimeZone(prefs.timezoneId)
         val lang = prefs.language
 
-        val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
-        val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+        var todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
+        var tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-        val todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
-        val tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
-        val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
+        var todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+        var tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+        var nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
+
+        // Never post a Chronometer whose base is already reached or within < 2s (which immediately ticks into '-00:01')
+        if (nextInfo.nextPrayerMillis - now < 2_000L) {
+            val advanceMs = now + 2_500L
+            todayCal = Calendar.getInstance(tz).apply { timeInMillis = advanceMs }
+            tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+            todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+            tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+            nextInfo = PrayerTimeCalculator.computeNextPrayer(advanceMs, todaySchedule, tomorrowSchedule)
+        }
+
+        val signature = buildString {
+            append(todaySchedule.dateKey).append('|')
+            append(nextInfo.nextPrayer.name).append('|')
+            append(nextInfo.nextPrayerMillis).append('|')
+            append(lang.name).append('|')
+            append(prefs.cityNameAr).append('|')
+            append(prefs.cityNameEn).append('|')
+            append(android.text.format.DateFormat.is24HourFormat(context))
+        }
+        val elapsedNow = SystemClock.elapsedRealtime()
+        if (!force && signature == lastPostedSignature && (elapsedNow - lastPostedUptimeMs) in 0L..12_000L) {
+            scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 250L)
+            return
+        }
 
         val fajrStr = L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, lang, compact = true)
         val dhuhrStr = L10n.formatSystemTime(context, todaySchedule.dhuhrMillis, prefs.timezoneId, lang, compact = true)
@@ -85,8 +116,8 @@ object PrayerNotificationController {
             AppLanguage.ENGLISH -> "Next: $nextName · $cityLabel"
         }
 
-        val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(1_000L)
-        val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
+        val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
+        val chronometerBase = elapsedNow + remainingMs
 
         val compactView = buildRemoteView(
             context = context,
@@ -148,12 +179,13 @@ object PrayerNotificationController {
             .setContentIntent(contentPending)
             .build()
 
-        try {
+        runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_PERSISTENT_PRAYER, notification)
-        } catch (_: SecurityException) {
+            lastPostedSignature = signature
+            lastPostedUptimeMs = elapsedNow
         }
 
-        scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 2_000L)
+        scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 250L)
     }
 
     private fun buildRemoteView(
@@ -224,16 +256,40 @@ object PrayerNotificationController {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        try {
-            am.setAndAllowWhileIdle(AlarmManager.RTC, triggerAtMillis, pi)
-        } catch (_: SecurityException) {
+        runCatching {
+            if (NoorAlarmScheduler.hasExactAlarmPermission(context)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        }.onFailure {
+            runCatching {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
         }
     }
 
     fun cancel(context: Context) {
-        try {
+        lastPostedSignature = null
+        lastPostedUptimeMs = 0L
+        runCatching {
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_PERSISTENT_PRAYER)
-        } catch (_: Exception) {
+        }
+        runCatching {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@runCatching
+            val intent = Intent(context, NoorAlarmReceiver::class.java).apply {
+                action = ACTION_REFRESH_PERSISTENT_PRAYER
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                REQ_REFRESH_PERSISTENT,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                am.cancel(pi)
+                pi.cancel()
+            }
         }
     }
 

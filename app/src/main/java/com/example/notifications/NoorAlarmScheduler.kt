@@ -48,17 +48,21 @@ object NoorAlarmScheduler {
     private const val REQ_TEST_ADHAN = 2299
 
     fun hasExactAlarmPermission(context: Context): Boolean {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
+        return runCatching {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+        }.getOrDefault(false)
     }
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
-        return pm.isIgnoringBatteryOptimizations(context.packageName)
+        return runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        }.getOrDefault(false)
     }
 
     /**
@@ -578,8 +582,7 @@ object NoorAlarmScheduler {
                     context,
                     requestCode + REQ_ALARM_CLOCK_SHOW_OFFSET,
                     showIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    com.example.audio.AdhanLockScreenActivity.createBalActivityOptionsBundle()
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
                 val clockInfo = AlarmManager.AlarmClockInfo(triggerAtMillis, showPendingIntent)
                 alarmManager.setAlarmClock(clockInfo, pendingIntent)
@@ -588,14 +591,14 @@ object NoorAlarmScheduler {
             } else {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
             }
-        } catch (_: SecurityException) {
-            try {
+        } catch (_: Exception) {
+            runCatching {
                 if (canUseExact) {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                 } else {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                 }
-            } catch (_: Exception) {
+            }.onFailure {
                 runCatching {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent)
                 }

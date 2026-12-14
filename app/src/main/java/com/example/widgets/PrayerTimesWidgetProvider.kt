@@ -1,5 +1,6 @@
 package com.example.widgets
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -16,7 +17,7 @@ import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeCalculator
-import com.example.notifications.PrayerNotificationController
+import com.example.notifications.NoorAlarmScheduler
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.i18n.L10n
 import kotlinx.coroutines.CoroutineScope
@@ -63,8 +64,14 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        cancelRefreshAlarm(context)
+    }
+
     companion object {
         const val ACTION_REFRESH_WIDGET = "com.example.widgets.ACTION_REFRESH_PRAYER_WIDGET"
+        private const val REQ_REFRESH_WIDGET = 6103
 
         fun requestUpdate(context: Context) {
             runCatching {
@@ -90,16 +97,21 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             val tz = TimeZone.getTimeZone(prefs.timezoneId)
             val now = System.currentTimeMillis()
 
-            val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
-            val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+            var todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
+            var tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-            val todaySchedule = PrayerTimeCalculator.calculateForCalendar(
-                todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-            )
-            val tomorrowSchedule = PrayerTimeCalculator.calculateForCalendar(
-                tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-            )
-            val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
+            var todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+            var tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+            var nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
+
+            if (nextInfo.nextPrayerMillis - now < 2_000L) {
+                val advanceMs = now + 2_500L
+                todayCal = Calendar.getInstance(tz).apply { timeInMillis = advanceMs }
+                tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+                todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+                tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+                nextInfo = PrayerTimeCalculator.computeNextPrayer(advanceMs, todaySchedule, tomorrowSchedule)
+            }
 
             val hijri = HijriCalendarEngine.gregorianToHijri(
                 todayCal.get(Calendar.YEAR),
@@ -116,7 +128,7 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             val nextPrefix = L10n.pick(lang, "القادمة:", "Next:", "Keyingi:", "Далее:")
             val nextBanner = "$nextPrefix $nextName · $currentPeriod"
 
-            val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(1_000L)
+            val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
             val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -178,6 +190,51 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                 rv.setOnClickPendingIntent(R.id.widget_prayer_root, openPending)
                 rv.setOnClickPendingIntent(R.id.widget_prayer_refresh, refreshPending)
                 appWidgetManager.updateAppWidget(appWidgetId, rv)
+            }
+
+            scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 350L)
+        }
+
+        private fun scheduleNextRefresh(context: Context, triggerAtMillis: Long) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, PrayerTimesWidgetProvider::class.java).apply {
+                action = ACTION_REFRESH_WIDGET
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                REQ_REFRESH_WIDGET,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            runCatching {
+                if (NoorAlarmScheduler.hasExactAlarmPermission(context)) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            }.onFailure {
+                runCatching {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            }
+        }
+
+        private fun cancelRefreshAlarm(context: Context) {
+            runCatching {
+                val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@runCatching
+                val intent = Intent(context, PrayerTimesWidgetProvider::class.java).apply {
+                    action = ACTION_REFRESH_WIDGET
+                }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    REQ_REFRESH_WIDGET,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    am.cancel(pi)
+                    pi.cancel()
+                }
             }
         }
 

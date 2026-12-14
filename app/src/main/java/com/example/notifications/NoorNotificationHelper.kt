@@ -104,13 +104,17 @@ object NoorNotificationHelper {
         }
         if (attachFullScreenAdhan) {
             val fsIntent = com.example.audio.AdhanLockScreenActivity.createIntent(context, title, body)
-            val fsPendingIntent = PendingIntent.getActivity(
-                context,
-                notificationId + 9000,
-                fsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                com.example.audio.AdhanLockScreenActivity.createBalActivityOptionsBundle()
-            )
+            val fsFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val fsPendingIntent = runCatching {
+                val balOpts = com.example.audio.AdhanLockScreenActivity.createBalActivityOptionsBundle()
+                if (balOpts != null) {
+                    PendingIntent.getActivity(context, notificationId + 9000, fsIntent, fsFlags, balOpts)
+                } else {
+                    PendingIntent.getActivity(context, notificationId + 9000, fsIntent, fsFlags)
+                }
+            }.getOrElse {
+                PendingIntent.getActivity(context, notificationId + 9000, fsIntent, fsFlags)
+            }
             builder.setFullScreenIntent(fsPendingIntent, true)
 
             val stopIntent = Intent(context, NoorAlarmReceiver::class.java).apply {

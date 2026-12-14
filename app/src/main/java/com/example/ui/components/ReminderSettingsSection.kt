@@ -111,10 +111,10 @@ fun SpiritualRemindersStudioSection(
     val previewingVoiceId by viewModel.previewingAdhanVoiceId.collectAsStateWithLifecycle()
 
     val allVoices = remember(prefs.customAdhanRecords) {
-        AdhanCatalog.allVoices(prefs.customAdhanRecords, context)
+        AdhanCatalog.allVoices(prefs.customAdhanRecords, context = null)
     }
     val sahurAllVoices = remember(prefs.customAdhanRecords) {
-        AdhanCatalog.sahurVoices(prefs.customAdhanRecords, context)
+        AdhanCatalog.sahurVoices(prefs.customAdhanRecords, context = null)
     }
 
     var editingTimeFor by remember { mutableStateOf<SpiritualReminderConfig?>(null) }
@@ -617,7 +617,14 @@ fun SpiritualRemindersStudioSection(
             },
             onImportFromDevice = {
                 pendingImportType = cfg.type
-                importAudioLauncher.launch(arrayOf("audio/*"))
+                runCatching {
+                    importAudioLauncher.launch(arrayOf("audio/*"))
+                }.onFailure {
+                    pendingImportType = null
+                    viewModel.showBannerMessage(
+                        L10n.pick(lang, "لا يتوفر متصفح ملفات صوتية على هذا الجهاز", "No audio picker available on this device")
+                    )
+                }
                 editingSoundFor = null
             },
             onStopAll = {

@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(isForceUpdateBlocked, globalConfig.maintenanceMode, currentUser?.uid, resumeRefreshTick) {
                 installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
                 viewModel.refreshGlobalAppConfigFromServer()
+                viewModel.refreshPersistentBarAndWidgets()
             }
 
             // Live Super Admin External Android Launcher Icon & Launch Animation Sync:

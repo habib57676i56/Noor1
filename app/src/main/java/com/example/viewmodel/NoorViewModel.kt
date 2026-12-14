@@ -1314,37 +1314,50 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setReminderSound(type: String, voiceId: String) = viewModelScope.launch {
-        repo.prefs.setReminderSound(type, voiceId)
-        val lang = preferences.value.language
-        val voice = AdhanCatalog.resolveVoice(voiceId, preferences.value.customAdhanRecords, getApplication())
-        val soundName = com.example.ui.i18n.L10n.pick(lang, voice.nameAr, voice.nameEn)
-        _statusBanner.value = com.example.ui.i18n.L10n.pick(
-            lang,
-            "تم حفظ صوت التذكير: $soundName",
-            "Reminder sound updated: $soundName",
-            "Eslatma ovozi saqlandi: $soundName"
-        )
+        runCatching {
+            repo.prefs.setReminderSound(type, voiceId)
+            val updated = repo.prefs.getPreferencesOnce()
+            val lang = updated.language
+            val voice = withContext(Dispatchers.IO) {
+                AdhanCatalog.resolveVoice(voiceId, updated.customAdhanRecords, getApplication())
+            }
+            val soundName = com.example.ui.i18n.L10n.pick(lang, voice.nameAr, voice.nameEn)
+            _statusBanner.value = com.example.ui.i18n.L10n.pick(
+                lang,
+                "تم حفظ صوت التذكير: $soundName",
+                "Reminder sound updated: $soundName",
+                "Eslatma ovozi saqlandi: $soundName"
+            )
+        }
     }
 
     fun importCustomReminderSound(type: String, uri: Uri) = viewModelScope.launch {
         val lang = preferences.value.language
-        val result = withContext(Dispatchers.IO) {
-            AdhanCatalog.importFromUri(getApplication(), uri)
-        }
-        when (result) {
-            is AdhanImportResult.Success -> {
-                repo.prefs.addCustomAdhanRecord(result.record)
-                repo.prefs.setReminderSound(type, result.record.id)
-                _statusBanner.value = com.example.ui.i18n.L10n.pick(
-                    lang,
-                    "تم تخصيص الصوت من جهازك بنجاح: ${result.record.displayName}",
-                    "Custom reminder sound imported: ${result.record.displayName}",
-                    "Qurilmadan maxsus eslatma ovozi tanlandi: ${result.record.displayName}"
-                )
+        runCatching {
+            val result = withContext(Dispatchers.IO) {
+                AdhanCatalog.importFromUri(getApplication(), uri)
             }
-            is AdhanImportResult.Error -> {
-                _statusBanner.value = com.example.ui.i18n.L10n.pick(lang, result.messageAr, result.messageEn)
+            when (result) {
+                is AdhanImportResult.Success -> {
+                    repo.prefs.addCustomAdhanRecord(result.record)
+                    repo.prefs.setReminderSound(type, result.record.id)
+                    _statusBanner.value = com.example.ui.i18n.L10n.pick(
+                        lang,
+                        "تم تخصيص الصوت من جهازك بنجاح: ${result.record.displayName}",
+                        "Custom reminder sound imported: ${result.record.displayName}",
+                        "Qurilmadan maxsus eslatma ovozi tanlandi: ${result.record.displayName}"
+                    )
+                }
+                is AdhanImportResult.Error -> {
+                    _statusBanner.value = com.example.ui.i18n.L10n.pick(lang, result.messageAr, result.messageEn)
+                }
             }
+        }.onFailure {
+            _statusBanner.value = com.example.ui.i18n.L10n.pick(
+                lang,
+                "تعذّر استيراد الملف الصوتي المحدد",
+                "Could not import selected audio file"
+            )
         }
     }
 
@@ -2897,9 +2910,22 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Smart Update: Persistent Prayer Notification & Quran Auto-Scroll Speed ---
     fun setPersistentPrayerNotificationEnabled(enabled: Boolean) = viewModelScope.launch {
-        repo.prefs.setPersistentPrayerNotificationEnabled(enabled)
-        val updated = preferences.value.copy(persistentPrayerNotificationEnabled = enabled)
-        PrayerNotificationController.updateOrCancel(getApplication(), updated)
+        runCatching {
+            repo.prefs.setPersistentPrayerNotificationEnabled(enabled)
+            val updated = repo.prefs.getPreferencesOnce().copy(persistentPrayerNotificationEnabled = enabled)
+            withContext(Dispatchers.IO) {
+                PrayerNotificationController.updateOrCancel(getApplication(), updated, force = true)
+            }
+        }
+    }
+
+    fun refreshPersistentBarAndWidgets() = viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+            val appCtx = getApplication<Application>()
+            val latest = repo.prefs.getPreferencesOnce()
+            PrayerNotificationController.updateOrCancel(appCtx, latest)
+            com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(appCtx)
+        }
     }
 
     fun setQuranAutoScrollSpeed(speed: Float) = viewModelScope.launch {
@@ -2908,18 +2934,28 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Smart Update: Advanced Adhan Sound Customization (Default: Sheikh Nasser Al-Qatami) ---
     fun setAdhanSoundEnabled(enabled: Boolean) = viewModelScope.launch {
-        repo.prefs.setAdhanSoundEnabled(enabled)
-        NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
+        runCatching {
+            repo.prefs.setAdhanSoundEnabled(enabled)
+            val updated = repo.prefs.getPreferencesOnce()
+            withContext(Dispatchers.IO) {
+                NoorAlarmScheduler.rescheduleAll(getApplication(), updated)
+            }
+        }
     }
 
     fun setAdhanNotificationOnly(notificationOnly: Boolean) = viewModelScope.launch {
-        repo.prefs.setAdhanNotificationOnly(notificationOnly)
-        NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
-        val isAr = preferences.value.language == AppLanguage.ARABIC
-        _statusBanner.value = if (notificationOnly) {
-            if (isAr) "تم تفعيل وضع الإشعار فقط (بدون تشغيل الأذان الكامل)" else "Notification-only mode enabled"
-        } else {
-            if (isAr) "تم تفعيل تشغيل الأذان الكامل تلقائياً عند دخول الوقت" else "Full automatic Adhan playback enabled"
+        runCatching {
+            repo.prefs.setAdhanNotificationOnly(notificationOnly)
+            val updated = repo.prefs.getPreferencesOnce()
+            withContext(Dispatchers.IO) {
+                NoorAlarmScheduler.rescheduleAll(getApplication(), updated)
+            }
+            val isAr = updated.language == AppLanguage.ARABIC
+            _statusBanner.value = if (notificationOnly) {
+                if (isAr) "تم تفعيل وضع الإشعار فقط (بدون تشغيل الأذان الكامل)" else "Notification-only mode enabled"
+            } else {
+                if (isAr) "تم تفعيل تشغيل الأذان الكامل تلقائياً عند دخول الوقت" else "Full automatic Adhan playback enabled"
+            }
         }
     }
 
@@ -2932,50 +2968,64 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rescheduleAlarmsAndRefreshOfflineStatus() = viewModelScope.launch {
-        val appCtx = getApplication<Application>()
-        val latestPrefs = repo.prefs.getPreferencesOnce()
-        withContext(Dispatchers.IO) {
-            NoorAlarmScheduler.rescheduleAll(appCtx, latestPrefs)
-            val scanned = AdhanCatalog.scanOfflineDownloadStates(appCtx)
-            _adhanDownloadStates.value = scanned
-            val newlyCached = AdhanCatalog.ensureSelectedVoicesCachedOffline(
-                context = appCtx,
-                config = latestPrefs.adhanConfig,
-                customRecords = latestPrefs.customAdhanRecords
-            )
-            if (newlyCached) {
-                _adhanDownloadStates.value = AdhanCatalog.scanOfflineDownloadStates(appCtx)
-                NoorAlarmScheduler.rescheduleAll(appCtx, repo.prefs.getPreferencesOnce())
+        runCatching {
+            val appCtx = getApplication<Application>()
+            withContext(Dispatchers.IO) {
+                val latestPrefs = repo.prefs.getPreferencesOnce()
+                runCatching { NoorAlarmScheduler.rescheduleAll(appCtx, latestPrefs) }
+                val scanned = runCatching { AdhanCatalog.scanOfflineDownloadStates(appCtx) }.getOrDefault(emptyMap())
+                _adhanDownloadStates.value = scanned
+                val newlyCached = runCatching {
+                    AdhanCatalog.ensureSelectedVoicesCachedOffline(
+                        context = appCtx,
+                        config = latestPrefs.adhanConfig,
+                        customRecords = latestPrefs.customAdhanRecords
+                    )
+                }.getOrDefault(false)
+                if (newlyCached) {
+                    runCatching { _adhanDownloadStates.value = AdhanCatalog.scanOfflineDownloadStates(appCtx) }
+                    runCatching { NoorAlarmScheduler.rescheduleAll(appCtx, repo.prefs.getPreferencesOnce()) }
+                }
             }
         }
     }
 
     fun setDefaultAdhanVoice(voiceId: String) = viewModelScope.launch {
-        repo.prefs.setDefaultAdhanVoice(voiceId)
-        val updatedPrefs = repo.prefs.getPreferencesOnce()
-        val appCtx = getApplication<Application>()
-        NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs)
-        val isAr = updatedPrefs.language == AppLanguage.ARABIC
-        val voice = AdhanCatalog.resolveVoice(voiceId, updatedPrefs.customAdhanRecords, appCtx)
-        _statusBanner.value = if (isAr) {
-            "تم اعتماد صوت الأذان: ${voice.nameAr}"
-        } else {
-            "Default Adhan voice saved: ${voice.nameEn}"
-        }
-        // Auto-cache selected built-in voice locally so background/locked-screen Adhan works offline without Doze network issues
-        if (!voice.isSystemDefault && !voice.isCustomImported && !voice.isDownloadedOffline) {
-            downloadAdhanForOffline(voice)
+        runCatching {
+            repo.prefs.setDefaultAdhanVoice(voiceId)
+            val updatedPrefs = repo.prefs.getPreferencesOnce()
+            val appCtx = getApplication<Application>()
+            val voice = withContext(Dispatchers.IO) {
+                runCatching { NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs) }
+                AdhanCatalog.resolveVoice(voiceId, updatedPrefs.customAdhanRecords, appCtx)
+            }
+            val isAr = updatedPrefs.language == AppLanguage.ARABIC
+            _statusBanner.value = if (isAr) {
+                "تم اعتماد صوت الأذان: ${voice.nameAr}"
+            } else {
+                "Default Adhan voice saved: ${voice.nameEn}"
+            }
+            // Auto-cache selected built-in voice locally so background/locked-screen Adhan works offline without Doze network issues
+            if (!voice.isSystemDefault && !voice.isCustomImported && !voice.isDownloadedOffline) {
+                downloadAdhanForOffline(voice)
+            }
         }
     }
 
     fun setPrayerSpecificAdhanVoice(prayer: PrayerName, voiceId: String) = viewModelScope.launch {
-        repo.prefs.setPrayerSpecificAdhanVoice(prayer, voiceId)
-        val updatedPrefs = repo.prefs.getPreferencesOnce()
-        val appCtx = getApplication<Application>()
-        NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs)
-        if (voiceId.isNotBlank()) {
-            val voice = AdhanCatalog.resolveVoice(voiceId, updatedPrefs.customAdhanRecords, appCtx)
-            if (!voice.isSystemDefault && !voice.isCustomImported && !voice.isDownloadedOffline) {
+        runCatching {
+            repo.prefs.setPrayerSpecificAdhanVoice(prayer, voiceId)
+            val updatedPrefs = repo.prefs.getPreferencesOnce()
+            val appCtx = getApplication<Application>()
+            val voice = withContext(Dispatchers.IO) {
+                runCatching { NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs) }
+                if (voiceId.isNotBlank()) {
+                    AdhanCatalog.resolveVoice(voiceId, updatedPrefs.customAdhanRecords, appCtx)
+                } else {
+                    null
+                }
+            }
+            if (voice != null && !voice.isSystemDefault && !voice.isCustomImported && !voice.isDownloadedOffline) {
                 downloadAdhanForOffline(voice)
             }
         }
@@ -2983,151 +3033,188 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadAdhanForOffline(voice: AdhanVoiceOption) = viewModelScope.launch {
         val isAr = preferences.value.language == AppLanguage.ARABIC
-        _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(0.05f))
-        val result = withContext(Dispatchers.IO) {
-            AdhanCatalog.downloadAndVerifyVoice(getApplication(), voice) { progress ->
-                _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(progress))
+        runCatching {
+            _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(0.05f))
+            val result = withContext(Dispatchers.IO) {
+                AdhanCatalog.downloadAndVerifyVoice(getApplication(), voice) { progress ->
+                    _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to AdhanDownloadState.Downloading(progress))
+                }
             }
-        }
-        _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to result)
-        if (result is AdhanDownloadState.VerifiedOffline) {
-            // Immediately re-arm all prayer alarms so PendingIntents carry the verified local offline file path
-            withContext(Dispatchers.IO) {
-                NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
+            _adhanDownloadStates.value = _adhanDownloadStates.value + (voice.id to result)
+            if (result is AdhanDownloadState.VerifiedOffline) {
+                // Immediately re-arm all prayer alarms so PendingIntents carry the verified local offline file path
+                withContext(Dispatchers.IO) {
+                    runCatching { NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce()) }
+                }
             }
-        }
-        _statusBanner.value = when (result) {
-            is AdhanDownloadState.VerifiedOffline -> if (isAr) {
-                "تم تنزيل والتحقق من ${voice.nameAr} للعمل بدون إنترنت وفي الخلفية ✓"
-            } else {
-                "Downloaded & verified ${voice.nameEn} for offline & background playback ✓"
+            _statusBanner.value = when (result) {
+                is AdhanDownloadState.VerifiedOffline -> if (isAr) {
+                    "تم تنزيل والتحقق من ${voice.nameAr} للعمل بدون إنترنت وفي الخلفية ✓"
+                } else {
+                    "Downloaded & verified ${voice.nameEn} for offline & background playback ✓"
+                }
+                is AdhanDownloadState.Failed -> if (isAr) result.messageAr else result.messageEn
+                else -> null
             }
-            is AdhanDownloadState.Failed -> if (isAr) result.messageAr else result.messageEn
-            else -> null
+        }.onFailure {
+            _adhanDownloadStates.value = _adhanDownloadStates.value + (
+                voice.id to AdhanDownloadState.Failed(
+                    "تعذّر إكمال التنزيل مؤقتاً",
+                    "Download temporarily failed"
+                )
+            )
         }
     }
 
     fun deleteOfflineAdhanDownload(voiceId: String) = viewModelScope.launch {
-        withContext(Dispatchers.IO) {
-            AdhanCatalog.deleteOfflineDownload(getApplication(), voiceId)
+        runCatching {
+            withContext(Dispatchers.IO) {
+                AdhanCatalog.deleteOfflineDownload(getApplication(), voiceId)
+            }
+            _adhanDownloadStates.value = _adhanDownloadStates.value - voiceId
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            _statusBanner.value = if (isAr) "تم حذف النسخة المحفوظة محلياً" else "Deleted local offline copy"
         }
-        _adhanDownloadStates.value = _adhanDownloadStates.value - voiceId
-        val isAr = preferences.value.language == AppLanguage.ARABIC
-        _statusBanner.value = if (isAr) "تم حذف النسخة المحفوظة محلياً" else "Deleted local offline copy"
     }
 
     fun previewOrStopAdhan(voice: AdhanVoiceOption) {
         val isAr = preferences.value.language == AppLanguage.ARABIC
-        val resolved = AdhanCatalog.resolveVoice(voice.id, preferences.value.customAdhanRecords, getApplication())
-        adhanAudioPlayer.playVoice(
-            voice = resolved,
-            isAlarmPlayback = false,
-            volume = preferences.value.adhanVolume,
-            onFallbackNotice = {
-                _statusBanner.value = if (isAr) {
-                    "تعذّر تشغيل الملف المحدد — تم تشغيل النغمة الافتراضية"
-                } else {
-                    "Selected Adhan source unavailable — playing default tone"
+        runCatching {
+            val resolved = AdhanCatalog.resolveVoice(voice.id, preferences.value.customAdhanRecords, getApplication())
+            adhanAudioPlayer.playVoice(
+                voice = resolved,
+                isAlarmPlayback = false,
+                volume = preferences.value.adhanVolume,
+                onFallbackNotice = {
+                    _statusBanner.value = if (isAr) {
+                        "تعذّر تشغيل الملف المحدد — تم تشغيل النغمة الافتراضية"
+                    } else {
+                        "Selected Adhan source unavailable — playing default tone"
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     fun stopAdhanPreview() {
-        adhanAudioPlayer.stopPreviewOnly()
+        runCatching { adhanAudioPlayer.stopPreviewOnly() }
     }
 
     fun testAdhanPlaybackNow(prayer: PrayerName = PrayerName.FAJR) {
-        val prefs = preferences.value
-        val isAr = prefs.language == AppLanguage.ARABIC
-        val label = PrayerNotificationController.prayerLabel(prayer, isAr)
-        val voice = AdhanCatalog.resolveVoice(
-            prefs.adhanConfig.voiceIdForPrayer(prayer),
-            prefs.customAdhanRecords,
-            getApplication()
-        )
-        AdhanPlaybackService.startAdhan(
-            context = getApplication(),
-            prayer = prayer,
-            title = if (isAr) "تجربة أذان $label" else "Adhan Preview · $label",
-            body = if (isAr) "اضغط إيقاف الأذان لإنهاء التجربة" else "Tap Stop Adhan to end test",
-            isTestAlarm = true,
-            voiceId = voice.id,
-            customLocalPath = voice.localFilePath
-        )
+        runCatching {
+            val prefs = preferences.value
+            val isAr = prefs.language == AppLanguage.ARABIC
+            val label = PrayerNotificationController.prayerLabel(prayer, isAr)
+            val voice = AdhanCatalog.resolveVoice(
+                prefs.adhanConfig.voiceIdForPrayer(prayer),
+                prefs.customAdhanRecords,
+                getApplication()
+            )
+            AdhanPlaybackService.startAdhan(
+                context = getApplication(),
+                prayer = prayer,
+                title = if (isAr) "تجربة أذان $label" else "Adhan Preview · $label",
+                body = if (isAr) "اضغط إيقاف الأذان لإنهاء التجربة" else "Tap Stop Adhan to end test",
+                isTestAlarm = true,
+                voiceId = voice.id,
+                customLocalPath = voice.localFilePath
+            )
+        }
     }
 
     fun scheduleTestAdhanInSeconds(prayer: PrayerName = PrayerName.FAJR, delaySeconds: Int = 15) {
-        val prefs = preferences.value
-        val isAr = prefs.language == AppLanguage.ARABIC
-        val voice = AdhanCatalog.resolveVoice(
-            prefs.adhanConfig.voiceIdForPrayer(prayer),
-            prefs.customAdhanRecords,
-            getApplication()
-        )
-        NoorAlarmScheduler.scheduleTestPrayerAlarm(
-            context = getApplication(),
-            prayer = prayer,
-            delaySeconds = delaySeconds,
-            isArabic = isAr,
-            customVoiceId = voice.id,
-            customLocalPath = voice.localFilePath
-        )
-        _statusBanner.value = if (isAr) {
-            "تم جدولة أذان تجريبي بصوتك المختار بعد $delaySeconds ثانية — يمكنك إغلاق التطبيق والشاشة الآن"
-        } else {
-            "Test Adhan scheduled with your selected voice in ${delaySeconds}s — you may close the app & lock the screen now"
+        runCatching {
+            val prefs = preferences.value
+            val isAr = prefs.language == AppLanguage.ARABIC
+            val voice = AdhanCatalog.resolveVoice(
+                prefs.adhanConfig.voiceIdForPrayer(prayer),
+                prefs.customAdhanRecords,
+                getApplication()
+            )
+            NoorAlarmScheduler.scheduleTestPrayerAlarm(
+                context = getApplication(),
+                prayer = prayer,
+                delaySeconds = delaySeconds,
+                isArabic = isAr,
+                customVoiceId = voice.id,
+                customLocalPath = voice.localFilePath
+            )
+            _statusBanner.value = if (isAr) {
+                "تم جدولة أذان تجريبي بصوتك المختار بعد $delaySeconds ثانية — يمكنك إغلاق التطبيق والشاشة الآن"
+            } else {
+                "Test Adhan scheduled with your selected voice in ${delaySeconds}s — you may close the app & lock the screen now"
+            }
         }
     }
 
     fun restoreAdhanDefaults() = viewModelScope.launch {
-        repo.prefs.restoreAdhanDefaults()
-        NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
-        val isAr = preferences.value.language == AppLanguage.ARABIC
-        _statusBanner.value = if (isAr) {
-            "تمت استعادة الإعدادات الافتراضية للأذان (الشيخ ناصر القطامي)"
-        } else {
-            "Adhan settings restored to defaults (Sheikh Nasser Al-Qatami)"
+        runCatching {
+            repo.prefs.restoreAdhanDefaults()
+            val updated = repo.prefs.getPreferencesOnce()
+            withContext(Dispatchers.IO) {
+                runCatching { NoorAlarmScheduler.rescheduleAll(getApplication(), updated) }
+            }
+            val isAr = updated.language == AppLanguage.ARABIC
+            _statusBanner.value = if (isAr) {
+                "تمت استعادة الإعدادات الافتراضية للأذان (الشيخ ناصر القطامي)"
+            } else {
+                "Adhan settings restored to defaults (Sheikh Nasser Al-Qatami)"
+            }
         }
     }
 
     fun stopActiveAdhanAlarm() {
-        AdhanPlaybackService.stopAdhan(getApplication())
-        adhanAudioPlayer.stop()
+        runCatching {
+            AdhanPlaybackService.stopAdhan(getApplication())
+            adhanAudioPlayer.stop()
+        }
     }
 
     fun importCustomAdhanAudio(uri: Uri) = viewModelScope.launch {
         val isAr = preferences.value.language == AppLanguage.ARABIC
-        val result = withContext(Dispatchers.IO) {
-            AdhanCatalog.importFromUri(getApplication(), uri)
-        }
-        when (result) {
-            is AdhanImportResult.Success -> {
-                repo.prefs.addCustomAdhanRecord(result.record)
-                repo.prefs.setDefaultAdhanVoice(result.record.id)
-                NoorAlarmScheduler.rescheduleAll(getApplication(), repo.prefs.getPreferencesOnce())
-                _statusBanner.value = if (isAr) {
-                    "تم استيراد صوت الأذان واعتماده لجميع الصلوات: ${result.record.displayName}"
-                } else {
-                    "Imported & scheduled custom Adhan audio: ${result.record.displayName}"
+        runCatching {
+            val result = withContext(Dispatchers.IO) {
+                AdhanCatalog.importFromUri(getApplication(), uri)
+            }
+            when (result) {
+                is AdhanImportResult.Success -> {
+                    repo.prefs.addCustomAdhanRecord(result.record)
+                    repo.prefs.setDefaultAdhanVoice(result.record.id)
+                    val updated = repo.prefs.getPreferencesOnce()
+                    withContext(Dispatchers.IO) {
+                        runCatching { NoorAlarmScheduler.rescheduleAll(getApplication(), updated) }
+                    }
+                    _statusBanner.value = if (isAr) {
+                        "تم استيراد صوت الأذان واعتماده لجميع الصلوات: ${result.record.displayName}"
+                    } else {
+                        "Imported & scheduled custom Adhan audio: ${result.record.displayName}"
+                    }
+                }
+                is AdhanImportResult.Error -> {
+                    _statusBanner.value = if (isAr) result.messageAr else result.messageEn
                 }
             }
-            is AdhanImportResult.Error -> {
-                _statusBanner.value = if (isAr) result.messageAr else result.messageEn
+        }.onFailure {
+            _statusBanner.value = if (isAr) {
+                "تعذّر استيراد الملف الصوتي المحدد"
+            } else {
+                "Could not import selected audio file"
             }
         }
     }
 
     fun deleteCustomAdhanRecord(record: CustomAdhanRecord) = viewModelScope.launch {
-        if (adhanAudioPlayer.playingVoiceId.value == record.id) {
-            adhanAudioPlayer.stop()
+        runCatching {
+            if (adhanAudioPlayer.playingVoiceId.value == record.id) {
+                adhanAudioPlayer.stop()
+            }
+            withContext(Dispatchers.IO) {
+                AdhanCatalog.deleteImportedFile(record)
+            }
+            repo.prefs.removeCustomAdhanRecord(record.id)
+            val isAr = preferences.value.language == AppLanguage.ARABIC
+            _statusBanner.value = if (isAr) "تم حذف الملف الصوتي المستورد" else "Imported Adhan audio removed"
         }
-        withContext(Dispatchers.IO) {
-            AdhanCatalog.deleteImportedFile(record)
-        }
-        repo.prefs.removeCustomAdhanRecord(record.id)
-        val isAr = preferences.value.language == AppLanguage.ARABIC
-        _statusBanner.value = if (isAr) "تم حذف الملف الصوتي المستورد" else "Imported Adhan audio removed"
     }
 
     // --- Smart Update: Live On-Device Quran Audio Recognition (Listen & Follow) ---

@@ -801,13 +801,17 @@ class AdhanPlaybackService : Service() {
                 subtitle = subtitle,
                 reminderType = reminderType
             )
-            val fullScreenPendingIntent = PendingIntent.getActivity(
-                this,
-                5103,
-                lockScreenIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                AdhanLockScreenActivity.createBalActivityOptionsBundle()
-            )
+            val fsFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val fullScreenPendingIntent = runCatching {
+                val balOpts = AdhanLockScreenActivity.createBalActivityOptionsBundle()
+                if (balOpts != null) {
+                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags, balOpts)
+                } else {
+                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
+                }
+            }.getOrElse {
+                PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
+            }
             builder.setFullScreenIntent(fullScreenPendingIntent, true)
         }
 
