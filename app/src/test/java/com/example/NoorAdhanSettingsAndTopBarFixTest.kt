@@ -52,7 +52,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class NoorAdhanSettingsAndTopBarFixTest {
 
     @get:Rule
@@ -249,16 +249,34 @@ class NoorAdhanSettingsAndTopBarFixTest {
 
     @Test
     fun liquidGlassPrayerWidgets_renderSlotTilesCompactStripAndPinButtonsCleanly() {
+        // Strict OEM launchers (MagicOS/EMUI) fail with InflateException if a RemoteViews layout contains bare <View> tags
+        val allowedRemoteViewTags = setOf("LinearLayout", "FrameLayout", "ImageView", "TextView", "ImageButton", "Chronometer")
+        listOf(R.layout.widget_prayer_times, R.layout.widget_prayer_times_compact).forEach { layoutRes ->
+            context.resources.getLayout(layoutRes).use { parser ->
+                var event = parser.eventType
+                while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                    if (event == org.xmlpull.v1.XmlPullParser.START_TAG) {
+                        assertTrue(
+                            "Layout $layoutRes contains non-@RemoteView tag <${parser.name}>",
+                            parser.name in allowedRemoteViewTags
+                        )
+                    }
+                    event = parser.next()
+                }
+            }
+        }
+
         val inflater = LayoutInflater.from(context)
         val fullRoot = inflater.inflate(R.layout.widget_prayer_times, null)
         listOf(
-            R.id.widget_col_fajr,
-            R.id.widget_col_dhuhr,
-            R.id.widget_col_asr,
-            R.id.widget_col_maghrib,
-            R.id.widget_col_isha
-        ).forEach { colId ->
+            R.id.widget_col_fajr to R.id.widget_active_bg_fajr,
+            R.id.widget_col_dhuhr to R.id.widget_active_bg_dhuhr,
+            R.id.widget_col_asr to R.id.widget_active_bg_asr,
+            R.id.widget_col_maghrib to R.id.widget_active_bg_maghrib,
+            R.id.widget_col_isha to R.id.widget_active_bg_isha
+        ).forEach { (colId, activeBgId) ->
             assertNotNull("Expected frosted prayer slot container $colId", fullRoot.findViewById<View>(colId))
+            assertNotNull("Expected active glow ImageView $activeBgId", fullRoot.findViewById<View>(activeBgId))
         }
 
         val compactRoot = inflater.inflate(R.layout.widget_prayer_times_compact, null)
@@ -266,7 +284,24 @@ class NoorAdhanSettingsAndTopBarFixTest {
         assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_subtitle))
         assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_refresh))
 
-        // Provider pin, launch intent resolution, resize options & update helpers work reliably
+        // Synchronous PrayerWidgetSupport snapshot roundtrips cleanly for zero-delay onUpdate rendering
+        val snapshotInput = UserPreferences(
+            language = AppLanguage.ARABIC,
+            cityNameAr = "دمشق",
+            cityNameEn = "Damascus",
+            latitude = 33.5138,
+            longitude = 36.2765,
+            timezoneId = "Asia/Damascus",
+            hijriAdjustmentDays = -1
+        )
+        com.example.widgets.PrayerWidgetSupport.saveSnapshot(context, snapshotInput)
+        val loadedSnapshot = com.example.widgets.PrayerWidgetSupport.loadSnapshotOrNull(context)
+        assertNotNull("PrayerWidgetSupport snapshot must persist synchronously", loadedSnapshot)
+        assertEquals("دمشق", loadedSnapshot?.cityNameAr)
+        assertEquals("Asia/Damascus", loadedSnapshot?.timezoneId)
+        assertEquals(-1, loadedSnapshot?.hijriAdjustmentDays)
+
+        // Provider pin, launch intent resolution, synchronous onUpdate, resize options & update helpers work reliably
         val pm = context.packageManager
         val fullOpenIntent = com.example.widgets.PrayerTimesWidgetProvider.buildOpenAppIntent(context)
         val compactOpenIntent = com.example.widgets.PrayerTimesCompactWidgetProvider.buildOpenAppIntent(context)
@@ -278,10 +313,12 @@ class NoorAdhanSettingsAndTopBarFixTest {
         assertNotNull("Compact widget launch intent must resolve to MainActivity", pm.resolveActivity(compactOpenIntent, 0))
         assertNotNull("Prayer shortcut launch intent must resolve to MainActivity", pm.resolveActivity(shortcutIntent, 0))
 
-        // Verify adaptive resize behavior (shrink to 2x1 / 4x1 or stretch to 4x2+) runs cleanly
+        // Verify synchronous onUpdate & adaptive resize behavior (shrink to 2x1 / 4x1 or stretch to 4x2+) run cleanly
         val widgetMgr = android.appwidget.AppWidgetManager.getInstance(context)
         val fullProvider = com.example.widgets.PrayerTimesWidgetProvider()
         val compactProvider = com.example.widgets.PrayerTimesCompactWidgetProvider()
+        fullProvider.onUpdate(context, widgetMgr, intArrayOf(101))
+        compactProvider.onUpdate(context, widgetMgr, intArrayOf(102))
         listOf(140 to 48, 250 to 70, 320 to 160).forEach { (w, h) ->
             val opts = android.os.Bundle().apply {
                 putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w)

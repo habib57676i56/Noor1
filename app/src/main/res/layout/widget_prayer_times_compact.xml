@@ -24,7 +24,7 @@
             android:layout_height="28dp"
             android:layout_marginEnd="8dp"
             android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_noor_3d_emerald_gold" />
+            android:src="@drawable/ic_noor_widget_emblem" />
 
         <LinearLayout
             android:layout_width="0dp"

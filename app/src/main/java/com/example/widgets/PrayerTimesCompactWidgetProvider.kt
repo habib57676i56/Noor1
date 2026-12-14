@@ -31,11 +31,8 @@ import java.util.TimeZone
 
 /**
  * Ultra-compact, freely resizable 4x1 Liquid Glass Home Screen Prayer Strip & Quick Shortcut:
- * - Displays Next Prayer name + exact time
- * - Displays City & Hijri date
- * - Runs a crisp LTR monospace tabular Chronometer countdown without negative drift
+ * - Updates synchronously via updateAppWidget() so launchers inflate immediately with zero errors
  * - Adapts seamlessly from 2x1 / 4x1 up to 4x2 (revealing all 5 prayer times when stretched taller!)
- * - Tapping anywhere launches directly into NOOR Prayer Times reliably
  */
 class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
 
@@ -44,15 +41,20 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        bindImmediateFallbackShell(context, appWidgetManager, appWidgetIds)
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                updateWidgets(context, appWidgetManager, appWidgetIds)
-            } catch (_: Throwable) {
-                bindImmediateFallbackShell(context, appWidgetManager, appWidgetIds)
-            } finally {
-                runCatching { pendingResult.finish() }
+        val cachedPrefs = PrayerWidgetSupport.loadSnapshotOrNull(context)
+        renderWidgetsSync(context, appWidgetManager, appWidgetIds, cachedPrefs ?: UserPreferences())
+
+        if (cachedPrefs == null) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val livePrefs = UserPreferencesRepository(context).getPreferencesOnce()
+                    PrayerWidgetSupport.saveSnapshot(context, livePrefs)
+                    renderWidgetsSync(context, appWidgetManager, appWidgetIds, livePrefs)
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { pendingResult.finish() }
+                }
             }
         }
     }
@@ -64,17 +66,14 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val ids = intArrayOf(appWidgetId)
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                updateWidgets(context, appWidgetManager, ids)
-            } catch (_: Throwable) {
-                bindImmediateFallbackShell(context, appWidgetManager, ids)
-            } finally {
-                runCatching { pendingResult.finish() }
-            }
-        }
+        val cachedPrefs = PrayerWidgetSupport.loadSnapshotOrNull(context) ?: UserPreferences()
+        renderWidgetsSync(
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetIds = intArrayOf(appWidgetId),
+            prefs = cachedPrefs,
+            overrideOptions = newOptions
+        )
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -148,144 +147,137 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-        private fun bindImmediateFallbackShell(
+        private fun renderWidgetsSync(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
+            appWidgetIds: IntArray,
+            prefs: UserPreferences,
+            overrideOptions: Bundle? = null
         ) {
             runCatching {
-                val openPending = createOpenPendingIntent(context)
-                val refreshPending = createRefreshPendingIntent(context)
-                for (appWidgetId in appWidgetIds) {
-                    val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times_compact)
-                    rv.setOnClickPendingIntent(R.id.widget_prayer_compact_root, openPending)
-                    rv.setOnClickPendingIntent(R.id.widget_prayer_compact_refresh, refreshPending)
-                    appWidgetManager.partiallyUpdateAppWidget(appWidgetId, rv)
-                }
-            }
-        }
+                val lang = prefs.language
+                val tz = runCatching { TimeZone.getTimeZone(prefs.timezoneId) }.getOrDefault(TimeZone.getDefault())
+                val now = System.currentTimeMillis()
 
-        private suspend fun updateWidgets(
-            context: Context,
-            appWidgetManager: AppWidgetManager,
-            appWidgetIds: IntArray
-        ) {
-            val prefs = runCatching {
-                UserPreferencesRepository(context).getPreferencesOnce()
-            }.getOrDefault(UserPreferences())
-            val lang = prefs.language
-            val tz = runCatching { TimeZone.getTimeZone(prefs.timezoneId) }.getOrDefault(TimeZone.getDefault())
-            val now = System.currentTimeMillis()
+                var todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
+                var tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-            var todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
-            var tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
-
-            var todaySchedule = runCatching {
-                NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
-            }.getOrElse {
-                PrayerTimeCalculator.calculateForCalendar(
-                    todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-                )
-            }
-            var tomorrowSchedule = runCatching {
-                NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
-            }.getOrElse {
-                PrayerTimeCalculator.calculateForCalendar(
-                    tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
-                )
-            }
-            var nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
-
-            if (nextInfo.nextPrayerMillis - now < 2_000L) {
-                val advanceMs = now + 2_500L
-                todayCal = Calendar.getInstance(tz).apply { timeInMillis = advanceMs }
-                tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
-                todaySchedule = runCatching {
+                var todaySchedule = runCatching {
                     NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
                 }.getOrElse {
                     PrayerTimeCalculator.calculateForCalendar(
                         todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
                     )
                 }
-                tomorrowSchedule = runCatching {
+                var tomorrowSchedule = runCatching {
                     NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
                 }.getOrElse {
                     PrayerTimeCalculator.calculateForCalendar(
                         tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
                     )
                 }
-                nextInfo = PrayerTimeCalculator.computeNextPrayer(advanceMs, todaySchedule, tomorrowSchedule)
-            }
+                var nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
 
-            val hijri = HijriCalendarEngine.gregorianToHijri(
-                todayCal.get(Calendar.YEAR),
-                todayCal.get(Calendar.MONTH) + 1,
-                todayCal.get(Calendar.DAY_OF_MONTH),
-                prefs.hijriAdjustmentDays
-            )
-            val cityLabel = if (lang == AppLanguage.ARABIC) prefs.cityNameAr else prefs.cityNameEn
-            val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
-            val nextTime = L10n.formatSystemTime(
-                context,
-                nextInfo.nextPrayerMillis,
-                prefs.timezoneId,
-                lang,
-                compact = false
-            )
-            val titleText = "$nextName · $nextTime"
-            val subtitleText = "$cityLabel · ${HijriCalendarEngine.formatHijri(hijri, lang)}"
-
-            val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
-            val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
-
-            val openPending = createOpenPendingIntent(context)
-            val refreshPending = createRefreshPendingIntent(context)
-
-            val highlight = 0xFFF7D988.toInt()
-            val normal = 0xFFEDF7F1.toInt()
-            val extraSlots = listOf(
-                Triple(PrayerName.FAJR, R.id.widget_compact_slot_fajr, todaySchedule.fajrMillis),
-                Triple(PrayerName.DHUHR, R.id.widget_compact_slot_dhuhr, todaySchedule.dhuhrMillis),
-                Triple(PrayerName.ASR, R.id.widget_compact_slot_asr, todaySchedule.asrMillis),
-                Triple(PrayerName.MAGHRIB, R.id.widget_compact_slot_maghrib, todaySchedule.maghribMillis),
-                Triple(PrayerName.ISHA, R.id.widget_compact_slot_isha, todaySchedule.ishaMillis)
-            )
-
-            for (appWidgetId in appWidgetIds) {
-                val options = runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
-                val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)?.takeIf { it > 0 } ?: 250
-                val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 52)?.takeIf { it > 0 } ?: 52
-                val showEmblem = minWidth >= 185
-                val showRefresh = minWidth >= 145
-                val showExtraRow = minHeight >= 90
-
-                val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times_compact)
-                rv.setViewVisibility(R.id.widget_prayer_compact_emblem, if (showEmblem) View.VISIBLE else View.GONE)
-                rv.setViewVisibility(R.id.widget_prayer_compact_refresh, if (showRefresh) View.VISIBLE else View.GONE)
-                rv.setViewVisibility(R.id.widget_compact_extra_row, if (showExtraRow) View.VISIBLE else View.GONE)
-
-                rv.setTextViewText(R.id.widget_prayer_compact_title, titleText)
-                rv.setTextViewText(R.id.widget_prayer_compact_subtitle, subtitleText)
-                rv.setChronometer(R.id.widget_prayer_compact_countdown, chronometerBase, null, true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    rv.setChronometerCountDown(R.id.widget_prayer_compact_countdown, true)
+                if (nextInfo.nextPrayerMillis - now < 2_000L) {
+                    val advanceMs = now + 2_500L
+                    todayCal = Calendar.getInstance(tz).apply { timeInMillis = advanceMs }
+                    tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+                    todaySchedule = runCatching {
+                        NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+                    }.getOrElse {
+                        PrayerTimeCalculator.calculateForCalendar(
+                            todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                        )
+                    }
+                    tomorrowSchedule = runCatching {
+                        NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+                    }.getOrElse {
+                        PrayerTimeCalculator.calculateForCalendar(
+                            tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                        )
+                    }
+                    nextInfo = PrayerTimeCalculator.computeNextPrayer(advanceMs, todaySchedule, tomorrowSchedule)
                 }
 
-                if (showExtraRow) {
-                    extraSlots.forEach { (prayer, viewId, millis) ->
-                        val pLabel = L10n.prayerName(prayer, lang)
-                        val pTime = L10n.formatSystemTime(context, millis, prefs.timezoneId, lang, compact = true)
-                        rv.setTextViewText(viewId, "$pLabel\n$pTime")
-                        rv.setTextColor(viewId, if (nextInfo.nextPrayer == prayer) highlight else normal)
+                val hijri = HijriCalendarEngine.gregorianToHijri(
+                    todayCal.get(Calendar.YEAR),
+                    todayCal.get(Calendar.MONTH) + 1,
+                    todayCal.get(Calendar.DAY_OF_MONTH),
+                    prefs.hijriAdjustmentDays
+                )
+                val cityLabel = if (lang == AppLanguage.ARABIC) prefs.cityNameAr else prefs.cityNameEn
+                val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
+                val nextTime = L10n.formatSystemTime(
+                    context,
+                    nextInfo.nextPrayerMillis,
+                    prefs.timezoneId,
+                    lang,
+                    compact = false
+                )
+                val titleText = "$nextName · $nextTime"
+                val subtitleText = "$cityLabel · ${HijriCalendarEngine.formatHijri(hijri, lang)}"
+
+                val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
+                val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
+
+                val openPending = createOpenPendingIntent(context)
+                val refreshPending = createRefreshPendingIntent(context)
+
+                val highlight = 0xFFF7D988.toInt()
+                val normal = 0xFFEDF7F1.toInt()
+                val extraSlots = listOf(
+                    Triple(PrayerName.FAJR, R.id.widget_compact_slot_fajr, todaySchedule.fajrMillis),
+                    Triple(PrayerName.DHUHR, R.id.widget_compact_slot_dhuhr, todaySchedule.dhuhrMillis),
+                    Triple(PrayerName.ASR, R.id.widget_compact_slot_asr, todaySchedule.asrMillis),
+                    Triple(PrayerName.MAGHRIB, R.id.widget_compact_slot_maghrib, todaySchedule.maghribMillis),
+                    Triple(PrayerName.ISHA, R.id.widget_compact_slot_isha, todaySchedule.ishaMillis)
+                )
+
+                for (appWidgetId in appWidgetIds) {
+                    val options = overrideOptions ?: runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+                    val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)?.takeIf { it > 0 } ?: 250
+                    val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 52)?.takeIf { it > 0 } ?: 52
+                    val showEmblem = minWidth >= 185
+                    val showRefresh = minWidth >= 145
+                    val showExtraRow = minHeight >= 90
+
+                    val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times_compact)
+                    rv.setViewVisibility(R.id.widget_prayer_compact_emblem, if (showEmblem) View.VISIBLE else View.GONE)
+                    rv.setViewVisibility(R.id.widget_prayer_compact_refresh, if (showRefresh) View.VISIBLE else View.GONE)
+                    rv.setViewVisibility(R.id.widget_compact_extra_row, if (showExtraRow) View.VISIBLE else View.GONE)
+
+                    rv.setTextViewText(R.id.widget_prayer_compact_title, titleText)
+                    rv.setTextViewText(R.id.widget_prayer_compact_subtitle, subtitleText)
+                    rv.setChronometer(R.id.widget_prayer_compact_countdown, chronometerBase, null, true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        rv.setChronometerCountDown(R.id.widget_prayer_compact_countdown, true)
+                    }
+
+                    if (showExtraRow) {
+                        extraSlots.forEach { (prayer, viewId, millis) ->
+                            val pLabel = L10n.prayerName(prayer, lang)
+                            val pTime = L10n.formatSystemTime(context, millis, prefs.timezoneId, lang, compact = true)
+                            rv.setTextViewText(viewId, "$pLabel\n$pTime")
+                            rv.setTextColor(viewId, if (nextInfo.nextPrayer == prayer) highlight else normal)
+                        }
+                    }
+
+                    rv.setOnClickPendingIntent(R.id.widget_prayer_compact_root, openPending)
+                    rv.setOnClickPendingIntent(R.id.widget_prayer_compact_refresh, refreshPending)
+                    appWidgetManager.updateAppWidget(appWidgetId, rv)
+                }
+
+                scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 350L)
+            }.onFailure {
+                runCatching {
+                    val openPending = createOpenPendingIntent(context)
+                    for (appWidgetId in appWidgetIds) {
+                        val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times_compact)
+                        rv.setOnClickPendingIntent(R.id.widget_prayer_compact_root, openPending)
+                        appWidgetManager.updateAppWidget(appWidgetId, rv)
                     }
                 }
-
-                rv.setOnClickPendingIntent(R.id.widget_prayer_compact_root, openPending)
-                rv.setOnClickPendingIntent(R.id.widget_prayer_compact_refresh, refreshPending)
-                appWidgetManager.updateAppWidget(appWidgetId, rv)
             }
-
-            scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 350L)
         }
 
         private fun scheduleNextRefresh(context: Context, triggerAtMillis: Long) {
