@@ -365,10 +365,10 @@ fun PrayerTimesScreen(
                             Text(
                                 text = L10n.pick(
                                     lang,
-                                    "ثبّت مواقيت الصلاة مباشرة على الشاشة الرئيسية بنقرة واحدة",
-                                    "Pin Prayer Times directly to your Home Screen in 1 tap",
-                                    "Namoz vaqtlarini bosh ekranga 1 bosishda mahkamlang",
-                                    "Закрепите время намаза на главном экране в 1 касание"
+                                    "زجاجي قابل للتكبير والتصغير بحرية (4×1 أو 4×2) — ثبّته بنقرة واحدة",
+                                    "Freely resizable Liquid Glass (4×1 or 4×2) — pin in 1 tap",
+                                    "Erkin kattalashtirib-kichraytiriladigan (4×1 / 4×2) shisha vidjet",
+                                    "Стеклянный виджет со свободным изменением размера (4×1 / 4×2)"
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -266,7 +266,31 @@ class NoorAdhanSettingsAndTopBarFixTest {
         assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_subtitle))
         assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_refresh))
 
-        // Provider pin & update helpers never crash when invoked
+        // Provider pin, launch intent resolution, resize options & update helpers work reliably
+        val pm = context.packageManager
+        val fullOpenIntent = com.example.widgets.PrayerTimesWidgetProvider.buildOpenAppIntent(context)
+        val compactOpenIntent = com.example.widgets.PrayerTimesCompactWidgetProvider.buildOpenAppIntent(context)
+        val shortcutIntent = com.example.shortcuts.NoorShortcutManager.buildShortcutLaunchIntent(
+            context,
+            com.example.shortcuts.NoorShortcutManager.TARGET_PRAYER_TIMES
+        )
+        assertNotNull("Full widget launch intent must resolve to MainActivity", pm.resolveActivity(fullOpenIntent, 0))
+        assertNotNull("Compact widget launch intent must resolve to MainActivity", pm.resolveActivity(compactOpenIntent, 0))
+        assertNotNull("Prayer shortcut launch intent must resolve to MainActivity", pm.resolveActivity(shortcutIntent, 0))
+
+        // Verify adaptive resize behavior (shrink to 2x1 / 4x1 or stretch to 4x2+) runs cleanly
+        val widgetMgr = android.appwidget.AppWidgetManager.getInstance(context)
+        val fullProvider = com.example.widgets.PrayerTimesWidgetProvider()
+        val compactProvider = com.example.widgets.PrayerTimesCompactWidgetProvider()
+        listOf(140 to 48, 250 to 70, 320 to 160).forEach { (w, h) ->
+            val opts = android.os.Bundle().apply {
+                putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w)
+                putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, h)
+            }
+            fullProvider.onAppWidgetOptionsChanged(context, widgetMgr, 101, opts)
+            compactProvider.onAppWidgetOptionsChanged(context, widgetMgr, 102, opts)
+        }
+
         com.example.widgets.PrayerTimesWidgetProvider.requestPinWidget(context)
         com.example.widgets.PrayerTimesCompactWidgetProvider.requestPinWidget(context)
         com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)

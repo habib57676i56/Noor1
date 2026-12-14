@@ -7,7 +7,7 @@
         android:shortcutLongLabel="@string/shortcut_resume_long"
         android:shortcutShortLabel="@string/shortcut_resume_short">
         <intent
-            android:action="android.intent.action.VIEW"
+            android:action="android.intent.action.MAIN"
             android:targetClass="com.example.MainActivity"
             android:targetPackage="com.aistudio.noorislamic.slcwho">
             <extra
@@ -22,7 +22,7 @@
         android:shortcutLongLabel="@string/shortcut_prayers_long"
         android:shortcutShortLabel="@string/shortcut_prayers_short">
         <intent
-            android:action="android.intent.action.VIEW"
+            android:action="android.intent.action.MAIN"
             android:targetClass="com.example.MainActivity"
             android:targetPackage="com.aistudio.noorislamic.slcwho">
             <extra

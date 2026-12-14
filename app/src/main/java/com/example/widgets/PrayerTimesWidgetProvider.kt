@@ -8,10 +8,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 import com.example.MainActivity
 import com.example.R
+import com.example.data.local.prefs.UserPreferences
 import com.example.data.local.prefs.UserPreferencesRepository
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
@@ -23,18 +26,15 @@ import com.example.ui.i18n.L10n
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Interactive Liquid Glass Home Screen Widget displaying:
+ * Interactive, Freely Resizable Liquid Glass Home Screen Widget displaying:
  * - Current Hijri & Gregorian Date + City
- * - Next upcoming prayer + Live Chronometer countdown + Current prayer period
- * - All 5 daily prayer times (Fajr, Dhuhr, Asr, Maghrib, Isha) with next prayer highlighted
- * - Full Arabic RTL & English LTR support
+ * - Next upcoming prayer + exact time + Live Chronometer countdown + Current prayer period
+ * - All 5 daily prayer times (Fajr, Dhuhr, Asr, Maghrib, Isha) with frosted active tile
+ * - Adapts automatically when shrunk to 2x1 / 4x1 or stretched to 4x2 / 5x3+
  */
 class PrayerTimesWidgetProvider : AppWidgetProvider() {
 
@@ -43,12 +43,36 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        // Bind clickable open action synchronously right away so first-drop taps never fail
+        bindImmediateFallbackShell(context, appWidgetManager, appWidgetIds)
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 updateWidgets(context, appWidgetManager, appWidgetIds)
+            } catch (_: Throwable) {
+                bindImmediateFallbackShell(context, appWidgetManager, appWidgetIds)
             } finally {
-                pendingResult.finish()
+                runCatching { pendingResult.finish() }
+            }
+        }
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val ids = intArrayOf(appWidgetId)
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                updateWidgets(context, appWidgetManager, ids)
+            } catch (_: Throwable) {
+                bindImmediateFallbackShell(context, appWidgetManager, ids)
+            } finally {
+                runCatching { pendingResult.finish() }
             }
         }
     }
@@ -71,7 +95,18 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_REFRESH_WIDGET = "com.example.widgets.ACTION_REFRESH_PRAYER_WIDGET"
+        private const val REQ_OPEN_WIDGET = 6101
+        private const val REQ_REFRESH_BTN = 6102
         private const val REQ_REFRESH_WIDGET = 6103
+
+        fun buildOpenAppIntent(context: Context): Intent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(context, MainActivity::class.java)
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE, NoorShortcutManager.TARGET_PRAYER_TIMES)
+        }
 
         fun requestPinWidget(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
@@ -95,29 +130,90 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun createOpenPendingIntent(context: Context): PendingIntent =
+            PendingIntent.getActivity(
+                context,
+                REQ_OPEN_WIDGET,
+                buildOpenAppIntent(context),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+        private fun createRefreshPendingIntent(context: Context): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                REQ_REFRESH_BTN,
+                Intent(context, PrayerTimesWidgetProvider::class.java).apply {
+                    action = ACTION_REFRESH_WIDGET
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+        private fun bindImmediateFallbackShell(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray
+        ) {
+            runCatching {
+                val openPending = createOpenPendingIntent(context)
+                val refreshPending = createRefreshPendingIntent(context)
+                for (appWidgetId in appWidgetIds) {
+                    val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times)
+                    rv.setOnClickPendingIntent(R.id.widget_prayer_root, openPending)
+                    rv.setOnClickPendingIntent(R.id.widget_prayer_refresh, refreshPending)
+                    appWidgetManager.partiallyUpdateAppWidget(appWidgetId, rv)
+                }
+            }
+        }
+
         private suspend fun updateWidgets(
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray
         ) {
-            val prefs = UserPreferencesRepository(context).getPreferencesOnce()
+            val prefs = runCatching {
+                UserPreferencesRepository(context).getPreferencesOnce()
+            }.getOrDefault(UserPreferences())
             val lang = prefs.language
-            val tz = TimeZone.getTimeZone(prefs.timezoneId)
+            val tz = runCatching { TimeZone.getTimeZone(prefs.timezoneId) }.getOrDefault(TimeZone.getDefault())
             val now = System.currentTimeMillis()
 
             var todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
             var tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
 
-            var todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
-            var tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+            var todaySchedule = runCatching {
+                NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+            }.getOrElse {
+                PrayerTimeCalculator.calculateForCalendar(
+                    todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                )
+            }
+            var tomorrowSchedule = runCatching {
+                NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+            }.getOrElse {
+                PrayerTimeCalculator.calculateForCalendar(
+                    tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                )
+            }
             var nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
 
             if (nextInfo.nextPrayerMillis - now < 2_000L) {
                 val advanceMs = now + 2_500L
                 todayCal = Calendar.getInstance(tz).apply { timeInMillis = advanceMs }
                 tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
-                todaySchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
-                tomorrowSchedule = NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+                todaySchedule = runCatching {
+                    NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, todayCal)
+                }.getOrElse {
+                    PrayerTimeCalculator.calculateForCalendar(
+                        todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                    )
+                }
+                tomorrowSchedule = runCatching {
+                    NoorAlarmScheduler.resolveAccurateSchedule(context, prefs, tomorrowCal)
+                }.getOrElse {
+                    PrayerTimeCalculator.calculateForCalendar(
+                        tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+                    )
+                }
                 nextInfo = PrayerTimeCalculator.computeNextPrayer(advanceMs, todaySchedule, tomorrowSchedule)
             }
 
@@ -141,31 +237,14 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             )
             val currentPeriod = resolveCurrentPrayerPeriod(now, todaySchedule, lang)
             val nextPrefix = L10n.pick(lang, "القادمة:", "Next:", "Keyingi:", "Далее:")
-            val nextBanner = "$nextPrefix $nextName ($nextTimeText) · $currentPeriod"
+            val fullNextBanner = "$nextPrefix $nextName ($nextTimeText) · $currentPeriod"
+            val compactNextBanner = "$nextName · $nextTimeText"
 
             val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
             val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
 
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE, NoorShortcutManager.TARGET_PRAYER_TIMES)
-            }
-            val openPending = PendingIntent.getActivity(
-                context,
-                6101,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val refreshIntent = Intent(context, PrayerTimesWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH_WIDGET
-            }
-            val refreshPending = PendingIntent.getBroadcast(
-                context,
-                6102,
-                refreshIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val openPending = createOpenPendingIntent(context)
+            val refreshPending = createRefreshPendingIntent(context)
 
             val highlight = 0xFFF7D988.toInt()
             val normal = 0xFFEDF7F1.toInt()
@@ -185,9 +264,27 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             )
 
             for (appWidgetId in appWidgetIds) {
+                val options = runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }.getOrNull()
+                val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)?.takeIf { it > 0 } ?: 250
+                val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110)?.takeIf { it > 0 } ?: 110
+                val isSingleRowHeight = minHeight < 86
+                val isVeryNarrow = minWidth < 180
+
                 val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times)
+                rv.setViewVisibility(
+                    R.id.widget_prayer_header_row,
+                    if (isSingleRowHeight && isVeryNarrow) View.GONE else View.VISIBLE
+                )
+                rv.setViewVisibility(R.id.widget_prayer_emblem, if (isVeryNarrow) View.GONE else View.VISIBLE)
+                rv.setViewVisibility(R.id.widget_prayer_refresh, if (isVeryNarrow && isSingleRowHeight) View.GONE else View.VISIBLE)
+                rv.setViewVisibility(R.id.widget_prayer_divider, if (isSingleRowHeight) View.GONE else View.VISIBLE)
+                rv.setViewVisibility(R.id.widget_prayer_slots_row, if (isSingleRowHeight) View.GONE else View.VISIBLE)
+
                 rv.setTextViewText(R.id.widget_prayer_date, dateLine)
-                rv.setTextViewText(R.id.widget_prayer_next_title, nextBanner)
+                rv.setTextViewText(
+                    R.id.widget_prayer_next_title,
+                    if (isSingleRowHeight || isVeryNarrow) compactNextBanner else fullNextBanner
+                )
                 rv.setChronometer(R.id.widget_prayer_countdown, chronometerBase, null, true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     rv.setChronometerCountDown(R.id.widget_prayer_countdown, true)

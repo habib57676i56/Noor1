@@ -8,25 +8,25 @@
                 android:startColor="#DC0C4636"
                 android:centerColor="#E3052920"
                 android:endColor="#EA021610" />
-            <corners android:radius="26dp" />
+            <corners android:radius="24dp" />
             <stroke
-                android:width="1.25dp"
+                android:width="1dp"
                 android:color="#B3F3CF7A" />
         </shape>
     </item>
     <!-- Soft outer frosted specular top sheen & lower warm gold reflection -->
     <item
-        android:top="1.5dp"
-        android:left="1.5dp"
-        android:right="1.5dp"
-        android:bottom="1.5dp">
+        android:top="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
         <shape android:shape="rectangle">
             <gradient
                 android:angle="90"
                 android:startColor="#1CE8C973"
                 android:centerColor="#08FFFFFF"
                 android:endColor="#36FFFFFF" />
-            <corners android:radius="24.5dp" />
+            <corners android:radius="23dp" />
         </shape>
     </item>
 </layer-list>

@@ -141,6 +141,16 @@ object NoorShortcutManager {
         )
     )
 
+    internal fun buildShortcutLaunchIntent(context: Context, targetRoute: String): Intent =
+        Intent(Intent.ACTION_MAIN).apply {
+            component = android.content.ComponentName(context, MainActivity::class.java)
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_SHORTCUT_ROUTE, targetRoute)
+        }
+
     fun publishShortcuts(context: Context, prefs: UserPreferences) {
         val lang = prefs.language
         val maxCount = runCatching {
@@ -148,11 +158,7 @@ object NoorShortcutManager {
         }.getOrDefault(4).coerceAtLeast(4)
 
         val shortcuts = specs.take(maxCount.coerceAtMost(specs.size)).map { spec ->
-            val intent = Intent(context, MainActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_SHORTCUT_ROUTE, spec.targetRoute)
-            }
+            val intent = buildShortcutLaunchIntent(context, spec.targetRoute)
             ShortcutInfoCompat.Builder(context, spec.id)
                 .setShortLabel(spec.shortLabel(lang))
                 .setLongLabel(spec.longLabel(lang))
@@ -170,11 +176,7 @@ object NoorShortcutManager {
     fun requestPinShortcut(context: Context, targetRoute: String, lang: AppLanguage): Boolean {
         val spec = specs.firstOrNull { it.targetRoute == targetRoute } ?: return false
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_SHORTCUT_ROUTE, spec.targetRoute)
-        }
+        val intent = buildShortcutLaunchIntent(context, spec.targetRoute)
         val info = ShortcutInfoCompat.Builder(context, spec.id)
             .setShortLabel(spec.shortLabel(lang))
             .setLongLabel(spec.longLabel(lang))

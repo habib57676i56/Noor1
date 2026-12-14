@@ -7,6 +7,6 @@
         android:endColor="#120E4736" />
     <corners android:radius="14dp" />
     <stroke
-        android:width="0.75dp"
+        android:width="1dp"
         android:color="#30E8C973" />
 </shape>
