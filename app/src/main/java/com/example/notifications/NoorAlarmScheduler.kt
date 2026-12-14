@@ -441,6 +441,7 @@ object NoorAlarmScheduler {
         // Sync persistent prayer notification bar and Prayer Times / Adhkar Home Screen Widgets
         PrayerNotificationController.updateOrCancel(context, prefs)
         com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
+        com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(context)
         com.example.widgets.AdhkarWirdWidgetProvider.requestUpdate(context)
     }
 

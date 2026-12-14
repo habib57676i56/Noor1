@@ -336,6 +336,114 @@ fun PrayerTimesScreen(
                     }
                 }
 
+                // 1-Tap Liquid Glass Home Screen Prayer Widget & Shortcut Bar
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("prayer_widget_pin_card"),
+                    goldBorder = true,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "ويدجت واختصار مواقيت الصلاة الزجاجي",
+                                    "Liquid Glass Prayer Widget & Shortcut",
+                                    "Shisha namoz vidjeti va yorlig'i",
+                                    "Стеклянный виджет и ярлык намаза"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "ثبّت مواقيت الصلاة مباشرة على الشاشة الرئيسية بنقرة واحدة",
+                                    "Pin Prayer Times directly to your Home Screen in 1 tap",
+                                    "Namoz vaqtlarini bosh ekranga 1 bosishda mahkamlang",
+                                    "Закрепите время намаза на главном экране в 1 касание"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "+ مختصر 4×1", "+ Compact 4×1"),
+                            selected = true,
+                            onClick = {
+                                val pinned = com.example.widgets.PrayerTimesCompactWidgetProvider.requestPinWidget(context)
+                                if (!pinned) {
+                                    viewModel.showBannerMessage(
+                                        L10n.pick(
+                                            lang,
+                                            "أضف «ويدجت الصلاة المختصر» الزجاجي من قائمة الويدجت على شاشتك الرئيسية",
+                                            "Add the Compact Liquid Glass Prayer widget from your Home Screen widgets drawer"
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("prayer_pin_compact_widget_btn")
+                        )
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "+ كامل 4×2", "+ Full 4×2"),
+                            selected = false,
+                            onClick = {
+                                val pinned = com.example.widgets.PrayerTimesWidgetProvider.requestPinWidget(context)
+                                if (!pinned) {
+                                    viewModel.showBannerMessage(
+                                        L10n.pick(
+                                            lang,
+                                            "أضف ويدجت «مواقيت الصلاة الزجاجي» من قائمة الويدجت على شاشتك الرئيسية",
+                                            "Add the Liquid Glass Prayer Times widget from your Home Screen widgets drawer"
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("prayer_pin_full_widget_btn")
+                        )
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "+ اختصار", "+ Shortcut"),
+                            selected = false,
+                            onClick = {
+                                val pinned = com.example.shortcuts.NoorShortcutManager.requestPinShortcut(
+                                    context,
+                                    com.example.shortcuts.NoorShortcutManager.TARGET_PRAYER_TIMES,
+                                    lang
+                                )
+                                if (!pinned) {
+                                    viewModel.showBannerMessage(
+                                        L10n.pick(
+                                            lang,
+                                            "اضغط مطولاً على أيقونة نور لإضافة اختصار مواقيت الصلاة",
+                                            "Long-press the NOOR app icon to place the Prayer Times shortcut"
+                                        )
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(0.9f)
+                                .testTag("prayer_pin_shortcut_btn")
+                        )
+                    }
+                }
+
                 // Period selector: Daily / Weekly / Monthly
                 Row(
                     modifier = Modifier.fillMaxWidth(),

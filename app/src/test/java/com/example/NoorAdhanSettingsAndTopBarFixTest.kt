@@ -173,7 +173,8 @@ class NoorAdhanSettingsAndTopBarFixTest {
         listOf(
             R.layout.notification_prayer_bar_compact to R.id.notif_countdown,
             R.layout.notification_prayer_bar_expanded to R.id.notif_countdown,
-            R.layout.widget_prayer_times to R.id.widget_prayer_countdown
+            R.layout.widget_prayer_times to R.id.widget_prayer_countdown,
+            R.layout.widget_prayer_times_compact to R.id.widget_prayer_compact_countdown
         ).forEach { (layoutRes, chronoId) ->
             // Verify compiled binary XML declares android:textDirection="ltr" (3) on Chronometer
             var foundTextDirectionLtr = false
@@ -244,5 +245,58 @@ class NoorAdhanSettingsAndTopBarFixTest {
         // 4. Verify cancel removes both notification and scheduled alarm cleanly
         PrayerNotificationController.cancel(context)
         assertNull(Shadows.shadowOf(nm).getNotification(PrayerNotificationController.NOTIFICATION_ID_PERSISTENT_PRAYER))
+    }
+
+    @Test
+    fun liquidGlassPrayerWidgets_renderSlotTilesCompactStripAndPinButtonsCleanly() {
+        val inflater = LayoutInflater.from(context)
+        val fullRoot = inflater.inflate(R.layout.widget_prayer_times, null)
+        listOf(
+            R.id.widget_col_fajr,
+            R.id.widget_col_dhuhr,
+            R.id.widget_col_asr,
+            R.id.widget_col_maghrib,
+            R.id.widget_col_isha
+        ).forEach { colId ->
+            assertNotNull("Expected frosted prayer slot container $colId", fullRoot.findViewById<View>(colId))
+        }
+
+        val compactRoot = inflater.inflate(R.layout.widget_prayer_times_compact, null)
+        assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_title))
+        assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_subtitle))
+        assertNotNull(compactRoot.findViewById<View>(R.id.widget_prayer_compact_refresh))
+
+        // Provider pin & update helpers never crash when invoked
+        com.example.widgets.PrayerTimesWidgetProvider.requestPinWidget(context)
+        com.example.widgets.PrayerTimesCompactWidgetProvider.requestPinWidget(context)
+        com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
+        com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(context)
+
+        // PrayerTimesScreen exposes 1-tap Liquid Glass Widget & Shortcut pin chips cleanly
+        val viewModel = NoorViewModel(app)
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLanguage provides AppLanguage.ARABIC,
+                LocalIs24HourFormat provides false,
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                NoorTheme(themeMode = ThemeMode.DARK) {
+                    com.example.ui.screens.PrayerTimesScreen(
+                        viewModel = viewModel,
+                        onOpenQibla = {},
+                        onOpenMosques = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(300L, TimeUnit.MILLISECONDS)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("prayer_widget_pin_card").assertExists()
+        composeRule.onNodeWithTag("prayer_pin_compact_widget_btn").assertExists().performClick()
+        composeRule.onNodeWithTag("prayer_pin_full_widget_btn").assertExists().performClick()
+        composeRule.onNodeWithTag("prayer_pin_shortcut_btn").assertExists().performClick()
+        composeRule.waitForIdle()
     }
 }

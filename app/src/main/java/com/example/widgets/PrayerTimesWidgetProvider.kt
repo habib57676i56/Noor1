@@ -73,6 +73,14 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
         const val ACTION_REFRESH_WIDGET = "com.example.widgets.ACTION_REFRESH_PRAYER_WIDGET"
         private const val REQ_REFRESH_WIDGET = 6103
 
+        fun requestPinWidget(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val mgr = AppWidgetManager.getInstance(context)
+            if (!mgr.isRequestPinAppWidgetSupported) return false
+            val provider = ComponentName(context, PrayerTimesWidgetProvider::class.java)
+            return runCatching { mgr.requestPinAppWidget(provider, null, null) }.getOrDefault(false)
+        }
+
         fun requestUpdate(context: Context) {
             runCatching {
                 val mgr = AppWidgetManager.getInstance(context)
@@ -124,9 +132,16 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
             val dateLine = "${HijriCalendarEngine.formatHijri(hijri, lang)} · $cityLabel"
 
             val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
+            val nextTimeText = L10n.formatSystemTime(
+                context,
+                nextInfo.nextPrayerMillis,
+                prefs.timezoneId,
+                prefs.language,
+                compact = false
+            )
             val currentPeriod = resolveCurrentPrayerPeriod(now, todaySchedule, lang)
             val nextPrefix = L10n.pick(lang, "القادمة:", "Next:", "Keyingi:", "Далее:")
-            val nextBanner = "$nextPrefix $nextName · $currentPeriod"
+            val nextBanner = "$nextPrefix $nextName ($nextTimeText) · $currentPeriod"
 
             val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
             val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
@@ -152,8 +167,22 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val highlight = 0xFFE8C973.toInt()
-            val normal = 0xFFE6F3EC.toInt()
+            val highlight = 0xFFF7D988.toInt()
+            val normal = 0xFFEDF7F1.toInt()
+            val prayerSlots = listOf(
+                Triple(PrayerName.FAJR, R.id.widget_col_fajr, R.id.widget_lbl_fajr to R.id.widget_time_fajr),
+                Triple(PrayerName.DHUHR, R.id.widget_col_dhuhr, R.id.widget_lbl_dhuhr to R.id.widget_time_dhuhr),
+                Triple(PrayerName.ASR, R.id.widget_col_asr, R.id.widget_lbl_asr to R.id.widget_time_asr),
+                Triple(PrayerName.MAGHRIB, R.id.widget_col_maghrib, R.id.widget_lbl_maghrib to R.id.widget_time_maghrib),
+                Triple(PrayerName.ISHA, R.id.widget_col_isha, R.id.widget_lbl_isha to R.id.widget_time_isha)
+            )
+            val prayerMillisMap = mapOf(
+                PrayerName.FAJR to todaySchedule.fajrMillis,
+                PrayerName.DHUHR to todaySchedule.dhuhrMillis,
+                PrayerName.ASR to todaySchedule.asrMillis,
+                PrayerName.MAGHRIB to todaySchedule.maghribMillis,
+                PrayerName.ISHA to todaySchedule.ishaMillis
+            )
 
             for (appWidgetId in appWidgetIds) {
                 val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times)
@@ -164,28 +193,24 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                     rv.setChronometerCountDown(R.id.widget_prayer_countdown, true)
                 }
 
-                rv.setTextViewText(R.id.widget_lbl_fajr, L10n.prayerName(PrayerName.FAJR, lang))
-                rv.setTextViewText(R.id.widget_lbl_dhuhr, L10n.prayerName(PrayerName.DHUHR, lang))
-                rv.setTextViewText(R.id.widget_lbl_asr, L10n.prayerName(PrayerName.ASR, lang))
-                rv.setTextViewText(R.id.widget_lbl_maghrib, L10n.prayerName(PrayerName.MAGHRIB, lang))
-                rv.setTextViewText(R.id.widget_lbl_isha, L10n.prayerName(PrayerName.ISHA, lang))
-
-                rv.setTextViewText(R.id.widget_time_fajr, L10n.formatSystemTime(context, todaySchedule.fajrMillis, prefs.timezoneId, prefs.language, compact = true))
-                rv.setTextViewText(R.id.widget_time_dhuhr, L10n.formatSystemTime(context, todaySchedule.dhuhrMillis, prefs.timezoneId, prefs.language, compact = true))
-                rv.setTextViewText(R.id.widget_time_asr, L10n.formatSystemTime(context, todaySchedule.asrMillis, prefs.timezoneId, prefs.language, compact = true))
-                rv.setTextViewText(R.id.widget_time_maghrib, L10n.formatSystemTime(context, todaySchedule.maghribMillis, prefs.timezoneId, prefs.language, compact = true))
-                rv.setTextViewText(R.id.widget_time_isha, L10n.formatSystemTime(context, todaySchedule.ishaMillis, prefs.timezoneId, prefs.language, compact = true))
-
-                rv.setTextColor(R.id.widget_lbl_fajr, if (nextInfo.nextPrayer == PrayerName.FAJR) highlight else normal)
-                rv.setTextColor(R.id.widget_time_fajr, if (nextInfo.nextPrayer == PrayerName.FAJR) highlight else normal)
-                rv.setTextColor(R.id.widget_lbl_dhuhr, if (nextInfo.nextPrayer == PrayerName.DHUHR) highlight else normal)
-                rv.setTextColor(R.id.widget_time_dhuhr, if (nextInfo.nextPrayer == PrayerName.DHUHR) highlight else normal)
-                rv.setTextColor(R.id.widget_lbl_asr, if (nextInfo.nextPrayer == PrayerName.ASR) highlight else normal)
-                rv.setTextColor(R.id.widget_time_asr, if (nextInfo.nextPrayer == PrayerName.ASR) highlight else normal)
-                rv.setTextColor(R.id.widget_lbl_maghrib, if (nextInfo.nextPrayer == PrayerName.MAGHRIB) highlight else normal)
-                rv.setTextColor(R.id.widget_time_maghrib, if (nextInfo.nextPrayer == PrayerName.MAGHRIB) highlight else normal)
-                rv.setTextColor(R.id.widget_lbl_isha, if (nextInfo.nextPrayer == PrayerName.ISHA) highlight else normal)
-                rv.setTextColor(R.id.widget_time_isha, if (nextInfo.nextPrayer == PrayerName.ISHA) highlight else normal)
+                prayerSlots.forEach { (prayer, colId, labelTimeIds) ->
+                    val (lblId, timeId) = labelTimeIds
+                    val isNext = nextInfo.nextPrayer == prayer
+                    val millis = prayerMillisMap[prayer] ?: todaySchedule.fajrMillis
+                    rv.setTextViewText(lblId, L10n.prayerName(prayer, lang))
+                    rv.setTextViewText(
+                        timeId,
+                        L10n.formatSystemTime(context, millis, prefs.timezoneId, prefs.language, compact = true)
+                    )
+                    val color = if (isNext) highlight else normal
+                    rv.setTextColor(lblId, color)
+                    rv.setTextColor(timeId, color)
+                    rv.setInt(
+                        colId,
+                        "setBackgroundResource",
+                        if (isNext) R.drawable.bg_widget_prayer_active_slot else R.drawable.bg_widget_prayer_slot
+                    )
+                }
 
                 rv.setOnClickPendingIntent(R.id.widget_prayer_root, openPending)
                 rv.setOnClickPendingIntent(R.id.widget_prayer_refresh, refreshPending)

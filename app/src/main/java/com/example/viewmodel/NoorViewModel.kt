@@ -936,6 +936,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     NoorAlarmScheduler.rescheduleAll(app, prefs)
                     NoorShortcutManager.publishShortcuts(app, prefs)
                     PrayerTimesWidgetProvider.requestUpdate(app)
+                    com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(app)
                     QuranPlayerWidgetProvider.requestUpdate(app)
                 }
             }
@@ -1010,6 +1011,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             com.example.widgets.DailyNoorWidgetProvider.requestUpdate(appCtx)
             com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(appCtx)
+            com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(appCtx)
             com.example.widgets.QuranPlayerWidgetProvider.requestUpdate(appCtx)
             com.example.notifications.PrayerNotificationController.updateOrCancel(appCtx, updatedPrefs)
             com.example.notifications.LockScreenAyahController.refreshIfEnabled(appCtx, lang)
@@ -2925,6 +2927,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             val latest = repo.prefs.getPreferencesOnce()
             PrayerNotificationController.updateOrCancel(appCtx, latest)
             com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(appCtx)
+            com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(appCtx)
         }
     }
 

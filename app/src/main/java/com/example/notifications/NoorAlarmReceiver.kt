@@ -33,6 +33,7 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                         val prefs = UserPreferencesRepository(context).getPreferencesOnce()
                         PrayerNotificationController.updateOrCancel(context, prefs)
                         PrayerTimesWidgetProvider.requestUpdate(context)
+                        com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(context)
                     }
                 } finally {
                     runCatching { pendingResult?.finish() }

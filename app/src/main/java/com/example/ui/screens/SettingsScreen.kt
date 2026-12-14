@@ -1432,6 +1432,50 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LiquidGlassChip(
+                        label = L10n.pick(lang, "+ ويدجت الصلاة المختصر (زجاجي)", "+ Compact Prayer Widget"),
+                        selected = true,
+                        onClick = {
+                            val pinned = com.example.widgets.PrayerTimesCompactWidgetProvider.requestPinWidget(context)
+                            if (!pinned) {
+                                viewModel.showBannerMessage(
+                                    L10n.pick(
+                                        lang,
+                                        "أضف «ويدجت الصلاة المختصر» الزجاجي من قائمة الويدجت على شاشتك الرئيسية",
+                                        "Add the Compact Liquid Glass Prayer widget from your Home Screen widgets drawer"
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pin_prayer_compact_widget_btn")
+                    )
+                    LiquidGlassChip(
+                        label = L10n.pick(lang, "+ ويدجت مواقيت الصلاة (4×2)", "+ Full Prayer Widget"),
+                        selected = false,
+                        onClick = {
+                            val pinned = com.example.widgets.PrayerTimesWidgetProvider.requestPinWidget(context)
+                            if (!pinned) {
+                                viewModel.showBannerMessage(
+                                    L10n.pick(
+                                        lang,
+                                        "أضف ويدجت «مواقيت الصلاة الزجاجي» من قائمة الويدجت على شاشتك الرئيسية",
+                                        "Add the Liquid Glass Prayer Times widget from your Home Screen widgets drawer"
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pin_prayer_times_widget_btn")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiquidGlassChip(
                         label = L10n.pick(lang, "+ ويدجت الأذكار والورد", "+ Adhkar & Wird Widget"),
                         selected = false,
                         onClick = {

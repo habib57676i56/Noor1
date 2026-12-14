@@ -4,7 +4,8 @@
     <string name="notification_channel_prayer_desc">Alerts for daily prayer times and pre-prayer reminders</string>
     <string name="notification_channel_reminder_name">Daily Reminders</string>
     <string name="notification_channel_reminder_desc">Reminders for Morning/Evening Adhkar, Quran reading, and Tasbih</string>
-    <string name="widget_prayer_times_desc">Daily Prayer Times &amp; Live Countdown</string>
+    <string name="widget_prayer_times_desc">Liquid Glass Prayer Times &amp; Live Countdown</string>
+    <string name="widget_prayer_compact_desc">Compact Liquid Glass Next Prayer &amp; Countdown</string>
     <string name="widget_quran_player_desc">Quran Audio Player &amp; Quick Controls</string>
     <string name="widget_daily_noor_desc">Daily Ayah, Hadith &amp; Quick Tasbih</string>
     <string name="widget_daily_next_cd">Next daily Ayah or Hadith</string>

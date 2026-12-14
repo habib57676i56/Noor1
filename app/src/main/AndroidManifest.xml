@@ -206,6 +206,19 @@
         </receiver>
 
         <receiver
+            android:name=".widgets.PrayerTimesCompactWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_prayer_compact_desc">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.widgets.ACTION_REFRESH_PRAYER_COMPACT_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_prayer_times_compact_info" />
+        </receiver>
+
+        <receiver
             android:name=".widgets.QuranPlayerWidgetProvider"
             android:exported="true"
             android:label="@string/widget_quran_player_desc">
