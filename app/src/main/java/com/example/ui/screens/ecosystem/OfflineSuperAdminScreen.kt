@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -364,6 +366,25 @@ fun OfflineSuperAdminScreen(
                                         Icon(Icons.Rounded.Backup, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))
                                         Text("تصدير KB")
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.loadBundledMasterKnowledgePack() },
+                                        modifier = Modifier.weight(1f).testTag("admin_load_master_pack_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("الحزمة الشاملة")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.shareKnowledgePackFile(context) },
+                                        modifier = Modifier.weight(1f).testTag("admin_share_ai_pack_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("إرسال (.json)")
                                     }
                                 }
                             }

@@ -50,9 +50,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,9 +75,13 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -491,24 +501,38 @@ fun LiquidGlassCard(
     val useGlassRefraction = visualSettings.effectsGlassRefractionEnabled
     val useHolographicBorder = visualSettings.effectsHolographicBordersEnabled && goldBorder
     val cardIntensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
+    val rippleScope = rememberCoroutineScope()
+
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var fingerOrigin by remember { mutableStateOf<Offset?>(null) }
+    var targetTiltX by remember { mutableFloatStateOf(0f) }
+    var targetTiltY by remember { mutableFloatStateOf(0f) }
+    val touchRippleAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(isPressed) {
+        if (!isPressed) {
+            targetTiltX = 0f
+            targetTiltY = 0f
+        }
+    }
 
     val pressScale by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) 0.962f else 1f,
-        animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (use3dCards && isPressed) 0.968f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_scale"
     )
     val pressTiltX by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) 5.8f else 0f,
+        targetValue = if (use3dCards && isPressed) targetTiltX else 0f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_x"
     )
     val pressTiltY by animateFloatAsState(
-        targetValue = if (use3dCards && isPressed) -4.2f else 0f,
+        targetValue = if (use3dCards && isPressed) targetTiltY else 0f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "liquid_card_3d_tilt_y"
     )
     val pressHaloState = animateFloatAsState(
-        targetValue = if (useGlassRefraction && isPressed) (0.28f * cardIntensity).coerceAtMost(0.45f) else 0f,
+        targetValue = if (useGlassRefraction && isPressed) (0.30f * cardIntensity).coerceAtMost(0.46f) else 0f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
         label = "liquid_card_refraction_halo"
     )
@@ -560,6 +584,40 @@ fun LiquidGlassCard(
         Modifier
     }
 
+    val touchTrackerMod = if (onClick != null && (use3dCards || useGlassRefraction)) {
+        Modifier
+            .onSizeChanged { cardSize = it }
+            .pointerInput(cardIntensity) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val w = cardSize.width.toFloat().coerceAtLeast(1f)
+                    val h = cardSize.height.toFloat().coerceAtLeast(1f)
+                    val px = down.position.x.coerceIn(0f, w)
+                    val py = down.position.y.coerceIn(0f, h)
+                    fingerOrigin = Offset(px, py)
+                    val normX = ((px / w) - 0.5f) * 2f
+                    val normY = ((py / h) - 0.5f) * 2f
+                    targetTiltX = (-normY * 6.4f * cardIntensity).coerceIn(-8f, 8f)
+                    targetTiltY = (normX * 5.8f * cardIntensity).coerceIn(-8f, 8f)
+                    rippleScope.launch {
+                        touchRippleAnim.snapTo(0.02f)
+                        touchRippleAnim.animateTo(
+                            1f,
+                            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+                        )
+                        touchRippleAnim.snapTo(0f)
+                    }
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                    } while (event.changes.any { it.pressed })
+                    targetTiltX = 0f
+                    targetTiltY = 0f
+                }
+            }
+    } else {
+        Modifier
+    }
+
     val clickMod = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
@@ -574,6 +632,7 @@ fun LiquidGlassCard(
         modifier = modifier
             .then(depth3dMod)
             .then(elevationMod)
+            .then(touchTrackerMod)
             .clip(shape)
             .background(fillBrush)
             .drawWithCache {
@@ -606,6 +665,7 @@ fun LiquidGlassCard(
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
                     val haloAlpha = pressHaloState.value
+                    val origin = fingerOrigin ?: Offset(size.width * 0.5f, size.height * 0.5f)
                     if (haloAlpha > 0.01f) {
                         drawRect(
                             brush = Brush.radialGradient(
@@ -614,9 +674,20 @@ fun LiquidGlassCard(
                                     EmeraldSoft.copy(alpha = haloAlpha * 0.5f),
                                     Color.Transparent
                                 ),
-                                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                                radius = size.maxDimension * 0.68f
+                                center = origin,
+                                radius = size.maxDimension * 0.62f
                             )
+                        )
+                    }
+                    val rippleT = touchRippleAnim.value
+                    if (latestUseGlassRefraction.value && rippleT > 0.01f && rippleT < 1f) {
+                        val rippleR = size.maxDimension * (0.10f + rippleT * 0.72f)
+                        val rippleAlpha = ((1f - rippleT) * 0.36f * latestCardIntensity.value).coerceIn(0f, 0.45f)
+                        drawCircle(
+                            color = GoldBright.copy(alpha = rippleAlpha),
+                            radius = rippleR,
+                            center = origin,
+                            style = Stroke(width = (2.4f - rippleT * 1.4f).dp.toPx())
                         )
                     }
                     val sweepNorm = shimmerProgressState?.value

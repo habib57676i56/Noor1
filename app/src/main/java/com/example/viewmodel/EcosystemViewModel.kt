@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.NoorApplication
+import android.content.Context
 import android.content.Intent
+import androidx.core.content.FileProvider
 import com.example.audio.AudioPlaybackState
 import com.example.audio.LiveRecitationState
 import com.example.audio.QuranAudioService
@@ -70,6 +72,8 @@ import com.example.security.NoorCryptoVault
 import com.example.security.NoorEncryptedPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -292,6 +296,14 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _aiConversation = MutableStateFlow<List<NoorAiAnswer>>(emptyList())
     val aiConversation: StateFlow<List<NoorAiAnswer>> = _aiConversation.asStateFlow()
+
+    private val _pendingAiUserQuery = MutableStateFlow<String?>(null)
+    val pendingAiUserQuery: StateFlow<String?> = _pendingAiUserQuery.asStateFlow()
+
+    private val _isAiThinking = MutableStateFlow(false)
+    val isAiThinking: StateFlow<Boolean> = _isAiThinking.asStateFlow()
+
+    private var aiThinkingJob: Job? = null
 
     private val _aiIndexStats = MutableStateFlow(AiIndexStats())
     val aiIndexStats: StateFlow<AiIndexStats> = _aiIndexStats.asStateFlow()
@@ -1106,18 +1118,38 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     // ======================== LOCAL NOOR AI ACTIONS ========================
 
     fun askLocalNoorAi(question: String) {
-        val minConfidence = (adminSettings.value.aiMinConfidencePercent / 100f).coerceIn(0.18f, 0.65f)
-        val answer = NoorLocalAiEngine.answerQuestion(
-            query = question,
-            approvedKnowledge = approvedAiKnowledge.value,
-            approvedBooks = libraryBooks.value,
-            conversationHistory = _aiConversation.value,
-            minConfidenceThreshold = minConfidence
-        )
-        _aiConversation.value = listOf(answer) + _aiConversation.value
+        val trimmed = question.trim()
+        if (trimmed.isBlank() || _isAiThinking.value) return
+        aiThinkingJob?.cancel()
+        _pendingAiUserQuery.value = trimmed
+        _isAiThinking.value = true
+        aiThinkingJob = viewModelScope.launch {
+            val minConfidence = (adminSettings.value.aiMinConfidencePercent / 100f).coerceIn(0.18f, 0.65f)
+            val knowledgeSnapshot = approvedAiKnowledge.value
+            val booksSnapshot = libraryBooks.value
+            val historySnapshot = _aiConversation.value.asReversed()
+            val answer = withContext(Dispatchers.Default) {
+                val computed = NoorLocalAiEngine.answerQuestion(
+                    query = trimmed,
+                    approvedKnowledge = knowledgeSnapshot,
+                    approvedBooks = booksSnapshot,
+                    conversationHistory = historySnapshot,
+                    minConfidenceThreshold = minConfidence
+                )
+                val delayMs = (780L + (computed.answerAr.length.coerceAtMost(180) * 1L)).coerceIn(780L, 1050L)
+                delay(delayMs)
+                computed
+            }
+            _aiConversation.value = _aiConversation.value + answer
+            _pendingAiUserQuery.value = null
+            _isAiThinking.value = false
+        }
     }
 
     fun clearAiConversation() {
+        aiThinkingJob?.cancel()
+        _pendingAiUserQuery.value = null
+        _isAiThinking.value = false
         _aiConversation.value = emptyList()
     }
 
@@ -1222,6 +1254,59 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     suspend fun exportAiKnowledgeJson(): String = repo.exportAiKnowledgeJson()
+
+    fun loadBundledMasterKnowledgePack() = viewModelScope.launch {
+        runCatching {
+            val batch = repo.installBundledMasterKnowledge()
+            val stats = repo.reindexLocalKnowledge()
+            _aiIndexStats.value = stats
+            if (batch.items.isNotEmpty()) {
+                postStatus("تمت تغذية ذكاء نور بـ ${batch.items.size} مادة علمية موثقة (الإجمالي المفهرس: ${stats.approvedEntries})")
+            } else {
+                postStatus("الحزمة العلمية الشاملة مفعّلة ومفهرسة بالكامل (${stats.approvedEntries} مادة · ${stats.uniqueTokenCount} كلمة)")
+            }
+        }.onFailure {
+            postStatus("تعذّر تحميل الحزمة العلمية: ${it.localizedMessage ?: "خطأ غير متوقع"}")
+        }
+    }
+
+    fun importUserKnowledgeDocumentBytes(fileName: String, bytes: ByteArray, category: String = "AUTO") = viewModelScope.launch {
+        runCatching {
+            val batch = repo.importAiDocumentBytes(
+                fileName = fileName,
+                bytes = bytes,
+                category = category,
+                autoApprove = true,
+                actorName = "noor_user"
+            )
+            val stats = repo.reindexLocalKnowledge()
+            _aiIndexStats.value = stats
+            val warn = batch.warningAr?.let { " — $it" }.orEmpty()
+            postStatus("تم تعليم ذكاء نور ${batch.items.size} مادة جديدة من «$fileName» (المكرر: ${batch.skippedDuplicates})$warn")
+        }.onFailure {
+            postStatus("تعذّر استيراد الملف «$fileName»: تأكد أنه ملف JSON أو TXT أو PDF نصي صالح")
+        }
+    }
+
+    fun shareKnowledgePackFile(context: Context) = viewModelScope.launch {
+        runCatching {
+            val file = repo.prepareKnowledgeJsonShareFile(context.cacheDir)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "ملف معرفة ذكاء نور (NOOR Local AI)")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, "حفظ أو مشاركة ملف ذكاء نور (.json)").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            postStatus("تم تجهيز ملف المعرفة (noor_ai_master_knowledge.json) للمشاركة أو الحفظ")
+        }.onFailure {
+            postStatus("تعذّر مشاركة ملف المعرفة على هذا الجهاز")
+        }
+    }
 
     suspend fun exportHalaqatReportText(): String = repo.buildHalaqatReportText()
 

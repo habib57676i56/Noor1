@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -38,7 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -104,8 +109,12 @@ fun HeroPrayerGlassCard(
     val density = LocalDensity.current.density
     val heroShape = RoundedCornerShape(30.dp)
 
+    val waveScope = rememberCoroutineScope()
     var targetTouchTiltX by remember { mutableFloatStateOf(0f) }
     var targetTouchTiltY by remember { mutableFloatStateOf(0f) }
+    var touchFingerOffset by remember { mutableStateOf<Offset?>(null) }
+    var touchActive by remember { mutableStateOf(false) }
+    val touchWaveAnim = remember { Animatable(0f) }
 
     val smoothTouchTiltX by animateFloatAsState(
         targetValue = if (heroParallaxEnabled) targetTouchTiltX else 0f,
@@ -116,6 +125,11 @@ fun HeroPrayerGlassCard(
         targetValue = if (heroParallaxEnabled) targetTouchTiltY else 0f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "hero_touch_tilt_y"
+    )
+    val touchGlowAlpha by animateFloatAsState(
+        targetValue = if (touchActive) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "hero_touch_glow_alpha"
     )
 
     val shimmerPhaseState: androidx.compose.runtime.State<Float>?
@@ -174,24 +188,34 @@ fun HeroPrayerGlassCard(
     val parallaxTouchModifier = if (heroParallaxEnabled) {
         Modifier.pointerInput(Unit) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val w = size.width.toFloat().coerceAtLeast(1f)
                 val h = size.height.toFloat().coerceAtLeast(1f)
                 fun updateTilt(x: Float, y: Float) {
-                    val nx = ((x / w) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
-                    val ny = ((y / h) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
+                    val cx = x.coerceIn(0f, w)
+                    val cy = y.coerceIn(0f, h)
+                    touchFingerOffset = Offset(cx, cy)
+                    val nx = ((cx / w) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
+                    val ny = ((cy / h) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
                     targetTouchTiltY = nx * 8.6f
                     targetTouchTiltX = -ny * 6.8f
                 }
+                touchActive = true
                 updateTilt(down.position.x, down.position.y)
+                waveScope.launch {
+                    touchWaveAnim.snapTo(0.02f)
+                    touchWaveAnim.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+                    touchWaveAnim.snapTo(0f)
+                }
                 try {
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
                         if (change.changedToUpIgnoreConsumed() || !change.pressed) break
                         updateTilt(change.position.x, change.position.y)
                     }
                 } finally {
+                    touchActive = false
                     targetTouchTiltX = 0f
                     targetTouchTiltY = 0f
                 }
@@ -292,6 +316,35 @@ fun HeroPrayerGlassCard(
                         end = Offset(sx + size.width * 0.24f, size.height)
                     )
                 )
+            }
+            val fingerPos = touchFingerOffset
+            val waveP = touchWaveAnim.value
+            if (fingerPos != null && (touchGlowAlpha > 0.01f || waveP in 0.01f..0.99f)) {
+                if (touchGlowAlpha > 0.01f) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                GoldBright.copy(alpha = (0.28f * touchGlowAlpha * intensity).coerceAtMost(0.42f)),
+                                EmeraldSoft.copy(alpha = (0.14f * touchGlowAlpha).coerceAtMost(0.24f)),
+                                Color.Transparent
+                            ),
+                            center = fingerPos,
+                            radius = size.maxDimension * 0.44f
+                        ),
+                        radius = size.maxDimension * 0.44f,
+                        center = fingerPos
+                    )
+                }
+                if (waveP in 0.01f..0.99f) {
+                    val ringRadius = (16.dp.toPx() + size.maxDimension * 0.58f * waveP)
+                    val fade = 1f - waveP
+                    drawCircle(
+                        color = GoldBright.copy(alpha = fade * 0.48f),
+                        radius = ringRadius,
+                        center = fingerPos,
+                        style = Stroke(width = (2.2f - waveP * 1.4f).dp.toPx())
+                    )
+                }
             }
         }
 

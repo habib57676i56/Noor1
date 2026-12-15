@@ -2,11 +2,15 @@ package com.example.ui.screens
 
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -29,24 +33,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -60,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -70,13 +83,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.model.AppLanguage
 import com.example.security.NoorEncryptedPrefs
+import com.example.ui.components.Icon
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
@@ -85,7 +101,7 @@ import com.example.ui.theme.LocalNoorColors
 
 object NoorTourPreferences {
     private const val PREFS_NAME = "noor_welcome_tour_prefs"
-    private const val KEY_COMPLETED = "welcome_tour_completed_v1"
+    private const val KEY_COMPLETED = "welcome_tour_completed_v2"
 
     fun hasCompletedTour(context: Context): Boolean =
         NoorEncryptedPrefs.open(context, PREFS_NAME).getBoolean(KEY_COMPLETED, false)
@@ -106,98 +122,234 @@ private data class WelcomeTourSlide(
     val titleEn: String,
     val bodyAr: String,
     val bodyEn: String,
-    val highlightsAr: List<String>,
-    val highlightsEn: List<String>,
+    val stepByStepAr: List<String>,
+    val stepByStepEn: List<String>,
+    val proTipAr: String,
+    val proTipEn: String,
+    val tryActionKey: String,
+    val tryLabelAr: String,
+    val tryLabelEn: String,
     val icon: ImageVector,
     val accentColor: Color
 )
 
 private val welcomeTourSlides = listOf(
     WelcomeTourSlide(
-        badgeAr = "١ / ٦ · مرحباً بك في نُور",
-        badgeEn = "1 / 6 · Welcome to NOOR",
-        titleAr = "رفيقك الإسلامي المتكامل في كل يوم",
-        titleEn = "Your Complete Daily Islamic Companion",
-        bodyAr = "يجمع تطبيق نور أكثر من ٦٥ قسماً أصيلاً للقرآن الكريم، الصحيحين، الأذان والقبلة، التجويد الذكي، والمسابقات الكبرى في تجربة واحدة فخمة.",
-        bodyEn = "NOOR unifies 65+ authentic tools for the Holy Quran, Sahihain Hadith, Precision Adhan & Qibla, Tajweed Voice Coach, and Grand Competitions.",
-        highlightsAr = listOf("يعمل بسلاسة بالعربية والإنجليزية", "خصوصية كاملة وحفظ سحابي آمن", "تصميم هادئ ومريح للعين"),
-        highlightsEn = listOf("Full Arabic & English support", "Complete privacy & secure cloud sync", "Calm, eye-friendly luxury interface"),
+        badgeAr = "١ / ٨ · مرحباً بك في نُور",
+        badgeEn = "1 / 8 · Welcome to NOOR",
+        titleAr = "دليلك الشامل للرئيسية والزجاج التفاعلي",
+        titleEn = "Your Complete Guide to Home & Liquid Glass",
+        bodyAr = "تطبيق نُور يجمع أكثر من ٦٥ أداة إسلامية أصيلة بواجهة زجاجية ثلاثية الأبعاد تستجيب لحركة إصبعك وتواكب وقتك الإيماني لحظة بلحظة.",
+        bodyEn = "NOOR unites 65+ authentic Islamic tools in a tactile 3D Liquid Glass interface that adapts to your sacred time of day.",
+        stepByStepAr = listOf(
+            "١) في أعلى الشاشة، اضغط على «بطاقة الصلاة القادمة» للدخول فوراً لشاشة المواقيت والقوس الفلكي.",
+            "٢) اسحب إصبعك أفقياً على شريط التبويب السفلي العائم (iOS 27 Dock) للتنقل السلس بين الأقسام.",
+            "٣) في بطاقة «اللحظة الإيمانية المباشرة»، اضغط زر (+1 ذكر) لتسجيل الذكر المناسب لوقتك مباشرة في المسبحة."
+        ),
+        stepByStepEn = listOf(
+            "1) Tap the top Hero Next Prayer Card anytime to jump straight to Prayer Times & the celestial sky arc.",
+            "2) Glide your finger horizontally across the bottom floating iOS 27 Glass Dock to switch tabs fluidly.",
+            "3) On the Live Sacred Moment card, tap (+1 Dhikr) to log the contextual dhikr straight into your daily count."
+        ),
+        proTipAr = "جرّب الضغط على أطراف أي بطاقة زجاجية لتلاحظ ميلانها ثلاثي الأبعاد مع موجة ضوء ذهبية تنطلق من مكان إصبعك!",
+        proTipEn = "Press near the edges of any Liquid Glass card to feel the 3D directional tilt and gold crystal ripple from your fingertip!",
+        tryActionKey = "home",
+        tryLabelAr = "معاينة الرئيسية الآن",
+        tryLabelEn = "Explore Home Now",
         icon = Icons.Rounded.AutoAwesome,
         accentColor = GoldPrimary
     ),
     WelcomeTourSlide(
-        badgeAr = "٢ / ٦ · الصلاة والأذان والقبلة",
-        badgeEn = "2 / 6 · Prayer, Adhan & Qibla",
-        titleAr = "مواقيت دقيقة وأذان كامل في الخلفية",
-        titleEn = "Precision Prayer Times & Full Background Adhan",
-        bodyAr = "اختر مؤذنك المفضل لكل صلاة، فعّل التنبيه قبل الأذان، وتابع القبلة الدقيقة والبوصلة الكونية والمساجد القريبة أينما كنت.",
-        bodyEn = "Pick your preferred Muadhin per prayer, enable pre-prayer alerts, and find Qibla and nearby mosques wherever you travel.",
-        highlightsAr = listOf("أذان كامل يعمل حتى مع إغلاق الشاشة", "شريط صلاة مستمر وودجت للشاشة الرئيسية", "تحديد الموقع التلقائي الدقيق"),
-        highlightsEn = listOf("Full Adhan plays even when screen is locked", "Persistent prayer bar & Home Screen widget", "Automatic high-accuracy city sync"),
+        badgeAr = "٢ / ٨ · الصلاة، القوس الفلكي والأذان",
+        badgeEn = "2 / 8 · Prayers, Sky Arc & Smart Adhan",
+        titleAr = "قوس الشمس والقمر التفاعلي وإيقاف الأذان بالزر",
+        titleEn = "Interactive Sky Scrubber & Instant Volume-Stop Adhan",
+        bodyAr = "مواقيت دقيقة مع قوس سماوي حي، وأذان كامل يعمل حتى مع إغلاق الشاشة ويمكنك إسكاته فوراً بأزرار الهاتف الجانبية.",
+        bodyEn = "Accurate prayer times with an interactive celestial horizon arc and full background Adhan silenced anytime via hardware keys.",
+        stepByStepAr = listOf(
+            "١) افتح «المواقيت» واسحب إصبعك أفقياً فوق قوس الشمس/القمر لمعاينة وقت الضحى ومنتصف الليل والثلث الأخير بدقة.",
+            "٢) ادخل «تخصيص صوت الأذان» لاختيار مؤذن مستقل لكل صلاة وضبط التنبيه المسبق واستثناء البطارية.",
+            "٣) عند صدور الأذان، اضغط أي زر للصوت (+ أو -) أو زر التشغيل لإطفاء صوت الأذان فوراً."
+        ),
+        stepByStepEn = listOf(
+            "1) Open Prayers and scrub horizontally across the Sun/Moon horizon arc to inspect Duha, Midnight & Last Third.",
+            "2) Visit Adhan Settings to assign a separate Muadhin per prayer, pre-alerts, and reliable background alarms.",
+            "3) While Adhan is ringing, press Volume Up/Down or Power anytime to silence it immediately."
+        ),
+        proTipAr = "يمكنك الضغط على بطاقة «إعادة للوقت الحالي ↺» على القوس السماوي للعودة إلى التوقيت الحي بلمسة واحدة.",
+        proTipEn = "Tap the reset chip on the Celestial Arc anytime to snap smoothly back to live current time.",
+        tryActionKey = "prayers",
+        tryLabelAr = "فتح المواقيت والقوس الفلكي",
+        tryLabelEn = "Open Prayers & Sky Arc",
         icon = Icons.Rounded.Mosque,
         accentColor = EmeraldPrimary
     ),
     WelcomeTourSlide(
-        badgeAr = "٣ / ٦ · المصحف وأحكام التجويد",
-        badgeEn = "3 / 6 · Mushaf & Tajweed Coach",
-        titleAr = "تلاوة بمصحف المدينة وتحليل تجويدي فوري",
-        titleEn = "Madinah Mushaf & Live Tajweed Analysis",
-        bodyAr = "اقرأ بمصحف المدينة النبوية، استمع لكبار القراء، وتدرّب على التسميع الذكي الذي يقيس وضوح الصوت ويكشف أخطاء التجويد بدقة.",
-        bodyEn = "Read the authentic Madinah Mushaf, listen to renowned reciters, and practice smart recitation with voice clarity and Tajweed feedback.",
-        highlightsAr = listOf("مصحف المدينة + تفسير + إعراب ومتشابهات", "تحليل فوري لأخطاء التجويد والمخارج", "تتبع الختمة اليومية والبطاقات الذكية"),
-        highlightsEn = listOf("Madinah Mushaf, Tafsir & Mutashabihat", "Real-time Tajweed & Makharij diagnostics", "Daily Khatm & SM-2 Hifz flashcards"),
-        icon = Icons.Rounded.MenuBook,
+        badgeAr = "٣ / ٨ · ويدجت الشاشة الرئيسية",
+        badgeEn = "3 / 8 · Home Screen Glass Widget",
+        titleAr = "أضف ويدجت مواقيت الصلاة الزجاجي لشاشة هاتفك",
+        titleEn = "Add the Resizable Liquid Glass Widget to Your Phone",
+        bodyAr = "تابع الصلاة القادمة، العدّ التنازلي الحي، وجدول الصلوات الخمس مباشرة من شاشة الهاتف الرئيسية بتصميم زجاجي يتكيّف مع أي مقاس.",
+        bodyEn = "See your next prayer, live countdown, and full daily times directly on your home screen in an adaptive glass widget.",
+        stepByStepAr = listOf(
+            "١) اضغط مطولاً على أي مساحة فارغة في الشاشة الرئيسية لهاتفك ثم اختر «التطبيقات المصغرة / Widgets».",
+            "٢) ابحث عن «نُور — مواقيت الصلاة» واسحبه إلى المكان الذي تفضّله على الشاشة.",
+            "٣) اسحب حواف الويدجت لتكبيره (٤×٢ لعرض كل الصلوات) أو تصغيره (٤×١ لشريط مدمج وأنيق)."
+        ),
+        stepByStepEn = listOf(
+            "1) Long-press any empty space on your Android launcher and open Widgets.",
+            "2) Select 'NOOR — Prayer Times' and place it onto your home screen.",
+            "3) Drag its resize handles freely between compact 4x1 strip and expanded 4x2 full-day view."
+        ),
+        proTipAr = "يعمل الويدجت بتحديث ذكي مع أوقات الأذان وشريط الإشعار المستمر دون استهلاك يذكر للبطارية.",
+        proTipEn = "The widget syncs cleanly with prayer transitions and the persistent notification bar with minimal battery draw.",
+        tryActionKey = "adhan",
+        tryLabelAr = "ضبط الأذان والتنبيهات",
+        tryLabelEn = "Configure Adhan & Alerts",
+        icon = Icons.Rounded.Widgets,
+        accentColor = Color(0xFF38BDF8)
+    ),
+    WelcomeTourSlide(
+        badgeAr = "٤ / ٨ · السنن الموقوتة ومؤشر النور",
+        badgeEn = "4 / 8 · Time-Gated Sunnahs & Noor Ring",
+        titleAr = "تتبع السنن بدقة الوقت ومؤشر إنجاز اليوم",
+        titleEn = "Authentic Time-Gated Sunnahs & Daily Light Ring",
+        bodyAr = "السنن اليومية لا تُحدد إلا بعد دخول وقتها الشرعي الفعلي، مع حلقة نورانية تجمع صلاتك، سننك، أذكارك وتسبيحك في نظرة واحدة.",
+        bodyEn = "Daily Sunnahs unlock strictly when their Islamic window enters, summarized alongside prayers, adhkar, and tasbeeh in one crystal ring.",
+        stepByStepAr = listOf(
+            "١) سنة الفجر تفتح عند الفجر، الضحى بعد الشروق بـ ١٥ دقيقة، والرواتب والملك والوتر بعد دخول العشاء.",
+            "٢) أي سنة لم يدخل وقتها تظهر برمز القفل ووقت بدايتها؛ عند فتحها اضغط لتوثيقها في سلسلتك المشفّرة.",
+            "٣) بطاقة «الأمنيات والدعوات الخاصة» تحفظ أدعيتك على جهازك فقط بتشفير AES-256 القوي."
+        ),
+        stepByStepEn = listOf(
+            "1) Fajr Sunnah unlocks at Fajr, Duha 15 mins after Sunrise, and Rawatib/Al-Mulk/Witr unlock after Isha.",
+            "2) Unentered acts show a lock badge with their exact entry time; once unlocked, tap to record your daily streak.",
+            "3) Your Private Wishes & Duas card stores personal prayers offline using hardware AES-256 encryption."
+        ),
+        proTipAr = "اضغط على أي قطعة في «مؤشر النور اليومي» لتنتقل مباشرة إلى القسم المرتبط بها وتكمل وردك.",
+        proTipEn = "Tap any pillar chip inside the Daily Noor Light Ring card to jump straight to that worship section.",
+        tryActionKey = "sunnah",
+        tryLabelAr = "ضبط منبهات السنن",
+        tryLabelEn = "Configure Sunnah Alerts",
+        icon = Icons.Rounded.LockClock,
+        accentColor = EmeraldBright
+    ),
+    WelcomeTourSlide(
+        badgeAr = "٥ / ٨ · المصحف الشريف والتجويد الذكي",
+        badgeEn = "5 / 8 · Madinah Mushaf & Voice Coach",
+        titleAr = "٣ أوضاع للقراءة مع مدرب التجويد الصوتي",
+        titleEn = "3 Reading Modes + Live Microphone Tajweed Coach",
+        bodyAr = "اقرأ بمصحف المدينة النبوية، او انتقل لوضع الدراسة بالتفسير والإعراب وأسباب النزول، أو تدرب على الحفظ والتجويد بصوتك مباشرة.",
+        bodyEn = "Switch seamlessly between Madinah Mushaf pages, deep Study Tafsir/Irab, and real-time voice Tajweed diagnostics.",
+        stepByStepAr = listOf(
+            "١) من شريط القرآن بالأعلى بدّل بين: «المصحف» (صفحات المدينة) و«الدراسة» (التفسير والكلمات) و«الحفظ».",
+            "٢) استخدم «مدرب التجويد الصوتي» لقراءة الآية بالميكروفون ومعرفة وضوح المخارج ومواضع المد والغنة.",
+            "٣) فعّل علامة التوقّف المرجعية والختمة اليومية ليحسب لك التطبيق وردك ومعدل الإنجاز تلقائياً."
+        ),
+        stepByStepEn = listOf(
+            "1) Switch top modes in Quran between: 'Mushaf' (Madinah pages), 'Study' (Tafsir & words), and 'Memorize'.",
+            "2) Open Tajweed Voice Coach, recite into your microphone, and get instant voice clarity & rule diagnostics.",
+            "3) Save your bookmark and daily Khatm target to auto-track your progress every day."
+        ),
+        proTipAr = "يمكنك استخدام «البحث القرآني الشامل» للعثور على أي كلمة أو جذر قرآني في ثانية واحدة والانتقال مباشرة للآية.",
+        proTipEn = "Use Global Quran Search to jump directly to any verse, root, or Asbab al-Nuzul within seconds.",
+        tryActionKey = "tajweed",
+        tryLabelAr = "تجربة مدرب التجويد",
+        tryLabelEn = "Try Tajweed Coach",
+        icon = Icons.Rounded.GraphicEq,
         accentColor = GoldBright
     ),
     WelcomeTourSlide(
-        badgeAr = "٤ / ٦ · صحيح البخاري ومسلم",
-        badgeEn = "4 / 6 · Sahih al-Bukhari & Muslim",
-        titleAr = "تحفيظ الصحيحين بالصوت البشري والجدول اليومي",
-        titleEn = "Sahihain Memorization with Human Audio & Daily Plan",
-        bodyAr = "احفظ أحاديث الصحيحين مع استماع بشري واضح، وحدّد جدولك اليومي للحفظ والمراجعة، ثم اختبر إتقانك باختبارات الحفاظ المتقنين.",
-        bodyEn = "Memorize Sahih al-Bukhari & Muslim with clear human narration, custom daily schedules, and strict mastery exams for memorizers.",
-        highlightsAr = listOf("استماع بشري واضح بدون أخطاء نطق آلي", "جدول حفظ ومراجعة وتنبيه يومي تلقائي", "اختبارات متقدمة للراوي والمُخرِّج والمتن"),
-        highlightsEn = listOf("Clear human audio without robotic misreading", "Automated daily study & review schedule", "Mastery exams on texts, narrators & sources"),
+        badgeAr = "٦ / ٨ · الصحيحان، المسبحة والخشوع",
+        badgeEn = "6 / 8 · Sahihain, 3D Tasbeeh & Khushu",
+        titleAr = "تحفيظ البخاري ومسلم ومسبحة بخامات واقعية",
+        titleEn = "Human-Narrated Sahihain, Crystal Tasbeeh & Khushu Mode",
+        bodyAr = "احفظ أحاديث الصحيحين بالاستماع البشري الواضح وجدول المراجعة، وسبّح بمسبحة ثلاثية الأبعاد، أو فعّل وضع الخشوع أثناء الصلاة.",
+        bodyEn = "Memorize Sahih al-Bukhari & Muslim with human voice, count on 3D haptic beads, or activate Mosque Khushu Mode.",
+        stepByStepAr = listOf(
+            "١) افتح «موسوعة الحديث» للاستماع بالصوت البشري، وتحديد عدد الأحاديث اليومي مع تنبيه المراجعة.",
+            "٢) في «المسبحة» اختر نوع السبحة (كهرمان، زمرد، أوبسيديان، لؤلؤ) واضبط الهدف (٣٣ أو ١٠٠) مع الاهتزاز.",
+            "٣) فعّل «وضع الخشوع في المسجد» قبل الدخول للصلاة لتهدئة الإشعارات وعرض آيات السكينة."
+        ),
+        stepByStepEn = listOf(
+            "1) Open Hadith Encyclopedia for clear human narration, custom daily memorization targets, and mastery tests.",
+            "2) In Tasbeeh, choose bead materials (Amber, Emerald, Obsidian, Pearl) and haptic vibration goals.",
+            "3) Turn on Khushu Mosque Mode before prayer for calm distraction-free serenity."
+        ),
+        proTipAr = "المساحات الصوتية للحديث تستخدم نطقاً بشرياً موثقاً لتفادي أخطاء النطق الآلي تماماً.",
+        proTipEn = "Hadith audio tracks prioritize clear human narration to ensure authentic pronunciation.",
+        tryActionKey = "hadith",
+        tryLabelAr = "دخول الصحيحين والتحفيظ",
+        tryLabelEn = "Open Sahihain & Hifz",
         icon = Icons.Rounded.School,
         accentColor = Color(0xFF38BDF8)
     ),
     WelcomeTourSlide(
-        badgeAr = "٥ / ٦ · المسابقات الكبرى والشهادات",
-        badgeEn = "5 / 6 · Grand Competitions & Certificates",
-        titleAr = "نافس في البطولات واستخرج شهادتك الفخمة",
-        titleEn = "Compete in Championships & Share Royal Certificates",
-        bodyAr = "شارك في بطولات الصحيحين والقرآن والتجويد والفقه بنظام النجاح والرسوب ولوحة الشرف، ثم احفظ شهادتك الرسمية كصورة عالية الدقة وشاركها!",
-        bodyEn = "Enter rigorous pass/fail championships in Sahihain, Quran, Tajweed & Fiqh, climb the Honor Roll, and export print-grade certificates.",
-        highlightsAr = listOf("أكثر من ١٥٨ سؤالاً علمياً بترتيب خيارات عشوائي", "جوائز ومراتب فائزين وإدارة رسمية مباشرة", "شهادات فخمة باسمك جاهزة للنشر على واتساب"),
-        highlightsEn = listOf("158+ scholarly questions with auto-shuffled choices", "Ranked prizes & official Honor Roll", "Luxury personalized PNG certificates ready to share"),
-        icon = Icons.Rounded.EmojiEvents,
+        badgeAr = "٧ / ٨ · المؤثرات ثلاثية الأبعاد والمظهر",
+        badgeEn = "7 / 8 · 3D Touch Physics & Visual Studio",
+        titleAr = "تحكّم كامل بالتأثيرات الزجاجية والمظهر",
+        titleEn = "Full Control Over 3D Touch Physics & Themes",
+        bodyAr = "تتفاعل بطاقات التطبيق مع لمسك بميلان 3D وموجات ضوء بلورية ذهبية دون أي تشويش أثناء القراءة، ويمكنك تخصيصها بالكامل.",
+        bodyEn = "Cards respond smoothly to finger touch with 3D perspective tilt and gold crystal ripples without visual clutter while reading.",
+        stepByStepAr = listOf(
+            "١) اضغط أيقونة اللوحة/التأثيرات في أعلى الرئيسية أو ادخل «الإعدادات» لفتح استوديو المؤثرات.",
+            "٢) اختر المظهر المفضّل لديك (داكن فاخر، فاتح، أو الزمرد الملكي) وشدّة الميلان ثلاثي الأبعاد.",
+            "٣) يمكنك إيقاف أو تشغيل كل تأثير بشكل مستقل حسب راحتك وتفضيل بطارية هاتفك."
+        ),
+        stepByStepEn = listOf(
+            "1) Tap the Effects Studio icon in the Home header or visit Settings to customize visual physics.",
+            "2) Switch themes (Luxury Dark, Light, Royal Emerald) and fine-tune 3D intensity scale.",
+            "3) Toggle individual effects anytime to match your personal comfort."
+        ),
+        proTipAr = "من زر «تخصيص الرئيسية» يمكنك ترتيب البطاقات أو تفعيل الوضع المدمج البسيط بضغطة واحدة.",
+        proTipEn = "Use 'Customize Home' to toggle cards or enable Compact Mode in one tap.",
+        tryActionKey = "settings",
+        tryLabelAr = "فتح الإعدادات والمظهر",
+        tryLabelEn = "Open Appearance Settings",
+        icon = Icons.Rounded.TouchApp,
         accentColor = GoldPrimary
     ),
     WelcomeTourSlide(
-        badgeAr = "٦ / ٦ · منبّهات السنن ومشاركة الخير",
-        badgeEn = "6 / 6 · Sunnah Reminders & Sadaqah Jariyah",
-        titleAr = "لا تفوّت سُنّةً وشارك الأجر مع أحبّتك",
-        titleEn = "Never Miss a Sunnah & Share the Reward",
-        bodyAr = "فعّل منبّهات سورة الكهف الجمعة، صيام الاثنين والخميس والأيام البيض، الضحى والوتر، وشارك بطاقة نور مع أهلك بنية «الدال على الخير كفاعله».",
-        bodyEn = "Enable smart alerts for Friday Al-Kahf, Mon/Thu & White Days fasting, Duha & Witr, and invite loved ones with ready-made share cards.",
-        highlightsAr = listOf("تفعيل جميع منبّهات السنن بضغطة واحدة", "حساب تلقائي لموعد الأيام البيض (١٣–١٥ هجري)", "بطاقة دعوة جاهزة ورابط تحميل مباشر"),
-        highlightsEn = listOf("One-tap activation for all 6 Sunnah reminders", "Auto-calculated Hijri White Days (13–15)", "Ready-made invite posters & direct download link"),
-        icon = Icons.Rounded.NotificationsActive,
-        accentColor = EmeraldPrimary
+        badgeAr = "٨ / ٨ · المسابقات، الشهادات ونشر الخير",
+        badgeEn = "8 / 8 · Grand Contests & Share NOOR",
+        titleAr = "نافس في البطولات الكبرى وانشر نور كصدقة جارية",
+        titleEn = "Compete for Official Certificates & Share the Reward",
+        bodyAr = "شارك في بطولات القرآن والحديث والفقه، استلم شهادتك الفخمة من الإدارة، واضغط زر الدعوة لمشاركة التطبيق مع أهلك وأحبابك.",
+        bodyEn = "Join scholarly championships, earn official admin-issued certificates, and share ready-made NOOR posters with loved ones.",
+        stepByStepAr = listOf(
+            "١) افتح «المسابقات الكبرى» وسجل بياناتك للمشاركة في اختبارات التحدي والارتقاء في لوحة الشرف.",
+            "٢) تصلك الشهادات الرسمية المعتمدة مباشرةً في تبويب «شهاداتي» لحفظها كصورة ومشاركتها.",
+            "٣) من «شارك نور وادعُ للخير» انسخ رسالة الدعوة أو شارك رابط القناة الرسمية بنية الصدقة الجارية."
+        ),
+        stepByStepEn = listOf(
+            "1) Register in Grand Competitions to enter pass/fail championships across Quran, Hadith & Fiqh.",
+            "2) Official winner certificates appear directly in your 'My Certificates' vault ready to export.",
+            "3) Open 'Share NOOR' to copy invite posters or share the official Telegram channel link."
+        ),
+        proTipAr = "يمكنك إعادة مشاهدة هذا الدليل التفصيلي في أي وقت من بطاقة «كيف تستخدم نور» بالرئيسية أو من الإعدادات.",
+        proTipEn = "Replay this step-by-step Master Guide anytime from 'How to Use NOOR' on Home or in Settings.",
+        tryActionKey = "quiz",
+        tryLabelAr = "استكشاف المسابقات الكبرى",
+        tryLabelEn = "Explore Grand Contests",
+        icon = Icons.Rounded.EmojiEvents,
+        accentColor = GoldBright
     )
 )
 
 /**
- * Full-screen interactive animated Welcome Tour shown on first launch (and replayable anytime from the Guide).
+ * Full-screen interactive 8-step Master Tutorial shown on first install (and replayable anytime from the Guide).
+ * Includes expandable numbered step-by-step usage walkthroughs, Pro Tips, and instant try-it deep links.
  */
 @Composable
 fun NoorWelcomeTourOverlay(
     visible: Boolean,
-    onFinish: () -> Unit
+    onFinish: () -> Unit,
+    onTryFeatureRoute: ((String) -> Unit)? = null
 ) {
     if (!visible) return
     val lang = LocalAppLanguage.current
     var pageIndex by remember { mutableIntStateOf(0) }
+    var showStepDetails by remember { mutableStateOf(true) }
     val slide = welcomeTourSlides[pageIndex]
     val isLast = pageIndex == welcomeTourSlides.lastIndex
 
@@ -218,14 +370,14 @@ fun NoorWelcomeTourOverlay(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(slide.accentColor.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(size.width * 0.5f, size.height * 0.30f),
+                    center = Offset(size.width * 0.5f, size.height * 0.26f),
                     radius = size.width * 0.65f
                 )
             )
             drawCircle(
-                color = GoldPrimary.copy(alpha = 0.10f),
-                radius = size.width * 0.36f,
-                center = Offset(size.width * 0.5f, size.height * 0.30f),
+                color = GoldPrimary.copy(alpha = 0.11f),
+                radius = size.width * 0.34f,
+                center = Offset(size.width * 0.5f, size.height * 0.26f),
                 style = Stroke(width = 1.5f)
             )
         }
@@ -233,7 +385,7 @@ fun NoorWelcomeTourOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 22.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Top bar: brand + Skip
@@ -243,7 +395,7 @@ fun NoorWelcomeTourOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = L10n.pick(lang, "دليل نور الترحيبي ✨", "NOOR Welcome Tour ✨"),
+                    text = L10n.pick(lang, "التعليم التفصيلي لأول تثبيت ✨", "NOOR First-Install Master Guide ✨"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = GoldPrimary
@@ -254,113 +406,241 @@ fun NoorWelcomeTourOverlay(
                 ) {
                     Text(
                         text = L10n.pick(lang, "تخطي", "Skip"),
-                        color = Color.White.copy(alpha = 0.78f),
+                        color = Color.White.copy(alpha = 0.80f),
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(Modifier.weight(0.6f))
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(6.dp))
 
-            AnimatedContent(
-                targetState = pageIndex,
-                transitionSpec = { fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith fadeOut() },
-                label = "tour_slide_anim"
-            ) { idx ->
-                val s = welcomeTourSlides[idx]
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(116.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(s.accentColor.copy(alpha = 0.32f), s.accentColor.copy(alpha = 0.08f))
-                                )
-                            )
-                            .border(2.dp, s.accentColor.copy(alpha = 0.75f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = s.icon,
-                            contentDescription = null,
-                            tint = s.accentColor,
-                            modifier = Modifier.size(56.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(s.accentColor.copy(alpha = 0.16f))
-                            .border(1.dp, s.accentColor.copy(alpha = 0.48f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = L10n.pick(lang, s.badgeAr, s.badgeEn),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = s.accentColor
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = L10n.pick(lang, s.titleAr, s.titleEn),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = AmiriFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 34.sp
+                AnimatedContent(
+                    targetState = pageIndex,
+                    transitionSpec = { fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith fadeOut() },
+                    label = "tour_slide_anim"
+                ) { idx ->
+                    val s = welcomeTourSlides[idx]
+                    val stepsList = if (lang == AppLanguage.ARABIC) s.stepByStepAr else s.stepByStepEn
+                    val stepsArrow by animateFloatAsState(
+                        targetValue = if (showStepDetails) 180f else 0f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "tour_details_arrow"
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = L10n.pick(lang, s.bodyAr, s.bodyEn),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.84f),
-                        textAlign = TextAlign.Center,
-                        lineHeight = 23.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
+
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val bullets = if (lang == com.example.domain.model.AppLanguage.ARABIC) s.highlightsAr else s.highlightsEn
-                        bullets.forEach { bullet ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("✦", color = s.accentColor, fontWeight = FontWeight.Black, fontSize = 14.sp)
-                                Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(s.accentColor.copy(alpha = 0.34f), s.accentColor.copy(alpha = 0.08f))
+                                    )
+                                )
+                                .border(2.dp, s.accentColor.copy(alpha = 0.78f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = s.icon,
+                                contentDescription = null,
+                                tint = s.accentColor,
+                                modifier = Modifier.size(44.dp)
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(s.accentColor.copy(alpha = 0.16f))
+                                .border(1.dp, s.accentColor.copy(alpha = 0.48f), RoundedCornerShape(20.dp))
+                                .padding(horizontal = 14.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, s.badgeAr, s.badgeEn),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = s.accentColor
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Text(
+                            text = L10n.pick(lang, s.titleAr, s.titleEn),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontFamily = AmiriFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 32.sp
+                        )
+
+                        Spacer(Modifier.height(6.dp))
+
+                        Text(
+                            text = L10n.pick(lang, s.bodyAr, s.bodyEn),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                            textAlign = TextAlign.Center,
+                            lineHeight = 22.sp
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // Collapsible Step-by-Step Detailed Explanation Card
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showStepDetails = !showStepDetails }
+                                    .padding(vertical = 2.dp)
+                                    .testTag("welcome_tour_details_toggle"),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = bullet,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    text = L10n.pick(
+                                        lang,
+                                        "طريقة الاستخدام خطوة بخطوة (الشرح التفصيلي)",
+                                        "Step-by-Step Detailed Walkthrough"
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = GoldBright
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = GoldBright,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .rotate(stepsArrow)
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = showStepDetails,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("welcome_tour_steps_panel"),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    stepsList.forEach { step ->
+                                        Row(
+                                            verticalAlignment = Alignment.Top,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(Color.Black.copy(alpha = 0.22f))
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                "✦",
+                                                color = s.accentColor,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.padding(top = 2.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = step,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color.White,
+                                                lineHeight = 19.sp
+                                            )
+                                        }
+                                    }
+
+                                    // Golden Pro Tip Box
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(GoldPrimary.copy(alpha = 0.16f))
+                                            .border(1.dp, GoldPrimary.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lightbulb,
+                                            contentDescription = null,
+                                            tint = GoldBright,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = L10n.pick(lang, s.proTipAr, s.proTipEn),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = GoldBright,
+                                            lineHeight = 17.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (onTryFeatureRoute != null) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    onFinish()
+                                    onTryFeatureRoute(s.tryActionKey)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .testTag("welcome_tour_try_btn_${s.tryActionKey}"),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Text(
+                                    text = L10n.pick(lang, s.tryLabelAr, s.tryLabelEn) + " ↗",
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldBright
                                 )
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(10.dp))
 
-            // Animated step dots
+            // Animated step dots (8 steps)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 welcomeTourSlides.indices.forEach { idx ->
                     val dotWidth by animateDpAsState(
-                        targetValue = if (idx == pageIndex) 28.dp else 8.dp,
+                        targetValue = if (idx == pageIndex) 26.dp else 8.dp,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         label = "dot_w"
                     )
@@ -371,11 +651,12 @@ fun NoorWelcomeTourOverlay(
                             .clip(CircleShape)
                             .background(if (idx == pageIndex) GoldPrimary else Color.White.copy(alpha = 0.28f))
                             .clickable { pageIndex = idx }
+                            .testTag("welcome_tour_dot_$idx")
                     )
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Bottom Navigation Buttons
             Row(
@@ -387,7 +668,7 @@ fun NoorWelcomeTourOverlay(
                     OutlinedButton(
                         onClick = { pageIndex -= 1 },
                         modifier = Modifier
-                            .weight(0.4f)
+                            .weight(0.42f)
                             .height(52.dp)
                             .testTag("welcome_tour_prev_btn"),
                         shape = RoundedCornerShape(16.dp)
@@ -410,7 +691,7 @@ fun NoorWelcomeTourOverlay(
                 ) {
                     Text(
                         text = if (isLast) L10n.pick(lang, "ابدأ رحلتك في نور ✨", "Start Your Journey ✨")
-                        else L10n.pick(lang, "التالي", "Next"),
+                        else L10n.pick(lang, "التالي (${pageIndex + 1}/${welcomeTourSlides.size})", "Next (${pageIndex + 1}/${welcomeTourSlides.size})"),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
                     )
@@ -430,6 +711,8 @@ private data class GuideItem(
     val titleEn: String,
     val howToAr: String,
     val howToEn: String,
+    val detailedStepsAr: List<String>,
+    val detailedStepsEn: List<String>,
     val icon: ImageVector,
     val routeActionKey: String
 )
@@ -437,28 +720,96 @@ private data class GuideItem(
 private val appGuideItems = listOf(
     GuideItem(
         "worship",
-        "مواقيت الصلاة والأذان في الخلفية",
-        "Prayer Times & Background Adhan",
-        "افتح (إعدادات الأذان) لاختيار صوت المؤذن لكل صلاة وتفعيل التنبيه قبل الأذان واستثناء البطارية ليعمل الأذان حتى مع إغلاق الهاتف.",
-        "Open Adhan Settings to choose a Muadhin per prayer, set pre-prayer alerts, and allow background exact alarms.",
+        "مواقيت الصلاة، القوس الفلكي وإطفاء الأذان",
+        "Prayer Times, Sky Scrubber & Adhan Stop",
+        "مواقيت دقيقة وأذان في الخلفية وقوس الشمس/القمر التفاعلي لمعاينة الضحى والثلث الأخير وإسكات الأذان بزر الصوت.",
+        "Accurate prayer times, Celestial Horizon scrubber, and instant hardware volume-key Adhan silencing.",
+        detailedStepsAr = listOf(
+            "١. افتح شاشة المواقيت واسحب إصبعك أفقياً على قوس الشمس والقمر لمعاينة أي ساعة من اليوم.",
+            "٢. ادخل إعدادات الأذان واختر صوت مؤذن خاصاً لكل صلاة واضبط التنبيه المسبق.",
+            "٣. أثناء رنين الأذان اضغط زر رفع/خفض الصوت لإطفائه فوراً."
+        ),
+        detailedStepsEn = listOf(
+            "1. Open Prayers and drag across the Sun/Moon horizon arc to preview Duha, Midnight, and Last Third.",
+            "2. Open Adhan Settings to set a custom Muadhin per prayer and pre-prayer alert.",
+            "3. Press Volume Up/Down anytime while Adhan plays to silence it instantly."
+        ),
         Icons.Rounded.Mosque,
         "adhan"
     ),
     GuideItem(
+        "widgets",
+        "ويدجت مواقيت الصلاة الزجاجي للشاشة الرئيسية",
+        "Resizable Home Screen Prayer Widget",
+        "أضف ويدجت مواقيت الصلاة الزجاجي (٤×١ أو ٤×٢) على شاشة الهاتف لمتابعة العدّ التنازلي والصلوات بدون فتح التطبيق.",
+        "Pin the adaptive 4x1 / 4x2 Liquid Glass Prayer Widget directly to your device home screen.",
+        detailedStepsAr = listOf(
+            "١. اضغط مطولاً على شاشة هاتفك الرئيسية واختر «التطبيقات المصغرة / Widgets».",
+            "٢. اختر ويدجت «نُور — مواقيت الصلاة» وضعه في الصفحة التي تريدها.",
+            "٣. اسحب الحواف للتبديل بين العرض المدمج (٤×١) أو الجدول الكامل (٤×٢)."
+        ),
+        detailedStepsEn = listOf(
+            "1. Long-press your home screen launcher and tap Widgets.",
+            "2. Drag 'NOOR — Prayer Times' onto any screen page.",
+            "3. Resize the frame freely between 4x1 compact and 4x2 full daily breakdown."
+        ),
+        Icons.Rounded.Widgets,
+        "prayers"
+    ),
+    GuideItem(
         "worship",
-        "منبّهات السنن والمواسم الذكية",
-        "Smart Sunnah & Seasons Reminders",
-        "فعّل تذكير سورة الكهف الجمعة، صيام الاثنين والخميس والأيام البيض (١٣–١٥ هجري)، صلاة الضحى والوتر، والصلاة على النبي ﷺ بضغطة واحدة.",
-        "Enable Friday Al-Kahf, Mon/Thu & White Days fasting, Duha, Witr, and daily Salawat reminders in one tap.",
-        Icons.Rounded.NotificationsActive,
+        "اللحظة الإيمانية المباشرة والسنن الموقوتة",
+        "Live Sacred Moment & Time-Gated Sunnahs",
+        "السنن اليومية تُفتح فقط بعد دخول وقتها الفعلي، بينما تعرض بطاقة اللحظة الإيمانية الذكر المناسب وزر (+1) للتسبيح السريع.",
+        "Daily Sunnahs unlock strictly when their Islamic time arrives, paired with the Live Sacred Moment card.",
+        detailedStepsAr = listOf(
+            "١. سنة الفجر تفتح مع أذان الفجر، وصلاة الضحى بعد الشروق بـ ١٥ دقيقة، والرواتب والملك والوتر بعد العشاء.",
+            "٢. السنن غير الداخلة وقتها تظهر مقفلة برمز الساعة وتاريخ دخول وقتها.",
+            "٣. اضغط (+1 ذكر) في بطاقة اللحظة الإيمانية لتسجيل الذكر مباشرة في المسبحة."
+        ),
+        detailedStepsEn = listOf(
+            "1. Fajr Sunnah unlocks at Fajr, Duha 15m after Sunrise, and Rawatib/Mulk/Witr after Isha.",
+            "2. Locked acts show a clock badge and exact entry time until their window starts.",
+            "3. Tap (+1 Dhikr) inside the Live Sacred Moment card to add to your Tasbeeh count."
+        ),
+        Icons.Rounded.LockClock,
+        "sunnah"
+    ),
+    GuideItem(
+        "worship",
+        "مؤشر النور والإنجاز اليومي ومنبهات السنن",
+        "Daily Noor Light Ring & Smart Sunnah Alerts",
+        "حلقة بلورية رباعية تجمع صلاتك، سننك، أذكارك وتسبيحك مع تنبيهات سورة الكهف والخميس والأيام البيض.",
+        "Four-pillar concentric light ring + 1-tap reminders for Friday Al-Kahf, Mon/Thu, and White Days.",
+        detailedStepsAr = listOf(
+            "١. راقب حلقات النور الأربع بالرئيسية واضغط على أي ركن للانتقال الفوري لإكماله.",
+            "٢. فعّل منبّهات السنن الست من صفحة «منبّهات السنن» بضغطة واحدة.",
+            "٣. يحسب التطبيق الأيام البيض (١٣–١٥ هجري) ويُذكّرك تلقائياً."
+        ),
+        detailedStepsEn = listOf(
+            "1. Track all 4 worship rings on Home and tap any pillar pill to jump right to it.",
+            "2. Activate all 6 Sunnah alerts in 1 tap from Sunnah Reminders.",
+            "3. Hijri White Days (13-15) are computed automatically with timely reminders."
+        ),
+        Icons.Rounded.AutoGraph,
         "sunnah"
     ),
     GuideItem(
         "quran",
-        "المصحف الشريف والتلاوة والتجويد الذكي",
+        "المصحف الشريف وأحكام التجويد الصوتي",
         "Madinah Mushaf & Tajweed Voice Coach",
-        "افتح تبويب القرآن للتصفح بمصحف المدينة، واستخدم (مدرب التجويد الصوتي) لقياس وضوح تلاوتك واكتشاف أخطاء التجويد فور التسميع.",
-        "Open Quran for the Madinah Mushaf, and use the Tajweed Voice Coach for live clarity and Tajweed feedback.",
+        "اقرأ بمصحف المدينة النبوية، استكشف التفسير وأسباب النزول، وتدرّب مع مدرب التجويد الصوتي المباشر.",
+        "Read the authentic Madinah Mushaf, explore Study Tafsir mode, and practice live Voice Tajweed.",
+        detailedStepsAr = listOf(
+            "١. في شاشة القرآن اختر وضع «المصحف» أو «الدراسة» أو «الحفظ» من الأعلى.",
+            "٢. افتح «مدرب التجويد الصوتي» واضغط زر الميكروفون لقراءة الآية وفحص الوضوح.",
+            "٣. احفظ موضع قراءتك أو حدد وردك اليومي من الختمة."
+        ),
+        detailedStepsEn = listOf(
+            "1. Switch between Mushaf, Study, and Memorize modes at the top of the Quran tab.",
+            "2. Open Tajweed Voice Coach and tap the mic to analyze recitation clarity.",
+            "3. Save bookmarks or follow your daily Khatm reading plan."
+        ),
         Icons.Rounded.GraphicEq,
         "tajweed"
     ),
@@ -466,17 +817,75 @@ private val appGuideItems = listOf(
         "hadith",
         "صحيح البخاري ومسلم وتحفيظ الحديث",
         "Sahih al-Bukhari & Muslim Memorization",
-        "ادخل (موسوعة الحديث) للاستماع للحديث بصوت بشري واضح، وحدّد جدولك اليومي للحفظ والمراجعة ثم اختبر حفظك باختبارات الحفاظ.",
-        "Open Hadith Encyclopedia to listen with human narration, set a daily Hifz schedule, and take mastery exams.",
+        "استمع لأحاديث الصحيحين بصوت بشري واضح وحدّد جدولك اليومي للحفظ والمراجعة واختبر حفظك.",
+        "Listen to clear human Hadith narration, schedule daily Hifz targets, and pass mastery exams.",
+        detailedStepsAr = listOf(
+            "١. اختر الكتاب والباب في موسوعة الحديث واضغط تشغيل للاستماع البشري.",
+            "٢. حدد عدد الأحاديث اليومي وتوقيت التنبيه في جدول المراجعة.",
+            "٣. خض اختبارات الراوي والمتن لتثبيت الحفظ."
+        ),
+        detailedStepsEn = listOf(
+            "1. Pick a book & chapter in Hadith Encyclopedia and press Play for human audio.",
+            "2. Set your daily Hifz count and automated review reminder time.",
+            "3. Pass narrator & text mastery quizzes to verify retention."
+        ),
         Icons.Rounded.School,
         "hadith"
+    ),
+    GuideItem(
+        "worship",
+        "المسبحة الكريستالية ووضع الخشوع في المسجد",
+        "3D Crystal Tasbeeh & Khushu Mosque Mode",
+        "مسبحة تفاعلية بعدة خامات فاخرة مع اهتزاز، ووضع الخشوع الذي يهيّئ الهاتف أثناء وجودك في المسجد.",
+        "Multi-material haptic Tasbeeh beads plus distraction-free Khushu Mosque Mode.",
+        detailedStepsAr = listOf(
+            "١. في المسبحة اختر خامة الخرز (الكهرمان، الزمرد، اللؤلؤ، الأوبسيديان) والذكر المطلوب.",
+            "٢. اضغط أو اسحب الخرز للعدّ مع اهتزاز لطيف وتنبيه عند إتمام الدورة.",
+            "٣. فعّل «وضع الخشوع» قبل الصلاة لإسكات الضوضاء وعرض آيات الطمأنينة."
+        ),
+        detailedStepsEn = listOf(
+            "1. Choose bead materials (Amber, Emerald, Pearl, Obsidian) and preset Dhikr.",
+            "2. Tap or glide the bead with tactile haptic confirmation and cycle celebration.",
+            "3. Enable Khushu Mode inside the mosque for peaceful focus."
+        ),
+        Icons.Rounded.Bedtime,
+        "tasbih"
+    ),
+    GuideItem(
+        "effects",
+        "تأثيرات اللمس ثلاثية الأبعاد واستوديو المظهر",
+        "3D Touch Physics, Ripples & Theme Studio",
+        "تحكّم بميلان البطاقات عند اللمس وموجات الكريستال الذهبية والثيمات (الداكن، الفاتح، الزمردي) بسهولة تامة.",
+        "Customize 3D card tilt on touch, crystal gold ripples, and Dark/Light/Emerald themes.",
+        detailedStepsAr = listOf(
+            "١. المس أطراف أي بطاقة لرؤية الميلان ثلاثي الأبعاد والهالة الذهبية أسفل إصبعك.",
+            "٢. افتح «الإعدادات» أو أيقونة الاستوديو في الرئيسية لضبط شدة التأثيرات أو إيقافها.",
+            "٣. جرّب «تخصيص الرئيسية» لإظهار أو إخفاء أي بطاقة حسب تفضيلك."
+        ),
+        detailedStepsEn = listOf(
+            "1. Press near any card corner to see 3D touch tilt and finger-origin gold ripples.",
+            "2. Open Settings or the Effects button on Home to tune intensity or toggle effects.",
+            "3. Customize Home cards anytime or switch to Compact Mode."
+        ),
+        Icons.Rounded.TouchApp,
+        "settings"
     ),
     GuideItem(
         "compete",
         "المسابقات الكبرى ونظام النجاح والرسوب",
         "Grand Competitions & Honor Roll",
-        "سجّل باسمك ورقم هاتفك وبريدك في بطولات الصحيحين والقرآن والتجويد والأحكام الشرعية، وتصدّر لوحة الشرف لتفوز بالمكافآت الرسمية.",
-        "Register for ultra-hard Sahihain, Quran, Tajweed & Fiqh championships to climb the Honor Roll and win official ranks.",
+        "سجّل في بطولات الصحيحين والقرآن والتجويد والفقه بنظام الترتيب العشوائي ولوحة الشرف.",
+        "Enter pass/fail championships across Sahihain, Quran, Tajweed & Fiqh and climb the Honor Roll.",
+        detailedStepsAr = listOf(
+            "١. افتح «المسابقات الكبرى» وأدخل اسمك وبريدك/هاتفك للتسجيل الرسمي.",
+            "٢. أجب على الأسئلة الموثّقة خلال المهلة الزمنية بدقة.",
+            "٣. تابع ترتيبك في لوحة الشرف وتأهّل للجوائز الرسمية."
+        ),
+        detailedStepsEn = listOf(
+            "1. Open Grand Competitions and register your profile.",
+            "2. Answer verified scholarly questions with shuffled choices accurately.",
+            "3. Track your Honor Roll rank for official admin awards."
+        ),
         Icons.Rounded.EmojiEvents,
         "quiz"
     ),
@@ -484,24 +893,44 @@ private val appGuideItems = listOf(
         "compete",
         "شهاداتي المعتمدة من إدارة نور",
         "Official Admin-Issued Certificates",
-        "تصدر الشهادات الرسمية حصرياً من السوبر أدمن لفائزي المسابقات الكبرى، وتصلك مباشرةً هنا لحفظها ومشاركتها.",
-        "Official certificates are awarded exclusively by NOOR Super Admin to competition winners and delivered directly to your vault.",
+        "شهادات فائزي المسابقات الصادرة من الإدارة لتصديرها كصور عالية الدقة ومشاركتها.",
+        "Official winner certificates delivered straight to your vault ready to export as PNG.",
+        detailedStepsAr = listOf(
+            "١. عند فوزك في المسابقات تصدر لك شهادة رسمية من المشرف العام مباشرة.",
+            "٢. افتح «شهاداتي المعتمدة» لعرضها بوضوح عالٍ.",
+            "٣. اضغط حفظ أو مشاركة لنشرها على واتساب أو تيليجرام."
+        ),
+        detailedStepsEn = listOf(
+            "1. Official competition winner certificates are issued directly by Super Admin.",
+            "2. Open 'My Certificates' anytime to inspect them in print clarity.",
+            "3. Export or share your PNG certificate to WhatsApp or Telegram."
+        ),
         Icons.Rounded.WorkspacePremium,
         "certificates"
     ),
     GuideItem(
-        "share",
+        "compete",
         "شارك نور وادعُ للخير (صدقة جارية)",
         "Share NOOR & Invite for Reward",
-        "انسخ رسالة دعوة جاهزة أو شارك بطاقة مصوّرة فخمة أو ملف التطبيق APK مباشرة مع أهلك وأصدقائك عبر رابط القناة الرسمية.",
-        "Share ready-made invite messages, luxury posters, or the direct APK with family & friends via the official channel link.",
+        "شارك بطاقات الدعوة الجاهزة أو رابط تحميل التطبيق مع أهلك وأصدقائك بنية الصدقة الجارية.",
+        "Share ready-made invite messages, posters, and the direct app channel with family & friends.",
+        detailedStepsAr = listOf(
+            "١. افتح «شارك نور» واختر بطاقة أو نص دعوة جاهزاً.",
+            "٢. شارك رابط القناة الرسمية لتصل التحديثات للجميع أولاً بأول.",
+            "٣. انوِ نشر العلم والعبادة بنية «الدال على الخير كفاعله»."
+        ),
+        detailedStepsEn = listOf(
+            "1. Open 'Share NOOR' and choose a ready invite card or message.",
+            "2. Share the official channel link so everyone stays updated.",
+            "3. Share with the sincere intention of ongoing charity (Sadaqah Jariyah)."
+        ),
         Icons.Rounded.Share,
         "share_invite"
     )
 )
 
 /**
- * Dedicated in-app Interactive Guide ("كيف تستخدم نور") accessible from Home & Settings.
+ * Dedicated in-app Interactive Detailed Guide ("كيف تستخدم نور") accessible from Home & Settings.
  */
 @Composable
 fun NoorAppGuideScreen(
@@ -512,14 +941,16 @@ fun NoorAppGuideScreen(
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
     var selectedCategory by remember { mutableStateOf("all") }
+    var expandedItemKey by remember { mutableStateOf<String?>(appGuideItems.firstOrNull()?.titleEn) }
 
     val categories = listOf(
         "all" to L10n.pick(lang, "الكل", "All"),
         "worship" to L10n.pick(lang, "الصلاة والسنن", "Worship & Sunnah"),
+        "widgets" to L10n.pick(lang, "الودجت", "Widgets"),
         "quran" to L10n.pick(lang, "القرآن والتجويد", "Quran & Tajweed"),
         "hadith" to L10n.pick(lang, "الصحيحان", "Sahihain"),
-        "compete" to L10n.pick(lang, "المسابقات والشهادات", "Contests & Certs"),
-        "share" to L10n.pick(lang, "مشاركة الخير", "Share")
+        "effects" to L10n.pick(lang, "التأثيرات والمظهر", "3D Effects"),
+        "compete" to L10n.pick(lang, "المسابقات والنشر", "Contests & Share")
     )
 
     val filtered = remember(selectedCategory) {
@@ -535,8 +966,8 @@ fun NoorAppGuideScreen(
             title = L10n.pick(lang, "كيف تستخدم نور ✨", "How to Use NOOR ✨"),
             subtitle = L10n.pick(
                 lang,
-                "دليلك التفاعلي السريع لاستكشاف جميع أقسام وميزات تطبيق نور",
-                "Your quick interactive guide to every feature inside NOOR"
+                "الشرح التفصيلي وخطوات التشغيل الكاملة لجميع أقسام وميزات تطبيق نور",
+                "Step-by-step interactive master guide to every feature inside NOOR"
             ),
             onBack = onBack
         )
@@ -546,7 +977,7 @@ fun NoorAppGuideScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Replay Animated Welcome Tour Banner
+            // Replay 8-Step Animated Master Tour Banner
             item {
                 LiquidGlassCard(strong = true, goldBorder = true) {
                     Row(
@@ -566,7 +997,7 @@ fun NoorAppGuideScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = L10n.pick(lang, "الجولة الترحيبية المتحركة (٦ خطوات)", "Animated Welcome Tour (6 Steps)"),
+                                text = L10n.pick(lang, "التعليم التفصيلي التفاعلي (٨ خطوات)", "Interactive Master Tutorial (8 Steps)"),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = GoldPrimary
@@ -574,8 +1005,8 @@ fun NoorAppGuideScreen(
                             Text(
                                 text = L10n.pick(
                                     lang,
-                                    "شاهد الشرح السريع لكل أقسام التطبيق في ٣٠ ثانية",
-                                    "Watch the interactive 30-second tour of NOOR's highlights"
+                                    "إعادة تشغيل جولة أول تثبيت مع الشرح المرقّم والتجربة الفورية",
+                                    "Replay the full first-install tour with numbered steps & quick try links"
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -594,7 +1025,7 @@ fun NoorAppGuideScreen(
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(L10n.pick(lang, "تشغيل الجولة الترحيبية الآن", "Launch Welcome Tour Now"), fontWeight = FontWeight.ExtraBold)
+                        Text(L10n.pick(lang, "تشغيل الشرح التفاعلي الكامل الآن", "Launch Full Interactive Tutorial Now"), fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
@@ -615,10 +1046,24 @@ fun NoorAppGuideScreen(
                 }
             }
 
-            // Feature Cards with Direct Launch CTA
-            items(filtered, key = { it.routeActionKey }) { item ->
-                LiquidGlassCard {
-                    Row(verticalAlignment = Alignment.Top) {
+            // Feature Cards with Expandable Detailed 1-2-3 Steps & Direct Launch CTA
+            items(filtered, key = { "${it.categoryKey}_${it.titleEn}" }) { item ->
+                val itemId = item.titleEn
+                val isExpanded = expandedItemKey == itemId
+                val arrowRot by animateFloatAsState(
+                    targetValue = if (isExpanded) 180f else 0f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "guide_item_arrow"
+                )
+                val detailedSteps = if (lang == AppLanguage.ARABIC) item.detailedStepsAr else item.detailedStepsEn
+
+                LiquidGlassCard(goldBorder = isExpanded) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandedItemKey = if (isExpanded) null else itemId }
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
@@ -644,7 +1089,49 @@ fun NoorAppGuideScreen(
                                 lineHeight = 20.sp
                             )
                         }
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(arrowRot)
+                        )
                     }
+
+                    AnimatedVisibility(
+                        visible = isExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "خطوات الاستخدام التفصيلية:", "Detailed Usage Steps:"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = noorColors.goldAccent
+                            )
+                            detailedSteps.forEach { step ->
+                                Text(
+                                    text = step,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(noorColors.glassSurface.copy(alpha = 0.45f))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { onOpenAction(item.routeActionKey) },

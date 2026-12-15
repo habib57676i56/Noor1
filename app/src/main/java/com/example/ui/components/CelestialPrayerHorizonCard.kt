@@ -9,7 +9,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,12 +26,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +45,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +118,24 @@ object CelestialHorizonMath {
             isInLastThirdNow = nowMillis in lastThirdStart until nextFajr
         )
     }
+
+    fun previewTimestampForArc(
+        schedule: DailyPrayerSchedule,
+        isDaytime: Boolean,
+        progress: Float,
+        nowMillis: Long
+    ): Long {
+        val clamped = progress.coerceIn(0f, 1f)
+        val (startMs, endMs) = if (isDaytime && schedule.maghribMillis > schedule.sunriseMillis) {
+            schedule.sunriseMillis to schedule.maghribMillis
+        } else if (nowMillis < schedule.sunriseMillis) {
+            (schedule.maghribMillis - ONE_DAY_MS) to schedule.sunriseMillis
+        } else {
+            schedule.maghribMillis to (schedule.sunriseMillis + ONE_DAY_MS)
+        }
+        val span = (endMs - startMs).coerceAtLeast(1L)
+        return startMs + (span * clamped).toLong()
+    }
 }
 
 /**
@@ -125,11 +151,22 @@ fun CelestialPrayerHorizonCard(
     modifier: Modifier = Modifier
 ) {
     val noorColors = LocalNoorColors.current
-    val arcPos = remember(schedule, nowMillis) {
+    val liveArcPos = remember(schedule, nowMillis) {
         CelestialHorizonMath.computeArcPosition(schedule, nowMillis)
     }
-    val windows = remember(schedule, nowMillis) {
-        CelestialHorizonMath.computeSacredWindows(schedule, nowMillis)
+    var scrubProgress by remember { mutableStateOf<Float?>(null) }
+    val effectiveMillis = remember(scrubProgress, liveArcPos.isDaytime, schedule, nowMillis) {
+        val scrubbed = scrubProgress
+        if (scrubbed == null) nowMillis
+        else CelestialHorizonMath.previewTimestampForArc(schedule, liveArcPos.isDaytime, scrubbed, nowMillis)
+    }
+    val arcPos = remember(liveArcPos, scrubProgress) {
+        val scrubbed = scrubProgress
+        if (scrubbed == null) liveArcPos
+        else liveArcPos.copy(progress = scrubbed.coerceIn(0f, 1f))
+    }
+    val windows = remember(schedule, effectiveMillis) {
+        CelestialHorizonMath.computeSacredWindows(schedule, effectiveMillis)
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "celestial_orb_pulse")
@@ -159,7 +196,7 @@ fun CelestialPrayerHorizonCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(
                     imageVector = if (arcPos.isDaytime) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
                     contentDescription = null,
@@ -175,90 +212,186 @@ fun CelestialPrayerHorizonCard(
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = orbColor
+                    color = orbColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Text(
-                text = "${(arcPos.progress * 100f).toInt()}%",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = arcActiveColor
-            )
+            if (scrubProgress != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(orbColor.copy(alpha = 0.18f))
+                        .border(1.dp, orbColor.copy(alpha = 0.55f), RoundedCornerShape(50))
+                        .clickable { scrubProgress = null }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .testTag("celestial_horizon_live_reset_btn")
+                ) {
+                    Text(
+                        text = L10n.formatPrayerTime(effectiveMillis, timezoneId, lang, is24Hour, false, compact = true),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = orbColor
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = L10n.pick(lang, "العودة للوقت الحقيقي", "Reset to live time"),
+                        tint = orbColor,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = "${(arcPos.progress * 100f).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = arcActiveColor
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-        ) {
-            val w = size.width
-            val h = size.height
-            val padX = 16.dp.toPx()
-            val horizonY = h - 10.dp.toPx()
-            val arcHeight = h - 22.dp.toPx()
-            val spanX = (w - padX * 2f).coerceAtLeast(1f)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            val pad = 16.dp.toPx()
+                            val span = (size.width - pad * 2f).coerceAtLeast(1f)
+                            scrubProgress = ((offset.x - pad) / span).coerceIn(0f, 1f)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures { change, _ ->
+                            val pad = 16.dp.toPx()
+                            val span = (size.width - pad * 2f).coerceAtLeast(1f)
+                            scrubProgress = ((change.position.x - pad) / span).coerceIn(0f, 1f)
+                        }
+                    }
+                    .testTag("celestial_horizon_canvas")
+            ) {
+                val w = size.width
+                val h = size.height
+                val padX = 16.dp.toPx()
+                val horizonY = h - 10.dp.toPx()
+                val arcHeight = h - 22.dp.toPx()
+                val spanX = (w - padX * 2f).coerceAtLeast(1f)
 
-            // Dashed baseline horizon
-            drawLine(
-                color = arcActiveColor.copy(alpha = 0.25f),
-                start = Offset(padX, horizonY),
-                end = Offset(w - padX, horizonY),
-                strokeWidth = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-            )
+                // Soft atmospheric dome aura beneath the celestial path
+                val domePath = Path().apply {
+                    moveTo(padX, horizonY)
+                    val steps = 40
+                    for (i in 0..steps) {
+                        val t = i / steps.toFloat()
+                        val x = padX + spanX * t
+                        val y = horizonY - sin(t * Math.PI).toFloat() * arcHeight
+                        lineTo(x, y)
+                    }
+                    lineTo(w - padX, horizonY)
+                    close()
+                }
+                drawPath(
+                    path = domePath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(orbColor.copy(alpha = 0.14f), Color.Transparent),
+                        startY = horizonY - arcHeight,
+                        endY = horizonY
+                    )
+                )
 
-            // Inactive background arc path
-            val fullArc = Path()
-            val steps = 40
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val x = padX + spanX * t
-                val y = horizonY - sin(t * Math.PI).toFloat() * arcHeight
-                if (i == 0) fullArc.moveTo(x, y) else fullArc.lineTo(x, y)
+                // Subtle night stars inside dark sky arc
+                if (!arcPos.isDaytime) {
+                    val starOffsets = listOf(0.22f to 0.45f, 0.38f to 0.25f, 0.56f to 0.18f, 0.72f to 0.34f, 0.84f to 0.56f)
+                    starOffsets.forEach { (tx, ty) ->
+                        drawCircle(
+                            color = Color(0xFFFFE7A3).copy(alpha = 0.42f),
+                            radius = 1.6.dp.toPx(),
+                            center = Offset(padX + spanX * tx, horizonY - arcHeight * (1f - ty))
+                        )
+                    }
+                }
+
+                // Dashed baseline horizon
+                drawLine(
+                    color = arcActiveColor.copy(alpha = 0.28f),
+                    start = Offset(padX, horizonY),
+                    end = Offset(w - padX, horizonY),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
+
+                // Inactive background arc path
+                val fullArc = Path()
+                val steps = 40
+                for (i in 0..steps) {
+                    val t = i / steps.toFloat()
+                    val x = padX + spanX * t
+                    val y = horizonY - sin(t * Math.PI).toFloat() * arcHeight
+                    if (i == 0) fullArc.moveTo(x, y) else fullArc.lineTo(x, y)
+                }
+                drawPath(
+                    path = fullArc,
+                    color = arcActiveColor.copy(alpha = 0.22f),
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // Illuminated progress arc up to current time
+                val progressSteps = (steps * arcPos.progress).toInt().coerceAtLeast(1)
+                val litArc = Path()
+                for (i in 0..progressSteps) {
+                    val t = (i / steps.toFloat()).coerceAtMost(arcPos.progress)
+                    val x = padX + spanX * t
+                    val y = horizonY - sin(t * Math.PI).toFloat() * arcHeight
+                    if (i == 0) litArc.moveTo(x, y) else litArc.lineTo(x, y)
+                }
+                drawPath(
+                    path = litArc,
+                    brush = Brush.horizontalGradient(
+                        listOf(arcActiveColor.copy(alpha = 0.55f), orbColor)
+                    ),
+                    style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                // Sun / Moon orb at exact progress point + light beam to horizon
+                val orbX = padX + spanX * arcPos.progress
+                val orbY = horizonY - sin(arcPos.progress * Math.PI).toFloat() * arcHeight
+                drawLine(
+                    color = orbColor.copy(alpha = 0.30f),
+                    start = Offset(orbX, orbY),
+                    end = Offset(orbX, horizonY),
+                    strokeWidth = 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orbColor.copy(alpha = 0.48f), Color.Transparent),
+                        center = Offset(orbX, orbY),
+                        radius = 19.dp.toPx() * glowPulse
+                    ),
+                    radius = 19.dp.toPx() * glowPulse,
+                    center = Offset(orbX, orbY)
+                )
+                drawCircle(
+                    color = orbColor,
+                    radius = 6.8.dp.toPx(),
+                    center = Offset(orbX, orbY)
+                )
             }
-            drawPath(
-                path = fullArc,
-                color = arcActiveColor.copy(alpha = 0.22f),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // Illuminated progress arc up to current time
-            val progressSteps = (steps * arcPos.progress).toInt().coerceAtLeast(1)
-            val litArc = Path()
-            for (i in 0..progressSteps) {
-                val t = (i / steps.toFloat()).coerceAtMost(arcPos.progress)
-                val x = padX + spanX * t
-                val y = horizonY - sin(t * Math.PI).toFloat() * arcHeight
-                if (i == 0) litArc.moveTo(x, y) else litArc.lineTo(x, y)
-            }
-            drawPath(
-                path = litArc,
-                brush = Brush.horizontalGradient(
-                    listOf(arcActiveColor.copy(alpha = 0.55f), orbColor)
-                ),
-                style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // Sun / Moon orb at exact progress point
-            val orbX = padX + spanX * arcPos.progress
-            val orbY = horizonY - sin(arcPos.progress * Math.PI).toFloat() * arcHeight
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(orbColor.copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(orbX, orbY),
-                    radius = 18.dp.toPx() * glowPulse
-                ),
-                radius = 18.dp.toPx() * glowPulse,
-                center = Offset(orbX, orbY)
-            )
-            drawCircle(
-                color = orbColor,
-                radius = 6.5.dp.toPx(),
-                center = Offset(orbX, orbY)
-            )
         }
+        Text(
+            text = L10n.pick(
+                lang,
+                if (scrubProgress != null) "معاينة فلكية تفاعلية · اضغط «الوقت» للعودة للآن" else "اسحب إصبعك على القوس لاستعراض حركة الشمس والقمر ✨",
+                if (scrubProgress != null) "Interactive sky preview · Tap chip to return to live" else "Slide across arc to scrub Sun & Moon windows ✨"
+            ),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+        )
 
         Spacer(modifier = Modifier.height(6.dp))
 

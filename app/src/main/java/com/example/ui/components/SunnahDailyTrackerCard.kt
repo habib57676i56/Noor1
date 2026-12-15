@@ -71,8 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.security.NoorCryptoVault
 import com.example.security.NoorEncryptedPrefs
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.DailyPrayerSchedule
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.EmeraldBright
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
@@ -80,6 +83,7 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.LocalNoorVisualSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -88,6 +92,11 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.LockClock
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 
 data class DailySunnahAct(
     val id: Int,
@@ -98,6 +107,56 @@ data class DailySunnahAct(
     val virtueEn: String,
     val icon: ImageVector
 )
+
+/**
+ * Enforces authentic Islamic time-gating on daily Sunnah acts:
+ * A Sunnah prayer or nightly Wird cannot be marked as completed before its valid window enters today.
+ */
+object SunnahTimeGate {
+    private const val DUHA_AFTER_SUNRISE_MS = 15L * 60_000L
+
+    fun entryTimeMillis(act: DailySunnahAct, schedule: DailyPrayerSchedule): Long = when (act.id) {
+        0 -> schedule.fajrMillis                              // سنة الفجر: يدخل وقتها مع أذان الفجر
+        1 -> schedule.sunriseMillis + DUHA_AFTER_SUNRISE_MS  // صلاة الضحى: تدخل بعد الشروق بـ ١٥ دقيقة
+        2 -> schedule.ishaMillis                             // السنن الرواتب (١٢ ركعة): تكتمل بعد دخول العشاء
+        3 -> schedule.ishaMillis                             // سورة الملك وآية الكرسي: ورد النوم بعد العشاء
+        4 -> schedule.ishaMillis                             // صلاة الوتر: يبدأ وقتها بعد صلاة العشاء
+        else -> schedule.fajrMillis
+    }
+
+    fun hasEntered(
+        act: DailySunnahAct,
+        schedule: DailyPrayerSchedule?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (schedule == null) return true
+        return nowMillis >= entryTimeMillis(act, schedule)
+    }
+
+    fun entryHintLabel(
+        act: DailySunnahAct,
+        schedule: DailyPrayerSchedule,
+        timezoneId: String,
+        lang: AppLanguage,
+        is24Hour: Boolean
+    ): String {
+        val timeText = L10n.formatPrayerTime(
+            millis = entryTimeMillis(act, schedule),
+            timeZoneId = timezoneId,
+            lang = lang,
+            is24Hour = is24Hour,
+            includeSeconds = false,
+            compact = false
+        )
+        return when (act.id) {
+            0 -> L10n.pick(lang, "يبدأ عند الفجر ($timeText)", "Starts at Fajr ($timeText)")
+            1 -> L10n.pick(lang, "يبدأ بالضحى ($timeText)", "Starts at Duha ($timeText)")
+            2 -> L10n.pick(lang, "يُستكمل عند العشاء ($timeText)", "Completes at Isha ($timeText)")
+            3, 4 -> L10n.pick(lang, "يبدأ بعد العشاء ($timeText)", "Starts after Isha ($timeText)")
+            else -> L10n.pick(lang, "يبدأ الساعة $timeText", "Starts at $timeText")
+        }
+    }
+}
 
 data class SunnahDailySnapshot(
     val dayKey: String,
@@ -227,9 +286,17 @@ object SunnahDailyTrackerStore {
         )
     }
 
-    fun toggleAct(context: Context, act: DailySunnahAct): SunnahDailySnapshot {
-        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
+    fun toggleAct(
+        context: Context,
+        act: DailySunnahAct,
+        schedule: DailyPrayerSchedule? = null,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SunnahDailySnapshot {
         val current = load(context)
+        if (schedule != null && !SunnahTimeGate.hasEntered(act, schedule, nowMillis)) {
+            return current
+        }
+        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         val wasDone = current.isDone(act.bitMask)
         val nextMask = if (wasDone) {
             current.completedMask and act.bitMask.inv()
@@ -288,16 +355,25 @@ object SunnahDailyTrackerStore {
  */
 @Composable
 fun SunnahDailyTrackerCard(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    schedule: DailyPrayerSchedule? = null,
+    timezoneId: String = java.util.TimeZone.getDefault().id,
+    nowMillis: Long = System.currentTimeMillis(),
+    onSnapshotChanged: (SunnahDailySnapshot) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
+    val is24Hour = LocalIs24HourFormat.current
     val noorColors = LocalNoorColors.current
     val visualSettings = LocalNoorVisualSettings.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var lockedNotice by remember { mutableStateOf<String?>(null) }
+    var shakingActId by remember { mutableStateOf<Int?>(null) }
+    val shakeOffset = remember { Animatable(0f) }
+
     var snapshot by remember {
         mutableStateOf(
             SunnahDailySnapshot(
@@ -312,8 +388,16 @@ fun SunnahDailyTrackerCard(
         )
     }
     LaunchedEffect(Unit) {
-        snapshot = withContext(Dispatchers.IO) {
+        val loaded = withContext(Dispatchers.IO) {
             SunnahDailyTrackerStore.load(context)
+        }
+        snapshot = loaded
+        onSnapshotChanged(loaded)
+    }
+    LaunchedEffect(lockedNotice) {
+        if (lockedNotice != null) {
+            delay(2600L)
+            lockedNotice = null
         }
     }
 
@@ -323,6 +407,9 @@ fun SunnahDailyTrackerCard(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "sunnah_tracker_arrow"
     )
+    val availableCount = remember(schedule, nowMillis) {
+        SunnahDailyTrackerStore.acts.count { SunnahTimeGate.hasEntered(it, schedule, nowMillis) }
+    }
     val allCompleted = snapshot.completedCount >= snapshot.totalActs && snapshot.totalActs > 0
 
     LiquidGlassCard(
@@ -396,11 +483,19 @@ fun SunnahDailyTrackerCard(
                                 }
                             }
                             Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "منجز اليوم: ${snapshot.completedCount}/${snapshot.totalActs} · إجمالي: ${snapshot.lifetimeActsCompleted}",
-                                    "Today: ${snapshot.completedCount}/${snapshot.totalActs} · Lifetime: ${snapshot.lifetimeActsCompleted}"
-                                ),
+                                text = if (schedule != null) {
+                                    L10n.pick(
+                                        lang,
+                                        "منجز: ${snapshot.completedCount}/${snapshot.totalActs} · متاح الآن: $availableCount/${snapshot.totalActs} · إجمالي: ${snapshot.lifetimeActsCompleted}",
+                                        "Done: ${snapshot.completedCount}/${snapshot.totalActs} · Open now: $availableCount/${snapshot.totalActs} · Total: ${snapshot.lifetimeActsCompleted}"
+                                    )
+                                } else {
+                                    L10n.pick(
+                                        lang,
+                                        "منجز اليوم: ${snapshot.completedCount}/${snapshot.totalActs} · إجمالي: ${snapshot.lifetimeActsCompleted}",
+                                        "Today: ${snapshot.completedCount}/${snapshot.totalActs} · Lifetime: ${snapshot.lifetimeActsCompleted}"
+                                    )
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -478,25 +573,92 @@ fun SunnahDailyTrackerCard(
                         modifier = Modifier.padding(top = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SunnahDailyTrackerStore.acts.forEach { act ->
-                            val isDone = snapshot.isDone(act.bitMask)
+                        AnimatedVisibility(visible = lockedNotice != null) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GoldPrimary.copy(alpha = 0.16f))
+                                    .border(1.dp, GoldBright.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("sunnah_locked_notice_banner"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LockClock,
+                                    contentDescription = null,
+                                    tint = GoldBright,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = lockedNotice.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = noorColors.goldAccent
+                                )
+                            }
+                        }
+
+                        SunnahDailyTrackerStore.acts.forEach { act ->
+                            val hasEntered = SunnahTimeGate.hasEntered(act, schedule, nowMillis)
+                            val isDone = hasEntered && snapshot.isDone(act.bitMask)
+                            val rowShakeX = if (shakingActId == act.id) shakeOffset.value else 0f
+                            val hintLabel = if (!hasEntered && schedule != null) {
+                                SunnahTimeGate.entryHintLabel(act, schedule, timezoneId, lang, is24Hour)
+                            } else {
+                                null
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .offset { IntOffset(rowShakeX.roundToInt(), 0) }
+                                    .alpha(if (hasEntered) 1f else 0.68f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
-                                        if (isDone) EmeraldPrimary.copy(alpha = 0.16f)
-                                        else noorColors.glassSurface.copy(alpha = 0.55f)
+                                        when {
+                                            isDone -> EmeraldPrimary.copy(alpha = 0.16f)
+                                            !hasEntered -> noorColors.glassSurface.copy(alpha = 0.32f)
+                                            else -> noorColors.glassSurface.copy(alpha = 0.55f)
+                                        }
                                     )
                                     .border(
                                         1.dp,
-                                        if (isDone) GoldBright.copy(alpha = 0.55f) else noorColors.glassBorderBottom,
+                                        when {
+                                            isDone -> GoldBright.copy(alpha = 0.55f)
+                                            !hasEntered -> noorColors.glassBorderBottom.copy(alpha = 0.45f)
+                                            else -> noorColors.glassBorderBottom
+                                        },
                                         RoundedCornerShape(14.dp)
                                     )
                                     .clickable {
+                                        if (!hasEntered) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            lockedNotice = L10n.pick(
+                                                lang,
+                                                "لا يمكن تحديد «${act.titleAr}» قبل دخول وقتها · ${hintLabel.orEmpty()}",
+                                                "Cannot check \"${act.titleEn}\" before its time enters · ${hintLabel.orEmpty()}"
+                                            )
+                                            shakingActId = act.id
+                                            scope.launch {
+                                                shakeOffset.snapTo(0f)
+                                                listOf(-10f, 10f, -7f, 7f, -3f, 0f).forEach { target ->
+                                                    shakeOffset.animateTo(target, tween(durationMillis = 42))
+                                                }
+                                                shakingActId = null
+                                            }
+                                            return@clickable
+                                        }
                                         val prevCount = snapshot.completedCount
-                                        val updated = SunnahDailyTrackerStore.toggleAct(context, act)
+                                        val updated = SunnahDailyTrackerStore.toggleAct(
+                                            context = context,
+                                            act = act,
+                                            schedule = schedule,
+                                            nowMillis = nowMillis
+                                        )
                                         snapshot = updated
+                                        onSnapshotChanged(updated)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (visualSettings.effectsCelebrationsEnabled &&
                                             updated.completedCount >= updated.totalActs &&
@@ -518,7 +680,11 @@ fun SunnahDailyTrackerCard(
                                 Noor3DFeatureIconTile(
                                     icon = act.icon,
                                     contentDescription = null,
-                                    accentHint = if (isDone) GoldBright else noorColors.emeraldAccent,
+                                    accentHint = when {
+                                        isDone -> GoldBright
+                                        hasEntered -> noorColors.emeraldAccent
+                                        else -> Color(0xFF94A3B8)
+                                    },
                                     size = 32.dp,
                                     cornerRadius = 10.dp,
                                     iconSize = 17.dp
@@ -529,24 +695,50 @@ fun SunnahDailyTrackerCard(
                                         text = L10n.pick(lang, act.titleAr, act.titleEn),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (isDone) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        color = if (isDone) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface,
+                                        color = when {
+                                            isDone -> noorColors.goldAccent
+                                            hasEntered -> MaterialTheme.colorScheme.onSurface
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = L10n.pick(lang, act.virtueAr, act.virtueEn),
+                                        text = hintLabel ?: L10n.pick(lang, act.virtueAr, act.virtueEn),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (!hasEntered) {
+                                            noorColors.goldAccent.copy(alpha = 0.85f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("sunnah_act_hint_${act.id}")
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
-                                    imageVector = if (isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                    contentDescription = null,
-                                    tint = if (isDone) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                                    modifier = Modifier.size(22.dp)
+                                    imageVector = when {
+                                        isDone -> Icons.Rounded.CheckCircle
+                                        hasEntered -> Icons.Rounded.RadioButtonUnchecked
+                                        else -> Icons.Rounded.LockClock
+                                    },
+                                    contentDescription = when {
+                                        isDone -> L10n.pick(lang, "منجزة", "Completed")
+                                        hasEntered -> L10n.pick(lang, "متاح الآن", "Available now")
+                                        else -> L10n.pick(lang, "مقفل حتى دخول الوقت", "Locked until time enters")
+                                    },
+                                    tint = when {
+                                        isDone -> GoldBright
+                                        hasEntered -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
+                                        else -> noorColors.goldAccent.copy(alpha = 0.65f)
+                                    },
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .then(
+                                            if (!hasEntered) Modifier.testTag("sunnah_act_lock_badge_${act.id}")
+                                            else Modifier
+                                        )
                                 )
                             }
                         }

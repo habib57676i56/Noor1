@@ -156,11 +156,22 @@ object NoorLocalAiEngine {
         val queryTokens = extractSearchTokens(expandedQuery)
         val queryTrigrams = buildTrigrams(normalizeMixed(expandedQuery))
 
-        // 1. Score verified Q&A + imported knowledge chunks (including explicit keywords/tags boost!)
+        // Compute lightweight Inverse Document Frequency (IDF) weights so specific topic words
+        // (e.g., "الاستخارة", "القلقلة", "التيمم") strongly outrank generic frequent words ("صلاة", "قرآن").
+        val totalDocs = approvedKnowledge.size.coerceAtLeast(1)
+        val tokenWeights: Map<String, Float> = queryTokens.associateWith { qt ->
+            val df = approvedKnowledge.count { entry ->
+                val haystack = normalizeMixed("${entry.titleAr} ${entry.questionAr} ${entry.keywords} ${entry.answerAr}")
+                haystack.contains(qt)
+            }
+            kotlin.math.ln(1.0 + (totalDocs.toDouble() / (df + 1))).toFloat().coerceIn(1.0f, 3.4f)
+        }
+
+        // 1. Score verified Q&A + imported knowledge chunks (including explicit keywords/tags + IDF weights!)
         val scoredKnowledge = approvedKnowledge.map { entry ->
             val docText = "${entry.titleAr} ${entry.titleEn} ${entry.questionAr} ${entry.questionEn} ${entry.answerAr} ${entry.answerEn} ${entry.keywords} ${entry.category} ${entry.sourceRef}"
             val titleAndKeywords = "${entry.titleAr} ${entry.questionAr} ${entry.questionEn} ${entry.keywords}"
-            val score = scoreMatch(queryTokens, queryTrigrams, docText, titleBoostText = titleAndKeywords)
+            val score = scoreMatch(queryTokens, queryTrigrams, docText, titleBoostText = titleAndKeywords, tokenWeights = tokenWeights)
             entry to score
         }.filter { it.second >= 0.15f }.sortedByDescending { it.second }
 
@@ -516,28 +527,32 @@ object NoorLocalAiEngine {
         queryTokens: List<String>,
         queryTrigrams: Set<String>,
         docText: String,
-        titleBoostText: String
+        titleBoostText: String,
+        tokenWeights: Map<String, Float> = emptyMap()
     ): Float {
         if (queryTokens.isEmpty()) return 0f
         val docNorm = normalizeMixed(docText)
         val docTokens = docNorm.split(' ').filter { it.length >= 2 }.toSet()
         val titleNorm = normalizeMixed(titleBoostText)
 
+        var totalWeight = 0f
         var tokenHits = 0f
-        for (qt in queryTokens) {
-            when {
-                qt in docTokens -> tokenHits += 1.0f
-                docNorm.contains(qt) -> tokenHits += 0.80f
-                qt.length >= 4 && docTokens.any { it.startsWith(qt.take(4)) || qt.startsWith(it.take(4)) } -> tokenHits += 0.52f
-            }
-        }
-        val tokenScore = (tokenHits / queryTokens.size.coerceAtLeast(1)).coerceAtMost(1f)
-
         var titleHits = 0f
         for (qt in queryTokens) {
-            if (titleNorm.contains(qt)) titleHits += 1f
+            val w = tokenWeights[qt] ?: 1.0f
+            totalWeight += w
+            when {
+                qt in docTokens -> tokenHits += 1.0f * w
+                docNorm.contains(qt) -> tokenHits += 0.80f * w
+                qt.length >= 4 && docTokens.any { it.startsWith(qt.take(4)) || qt.startsWith(it.take(4)) } -> tokenHits += 0.52f * w
+            }
+            if (titleNorm.contains(qt)) {
+                titleHits += 1.0f * w
+            }
         }
-        val titleScore = (titleHits / queryTokens.size.coerceAtLeast(1)).coerceAtMost(1f)
+        val denom = totalWeight.coerceAtLeast(1f)
+        val tokenScore = (tokenHits / denom).coerceAtMost(1f)
+        val titleScore = (titleHits / denom).coerceAtMost(1f)
 
         val docTrigrams = buildTrigrams(docNorm.take(700))
         val trigramScore = if (queryTrigrams.isEmpty() || docTrigrams.isEmpty()) {

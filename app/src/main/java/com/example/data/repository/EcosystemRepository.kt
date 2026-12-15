@@ -184,6 +184,7 @@ class EcosystemRepository(
         if (dao.countAiKnowledge() == 0) {
             dao.insertAiKnowledgeIgnore(EcosystemContentCatalog.seedAiKnowledge())
         }
+        runCatching { installBundledMasterKnowledge() }
         if (dao.countLibraryBooks() == 0) {
             dao.insertLibraryBooksIgnore(EcosystemContentCatalog.seedLibraryBooks())
         }
@@ -367,6 +368,41 @@ class EcosystemRepository(
 
     suspend fun exportAiKnowledgeJson(): String = withContext(Dispatchers.IO) {
         NoorLocalAiEngine.exportKnowledgeBaseJson(dao.getAllAiKnowledgeOnce())
+    }
+
+    suspend fun installBundledMasterKnowledge(): ImportedKnowledgeBatch = withContext(Dispatchers.IO) {
+        val rawJson = appContext.assets.open("noor_ai_master_knowledge.json").bufferedReader().use { it.readText() }
+        val existingHashes = dao.getAllAiKnowledgeOnce().map { it.contentHash }.filter { it.isNotBlank() }.toSet()
+        val batch = NoorLocalAiEngine.parseImportedKnowledgeText(
+            rawContent = rawJson,
+            fileName = "noor_ai_master_knowledge.json",
+            defaultCategory = "GENERAL",
+            existingHashes = existingHashes
+        )
+        val approved = batch.items.map {
+            it.copy(
+                approvalStatus = "APPROVED",
+                verificationStatus = it.verificationStatus.ifBlank { "VERIFIED" },
+                isUserAdded = false
+            )
+        }
+        if (approved.isNotEmpty()) {
+            dao.insertAiKnowledgeIgnore(approved)
+        }
+        batch.copy(items = approved)
+    }
+
+    suspend fun prepareKnowledgeJsonShareFile(cacheDir: File): File = withContext(Dispatchers.IO) {
+        val shareDir = File(cacheDir, "shared_knowledge").apply { mkdirs() }
+        val outFile = File(shareDir, "noor_ai_master_knowledge.json")
+        val allEntries = dao.getAllAiKnowledgeOnce().filter { it.approvalStatus == "APPROVED" }
+        val jsonContent = if (allEntries.isNotEmpty()) {
+            NoorLocalAiEngine.exportKnowledgeBaseJson(allEntries)
+        } else {
+            appContext.assets.open("noor_ai_master_knowledge.json").bufferedReader().use { it.readText() }
+        }
+        outFile.writeText(jsonContent, Charsets.UTF_8)
+        outFile
     }
 
     // ======================== RECITATION RECORDINGS (v5) ========================

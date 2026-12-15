@@ -1,5 +1,10 @@
 package com.example.ui.admin
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -25,6 +31,8 @@ import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,9 +49,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +69,9 @@ import com.example.ui.components.YouTubeVideoThumbnailBox
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Part 1C & Part 3 — Professional Islamic Content Management System (CMS).
@@ -72,11 +85,31 @@ fun AdminCmsTab(
     onRequireMfa: (() -> Unit) -> Unit
 ) {
     val lang = LocalAppLanguage.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val cmsItems by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
     val publishedVideos by adminViewModel.publishedVideos.collectAsStateWithLifecycle()
     val revisions by adminViewModel.selectedRevisions.collectAsStateWithLifecycle()
     val verificationReport by adminViewModel.adhkarVerificationReport.collectAsStateWithLifecycle()
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
+    val aiKnowledgeCount by adminViewModel.approvedAiKnowledgeCount.collectAsStateWithLifecycle()
+
+    val aiFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val (fileName, bytes) = withContext(Dispatchers.IO) {
+                    val name = resolveAdminDocFileName(context, uri)
+                    val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    name to data
+                }
+                if (bytes.isNotEmpty()) {
+                    adminViewModel.importAiKnowledgeFileForAdmin(fileName = fileName, bytes = bytes)
+                }
+            }
+        }
+    }
 
     var subMode by remember { mutableIntStateOf(0) } // 0 = CMS Library, 1 = Adhkar Scanner, 2 = Published Videos
     var selectedCategory by remember { mutableStateOf<CmsContentCategory?>(null) }
@@ -134,6 +167,85 @@ fun AdminCmsTab(
                     }
                 }
             )
+        }
+
+        if (currentRole.canManageContent) {
+            item {
+                AdminPanelCard(accentBorder = AdminPalette.GoldLuxe) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = AdminPalette.GoldLuxe)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(lang, "تغذية ذكاء نور بالملفات (حصري للسوبر أدمن)", "NOOR AI Knowledge Files (Super Admin)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AdminPalette.GoldLuxe
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "المفهرس حالياً في ذكاء نور: $aiKnowledgeCount مادة موثّقة",
+                                    "Currently indexed in NOOR AI: $aiKnowledgeCount verified entries"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AdminPalette.TextSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            aiFileLauncher.launch(
+                                arrayOf(
+                                    "application/json",
+                                    "text/plain",
+                                    "application/pdf",
+                                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("super_admin_cms_upload_ai_file_btn"),
+                        colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.GoldLuxe, contentColor = AdminPalette.BgCanvas)
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = L10n.pick(lang, "رفع ملف JSON / TXT / PDF لتعليم ذكاء نور", "Upload JSON / TXT / PDF for NOOR AI"),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { adminViewModel.loadBundledMasterAiPackForAdmin() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("super_admin_cms_load_master_btn")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L10n.pick(lang, "الحزمة الشاملة", "Master Pack"), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { adminViewModel.shareAiKnowledgePackForAdmin(context) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("super_admin_cms_share_json_btn")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(L10n.pick(lang, "إرسال (.json)", "Share (.json)"), maxLines = 1)
+                        }
+                    }
+                }
+            }
         }
 
         item {
@@ -696,4 +808,17 @@ fun AdminCmsTab(
             }
         )
     }
+}
+
+private fun resolveAdminDocFileName(context: Context, uri: Uri): String {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0) {
+                val name = cursor.getString(idx)
+                if (!name.isNullOrBlank()) return name
+            }
+        }
+    }
+    return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "knowledge.json" } ?: "knowledge.json"
 }

@@ -1381,7 +1381,10 @@ fun NoorAppShell(
                                     onOpenAction = { key ->
                                         when (key) {
                                             "adhan" -> navController.navigate(NoorRoutes.ADHAN_SETTINGS)
-                                            "sunnah" -> navController.navigate(NoorRoutes.SUNNAH_REMINDERS)
+                                            "sunnah", "sunnah_stats" -> navController.navigate(NoorRoutes.SUNNAH_REMINDERS)
+                                            "prayers" -> navController.navigate(NoorRoutes.PRAYERS)
+                                            "tasbih" -> navController.navigate(NoorRoutes.TASBIH)
+                                            "settings" -> navController.navigate(NoorRoutes.SETTINGS)
                                             "tajweed" -> navController.navigate(NoorRoutes.TAJWEED_VOICE_ANALYZER)
                                             "hadith" -> navController.navigate(NoorRoutes.HADITH_LIB)
                                             "quiz" -> navController.navigate(NoorRoutes.QUIZ)
@@ -1442,12 +1445,25 @@ fun NoorAppShell(
                 }
             }
 
-            // First-launch interactive Welcome Tour (and replayable anytime from "كيف تستخدم نور")
+            // First-launch interactive 8-Step Master Guide (and replayable anytime from "كيف تستخدم نور")
             NoorWelcomeTourOverlay(
                 visible = showWelcomeTour,
                 onFinish = {
                     NoorTourPreferences.markCompleted(context)
                     showWelcomeTour = false
+                },
+                onTryFeatureRoute = { key ->
+                    when (key) {
+                        "prayers" -> navController.navigate(NoorRoutes.PRAYERS)
+                        "adhan" -> navController.navigate(NoorRoutes.ADHAN_SETTINGS)
+                        "sunnah" -> navController.navigate(NoorRoutes.SUNNAH_REMINDERS)
+                        "tajweed" -> navController.navigate(NoorRoutes.TAJWEED_VOICE_ANALYZER)
+                        "hadith" -> navController.navigate(NoorRoutes.HADITH_LIB)
+                        "tasbih" -> navController.navigate(NoorRoutes.TASBIH)
+                        "settings" -> navController.navigate(NoorRoutes.SETTINGS)
+                        "quiz" -> navController.navigate(NoorRoutes.QUIZ)
+                        "home" -> Unit
+                    }
                 }
             )
         }

@@ -126,17 +126,22 @@ import com.example.domain.competition.GrandCompetitionEngine
 import com.example.domain.model.HomeDashboardConfig
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeGate
+import com.example.ui.components.DailyNoorLightRingCard
+import com.example.ui.components.DailyNoorLightRingEngine
 import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LiveSacredMomentCard
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorSupporterStore
 import com.example.ui.components.NoorUserAvatar
 import com.example.ui.components.PrivateWishesAndDuaHomeCard
 import com.example.ui.components.SacredDhikrPulseCard
+import com.example.ui.components.SacredMomentActionType
 import com.example.ui.components.SunnahDailyTrackerCard
+import com.example.ui.components.SunnahDailyTrackerStore
 import com.example.ui.components.SupporterSadaqahCard
 import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.components.prayerIcon
@@ -247,11 +252,18 @@ fun HomeScreen(
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
 
     var supporterBadgeEnabled by remember { mutableStateOf(false) }
+    var liveSunnahDone by remember { mutableStateOf(0) }
+    var liveSunnahTotal by remember { mutableStateOf(SunnahDailyTrackerStore.acts.size) }
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
         supporterBadgeEnabled = withContext(Dispatchers.IO) {
             NoorSupporterStore.load(context).supporterBadgeEnabled
         }
+        val sunnahInit = withContext(Dispatchers.IO) {
+            SunnahDailyTrackerStore.load(context)
+        }
+        liveSunnahDone = sunnahInit.completedCount
+        liveSunnahTotal = sunnahInit.totalActs
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
@@ -1278,6 +1290,55 @@ fun HomeScreen(
             }
         }
 
+        // 4b. Live Sacred Moment & Instant Dhikr Impulse Card
+        if (!homeCfg.compactMode) {
+            item(key = "home_live_sacred_moment") {
+                LiveSacredMomentCard(
+                    schedule = dashboard.todaySchedule,
+                    hijriDate = dashboard.hijriToday,
+                    nowCal = dashboard.gregorianCal,
+                    onAction = { action ->
+                        when (action) {
+                            SacredMomentActionType.MORNING_ADHKAR -> onOpenMorningAdhkar()
+                            SacredMomentActionType.EVENING_ADHKAR -> onOpenEveningAdhkar()
+                            SacredMomentActionType.PRAYER_TIMES -> onOpenPrayers()
+                            SacredMomentActionType.TASBIH -> onOpenTasbih()
+                        }
+                    },
+                    onQuickDhikrTap = { viewModel.incrementTasbih() },
+                    modifier = Modifier.noor3dCardEntrance(delayMillis = 30)
+                )
+            }
+
+            item(key = "home_daily_noor_light_ring") {
+                val prayedTodayCount = listOfNotNull(
+                    todayActivity?.fajrPrayed,
+                    todayActivity?.dhuhrPrayed,
+                    todayActivity?.asrPrayed,
+                    todayActivity?.maghribPrayed,
+                    todayActivity?.ishaPrayed
+                ).count { it }
+                val totalAdhkarTarget = (morningItems.size + eveningItems.size).coerceAtLeast(1)
+                val ringSummary = DailyNoorLightRingEngine.compute(
+                    prayedCount = prayedTodayCount,
+                    sunnahDone = liveSunnahDone,
+                    sunnahTotal = liveSunnahTotal,
+                    adhkarDone = morningCompleted + eveningCompleted,
+                    adhkarTotal = totalAdhkarTarget,
+                    tasbihDone = todayActivity?.tasbihCount ?: 0,
+                    tasbihGoal = prefs.dailyTasbihGoal
+                )
+                DailyNoorLightRingCard(
+                    summary = ringSummary,
+                    onOpenPrayers = onOpenPrayers,
+                    onOpenAdhkar = onOpenAdhkar,
+                    onOpenTasbih = onOpenTasbih,
+                    onOpenAppGuide = onOpenAppGuide,
+                    modifier = Modifier.noor3dCardEntrance(delayMillis = 45)
+                )
+            }
+        }
+
         // 5. Ayah of the Day (Framed by Ornamental Gold Rosettes)
         if (homeCfg.showDailyAyah) {
             item {
@@ -1362,10 +1423,19 @@ fun HomeScreen(
             }
         }
 
-        // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed)
+        // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed, time-gated)
         if (!homeCfg.compactMode && homeCfg.showSunnahTracker) {
             item(key = "home_sunnah_daily_tracker") {
-                SunnahDailyTrackerCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 75))
+                SunnahDailyTrackerCard(
+                    schedule = dashboard.todaySchedule,
+                    timezoneId = prefs.timezoneId,
+                    nowMillis = dashboard.gregorianCal.timeInMillis,
+                    onSnapshotChanged = { snap ->
+                        liveSunnahDone = snap.completedCount
+                        liveSunnahTotal = snap.totalActs
+                    },
+                    modifier = Modifier.noor3dCardEntrance(delayMillis = 75)
+                )
             }
         }
 

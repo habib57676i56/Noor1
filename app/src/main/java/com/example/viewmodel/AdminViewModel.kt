@@ -102,6 +102,9 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     val publishedVideos: StateFlow<List<IslamicVideoItem>> = videoRepo.publishedVideos
     val audioState: StateFlow<AudioPlaybackState> = quranAudioPlayer.state
+    val approvedAiKnowledgeCount: StateFlow<Int> = ecosystemRepo.approvedAiKnowledge
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val rateLimiter = AdminSecurityRateLimiter()
 
@@ -1143,6 +1146,67 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun runFullDatabaseEncryptionAudit(): com.example.data.repository.RoomSecurityAuditReport =
         ecosystemRepo.runFullDatabaseEncryptionAudit()
+
+    // ======================== SUPER ADMIN NOOR AI KNOWLEDGE FILES ========================
+
+    fun importAiKnowledgeFileForAdmin(fileName: String, bytes: ByteArray, category: String = "AUTO") = viewModelScope.launch {
+        if (!_currentRole.value.canManageContent) {
+            _adminFeedback.value = "صلاحية تغذية ذكاء نور بملفات المعرفة مخصصة للسوبر أدمن."
+            return@launch
+        }
+        runCatching {
+            val batch = ecosystemRepo.importAiDocumentBytes(
+                fileName = fileName,
+                bytes = bytes,
+                category = category,
+                autoApprove = true,
+                actorName = _currentRole.value.key
+            )
+            val stats = ecosystemRepo.reindexLocalKnowledge()
+            val warn = batch.warningAr?.let { " — $it" }.orEmpty()
+            _adminFeedback.value = "تمت تغذية ذكاء نور بـ ${batch.items.size} مادة من «$fileName» (الإجمالي المفهرس: ${stats.approvedEntries})$warn"
+        }.onFailure {
+            _adminFeedback.value = "تعذّر قراءة الملف «$fileName»: تأكد أنه ملف JSON أو TXT أو PDF نصي صالح."
+        }
+    }
+
+    fun loadBundledMasterAiPackForAdmin() = viewModelScope.launch {
+        if (!_currentRole.value.canManageContent) {
+            _adminFeedback.value = "صلاحية إدارة ذكاء نور مخصصة للسوبر أدمن."
+            return@launch
+        }
+        runCatching {
+            val batch = ecosystemRepo.installBundledMasterKnowledge()
+            val stats = ecosystemRepo.reindexLocalKnowledge()
+            _adminFeedback.value = if (batch.items.isNotEmpty()) {
+                "تم تحميل الحزمة الشاملة (+${batch.items.size} مادة موثقة · الإجمالي: ${stats.approvedEntries})"
+            } else {
+                "الحزمة العلمية الشاملة مفعّلة ومفهرسة بالكامل (${stats.approvedEntries} مادة)"
+            }
+        }.onFailure {
+            _adminFeedback.value = "تعذّر تحميل الحزمة الشاملة: ${it.localizedMessage ?: "خطأ غير متوقع"}"
+        }
+    }
+
+    fun shareAiKnowledgePackForAdmin(context: android.content.Context) = viewModelScope.launch {
+        runCatching {
+            val file = ecosystemRepo.prepareKnowledgeJsonShareFile(context.cacheDir)
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, "ملف معرفة ذكاء نور (NOOR Local AI)")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = android.content.Intent.createChooser(sendIntent, "حفظ أو مشاركة ملف ذكاء نور (.json)").apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            _adminFeedback.value = "تم تجهيز ملف المعرفة (noor_ai_master_knowledge.json) للمشاركة أو الحفظ"
+        }.onFailure {
+            _adminFeedback.value = "تعذّر تصدير ملف المعرفة على هذا الجهاز"
+        }
+    }
 }
 
 
