@@ -508,6 +508,48 @@ service cloud.firestore {
         && newData.reviewedAt is timestamp && newData.reviewedAt <= request.time;
     }
 
+    function isValidCompetitionLeaderboardFields(data) {
+      return data.keys().hasOnly([
+        'competitionId', 'competitionTitleAr', 'category', 'difficulty',
+        'contestantName', 'city', 'scorePercent', 'pointsEarned',
+        'durationSeconds', 'gradeLabelAr', 'resultStatus',
+        'adminAwardStatus', 'awardRank', 'awardRewardText',
+        'submittedAt', 'reviewedAt'
+      ])
+      && data.competitionId is string && data.competitionId.size() >= 1 && data.competitionId.size() <= 128
+      && data.competitionTitleAr is string && data.competitionTitleAr.size() >= 1 && data.competitionTitleAr.size() <= 180
+      && data.category in ['QURAN', 'HADITH', 'FIQH_AQEEDAH', 'SEERAH_HISTORY', 'MIXED_SCHOLARS']
+      && data.difficulty in ['HARD', 'EXPERT', 'SCHOLAR']
+      && data.contestantName is string && data.contestantName.size() >= 1 && data.contestantName.size() <= 100
+      && (!('city' in data) || (data.city is string && data.city.size() <= 100))
+      && data.scorePercent is number && data.scorePercent >= 0 && data.scorePercent <= 100
+      && data.pointsEarned is number && data.pointsEarned >= 0 && data.pointsEarned <= 50000
+      && data.durationSeconds is number && data.durationSeconds >= 0 && data.durationSeconds <= 7200
+      && data.gradeLabelAr is string && data.gradeLabelAr.size() >= 1 && data.gradeLabelAr.size() <= 80
+      && data.resultStatus == 'PASSED'
+      && data.adminAwardStatus in ['PENDING', 'APPROVED', 'WINNER']
+      && (!('awardRank' in data) || (data.awardRank is number && data.awardRank >= 0 && data.awardRank <= 20))
+      && (!('awardRewardText' in data) || (data.awardRewardText is string && data.awardRewardText.size() <= 300))
+      && data.submittedAt is timestamp && data.submittedAt <= request.time
+      && (!('reviewedAt' in data) || (data.reviewedAt is timestamp && data.reviewedAt <= request.time));
+    }
+
+    function isValidCompetitionLeaderboardCreate(data, entryId) {
+      let entryAfter = getAfter(/databases/$(database)/documents/competition_entries/$(entryId)).data;
+      return isValidCompetitionLeaderboardFields(data)
+        && entryAfter.userId == request.auth.uid
+        && entryAfter.resultStatus == 'PASSED'
+        && data.competitionId == entryAfter.competitionId
+        && data.competitionTitleAr == entryAfter.competitionTitleAr
+        && data.contestantName == entryAfter.contestantName
+        && data.scorePercent == entryAfter.scorePercent
+        && data.pointsEarned == entryAfter.pointsEarned
+        && data.adminAwardStatus == 'PENDING'
+        && (!('awardRank' in data) || data.awardRank == 0)
+        && (!('awardRewardText' in data) || data.awardRewardText == '')
+        && !('reviewedAt' in data);
+    }
+
     function isValidKhatmRoomCreate(data, roomId) {
       return data.keys().hasOnly([
         'inviteCode', 'titleAr', 'dedicationAr', 'creatorUid', 'creatorName',
@@ -576,8 +618,8 @@ service cloud.firestore {
     }
 
     match /app_config/{configId} {
-      allow get: if configId == 'global' || isAuthenticated();
-      allow list: if isAuthenticated();
+      allow get: if configId == 'global' || isAdmin();
+      allow list: if isAdmin();
       allow create, update: if isSuperAdmin() && isValidId(configId) && isValidAppConfig(request.resource.data);
       allow delete: if false;
     }
@@ -605,7 +647,7 @@ service cloud.firestore {
 
     match /audit_logs/{logId} {
       allow get, list: if isAdmin();
-      allow create: if isAuthenticated() && isValidId(logId) && isValidAuditLog(request.resource.data);
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(request.resource.data);
       allow update, delete: if false;
     }
 
@@ -625,7 +667,7 @@ service cloud.firestore {
 
     match /admin_messages/{messageId} {
       allow get, list: if isAdmin()
-        || (isAuthenticated() && (resource.data.targetType in ['ALL', 'GROUP'] || resource.data.targetUserUid == request.auth.uid));
+        || (isAuthenticated() && resource.data.active == true && (resource.data.targetType in ['ALL', 'GROUP'] || resource.data.targetUserUid == request.auth.uid));
       allow create: if isAdmin() && isValidId(messageId) && isValidAdminMessage(request.resource.data);
       allow update: if (isAdmin() && isValidAdminMessage(request.resource.data))
         || (isAuthenticated() && isValidAdminMessageReadUpdate(request.resource.data, resource.data));
@@ -633,22 +675,30 @@ service cloud.firestore {
     }
 
     match /custom_reciters/{reciterId} {
-      allow get, list: if isAuthenticated();
+      allow get, list: if (isAuthenticated() && resource.data.active == true) || isAdmin();
       allow create, update: if isSuperAdmin() && isValidId(reciterId) && isValidCustomReciter(request.resource.data);
       allow delete: if isSuperAdmin();
     }
 
     match /competitions/{competitionId} {
-      allow get, list: if isAuthenticated();
+      allow get, list: if (isAuthenticated() && resource.data.active == true) || isAdmin();
       allow create, update: if isAdmin() && isValidId(competitionId) && isValidCompetition(request.resource.data);
       allow delete: if isSuperAdmin();
     }
 
     match /competition_entries/{entryId} {
-      allow get, list: if isAuthenticated();
+      allow get, list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       allow create: if isAuthenticated() && isValidId(entryId) && isValidCompetitionEntryCreate(request.resource.data);
       allow update: if isAdmin() && isValidCompetitionEntryAdminUpdate(request.resource.data, resource.data);
       allow delete: if isSuperAdmin();
+    }
+
+    match /competition_leaderboard/{entryId} {
+      allow get, list: if isAuthenticated();
+      allow create: if (isAuthenticated() && isValidId(entryId) && isValidCompetitionLeaderboardCreate(request.resource.data, entryId))
+        || (isAdmin() && isValidId(entryId) && isValidCompetitionLeaderboardFields(request.resource.data));
+      allow update: if isAdmin() && isValidCompetitionLeaderboardFields(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /khatm_rooms/{roomId} {

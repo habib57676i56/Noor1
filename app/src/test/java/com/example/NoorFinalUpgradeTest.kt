@@ -36,8 +36,8 @@ class NoorFinalUpgradeTest {
         val defaultConfig = GlobalAppConfigDoc()
         assertEquals("https://t.me/Noor_ui", NoorPlatformConstants.DEFAULT_UPDATE_CHANNEL_URL)
         assertEquals("https://t.me/Noor_ui", defaultConfig.updateChannelUrl)
-        assertEquals("4.2.45", NoorPlatformConstants.APP_VERSION_NAME)
-        assertEquals("v4.2.45", NoorPlatformConstants.APP_VERSION_TAG)
+        assertEquals("4.2.48", NoorPlatformConstants.APP_VERSION_NAME)
+        assertEquals("v4.2.48", NoorPlatformConstants.APP_VERSION_TAG)
         assertEquals("classic_emerald", defaultConfig.launcherIconPreset)
         assertEquals("liquid_glass", defaultConfig.uiShapeStyle)
         assertEquals("emerald_gold_pack_3d", defaultConfig.icon3dShapeStyle)
@@ -48,8 +48,10 @@ class NoorFinalUpgradeTest {
         assertTrue(defaultConfig.featureVoiceClarityMeterEnabled)
         assertFalse(defaultConfig.urgentTickerEnabled)
 
-        // New build v4.2.45 passes default v4.2.45 gate, while older v4.2.44 / v4.2.43 / v4.2.40 / v3.9.0 APKs are blocked!
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.45", defaultConfig))
+        // New build v4.2.48 passes default v4.2.48 gate, while older v4.2.47 / v4.2.45 / v4.2.44 / v4.2.40 / v3.9.0 APKs are blocked!
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.48", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.47", defaultConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.45", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.44", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.43", defaultConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.40", defaultConfig))
@@ -63,31 +65,31 @@ class NoorFinalUpgradeTest {
             minSupportedVersion = "99.0.0"
         )
         assertTrue(lockedAllVersionsConfig.maintenanceMode)
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.44", lockedAllVersionsConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.2.45", lockedAllVersionsConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.48", lockedAllVersionsConfig))
         assertTrue(AppVersionGate.isForceUpdateRequired("4.3.0", lockedAllVersionsConfig))
 
         // CRITICAL AUTO-DISMISS AFTER UPDATE: even if forceUpdateEnabled was left ON in Firestore
-        // with minSupportedVersion = "4.2.45", the newly updated v4.2.45 (or v4.3.0) APK opens automatically
-        // while older v4.2.44 remains blocked!
-        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.45")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.44", forcedWithMin))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.45", forcedWithMin))
+        // with minSupportedVersion = "4.2.48", the newly updated v4.2.48 (or v4.3.0) APK opens automatically
+        // while older v4.2.47 remains blocked!
+        val forcedWithMin = defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4.2.48")
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.47", forcedWithMin))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.48", forcedWithMin))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", forcedWithMin))
 
         // Arabic-Indic numerals, Arabic commas/decimal points, v-prefixes & spaces normalize cleanly (never trap updated builds!)
-        assertEquals("4.2.45", AppVersionGate.normalizeVersionString("٤.٢.٤٥"))
-        assertEquals("4.2.45", AppVersionGate.normalizeVersionString("٤٫٢٫٤٥"))
-        assertEquals("4.2.45", AppVersionGate.normalizeVersionString("4,2,45"))
-        assertEquals("4.2.45", AppVersionGate.normalizeVersionString(" v4.2.45 (88) "))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.45", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٤٥")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.45", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,45")))
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.44", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٤٥")))
-        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.45", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
+        assertEquals("4.2.48", AppVersionGate.normalizeVersionString("٤.٢.٤٨"))
+        assertEquals("4.2.48", AppVersionGate.normalizeVersionString("٤٫٢٫٤٨"))
+        assertEquals("4.2.48", AppVersionGate.normalizeVersionString("4,2,48"))
+        assertEquals("4.2.48", AppVersionGate.normalizeVersionString(" v4.2.48 (91) "))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.48", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٤٨")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.48", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "4,2,48")))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.47", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "٤٫٢٫٤٨")))
+        assertFalse(AppVersionGate.isForceUpdateRequired("4.2.48", defaultConfig.copy(forceUpdateEnabled = true, minSupportedVersion = "")))
 
-        // Raising minSupportedVersion to 4.3.0 blocks 4.2.45 until user updates to 4.3.0
+        // Raising minSupportedVersion to 4.3.0 blocks 4.2.48 until user updates to 4.3.0
         val raisedConfig = defaultConfig.copy(minSupportedVersion = "4.3.0")
-        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.45", raisedConfig))
+        assertTrue(AppVersionGate.isForceUpdateRequired("4.2.48", raisedConfig))
         assertFalse(AppVersionGate.isForceUpdateRequired("4.3.0", raisedConfig))
 
         // Safe URL resolver enforces https:// and falls back to https://t.me/Noor_ui
@@ -1102,5 +1104,35 @@ class NoorFinalUpgradeTest {
         cache.put("c", "3", ttlMs = 10_000L, nowMs = 12_000L)
         cache.put("d", "4", ttlMs = 10_000L, nowMs = 12_000L)
         assertTrue(cache.size() <= 2)
+    }
+
+    @Test
+    fun competitionLeaderboardProjection_stripsSensitiveContestantPiiFields() {
+        val doc = com.example.data.cloud.CompetitionLeaderboardDoc(
+            id = "cent_1",
+            competitionId = "comp_ramadan_2026",
+            competitionTitleAr = "مسابقة نور الكبرى",
+            category = "MIXED_SCHOLARS",
+            difficulty = "SCHOLAR",
+            contestantName = "أحمد",
+            city = "المدينة المنورة",
+            scorePercent = 95,
+            pointsEarned = 1450,
+            durationSeconds = 112,
+            gradeLabelAr = "ممتاز",
+            resultStatus = "PASSED",
+            adminAwardStatus = "WINNER",
+            awardRank = 1,
+            awardRewardText = "شهادة شرف"
+        )
+        val entry = doc.toEntryProjection()
+        assertEquals("cent_1", entry.id)
+        assertEquals("", entry.userId)
+        assertEquals("", entry.phoneNumber)
+        assertEquals("", entry.contestantEmail)
+        assertEquals("", entry.adminNote)
+        assertEquals("أحمد", entry.contestantName)
+        assertEquals(1450, entry.pointsEarned)
+        assertEquals(1, entry.awardRank)
     }
 }

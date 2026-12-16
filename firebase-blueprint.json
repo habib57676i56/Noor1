@@ -327,6 +327,30 @@
       },
       "required": ["userId", "contestantName", "contestantEmail", "phoneNumber", "competitionId", "competitionTitleAr", "category", "difficulty", "scorePercent", "correctCount", "totalQuestions", "passThreshold", "resultStatus", "gradeLabelAr", "durationSeconds", "adminAwardStatus", "submittedAt"]
     },
+    "CompetitionLeaderboard": {
+      "title": "CompetitionLeaderboard",
+      "description": "Public PII-free projection of passed competition entries used for the Honor Roll leaderboard.",
+      "type": "object",
+      "properties": {
+        "competitionId": { "type": "string" },
+        "competitionTitleAr": { "type": "string" },
+        "category": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "contestantName": { "type": "string" },
+        "city": { "type": "string" },
+        "scorePercent": { "type": "integer" },
+        "pointsEarned": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "gradeLabelAr": { "type": "string" },
+        "resultStatus": { "type": "string", "enum": ["PASSED"] },
+        "adminAwardStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "WINNER"] },
+        "awardRank": { "type": "integer" },
+        "awardRewardText": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["competitionId", "competitionTitleAr", "contestantName", "scorePercent", "pointsEarned", "resultStatus", "adminAwardStatus", "submittedAt"]
+    },
     "SharedKhatmRoom": {
       "title": "SharedKhatmRoom",
       "description": "Collaborative 30-Juz family & friends Quran Khatm room synced live across participants via 6-character invite codes.",
@@ -401,7 +425,11 @@
     },
     "/competition_entries/{entryId}": {
       "schema": "CompetitionEntry",
-      "description": "Contestant results (Pass/Fail) reviewed and awarded by Super Admin"
+      "description": "Private contestant results (Pass/Fail) readable only by owner and Admin"
+    },
+    "/competition_leaderboard/{entryId}": {
+      "schema": "CompetitionLeaderboard",
+      "description": "Public PII-free Honor Roll leaderboard projection synced atomically with passed competition entries"
     },
     "/khatm_rooms/{roomId}": {
       "schema": "SharedKhatmRoom",

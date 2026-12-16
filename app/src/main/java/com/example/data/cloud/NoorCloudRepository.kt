@@ -6,6 +6,7 @@ import com.example.security.NoorEncryptedPrefs
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -583,7 +584,8 @@ class NoorCloudRepository(private val appContext: Context) {
         queryProvider = {
             db.collection("announcements")
                 .whereEqualTo("active", true)
-                .limit(30)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(20)
         },
         mapper = { docs ->
             docs.mapNotNull { it.toObject(AppAnnouncementDoc::class.java) }
@@ -659,15 +661,32 @@ class NoorCloudRepository(private val appContext: Context) {
         queryProvider = {
             db.collection("cms_content")
                 .whereEqualTo("status", CmsWorkflowStatus.PUBLISHED.key)
-                .limit(200)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(60)
         },
         mapper = { docs -> docs.mapNotNull { it.toObject(CmsContentDoc::class.java) } }
     )
 
+    suspend fun fetchPublishedCmsPage(
+        pageSize: Int = 30,
+        startAfterUpdatedAt: Timestamp? = null
+    ): List<CmsContentDoc> = try {
+        var q: Query = db.collection("cms_content")
+            .whereEqualTo("status", CmsWorkflowStatus.PUBLISHED.key)
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 80).toLong())
+        if (startAfterUpdatedAt != null) {
+            q = q.startAfter(startAfterUpdatedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(CmsContentDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     fun observeAllCmsContentAdmin(): Flow<List<CmsContentDoc>> = callbackFlow {
         val reg = db.collection("cms_content")
             .orderBy("updatedAt", Query.Direction.DESCENDING)
-            .limit(250)
+            .limit(60)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "cms_content")
@@ -678,10 +697,26 @@ class NoorCloudRepository(private val appContext: Context) {
         awaitClose { reg.remove() }
     }
 
+    suspend fun fetchCmsContentPageAdmin(
+        pageSize: Int = 40,
+        startAfterUpdatedAt: Timestamp? = null
+    ): List<CmsContentDoc> = try {
+        var q: Query = db.collection("cms_content")
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 100).toLong())
+        if (startAfterUpdatedAt != null) {
+            q = q.startAfter(startAfterUpdatedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(CmsContentDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     fun observeCmsRevisionsAdmin(contentId: String): Flow<List<CmsRevisionDoc>> = callbackFlow {
         val reg = db.collection("cms_revisions")
             .whereEqualTo("contentId", contentId)
-            .limit(50)
+            .orderBy("version", Query.Direction.DESCENDING)
+            .limit(30)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "cms_revisions")
@@ -725,23 +760,23 @@ class NoorCloudRepository(private val appContext: Context) {
                 "createdAt" to (item.createdAt ?: FieldValue.serverTimestamp()),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("cms_content").document(docId).set(payload).await()
-
             val revId = "rev_${docId}_v${nextVersion}_${System.currentTimeMillis() % 10000}"
-            db.collection("cms_revisions").document(revId).set(
-                mapOf(
-                    "contentId" to docId,
-                    "version" to nextVersion,
-                    "status" to item.status,
-                    "bodyAr" to item.bodyAr.trim().take(12000),
-                    "bodyEn" to item.bodyEn.trim().take(12000),
-                    "sourceAr" to item.sourceAr.trim().take(400),
-                    "repetitionCount" to item.repetitionCount.coerceIn(1, 1000),
-                    "changeSummary" to changeSummary.take(500),
-                    "editorUid" to uid,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val revisionPayload = mapOf(
+                "contentId" to docId,
+                "version" to nextVersion,
+                "status" to item.status,
+                "bodyAr" to item.bodyAr.trim().take(12000),
+                "bodyEn" to item.bodyEn.trim().take(12000),
+                "sourceAr" to item.sourceAr.trim().take(400),
+                "repetitionCount" to item.repetitionCount.coerceIn(1, 1000),
+                "changeSummary" to changeSummary.take(500),
+                "editorUid" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            val batch = db.batch()
+            batch.set(db.collection("cms_content").document(docId), payload)
+            batch.set(db.collection("cms_revisions").document(revId), revisionPayload)
+            batch.commit().await()
 
             recordAuditLog("CMS_UPSERT", "CMS", "INFO", "Saved $docId v$nextVersion [${item.category}] -> ${item.status}")
             invalidateCacheKey("cms_published")
@@ -768,7 +803,8 @@ class NoorCloudRepository(private val appContext: Context) {
 
     fun observeAllUsersAdmin(): Flow<List<UserAccountDoc>> = callbackFlow {
         val reg = db.collection("users")
-            .limit(200)
+            .orderBy("lastActiveAt", Query.Direction.DESCENDING)
+            .limit(50)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "users")
@@ -859,7 +895,11 @@ class NoorCloudRepository(private val appContext: Context) {
             return Result.failure(IllegalStateException("Cannot demote or suspend the primary verified Owner."))
         }
         return try {
-            db.collection("users").document(targetUid).update(
+            val batch = db.batch()
+            val userRef = db.collection("users").document(targetUid)
+            val adminRef = db.collection("admins").document(targetUid)
+            batch.update(
+                userRef,
                 mapOf(
                     "displayName" to displayName.trim().take(100),
                     "status" to status,
@@ -868,11 +908,12 @@ class NoorCloudRepository(private val appContext: Context) {
                     "role" to role,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
 
             val adminRole = AdminRole.fromKey(role)
             if (adminRole.isPrivileged && status == "ACTIVE") {
-                db.collection("admins").document(targetUid).set(
+                batch.set(
+                    adminRef,
                     mapOf(
                         "uid" to targetUid,
                         "email" to targetEmail,
@@ -882,10 +923,11 @@ class NoorCloudRepository(private val appContext: Context) {
                         "grantedBy" to actorUid,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                ).await()
+                )
             } else if (!targetEmail.equals(NoorPlatformConstants.PRIMARY_OWNER_EMAIL, ignoreCase = true)) {
-                db.collection("admins").document(targetUid).delete().await()
+                batch.delete(adminRef)
             }
+            batch.commit().await()
 
             recordAuditLog("USER_ADMIN_UPDATE", "USER_MGMT", "WARNING", "Updated $targetUid -> role=$role, status=$status, verified=$verified")
             Result.success(Unit)
@@ -921,11 +963,10 @@ class NoorCloudRepository(private val appContext: Context) {
             return Result.failure(IllegalStateException("Primary Owner account is protected from deletion."))
         }
         return try {
-            db.collection("users").document(targetUid).delete().await()
-            try {
-                db.collection("admins").document(targetUid).delete().await()
-            } catch (_: Exception) {
-            }
+            val batch = db.batch()
+            batch.delete(db.collection("users").document(targetUid))
+            batch.delete(db.collection("admins").document(targetUid))
+            batch.commit().await()
             recordAuditLog("USER_DELETE", "USER_MGMT", "CRITICAL", "Deleted user account $targetUid ($targetEmail)")
             Result.success(Unit)
         } catch (e: Exception) {
@@ -979,7 +1020,8 @@ class NoorCloudRepository(private val appContext: Context) {
     fun observeMySupportTickets(uid: String): Flow<List<SupportTicketDoc>> = callbackFlow {
         val reg = db.collection("support_tickets")
             .whereEqualTo("userId", uid)
-            .limit(40)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(25)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "support_tickets")
@@ -996,7 +1038,8 @@ class NoorCloudRepository(private val appContext: Context) {
 
     fun observeAllSupportTicketsAdmin(): Flow<List<SupportTicketDoc>> = callbackFlow {
         val reg = db.collection("support_tickets")
-            .limit(100)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(40)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "support_tickets")
@@ -1009,6 +1052,21 @@ class NoorCloudRepository(private val appContext: Context) {
                 trySend(list)
             }
         awaitClose { reg.remove() }
+    }
+
+    suspend fun fetchSupportTicketsPageAdmin(
+        pageSize: Int = 30,
+        startAfterCreatedAt: Timestamp? = null
+    ): List<SupportTicketDoc> = try {
+        var q: Query = db.collection("support_tickets")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 100).toLong())
+        if (startAfterCreatedAt != null) {
+            q = q.startAfter(startAfterCreatedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(SupportTicketDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     suspend fun replyToSupportTicket(ticketId: String, status: String, reply: String): Result<Unit> = try {
@@ -1026,9 +1084,16 @@ class NoorCloudRepository(private val appContext: Context) {
         Result.failure(e)
     }
 
-    fun observeUserReportsAdmin(): Flow<List<UserReportDoc>> = callbackFlow {
+    fun observeMyUserReports(uid: String): Flow<List<UserReportDoc>> = callbackFlow {
+        if (uid.isBlank() || currentUserOrNull() == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
         val reg = db.collection("user_reports")
-            .limit(100)
+            .whereEqualTo("reporterId", uid)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(25)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "user_reports")
@@ -1041,6 +1106,39 @@ class NoorCloudRepository(private val appContext: Context) {
                 trySend(list)
             }
         awaitClose { reg.remove() }
+    }
+
+    fun observeUserReportsAdmin(): Flow<List<UserReportDoc>> = callbackFlow {
+        val reg = db.collection("user_reports")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(40)
+            .addSnapshotListener { snap, error ->
+                if (error != null) {
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "user_reports")
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents
+                    ?.mapNotNull { it.toObject(UserReportDoc::class.java) }
+                    ?.sortedByDescending { it.createdAt?.seconds ?: 0L }
+                    .orEmpty()
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    suspend fun fetchUserReportsPageAdmin(
+        pageSize: Int = 30,
+        startAfterCreatedAt: Timestamp? = null
+    ): List<UserReportDoc> = try {
+        var q: Query = db.collection("user_reports")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 100).toLong())
+        if (startAfterCreatedAt != null) {
+            q = q.startAfter(startAfterCreatedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(UserReportDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     suspend fun submitUserReport(targetType: String, targetId: String, reason: String): Result<String> {
@@ -1111,7 +1209,7 @@ class NoorCloudRepository(private val appContext: Context) {
     fun observeAuditLogsAdmin(): Flow<List<AuditLogDoc>> = callbackFlow {
         val reg = db.collection("audit_logs")
             .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(100)
+            .limit(50)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "audit_logs")
@@ -1120,6 +1218,21 @@ class NoorCloudRepository(private val appContext: Context) {
                 trySend(snap?.documents?.mapNotNull { it.toObject(AuditLogDoc::class.java) }.orEmpty())
             }
         awaitClose { reg.remove() }
+    }
+
+    suspend fun fetchAuditLogsPageAdmin(
+        pageSize: Int = 40,
+        startAfterCreatedAt: Timestamp? = null
+    ): List<AuditLogDoc> = try {
+        var q: Query = db.collection("audit_logs")
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 100).toLong())
+        if (startAfterCreatedAt != null) {
+            q = q.startAfter(startAfterCreatedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(AuditLogDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
     }
 
     /**
@@ -1228,7 +1341,8 @@ class NoorCloudRepository(private val appContext: Context) {
         queryProvider = {
             db.collection("ad_cards")
                 .whereEqualTo("enabled", true)
-                .limit(30)
+                .orderBy("displayOrder", Query.Direction.ASCENDING)
+                .limit(15)
         },
         mapper = { docs ->
             docs.mapNotNull { it.toObject(AdCardDoc::class.java) }
@@ -1238,7 +1352,8 @@ class NoorCloudRepository(private val appContext: Context) {
 
     fun observeAllAdCardsAdmin(): Flow<List<AdCardDoc>> = callbackFlow {
         val reg = db.collection("ad_cards")
-            .limit(60)
+            .orderBy("displayOrder", Query.Direction.ASCENDING)
+            .limit(40)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "ad_cards")
@@ -1348,8 +1463,10 @@ class NoorCloudRepository(private val appContext: Context) {
         ttlMs = CloudScaleManager.TTL_BROADCAST_MESSAGES_MS,
         queryProvider = {
             db.collection("admin_messages")
+                .whereEqualTo("active", true)
                 .whereIn("targetType", listOf("ALL", "GROUP"))
-                .limit(60)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(30)
         },
         mapper = { docs ->
             docs.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
@@ -1364,8 +1481,10 @@ class NoorCloudRepository(private val appContext: Context) {
         ttlMs = CloudScaleManager.TTL_DIRECT_MESSAGES_MS,
         queryProvider = {
             db.collection("admin_messages")
+                .whereEqualTo("active", true)
                 .whereEqualTo("targetUserUid", uid)
-                .limit(60)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(30)
         },
         mapper = { docs ->
             docs.mapNotNull { it.toObject(AdminMessageDoc::class.java) }
@@ -1377,7 +1496,8 @@ class NoorCloudRepository(private val appContext: Context) {
 
     fun observeAllAdminMessagesAdmin(): Flow<List<AdminMessageDoc>> = callbackFlow {
         val reg = db.collection("admin_messages")
-            .limit(100)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(50)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "admin_messages")
@@ -1470,6 +1590,35 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
+    /**
+     * Marks multiple direct (`USER`) messages as read in batched commits instead of individual writes.
+     */
+    suspend fun markDirectMessagesReadBatch(messageIds: List<String>): Result<Unit> {
+        val uid = currentUserOrNull()?.uid ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val directIds = messageIds
+            .distinct()
+            .filter { id ->
+                id.isNotBlank() && CloudScaleManager.shouldWriteReadReceiptToCloud(messageTargetTypeCache[id])
+            }
+        if (directIds.isEmpty()) return Result.success(Unit)
+        return try {
+            directIds.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { msgId ->
+                    batch.update(
+                        db.collection("admin_messages").document(msgId),
+                        mapOf("readByUids" to FieldValue.arrayUnion(uid))
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.UPDATE, "admin_messages_batch")
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteAdminMessage(messageId: String): Result<Unit> = try {
         db.collection("admin_messages").document(messageId).delete().await()
         invalidateCacheKey("admin_messages_broadcast")
@@ -1490,7 +1639,8 @@ class NoorCloudRepository(private val appContext: Context) {
         queryProvider = {
             db.collection("custom_reciters")
                 .whereEqualTo("active", true)
-                .limit(100)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40)
         },
         mapper = { docs ->
             docs.mapNotNull { it.toObject(CustomReciterDoc::class.java) }
@@ -1552,21 +1702,23 @@ class NoorCloudRepository(private val appContext: Context) {
                 awaitClose { }
                 return@callbackFlow
             }
-            // Share the exact unfiltered query path with Admin so Firestore cache & live snapshots match 1:1
+            // Query only active competitions ordered server-side by updatedAt to avoid reading inactive/old items
             val reg = db.collection("competitions")
-                .limit(80)
+                .whereEqualTo("active", true)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(30)
                 .addSnapshotListener { snap, error ->
                     if (error != null) {
                         FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
                         return@addSnapshotListener
                     }
-                    val allDocs = snap?.documents
+                    val activeDocs = snap?.documents
                         ?.mapNotNull { it.toObject(CompetitionDoc::class.java) }
                         .orEmpty()
-                    if (allDocs.isNotEmpty()) {
-                        writeCachedCompetitionsToPrefs(allDocs)
+                    if (activeDocs.isNotEmpty()) {
+                        writeCachedCompetitionsToPrefs(activeDocs)
                     }
-                    trySend(allDocs)
+                    trySend(activeDocs)
                 }
             awaitClose { reg.remove() }
         }
@@ -1599,7 +1751,8 @@ class NoorCloudRepository(private val appContext: Context) {
     fun observeAllCompetitionsAdmin(): Flow<List<CompetitionDoc>> {
         val cloudFlow: Flow<List<CompetitionDoc>> = callbackFlow {
             val reg = db.collection("competitions")
-                .limit(80)
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(40)
                 .addSnapshotListener { snap, error ->
                     if (error != null) {
                         FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competitions")
@@ -1742,14 +1895,21 @@ class NoorCloudRepository(private val appContext: Context) {
             return Result.failure(IllegalArgumentException("البريد الإلكتروني مطلوب لتسجيل المشاركة في المسابقة"))
         }
         return try {
+            val cleanCompId = entry.competitionId.trim().ifBlank { "builtin_scholars_grand" }.take(128)
+            val cleanCompTitle = entry.competitionTitleAr.trim().ifBlank { "مسابقة نور الكبرى" }.take(180)
+            val cleanCity = entry.city.trim().take(100)
+            val cleanGrade = entry.gradeLabelAr.trim().ifBlank { if (safeStatus == "PASSED") "ناجح" else "راسب" }.take(80)
+            val cleanDuration = entry.durationSeconds.coerceIn(0, 7200)
+            val cleanPoints = entry.pointsEarned.coerceIn(0, 50000)
+
             val payload = mapOf(
                 "userId" to user.uid,
                 "contestantName" to safeName,
                 "phoneNumber" to safePhone,
                 "contestantEmail" to safeEmail,
-                "city" to entry.city.trim().take(100),
-                "competitionId" to entry.competitionId.trim().ifBlank { "builtin_scholars_grand" }.take(128),
-                "competitionTitleAr" to entry.competitionTitleAr.trim().ifBlank { "مسابقة نور الكبرى" }.take(180),
+                "city" to cleanCity,
+                "competitionId" to cleanCompId,
+                "competitionTitleAr" to cleanCompTitle,
                 "category" to safeCategory,
                 "difficulty" to safeDifficulty,
                 "scorePercent" to safeScore,
@@ -1757,16 +1917,38 @@ class NoorCloudRepository(private val appContext: Context) {
                 "totalQuestions" to safeTotal,
                 "passThreshold" to entry.passThreshold.coerceIn(50, 100),
                 "resultStatus" to safeStatus,
-                "gradeLabelAr" to entry.gradeLabelAr.trim().ifBlank { if (safeStatus == "PASSED") "ناجح" else "راسب" }.take(80),
-                "durationSeconds" to entry.durationSeconds.coerceIn(0, 7200),
-                "pointsEarned" to entry.pointsEarned.coerceIn(0, 50000),
+                "gradeLabelAr" to cleanGrade,
+                "durationSeconds" to cleanDuration,
+                "pointsEarned" to cleanPoints,
                 "adminAwardStatus" to "PENDING",
                 "awardRank" to 0,
                 "awardRewardText" to "",
                 "adminNote" to "",
                 "submittedAt" to FieldValue.serverTimestamp()
             )
-            db.collection("competition_entries").document(docId).set(payload).await()
+            val batch = db.batch()
+            batch.set(db.collection("competition_entries").document(docId), payload)
+            if (safeStatus == "PASSED") {
+                val leaderboardPayload = mapOf(
+                    "competitionId" to cleanCompId,
+                    "competitionTitleAr" to cleanCompTitle,
+                    "category" to safeCategory,
+                    "difficulty" to safeDifficulty,
+                    "contestantName" to safeName,
+                    "city" to cleanCity,
+                    "scorePercent" to safeScore,
+                    "pointsEarned" to cleanPoints,
+                    "durationSeconds" to cleanDuration,
+                    "gradeLabelAr" to cleanGrade,
+                    "resultStatus" to "PASSED",
+                    "adminAwardStatus" to "PENDING",
+                    "awardRank" to 0,
+                    "awardRewardText" to "",
+                    "submittedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(db.collection("competition_leaderboard").document(docId), leaderboardPayload)
+            }
+            batch.commit().await()
             Result.success(docId)
         } catch (e: Exception) {
             FirestoreErrorHandler.handleFirestoreError(e, OperationType.CREATE, "competition_entries/$docId")
@@ -1774,22 +1956,22 @@ class NoorCloudRepository(private val appContext: Context) {
         }
     }
 
-    fun observeCompetitionLeaderboard(limitCount: Long = 100): Flow<List<CompetitionEntryDoc>> = callbackFlow {
+    fun observeCompetitionLeaderboard(limitCount: Long = 50): Flow<List<CompetitionEntryDoc>> = callbackFlow {
         if (currentUserOrNull() == null) {
             trySend(emptyList())
             close()
             return@callbackFlow
         }
-        val reg = db.collection("competition_entries")
-            .limit(limitCount)
+        val reg = db.collection("competition_leaderboard")
+            .orderBy("pointsEarned", Query.Direction.DESCENDING)
+            .limit(limitCount.coerceIn(1, 50))
             .addSnapshotListener { snap, error ->
                 if (error != null) {
-                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
+                    FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_leaderboard")
                     return@addSnapshotListener
                 }
                 val list = snap?.documents
-                    ?.mapNotNull { it.toObject(CompetitionEntryDoc::class.java) }
-                    ?.filter { it.resultStatus == "PASSED" && it.adminAwardStatus != "DISQUALIFIED" }
+                    ?.mapNotNull { it.toObject(CompetitionLeaderboardDoc::class.java)?.toEntryProjection() }
                     ?.sortedWith(
                         compareByDescending<CompetitionEntryDoc> { it.adminAwardStatus == "WINNER" }
                             .thenBy { if (it.awardRank > 0) it.awardRank else 999 }
@@ -1811,7 +1993,8 @@ class NoorCloudRepository(private val appContext: Context) {
         }
         val reg = db.collection("competition_entries")
             .whereEqualTo("userId", uid)
-            .limit(60)
+            .orderBy("submittedAt", Query.Direction.DESCENDING)
+            .limit(30)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
@@ -1828,7 +2011,8 @@ class NoorCloudRepository(private val appContext: Context) {
 
     fun observeAllCompetitionEntriesAdmin(): Flow<List<CompetitionEntryDoc>> = callbackFlow {
         val reg = db.collection("competition_entries")
-            .limit(200)
+            .orderBy("submittedAt", Query.Direction.DESCENDING)
+            .limit(50)
             .addSnapshotListener { snap, error ->
                 if (error != null) {
                     FirestoreErrorHandler.handleFirestoreError(error, OperationType.LIST, "competition_entries")
@@ -1843,6 +2027,21 @@ class NoorCloudRepository(private val appContext: Context) {
         awaitClose { reg.remove() }
     }
 
+    suspend fun fetchCompetitionEntriesPageAdmin(
+        pageSize: Int = 30,
+        startAfterSubmittedAt: Timestamp? = null
+    ): List<CompetitionEntryDoc> = try {
+        var q: Query = db.collection("competition_entries")
+            .orderBy("submittedAt", Query.Direction.DESCENDING)
+            .limit(pageSize.coerceIn(10, 100).toLong())
+        if (startAfterSubmittedAt != null) {
+            q = q.startAfter(startAfterSubmittedAt)
+        }
+        q.get().await().documents.mapNotNull { it.toObject(CompetitionEntryDoc::class.java) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     suspend fun reviewCompetitionEntryAdmin(
         entryId: String,
         awardStatus: String,
@@ -1855,7 +2054,12 @@ class NoorCloudRepository(private val appContext: Context) {
         val cleanRank = if (cleanStatus == "WINNER") awardRank.coerceIn(1, 20) else 0
         val cleanReward = if (cleanStatus == "WINNER") awardRewardText.trim().take(300) else ""
         return try {
-            db.collection("competition_entries").document(entryId).update(
+            val entryRef = db.collection("competition_entries").document(entryId)
+            val leaderboardRef = db.collection("competition_leaderboard").document(entryId)
+            val existing = entryRef.get().await().toObject(CompetitionEntryDoc::class.java)
+            val batch = db.batch()
+            batch.update(
+                entryRef,
                 mapOf(
                     "adminAwardStatus" to cleanStatus,
                     "awardRank" to cleanRank,
@@ -1863,7 +2067,31 @@ class NoorCloudRepository(private val appContext: Context) {
                     "adminNote" to adminNote.trim().take(500),
                     "reviewedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            if (cleanStatus == "DISQUALIFIED" || existing?.resultStatus != "PASSED") {
+                batch.delete(leaderboardRef)
+            } else {
+                val lbPayload = mutableMapOf<String, Any>(
+                    "competitionId" to existing.competitionId.ifBlank { "builtin_scholars_grand" },
+                    "competitionTitleAr" to existing.competitionTitleAr.ifBlank { "مسابقة نور الكبرى" },
+                    "category" to existing.category.ifBlank { "MIXED_SCHOLARS" },
+                    "difficulty" to existing.difficulty.ifBlank { "HARD" },
+                    "contestantName" to existing.contestantName.ifBlank { "متسابق نور" },
+                    "city" to existing.city,
+                    "scorePercent" to existing.scorePercent.coerceIn(0, 100),
+                    "pointsEarned" to existing.pointsEarned.coerceIn(0, 50000),
+                    "durationSeconds" to existing.durationSeconds.coerceIn(0, 7200),
+                    "gradeLabelAr" to existing.gradeLabelAr.ifBlank { "ناجح" },
+                    "resultStatus" to "PASSED",
+                    "adminAwardStatus" to cleanStatus,
+                    "awardRank" to cleanRank,
+                    "awardRewardText" to cleanReward,
+                    "submittedAt" to (existing.submittedAt ?: FieldValue.serverTimestamp()),
+                    "reviewedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(leaderboardRef, lbPayload, SetOptions.merge())
+            }
+            batch.commit().await()
             recordAuditLog(
                 "COMPETITION_ENTRY_REVIEW",
                 "COMPETITIONS",
@@ -1878,7 +2106,10 @@ class NoorCloudRepository(private val appContext: Context) {
     }
 
     suspend fun deleteCompetitionEntryAdmin(entryId: String): Result<Unit> = try {
-        db.collection("competition_entries").document(entryId).delete().await()
+        val batch = db.batch()
+        batch.delete(db.collection("competition_entries").document(entryId))
+        batch.delete(db.collection("competition_leaderboard").document(entryId))
+        batch.commit().await()
         recordAuditLog("COMPETITION_ENTRY_DELETE", "COMPETITIONS", "WARNING", "Deleted competition entry $entryId")
         Result.success(Unit)
     } catch (e: Exception) {
@@ -1961,6 +2192,7 @@ class NoorCloudRepository(private val appContext: Context) {
         }
         val reg = db.collection("khatm_rooms")
             .whereEqualTo("creatorUid", uid)
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
             .limit(20)
             .addSnapshotListener { snap, error ->
                 if (error != null) {

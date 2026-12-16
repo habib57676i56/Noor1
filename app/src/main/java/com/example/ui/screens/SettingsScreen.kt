@@ -670,15 +670,15 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "انكسار ولمعان حواف الزجاج السائل ✨", "Liquid Glass Edge Refraction ✨"),
+                            text = L10n.pick(lang, "انكسار الضوء والزجاج السائل ✨", "Liquid Glass Refraction ✨"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "توهّج بصري ناعم وانعكاس زجاجي فوري عند لمس البطاقات مع خلفية صافية تماماً",
-                                "Optical crystal edge gleam & tactile press glow on cards with a clean backdrop"
+                                "لمعان بلوري ناعم على حواف البطاقات الزجاجية",
+                                "Subtle crystal edge shimmer & soft luminous glow on glass cards"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

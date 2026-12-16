@@ -154,33 +154,73 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allCmsContent: StateFlow<List<CmsContentDoc>> = isAuthorizedStream
+    private val _pagedCmsContent = MutableStateFlow<List<CmsContentDoc>>(emptyList())
+    private val observedCmsContent: StateFlow<List<CmsContentDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCmsContentAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCmsContent: StateFlow<List<CmsContentDoc>> = combine(
+        observedCmsContent,
+        _pagedCmsContent
+    ) { live, paged ->
+        if (paged.isEmpty()) live else (live + paged).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allAnnouncements: StateFlow<List<AppAnnouncementDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllAnnouncementsAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allSupportTickets: StateFlow<List<SupportTicketDoc>> = isAuthorizedStream
+    private val _pagedSupportTickets = MutableStateFlow<List<SupportTicketDoc>>(emptyList())
+    private val observedSupportTickets: StateFlow<List<SupportTicketDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllSupportTicketsAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allUserReports: StateFlow<List<UserReportDoc>> = isAuthorizedStream
+    val allSupportTickets: StateFlow<List<SupportTicketDoc>> = combine(
+        observedSupportTickets,
+        _pagedSupportTickets
+    ) { live, paged ->
+        if (paged.isEmpty()) live else (live + paged).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _pagedUserReports = MutableStateFlow<List<UserReportDoc>>(emptyList())
+    private val observedUserReports: StateFlow<List<UserReportDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeUserReportsAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val auditLogs: StateFlow<List<AuditLogDoc>> = isAuthorizedStream
+    val allUserReports: StateFlow<List<UserReportDoc>> = combine(
+        observedUserReports,
+        _pagedUserReports
+    ) { live, paged ->
+        if (paged.isEmpty()) live else (live + paged).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _pagedAuditLogs = MutableStateFlow<List<AuditLogDoc>>(emptyList())
+    private val observedAuditLogs: StateFlow<List<AuditLogDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAuditLogsAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val auditLogs: StateFlow<List<AuditLogDoc>> = combine(
+        observedAuditLogs,
+        _pagedAuditLogs
+    ) { live, paged ->
+        if (paged.isEmpty()) live else (live + paged).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allCompetitions: StateFlow<List<CompetitionDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCompetitionsAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allCompetitionEntries: StateFlow<List<CompetitionEntryDoc>> = isAuthorizedStream
+    private val _pagedCompetitionEntries = MutableStateFlow<List<CompetitionEntryDoc>>(emptyList())
+    private val observedCompetitionEntries: StateFlow<List<CompetitionEntryDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAllCompetitionEntriesAdmin() else flowOf(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCompetitionEntries: StateFlow<List<CompetitionEntryDoc>> = combine(
+        observedCompetitionEntries,
+        _pagedCompetitionEntries
+    ) { live, paged ->
+        if (paged.isEmpty()) live else (live + paged).distinctBy { it.id }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val dailyAnalytics: StateFlow<List<DailyAnalyticsDoc>> = isAuthorizedStream
         .flatMapLatest { ok -> if (ok) cloudRepo.observeAnalyticsDailyAdmin() else flowOf(emptyList()) }
@@ -478,6 +518,51 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
             _pagedUsers.value.forEach { merged[it.uid.ifBlank { it.id }] = it }
             page.forEach { merged[it.uid.ifBlank { it.id }] = it }
             _pagedUsers.value = merged.values.toList()
+        }
+    }
+
+    fun loadMoreCmsContentPage(pageSize: Int = 40) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val cursor = (_pagedCmsContent.value.lastOrNull() ?: observedCmsContent.value.lastOrNull())?.updatedAt
+        val page = cloudRepo.fetchCmsContentPageAdmin(pageSize = pageSize, startAfterUpdatedAt = cursor)
+        if (page.isNotEmpty()) {
+            _pagedCmsContent.value = (_pagedCmsContent.value + page).distinctBy { it.id }
+        }
+    }
+
+    fun loadMoreSupportTicketsPage(pageSize: Int = 30) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val cursor = (_pagedSupportTickets.value.lastOrNull() ?: observedSupportTickets.value.lastOrNull())?.createdAt
+        val page = cloudRepo.fetchSupportTicketsPageAdmin(pageSize = pageSize, startAfterCreatedAt = cursor)
+        if (page.isNotEmpty()) {
+            _pagedSupportTickets.value = (_pagedSupportTickets.value + page).distinctBy { it.id }
+        }
+    }
+
+    fun loadMoreUserReportsPage(pageSize: Int = 30) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val cursor = (_pagedUserReports.value.lastOrNull() ?: observedUserReports.value.lastOrNull())?.createdAt
+        val page = cloudRepo.fetchUserReportsPageAdmin(pageSize = pageSize, startAfterCreatedAt = cursor)
+        if (page.isNotEmpty()) {
+            _pagedUserReports.value = (_pagedUserReports.value + page).distinctBy { it.id }
+        }
+    }
+
+    fun loadMoreAuditLogsPage(pageSize: Int = 40) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val cursor = (_pagedAuditLogs.value.lastOrNull() ?: observedAuditLogs.value.lastOrNull())?.createdAt
+        val page = cloudRepo.fetchAuditLogsPageAdmin(pageSize = pageSize, startAfterCreatedAt = cursor)
+        if (page.isNotEmpty()) {
+            _pagedAuditLogs.value = (_pagedAuditLogs.value + page).distinctBy { it.id }
+        }
+    }
+
+    fun loadMoreCompetitionEntriesPage(pageSize: Int = 30) = viewModelScope.launch {
+        if (!_currentRole.value.isPrivileged) return@launch
+        val cursor = (_pagedCompetitionEntries.value.lastOrNull() ?: observedCompetitionEntries.value.lastOrNull())?.submittedAt
+        val page = cloudRepo.fetchCompetitionEntriesPageAdmin(pageSize = pageSize, startAfterSubmittedAt = cursor)
+        if (page.isNotEmpty()) {
+            _pagedCompetitionEntries.value = (_pagedCompetitionEntries.value + page).distinctBy { it.id }
         }
     }
 

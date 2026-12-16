@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,17 +33,20 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldBright
-import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
@@ -132,6 +137,22 @@ fun DailyNoorLightRingCard(
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
 
+    var unifyPulseToken by remember { mutableIntStateOf(0) }
+    val dialScaleAnim = remember { Animatable(1f) }
+
+    LaunchedEffect(unifyPulseToken) {
+        if (unifyPulseToken > 0) {
+            dialScaleAnim.snapTo(0.96f)
+            dialScaleAnim.animateTo(
+                1f,
+                spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+        }
+    }
+
     val animP by animateFloatAsState(summary.prayerRatio, tween(650, easing = FastOutSlowInEasing), label = "ring_p")
     val animS by animateFloatAsState(summary.sunnahRatio, tween(700, easing = FastOutSlowInEasing), label = "ring_s")
     val animA by animateFloatAsState(summary.adhkarRatio, tween(750, easing = FastOutSlowInEasing), label = "ring_a")
@@ -159,17 +180,28 @@ fun DailyNoorLightRingCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // 4-Concentric Animated Crystal Arc Dial
+                // 4-Concentric Worship Progress Dial (static rings, clean press without ripples)
                 Box(
-                    modifier = Modifier.size(98.dp),
+                    modifier = Modifier
+                        .size(104.dp)
+                        .graphicsLayer {
+                            val s = dialScaleAnim.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .clickable {
+                            unifyPulseToken += 1
+                        }
+                        .testTag("daily_noor_ring_dial"),
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val cx = size.width / 2f
                         val cy = size.height / 2f
-                        val outerRadius = size.minDimension * 0.44f
-                        val strokeWidth = 5.dp.toPx()
-                        val ringGap = 7.5.dp.toPx()
+                        val outerRadius = size.minDimension * 0.43f
+                        val strokeWidth = 5.2.dp.toPx()
+                        val ringGap = 7.6.dp.toPx()
 
                         rings.forEachIndexed { idx, (ratio, color) ->
                             val r = (outerRadius - idx * ringGap).coerceAtLeast(8.dp.toPx())
@@ -177,7 +209,7 @@ fun DailyNoorLightRingCard(
                             val arcSize = Size(r * 2f, r * 2f)
 
                             drawArc(
-                                color = color.copy(alpha = 0.16f),
+                                color = color.copy(alpha = 0.24f),
                                 startAngle = 0f,
                                 sweepAngle = 360f,
                                 useCenter = false,
@@ -187,22 +219,22 @@ fun DailyNoorLightRingCard(
                             )
 
                             if (ratio > 0.005f) {
-                                val sweep = 360f * ratio.coerceIn(0f, 1f)
+                                val effectiveSweep = 360f * ratio.coerceIn(0f, 1f)
                                 drawArc(
                                     color = color,
                                     startAngle = -90f,
-                                    sweepAngle = sweep,
+                                    sweepAngle = effectiveSweep,
                                     useCenter = false,
                                     topLeft = topLeft,
                                     size = arcSize,
                                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                                 )
-                                val endAngleRad = (-90.0 + sweep) * PI / 180.0
+                                val endAngleRad = (-90.0 + effectiveSweep) * PI / 180.0
                                 val tipX = cx + (r * cos(endAngleRad)).toFloat()
                                 val tipY = cy + (r * sin(endAngleRad)).toFloat()
                                 drawCircle(
                                     color = Color.White,
-                                    radius = 2.1.dp.toPx(),
+                                    radius = 2.2.dp.toPx(),
                                     center = Offset(tipX, tipY)
                                 )
                             }
@@ -242,14 +274,20 @@ fun DailyNoorLightRingCard(
                         text = L10n.pick(
                             lang,
                             when {
-                                summary.overallPercent >= 80 -> "ما شاء الله! نورٌ على نور — يوم مبارك حافل بالطاعة"
-                                summary.overallPercent >= 40 -> "تقدّم جميل اليوم، واصل إكمال أورادك وصلواتك"
-                                else -> "ابدأ يومك بالمحافظة على الصلاة والسنن والذكر"
+                                summary.overallPercent >= 80 ->
+                                    "ما شاء الله! نورٌ على نور — يوم مبارك حافل بالطاعة"
+                                summary.overallPercent >= 40 ->
+                                    "تقدّم جميل اليوم، واصل إكمال أورادك وصلواتك"
+                                else ->
+                                    "أكمل صلواتك والسنن والأذكار والتسبيح ليزداد نور يومك"
                             },
                             when {
-                                summary.overallPercent >= 80 -> "MashaAllah! Radiant worship streak today"
-                                summary.overallPercent >= 40 -> "Great momentum today — keep completing your pillars"
-                                else -> "Build your daily light with prayer, Sunnah & Dhikr"
+                                summary.overallPercent >= 80 ->
+                                    "MashaAllah! Radiant worship streak today"
+                                summary.overallPercent >= 40 ->
+                                    "Great momentum today — keep completing your pillars"
+                                else ->
+                                    "Complete your prayers, Sunnahs, Adhkar & Tasbeeh today"
                             }
                         ),
                         style = MaterialTheme.typography.bodySmall,

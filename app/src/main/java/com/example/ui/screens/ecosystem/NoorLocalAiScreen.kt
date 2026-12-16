@@ -26,17 +26,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,14 +48,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.IconButton
@@ -78,6 +83,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -85,8 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.ai.AiVerificationLevel
 import com.example.domain.ai.NoorAiAnswer
+import com.example.domain.ai.NoorAiWorkspaceMode
 import com.example.ui.components.Icon
-import com.example.ui.components.LiquidGlassChip
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldBright
@@ -101,7 +107,7 @@ import com.example.viewmodel.EcosystemViewModel
 import kotlinx.coroutines.delay
 
 /**
- * Modern WhatsApp-style Islamic Messenger experience for NOOR Local AI.
+ * Modern WhatsApp-style Islamic Messenger + Tafsir + Verified Fatwas + Chat History workspace.
  * Regular user chat screen contains zero JSON/file upload controls (reserved exclusively for Super Admin).
  */
 @Composable
@@ -119,43 +125,60 @@ fun NoorLocalAiScreen(
     val approvedKb by viewModel.approvedAiKnowledge.collectAsStateWithLifecycle()
     val indexStats by viewModel.aiIndexStats.collectAsStateWithLifecycle()
 
+    val chatSessions by viewModel.aiChatSessions.collectAsStateWithLifecycle()
+    val activeSessionId by viewModel.activeAiSessionId.collectAsStateWithLifecycle()
+    val tafsirState by viewModel.aiTafsirState.collectAsStateWithLifecycle()
+    val fatwaState by viewModel.aiFatwaState.collectAsStateWithLifecycle()
+
+    var workspaceMode by rememberSaveable { mutableStateOf(NoorAiWorkspaceMode.CHAT) }
+    var showHistorySheet by rememberSaveable { mutableStateOf(false) }
     var queryText by remember { mutableStateOf("") }
-    var copiedNotice by remember { mutableStateOf(false) }
+    var noticeBanner by remember { mutableStateOf<String?>(null) }
+
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
 
-    LaunchedEffect(copiedNotice) {
-        if (copiedNotice) {
-            delay(1800)
-            copiedNotice = false
+    val activeSession = remember(chatSessions, activeSessionId) {
+        chatSessions.firstOrNull { it.id == activeSessionId }
+    }
+    val isCurrentPinned = activeSession?.isPinned == true
+
+    LaunchedEffect(noticeBanner) {
+        if (noticeBanner != null) {
+            delay(2000)
+            noticeBanner = null
         }
     }
 
-    LaunchedEffect(conversation.size, pendingUserQuery, isAiThinking) {
-        val lastIdx = listState.layoutInfo.totalItemsCount - 1
-        if (lastIdx >= 0) {
-            listState.animateScrollToItem(lastIdx)
+    LaunchedEffect(workspaceMode) {
+        if (workspaceMode == NoorAiWorkspaceMode.TAFSIR && tafsirState.uthmaniText.isBlank()) {
+            viewModel.loadTafsirForAyah(tafsirState.surahNumber, tafsirState.ayahNumber)
+        } else if (workspaceMode == NoorAiWorkspaceMode.FATWA &&
+            fatwaState.onlineHadithEvidence.isEmpty() &&
+            !fatwaState.isLoadingOnline
+        ) {
+            viewModel.selectFatwaTopic(fatwaState.selectedTopic)
         }
     }
 
-    val quickPrompts = remember(lang) {
-        if (lang.code == "en") {
-            listOf(
-                "How do I pray Salat al-Istikharah?",
-                "How can I memorize Quran without forgetting?",
-                "What is authentic Ruqyah?",
-                "What are the letters of Qalqalah?",
-                "What are the pillars of Umrah?"
-            )
-        } else {
-            listOf(
-                "كيف أصلي صلاة الاستخارة وما دعاؤها؟",
-                "شلون أحفظ القرآن الكريم دون نسيان؟",
-                "كيف أرقي نفسي بالرقية الشرعية؟",
-                "ما هي حروف القلقلة؟",
-                "ما هي أركان العمرة وأركان الحج؟",
-                "ما هي شروط الصلاة وأركانها؟"
-            )
+    LaunchedEffect(conversation.size, pendingUserQuery, isAiThinking, imeBottomPx, workspaceMode) {
+        if (workspaceMode == NoorAiWorkspaceMode.CHAT) {
+            val lastIdx = listState.layoutInfo.totalItemsCount - 1
+            if (lastIdx >= 0) {
+                if (imeBottomPx > 0) {
+                    listState.scrollToItem(lastIdx)
+                } else {
+                    listState.animateScrollToItem(lastIdx)
+                }
+            }
         }
+    }
+
+    fun copyToClipboard(text: String, bannerText: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("NOOR AI", text))
+        noticeBanner = bannerText
     }
 
     fun submitQuery(text: String) {
@@ -171,7 +194,6 @@ fun NoorLocalAiScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding()
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -181,19 +203,41 @@ fun NoorLocalAiScreen(
                     )
                 )
             )
+            .navigationBarsPadding()
+            .imePadding()
     ) {
-        // 1. Sleek Messenger Top Bar
+        // 1. Messenger Header with History, Pin, and New Chat actions
         NoorAiMessengerHeader(
             approvedCount = approvedKb.size,
             indexedBooks = indexStats.indexedLibraryBooks,
             isTyping = isAiThinking,
-            canClear = conversation.isNotEmpty() || isAiThinking,
+            historyCount = chatSessions.size,
+            isCurrentPinned = isCurrentPinned,
+            canPinOrReset = conversation.isNotEmpty() || isAiThinking,
             onBack = onBack,
-            onClear = { viewModel.clearAiConversation() }
+            onOpenHistory = { showHistorySheet = true },
+            onTogglePinCurrent = {
+                viewModel.togglePinCurrentAiChat()
+                noticeBanner = if (isCurrentPinned) {
+                    L10n.pick(lang, "تم إلغاء تثبيت المحادثة", "Chat unpinned")
+                } else {
+                    L10n.pick(lang, "تم تثبيت المحادثة في السجل", "Chat pinned to history")
+                }
+            },
+            onNewChat = {
+                viewModel.startNewAiChat()
+                workspaceMode = NoorAiWorkspaceMode.CHAT
+            }
         )
 
-        // Subtle copy confirmation banner
-        AnimatedVisibility(visible = copiedNotice) {
+        // 2. Top Mode Tabs ABOVE Chat: Chat | Quran Tafsir | Fatwas
+        NoorAiTopModeTabs(
+            selectedMode = workspaceMode,
+            onSelectMode = { workspaceMode = it }
+        )
+
+        // Subtle notice confirmation banner
+        AnimatedVisibility(visible = noticeBanner != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -205,7 +249,7 @@ fun NoorLocalAiScreen(
                 Icon(Icons.Rounded.Done, contentDescription = null, tint = SemanticSuccess, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = L10n.pick(lang, "تم نسخ الإجابة للمشاركة", "Answer copied to clipboard"),
+                    text = noticeBanner.orEmpty(),
                     style = MaterialTheme.typography.labelSmall,
                     color = SemanticSuccess,
                     fontWeight = FontWeight.SemiBold
@@ -213,166 +257,218 @@ fun NoorLocalAiScreen(
             }
         }
 
-        // 2. Chat Timeline
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .testTag("local_ai_chat_list"),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Welcome Greeting Bubble at start of chat
-            item(key = "welcome_bubble") {
-                NoorAiWelcomeBubble(
-                    approvedCount = approvedKb.size,
-                    showTips = conversation.isEmpty() && pendingUserQuery == null
-                )
-            }
-
-            // Completed Chronological Conversation (User bubble + NOOR AI reply bubble)
-            itemsIndexed(
-                items = conversation,
-                key = { idx, item -> "msg_${idx}_${item.query.hashCode()}" }
-            ) { index, item ->
-                val isLatestReply = index == conversation.lastIndex && !isAiThinking
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    UserChatBubble(
-                        message = item.query,
-                        isDelivered = true
-                    )
-                    NoorAiReplyBubble(
-                        item = item,
-                        animateReveal = isLatestReply,
-                        onCopy = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clipText = "${item.query}\n\n${L10n.pick(lang, item.answerAr, item.answerEn)}"
-                            clipboard?.setPrimaryClip(ClipData.newPlainText("NOOR AI", clipText))
-                            copiedNotice = true
-                        }
-                    )
-                }
-            }
-
-            // Live Pending User Query + WhatsApp-style 3-Dot Typing Indicator
-            if (pendingUserQuery != null) {
-                item(key = "pending_user_bubble") {
-                    UserChatBubble(
-                        message = pendingUserQuery.orEmpty(),
-                        isDelivered = false
-                    )
-                }
-            }
-            if (isAiThinking) {
-                item(key = "ai_typing_indicator") {
-                    NoorAiTypingIndicatorBubble()
-                }
-            }
-        }
-
-        // 3. Docked Messenger Composer + Quick Suggestion Chips
-        Surface(
-            color = noorColors.glassSurface.copy(alpha = 0.94f),
-            tonalElevation = 6.dp,
-            shadowElevation = 10.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(
-                    width = 0.8.dp,
-                    color = GoldPrimary.copy(alpha = 0.28f),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 12.dp)
-            ) {
-                LazyRow(
+        // 3. Main Active Panel: Chat | Quran Tafsir | Fatwas
+        when (workspaceMode) {
+            NoorAiWorkspaceMode.CHAT -> {
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .testTag("local_ai_quick_prompts"),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .testTag("local_ai_chat_list"),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(quickPrompts) { prompt ->
-                        LiquidGlassChip(
-                            label = prompt,
-                            selected = false,
-                            onClick = { submitQuery(prompt) }
+                    item(key = "welcome_bubble") {
+                        NoorAiWelcomeBubble(
+                            approvedCount = approvedKb.size,
+                            showTips = conversation.isEmpty() && pendingUserQuery == null
                         )
                     }
-                }
 
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = queryText,
-                        onValueChange = { queryText = it },
-                        placeholder = {
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "اكتب سؤالك لنور الذكي...",
-                                    "Message NOOR AI..."
-                                ),
-                                style = MaterialTheme.typography.bodyMedium
+                    itemsIndexed(
+                        items = conversation,
+                        key = { idx, item -> "msg_${idx}_${item.query.hashCode()}" }
+                    ) { index, item ->
+                        val isLatestReply = index == conversation.lastIndex && !isAiThinking
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            UserChatBubble(
+                                message = item.query,
+                                isDelivered = true
                             )
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("local_ai_query_input"),
-                        shape = RoundedCornerShape(24.dp),
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { submitQuery(queryText) }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = GoldPrimary,
-                            unfocusedBorderColor = noorColors.glassBorderBottom,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        )
-                    )
-
-                    val canSend = queryText.isNotBlank() && !isAiThinking
-                    Box(
-                        modifier = Modifier
-                            .size(50.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (canSend) {
-                                    Brush.linearGradient(listOf(GoldBright, GoldPrimary))
-                                } else {
-                                    Brush.linearGradient(
-                                        listOf(
-                                            GoldPrimary.copy(alpha = 0.35f),
-                                            GoldPrimary.copy(alpha = 0.25f)
-                                        )
+                            NoorAiReplyBubble(
+                                index = index,
+                                item = item,
+                                animateReveal = isLatestReply,
+                                onPinReply = {
+                                    viewModel.pinSingleAnswerToHistory(
+                                        title = item.query.take(64),
+                                        answer = item
+                                    )
+                                    noticeBanner = L10n.pick(lang, "تم حفظ السؤال وتثبيته في السجل", "Pinned to history")
+                                },
+                                onCopy = {
+                                    val replyBody = item.localizedAnswer?.takeIf { it.isNotBlank() }
+                                        ?: L10n.pick(lang, item.answerAr, item.answerEn)
+                                    copyToClipboard(
+                                        text = "${item.query}\n\n$replyBody",
+                                        bannerText = L10n.pick(lang, "تم نسخ الإجابة للمشاركة", "Answer copied to clipboard")
                                     )
                                 }
                             )
-                            .clickable(enabled = canSend) { submitQuery(queryText) }
-                            .testTag("local_ai_send_btn"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = L10n.pick(lang, "إرسال", "Send"),
-                            tint = EmeraldDeep,
-                            modifier = Modifier.size(22.dp)
+                        }
+                    }
+
+                    if (pendingUserQuery != null) {
+                        item(key = "pending_user_bubble") {
+                            UserChatBubble(
+                                message = pendingUserQuery.orEmpty(),
+                                isDelivered = false
+                            )
+                        }
+                    }
+                    if (isAiThinking) {
+                        item(key = "ai_typing_indicator") {
+                            NoorAiTypingIndicatorBubble()
+                        }
+                    }
+                }
+
+                // 4. Clean Docked Messenger Composer (Zero shortcut chips above input box)
+                Surface(
+                    color = noorColors.glassSurface.copy(alpha = 0.94f),
+                    tonalElevation = 6.dp,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 0.8.dp,
+                            color = GoldPrimary.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                         )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = queryText,
+                            onValueChange = { queryText = it },
+                            placeholder = {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "اكتب سؤالك لنور الذكي...",
+                                        "Message NOOR AI..."
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("local_ai_query_input"),
+                            shape = RoundedCornerShape(24.dp),
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitQuery(queryText) }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = GoldPrimary,
+                                unfocusedBorderColor = noorColors.glassBorderBottom,
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            )
+                        )
+
+                        val canSend = queryText.isNotBlank() && !isAiThinking
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (canSend) {
+                                        Brush.linearGradient(listOf(GoldBright, GoldPrimary))
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                GoldPrimary.copy(alpha = 0.35f),
+                                                GoldPrimary.copy(alpha = 0.25f)
+                                            )
+                                        )
+                                    }
+                                )
+                                .clickable(enabled = canSend) { submitQuery(queryText) }
+                                .testTag("local_ai_send_btn"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = L10n.pick(lang, "إرسال", "Send"),
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
+
+            NoorAiWorkspaceMode.TAFSIR -> {
+                NoorAiTafsirPanel(
+                    state = tafsirState,
+                    onSelectSurahAyah = { s, a -> viewModel.loadTafsirForAyah(s, a) },
+                    onSearchQueryChange = { viewModel.updateTafsirSearchQuery(it) },
+                    onSearchQuran = { viewModel.searchQuranForTafsir(it) },
+                    onPinTafsir = {
+                        viewModel.pinCurrentTafsirToHistory()
+                        noticeBanner = L10n.pick(lang, "تم تثبيت التفسير في السجل", "Tafsir pinned to history")
+                    },
+                    onAskAiAboutAyah = { prompt ->
+                        workspaceMode = NoorAiWorkspaceMode.CHAT
+                        viewModel.askLocalNoorAi(prompt)
+                    },
+                    onCopyTafsir = { text ->
+                        copyToClipboard(
+                            text = text,
+                            bannerText = L10n.pick(lang, "تم نسخ الآية والتفسير", "Tafsir copied")
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            NoorAiWorkspaceMode.FATWA -> {
+                NoorAiFatwaPanel(
+                    state = fatwaState,
+                    approvedKnowledge = approvedKb,
+                    onSelectTopic = { viewModel.selectFatwaTopic(it) },
+                    onSearchQueryChange = { viewModel.updateFatwaSearchQuery(it) },
+                    onSearchFatwas = { viewModel.searchFatwasOnlineAndLocal(it) },
+                    onPinFatwa = { q, a, ref, note ->
+                        viewModel.pinFatwaItemToHistory(q, a, ref, note)
+                        noticeBanner = L10n.pick(lang, "تم تثبيت الفتوى في السجل", "Fatwa pinned to history")
+                    },
+                    onAskAiFollowUp = { prompt ->
+                        workspaceMode = NoorAiWorkspaceMode.CHAT
+                        viewModel.askLocalNoorAi(prompt)
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
+    }
+
+    if (showHistorySheet) {
+        NoorAiHistorySheet(
+            sessions = chatSessions,
+            activeSessionId = activeSessionId,
+            onDismiss = { showHistorySheet = false },
+            onSelectSession = { sessionId ->
+                viewModel.loadAiChatSession(sessionId)
+                workspaceMode = NoorAiWorkspaceMode.CHAT
+            },
+            onTogglePin = { viewModel.togglePinAiChatSession(it) },
+            onDeleteSession = { viewModel.deleteAiChatSession(it) },
+            onClearUnpinned = {
+                viewModel.clearUnpinnedAiChatHistory()
+                noticeBanner = L10n.pick(lang, "تم حذف غير المثبت فقط", "Unpinned chats cleared")
+            },
+            onNewChat = {
+                viewModel.startNewAiChat()
+                workspaceMode = NoorAiWorkspaceMode.CHAT
+            }
+        )
     }
 }
 
@@ -381,9 +477,13 @@ private fun NoorAiMessengerHeader(
     approvedCount: Int,
     indexedBooks: Int,
     isTyping: Boolean,
-    canClear: Boolean,
+    historyCount: Int,
+    isCurrentPinned: Boolean,
+    canPinOrReset: Boolean,
     onBack: () -> Unit,
-    onClear: () -> Unit
+    onOpenHistory: () -> Unit,
+    onTogglePinCurrent: () -> Unit,
+    onNewChat: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -402,7 +502,7 @@ private fun NoorAiMessengerHeader(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
+                .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -416,8 +516,7 @@ private fun NoorAiMessengerHeader(
                 )
             }
 
-            // Glowing NOOR AI Avatar with live emerald online indicator
-            Box(modifier = Modifier.size(42.dp)) {
+            Box(modifier = Modifier.size(40.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -430,12 +529,12 @@ private fun NoorAiMessengerHeader(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = null,
                         tint = GoldBright,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(11.dp)
+                        .size(10.dp)
                         .align(Alignment.BottomEnd)
                         .clip(CircleShape)
                         .background(if (isTyping) GoldBright else SemanticSuccess)
@@ -443,7 +542,7 @@ private fun NoorAiMessengerHeader(
                 )
             }
 
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -453,22 +552,22 @@ private fun NoorAiMessengerHeader(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(4.dp))
                     Icon(
                         imageVector = Icons.Rounded.Verified,
                         contentDescription = null,
                         tint = GoldPrimary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
                 Text(
                     text = if (isTyping) {
-                        L10n.pick(lang, "يكتب الآن ويبحث في المراجع...", "Typing and verifying sources...")
+                        L10n.pick(lang, "يكتب الآن ويبحث في المراجع...", "Typing & verifying sources...")
                     } else {
                         L10n.pick(
                             lang,
-                            "متصل محلياً · $approvedCount مادة موثّقة · $indexedBooks كتاب",
-                            "Offline · $approvedCount verified entries · $indexedBooks books"
+                            "$approvedCount مادة موثّقة · $indexedBooks كتاب",
+                            "$approvedCount verified · $indexedBooks books"
                         )
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -477,16 +576,52 @@ private fun NoorAiMessengerHeader(
                 )
             }
 
-            if (canClear) {
+            IconButton(
+                onClick = onOpenHistory,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("local_ai_history_btn")
+            ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = L10n.pick(lang, "سجل المحادثات", "Chat history"),
+                        tint = noorColors.goldAccent
+                    )
+                    if (historyCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(GoldBright)
+                        )
+                    }
+                }
+            }
+
+            if (canPinOrReset) {
                 IconButton(
-                    onClick = onClear,
+                    onClick = onTogglePinCurrent,
                     modifier = Modifier
                         .size(48.dp)
-                        .testTag("local_ai_clear_btn")
+                        .testTag("local_ai_pin_current_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = L10n.pick(lang, "مسح المحادثة", "Clear chat"),
+                        imageVector = if (isCurrentPinned) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = L10n.pick(lang, "تثبيت المحادثة", "Pin chat"),
+                        tint = if (isCurrentPinned) GoldBright else noorColors.goldAccent
+                    )
+                }
+
+                IconButton(
+                    onClick = onNewChat,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("local_ai_new_chat_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AddComment,
+                        contentDescription = L10n.pick(lang, "محادثة جديدة", "New chat"),
                         tint = noorColors.goldAccent
                     )
                 }
@@ -536,25 +671,23 @@ private fun NoorAiWelcomeBubble(
                 )
                 .padding(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = L10n.pick(lang, "السلام عليكم ورحمة الله 🌿", "Assalamu Alaikum 🌿"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = noorColors.goldAccent
-                )
-            }
+            Text(
+                text = L10n.pick(lang, "السلام عليكم ورحمة الله 🌿", "Assalamu Alaikum 🌿"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = noorColors.goldAccent
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = L10n.pick(
                     lang,
                     if (showTips) {
-                        "أنا «ذكاء نور» المحلي، أبحث لك مباشرة في $approvedCount مادة إسلامية موثّقة والمكتبة الإسلامية بدون إنترنت.\n\nاسألني عن الصلاة والاستخارة والرقية والتجويد وحفظ القرآن والسيرة النبوية، وسأجيبك بالمصدر والدليل."
+                        "أنا «ذكاء نور» الإسلامي الشامل، أفهم جميع اللغات وأبحث في $approvedCount مادة موثّقة.\n\nتُحفظ محادثاتك تلقائياً في السجل مع إمكانية التثبيت والحذف، ويمكنك التبديل بالأعلى إلى «تفسير القرآن» و«الفتاوى»."
                     } else {
                         "مرحباً بك في دردشة «ذكاء نور» الموثّقة ($approvedCount مادة مفهرسة)."
                     },
                     if (showTips) {
-                        "I'm Local NOOR AI, retrieving verified answers offline across $approvedCount Islamic references & books.\n\nAsk about Salah, Istikharah, Tajweed, Hifz, Adhkar, or Seerah."
+                        "I'm NOOR Smart AI, understanding multiple languages across $approvedCount verified Islamic entries.\n\nYour chats auto-save to History (pin or delete anytime), and you can open Quran Tafsir or Fatwas above."
                     } else {
                         "Welcome to NOOR AI verified chat ($approvedCount entries)."
                     }
@@ -571,7 +704,6 @@ private fun UserChatBubble(
     message: String,
     isDelivered: Boolean
 ) {
-    val noorColors = LocalNoorColors.current
     Box(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterEnd
@@ -717,13 +849,18 @@ private fun NoorAiTypingIndicatorBubble() {
 
 @Composable
 private fun NoorAiReplyBubble(
+    index: Int,
     item: NoorAiAnswer,
     animateReveal: Boolean,
+    onPinReply: () -> Unit,
     onCopy: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
-    val fullAnswer = remember(item, lang) { L10n.pick(lang, item.answerAr, item.answerEn) }
+    val fullAnswer = remember(item, lang) {
+        item.localizedAnswer?.takeIf { it.isNotBlank() }
+            ?: L10n.pick(lang, item.answerAr, item.answerEn)
+    }
     var visibleChars by remember(item, lang) {
         mutableIntStateOf(if (animateReveal) fullAnswer.length.coerceAtMost(28) else fullAnswer.length)
     }
@@ -810,6 +947,7 @@ private fun NoorAiReplyBubble(
                 ) {
                     Row(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(99.dp))
                             .background(badgeColor.copy(alpha = 0.14f))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -825,16 +963,31 @@ private fun NoorAiReplyBubble(
                         )
                     }
 
-                    IconButton(
-                        onClick = onCopy,
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = L10n.pick(lang, "نسخ الرد", "Copy reply"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onPinReply,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("local_ai_pin_reply_btn_$index")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = L10n.pick(lang, "تثبيت بالسجل", "Pin reply"),
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onCopy,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = L10n.pick(lang, "نسخ الرد", "Copy reply"),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
@@ -846,7 +999,6 @@ private fun NoorAiReplyBubble(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                // Expandable Sources & Notes Drawer
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier

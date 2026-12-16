@@ -11,8 +11,8 @@ import com.google.firebase.firestore.ServerTimestamp
  */
 object NoorPlatformConstants {
     const val PRIMARY_OWNER_EMAIL = "mustafa20090520@gmail.com"
-    const val APP_VERSION_NAME = "4.2.45"
-    const val APP_VERSION_TAG = "v4.2.45"
+    const val APP_VERSION_NAME = "4.2.48"
+    const val APP_VERSION_TAG = "v4.2.48"
 
     // Part 4 — Official Founder Profile (exact verified biography, no invented achievements)
     const val FOUNDER_NAME = "Osama"
@@ -538,6 +538,59 @@ data class CompetitionEntryDoc(
     @ServerTimestamp val submittedAt: Timestamp? = null,
     @ServerTimestamp val reviewedAt: Timestamp? = null
 )
+
+/**
+ * PII-free public leaderboard projection stored in `/competition_leaderboard/{entryId}`.
+ * Explicitly omits `phoneNumber`, `contestantEmail`, and `userId` so Honor Roll readers never receive contestant PII.
+ */
+@Keep
+@IgnoreExtraProperties
+data class CompetitionLeaderboardDoc(
+    @DocumentId val id: String = "",
+    val competitionId: String = "",
+    val competitionTitleAr: String = "",
+    val category: String = "MIXED_SCHOLARS",
+    val difficulty: String = "HARD",
+    val contestantName: String = "",
+    val city: String = "",
+    val scorePercent: Int = 0,
+    val pointsEarned: Int = 0,
+    val durationSeconds: Int = 0,
+    val gradeLabelAr: String = "",
+    val resultStatus: String = "PASSED",
+    val adminAwardStatus: String = "PENDING",
+    val awardRank: Int = 0,
+    val awardRewardText: String = "",
+    @ServerTimestamp val submittedAt: Timestamp? = null,
+    @ServerTimestamp val reviewedAt: Timestamp? = null
+) {
+    fun toEntryProjection(): CompetitionEntryDoc = CompetitionEntryDoc(
+        id = id,
+        userId = "",
+        contestantName = contestantName,
+        phoneNumber = "",
+        contestantEmail = "",
+        city = city,
+        competitionId = competitionId,
+        competitionTitleAr = competitionTitleAr,
+        category = category,
+        difficulty = difficulty,
+        scorePercent = scorePercent,
+        correctCount = 0,
+        totalQuestions = 10,
+        passThreshold = 75,
+        resultStatus = resultStatus,
+        gradeLabelAr = gradeLabelAr,
+        durationSeconds = durationSeconds,
+        pointsEarned = pointsEarned,
+        adminAwardStatus = adminAwardStatus,
+        awardRank = awardRank,
+        awardRewardText = awardRewardText,
+        adminNote = "",
+        submittedAt = submittedAt,
+        reviewedAt = reviewedAt
+    )
+}
 
 @Keep
 @IgnoreExtraProperties

@@ -49,8 +49,18 @@ import com.example.data.quran.IslamicVideoRepository
 import com.example.data.quran.VideoEpisodesResult
 import com.example.data.repository.StorageUsageSummary
 import com.example.data.repository.SurahLoadResult
+import com.example.data.remote.LiveHadithDetail
+import com.example.data.remote.NoorLiveOnlineService
+import com.example.domain.ai.AiChatHistorySerializer
+import com.example.domain.ai.AiChatSession
+import com.example.domain.ai.AiCitedSource
+import com.example.domain.ai.AiFatwaUiState
 import com.example.domain.ai.AiIndexStats
+import com.example.domain.ai.AiTafsirUiState
+import com.example.domain.ai.AiVerificationLevel
 import com.example.domain.ai.NoorAiAnswer
+import com.example.domain.ai.NoorFatwaTopic
+import com.example.domain.ai.NoorFatwaTopicClassifier
 import com.example.domain.ai.NoorLocalAiEngine
 import com.example.domain.model.AudioCategory
 import com.example.domain.model.AudioTrackItem
@@ -58,6 +68,7 @@ import com.example.domain.model.QuranReciter
 import com.example.domain.model.QuranVerse
 import com.example.domain.quran.AssessmentStrictness
 import com.example.domain.quran.ProgressiveRecitationState
+import com.example.data.quran.QuranLinguisticCatalog
 import com.example.domain.quran.ProgressiveRecitationTracker
 import com.example.domain.quran.ProgressiveSessionReport
 import com.example.domain.quran.QuranRecitationAssessmentEngine
@@ -172,7 +183,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     val competitionLeaderboard: StateFlow<List<CompetitionEntryDoc>> = FirebaseAuthHelper.observeAuthState()
         .flatMapLatest { user ->
-            if (user != null) cloudRepo.observeCompetitionLeaderboard(100) else flowOf(emptyList())
+            if (user != null) cloudRepo.observeCompetitionLeaderboard(50) else flowOf(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -294,6 +305,18 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     val approvedAiKnowledge = repo.approvedAiKnowledge.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val importedAiDocuments = repo.importedAiDocuments.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private val aiHistoryPrefs by lazy {
+        NoorEncryptedPrefs.open(application, "noor_ai_chat_history")
+    }
+
+    private val _aiChatSessions = MutableStateFlow<List<AiChatSession>>(
+        AiChatHistorySerializer.decodeSessions(aiHistoryPrefs.getString("sessions_json", null))
+    )
+    val aiChatSessions: StateFlow<List<AiChatSession>> = _aiChatSessions.asStateFlow()
+
+    private val _activeAiSessionId = MutableStateFlow<String?>(null)
+    val activeAiSessionId: StateFlow<String?> = _activeAiSessionId.asStateFlow()
+
     private val _aiConversation = MutableStateFlow<List<NoorAiAnswer>>(emptyList())
     val aiConversation: StateFlow<List<NoorAiAnswer>> = _aiConversation.asStateFlow()
 
@@ -304,6 +327,15 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     val isAiThinking: StateFlow<Boolean> = _isAiThinking.asStateFlow()
 
     private var aiThinkingJob: Job? = null
+    private var tafsirLoadJob: Job? = null
+    private var tafsirSearchJob: Job? = null
+    private var fatwaOnlineJob: Job? = null
+
+    private val _aiTafsirState = MutableStateFlow(AiTafsirUiState())
+    val aiTafsirState: StateFlow<AiTafsirUiState> = _aiTafsirState.asStateFlow()
+
+    private val _aiFatwaState = MutableStateFlow(AiFatwaUiState())
+    val aiFatwaState: StateFlow<AiFatwaUiState> = _aiFatwaState.asStateFlow()
 
     private val _aiIndexStats = MutableStateFlow(AiIndexStats())
     val aiIndexStats: StateFlow<AiIndexStats> = _aiIndexStats.asStateFlow()
@@ -1117,6 +1149,12 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     // ======================== LOCAL NOOR AI ACTIONS ========================
 
+    private fun persistAiSessions(next: List<AiChatSession>) {
+        val normalized = AiChatHistorySerializer.normalizeAndSort(next)
+        _aiChatSessions.value = normalized
+        aiHistoryPrefs.putString("sessions_json", AiChatHistorySerializer.encodeSessions(normalized))
+    }
+
     fun askLocalNoorAi(question: String) {
         val trimmed = question.trim()
         if (trimmed.isBlank() || _isAiThinking.value) return
@@ -1140,17 +1178,388 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
                 delay(delayMs)
                 computed
             }
-            _aiConversation.value = _aiConversation.value + answer
+            val updatedMessages = _aiConversation.value + answer
+            _aiConversation.value = updatedMessages
             _pendingAiUserQuery.value = null
             _isAiThinking.value = false
+
+            val now = System.currentTimeMillis()
+            val activeId = _activeAiSessionId.value
+            val currentSessions = _aiChatSessions.value.toMutableList()
+            val existingIdx = if (activeId != null) currentSessions.indexOfFirst { it.id == activeId } else -1
+            if (existingIdx >= 0) {
+                val old = currentSessions[existingIdx]
+                currentSessions[existingIdx] = old.copy(
+                    title = old.title.ifBlank { trimmed.take(64) },
+                    messages = updatedMessages,
+                    updatedAtMillis = now
+                )
+            } else {
+                val newId = activeId ?: "chat_${UUID.randomUUID().toString().take(8)}"
+                _activeAiSessionId.value = newId
+                currentSessions.add(
+                    AiChatSession(
+                        id = newId,
+                        title = trimmed.take(64),
+                        messages = updatedMessages,
+                        isPinned = false,
+                        createdAtMillis = now,
+                        updatedAtMillis = now
+                    )
+                )
+            }
+            persistAiSessions(currentSessions)
         }
     }
 
-    fun clearAiConversation() {
+    fun startNewAiChat() {
         aiThinkingJob?.cancel()
         _pendingAiUserQuery.value = null
         _isAiThinking.value = false
+        _activeAiSessionId.value = null
         _aiConversation.value = emptyList()
+    }
+
+    fun clearAiConversation() {
+        startNewAiChat()
+    }
+
+    fun loadAiChatSession(sessionId: String) {
+        val target = _aiChatSessions.value.firstOrNull { it.id == sessionId } ?: return
+        aiThinkingJob?.cancel()
+        _pendingAiUserQuery.value = null
+        _isAiThinking.value = false
+        _activeAiSessionId.value = target.id
+        _aiConversation.value = target.messages
+    }
+
+    fun togglePinAiChatSession(sessionId: String) {
+        val current = _aiChatSessions.value
+        val updated = current.map { s ->
+            if (s.id == sessionId) s.copy(isPinned = !s.isPinned) else s
+        }
+        persistAiSessions(updated)
+    }
+
+    fun togglePinCurrentAiChat() {
+        val activeId = _activeAiSessionId.value
+        if (activeId != null && _aiChatSessions.value.any { it.id == activeId }) {
+            togglePinAiChatSession(activeId)
+        } else if (_aiConversation.value.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            val newId = "chat_${UUID.randomUUID().toString().take(8)}"
+            _activeAiSessionId.value = newId
+            val created = AiChatSession(
+                id = newId,
+                title = _aiConversation.value.first().query.take(64),
+                messages = _aiConversation.value,
+                isPinned = true,
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+            persistAiSessions(_aiChatSessions.value + created)
+            postStatus("تم تثبيت المحادثة في السجل")
+        }
+    }
+
+    fun pinSingleAnswerToHistory(
+        title: String,
+        answer: NoorAiAnswer
+    ) {
+        val now = System.currentTimeMillis()
+        val existing = _aiChatSessions.value.firstOrNull {
+            it.messages.size == 1 &&
+                it.messages.first().query == answer.query &&
+                it.messages.first().answerAr == answer.answerAr
+        }
+        if (existing != null) {
+            if (!existing.isPinned) {
+                togglePinAiChatSession(existing.id)
+            }
+            postStatus("تم تثبيت السؤال في السجل")
+            return
+        }
+        val newId = "pin_${UUID.randomUUID().toString().take(8)}"
+        val session = AiChatSession(
+            id = newId,
+            title = title.trim().ifBlank { answer.query }.take(64),
+            messages = listOf(answer),
+            isPinned = true,
+            createdAtMillis = now,
+            updatedAtMillis = now
+        )
+        persistAiSessions(_aiChatSessions.value + session)
+        postStatus("تم الحفظ والتثبيت في السجل")
+    }
+
+    fun deleteAiChatSession(sessionId: String) {
+        val remaining = _aiChatSessions.value.filterNot { it.id == sessionId }
+        persistAiSessions(remaining)
+        if (_activeAiSessionId.value == sessionId) {
+            _activeAiSessionId.value = null
+            _aiConversation.value = emptyList()
+        }
+    }
+
+    fun clearUnpinnedAiChatHistory() {
+        val pinnedOnly = _aiChatSessions.value.filter { it.isPinned }
+        persistAiSessions(pinnedOnly)
+        val activeId = _activeAiSessionId.value
+        if (activeId != null && pinnedOnly.none { it.id == activeId }) {
+            _activeAiSessionId.value = null
+            _aiConversation.value = emptyList()
+        }
+        postStatus("تم حذف السجل غير المثبّت مع إبقاء المحادثات المثبّتة")
+    }
+
+    // ======================== ONLINE + OFFLINE TAFSIR & FATWA ========================
+
+    fun loadTafsirForAyah(surahNumber: Int, ayahNumber: Int) {
+        val safeSurah = surahNumber.coerceIn(1, 114)
+        val meta = SurahCatalog.findSurah(safeSurah)
+        val safeAyah = ayahNumber.coerceIn(1, meta.verseCount.coerceAtLeast(1))
+        tafsirLoadJob?.cancel()
+        tafsirLoadJob = viewModelScope.launch {
+            val verifiedOffline = QuranLinguisticCatalog.findVerified(safeSurah, safeAyah)
+            val reciter = selectedReciter.value
+            val localSurahVerses = withContext(Dispatchers.IO) {
+                SurahCatalog.getBundledSurahVerses(safeSurah, reciter)
+                    ?: (mainRepo.loadSurahVerses(safeSurah, reciter) as? SurahLoadResult.Success)?.verses
+            }.orEmpty()
+            val localVerse = localSurahVerses.firstOrNull { it.numberInSurah == safeAyah }
+
+            _aiTafsirState.value = _aiTafsirState.value.copy(
+                surahNumber = safeSurah,
+                ayahNumber = safeAyah,
+                surahNameAr = meta.nameAr,
+                surahNameEn = meta.nameEn,
+                maxAyahsInSurah = meta.verseCount,
+                isLoading = true,
+                isOnlineResult = false,
+                uthmaniText = localVerse?.textUthmani ?: verifiedOffline?.exactUthmaniAyahText.orEmpty(),
+                tafsirMuyassarAr = verifiedOffline?.tafsirMuyassarAr.orEmpty(),
+                tafsirJalalaynAr = "",
+                translationText = localVerse?.translationEn.orEmpty(),
+                audioUrl = SurahCatalog.audioUrlForAyah(safeSurah, safeAyah, reciter),
+                sourceLabelAr = verifiedOffline?.sourceAr ?: "المرجع المحلي",
+                errorMessage = null
+            )
+
+            val online = NoorLiveOnlineService.fetchAyahMultiTafsir(safeSurah, safeAyah)
+            online.onSuccess { bundle ->
+                val langCode = mainRepo.prefs.getPreferencesOnce().language.code
+                val resolvedTrans = when (langCode) {
+                    "uz" -> bundle.uzbekSodik.ifBlank { bundle.englishSahih }
+                    "ru" -> bundle.russianKuliev.ifBlank { bundle.englishSahih }
+                    else -> bundle.englishSahih
+                }
+                _aiTafsirState.value = _aiTafsirState.value.copy(
+                    surahNumber = safeSurah,
+                    ayahNumber = safeAyah,
+                    surahNameAr = bundle.surahNameAr.ifBlank { meta.nameAr },
+                    surahNameEn = bundle.surahNameEn.ifBlank { meta.nameEn },
+                    isLoading = false,
+                    isOnlineResult = true,
+                    uthmaniText = bundle.uthmaniText.ifBlank { _aiTafsirState.value.uthmaniText },
+                    tafsirMuyassarAr = bundle.tafsirMuyassarAr.ifBlank { _aiTafsirState.value.tafsirMuyassarAr },
+                    tafsirJalalaynAr = bundle.tafsirJalalaynAr,
+                    translationText = resolvedTrans.ifBlank { _aiTafsirState.value.translationText },
+                    audioUrl = bundle.audioUrl.ifBlank { _aiTafsirState.value.audioUrl },
+                    sourceLabelAr = "متصل بالإنترنت · التفسير الميسّر والجلالين (AlQuran.cloud)",
+                    errorMessage = null
+                )
+            }.onFailure {
+                val hasOffline = _aiTafsirState.value.tafsirMuyassarAr.isNotBlank() ||
+                    _aiTafsirState.value.uthmaniText.isNotBlank()
+                _aiTafsirState.value = _aiTafsirState.value.copy(
+                    isLoading = false,
+                    isOnlineResult = false,
+                    sourceLabelAr = if (hasOffline) "الوضع المحلي الموثّق (بدون إنترنت)" else "التفسير",
+                    errorMessage = if (hasOffline) null else "اتصل بالإنترنت لجلب التفسير الميسّر والجلالين لهذه الآية."
+                )
+            }
+        }
+    }
+
+    fun updateTafsirSearchQuery(query: String) {
+        _aiTafsirState.value = _aiTafsirState.value.copy(searchQuery = query)
+    }
+
+    fun searchQuranForTafsir(query: String) {
+        val clean = query.trim()
+        _aiTafsirState.value = _aiTafsirState.value.copy(searchQuery = clean)
+        if (clean.length < 2) {
+            _aiTafsirState.value = _aiTafsirState.value.copy(searchHits = emptyList(), isSearchingQuran = false)
+            return
+        }
+        tafsirSearchJob?.cancel()
+        tafsirSearchJob = viewModelScope.launch {
+            _aiTafsirState.value = _aiTafsirState.value.copy(isSearchingQuran = true, errorMessage = null)
+            val res = NoorLiveOnlineService.searchFullQuran(clean)
+            res.onSuccess { hits ->
+                _aiTafsirState.value = _aiTafsirState.value.copy(
+                    isSearchingQuran = false,
+                    searchHits = hits.take(20),
+                    errorMessage = if (hits.isEmpty()) "لم يُعثر على آيات مطابقة لـ «$clean»" else null
+                )
+            }.onFailure {
+                // Offline fallback search inside Surah names
+                val matchedSurahs = SurahCatalog.allSurahs.filter {
+                    it.nameAr.contains(clean, ignoreCase = true) ||
+                        it.nameEn.contains(clean, ignoreCase = true)
+                }.take(8).map {
+                    com.example.data.remote.QuranSearchHit(
+                        surahNumber = it.number,
+                        surahNameAr = it.nameAr,
+                        surahNameEn = it.nameEn,
+                        ayahNumberInSurah = 1,
+                        globalAyahNumber = it.number,
+                        matchedText = "سورة ${it.nameAr} (${it.verseCount} آية)"
+                    )
+                }
+                _aiTafsirState.value = _aiTafsirState.value.copy(
+                    isSearchingQuran = false,
+                    searchHits = matchedSurahs,
+                    errorMessage = if (matchedSurahs.isEmpty()) "البحث النصي الشامل يتطلب اتصالاً بالإنترنت — يمكنك اختيار السورة والآية مباشرة." else null
+                )
+            }
+        }
+    }
+
+    fun pinCurrentTafsirToHistory() {
+        val st = _aiTafsirState.value
+        val verseText = st.uthmaniText.ifBlank { "سورة ${st.surahNameAr} : آية ${st.ayahNumber}" }
+        val bodyAr = buildString {
+            appendLine("📖 الآية (${st.surahNameAr} : ${st.ayahNumber}):")
+            appendLine(verseText)
+            if (st.tafsirMuyassarAr.isNotBlank()) {
+                appendLine()
+                appendLine("• التفسير الميسّر:")
+                appendLine(st.tafsirMuyassarAr)
+            }
+            if (st.tafsirJalalaynAr.isNotBlank()) {
+                appendLine()
+                appendLine("• تفسير الجلالين:")
+                appendLine(st.tafsirJalalaynAr)
+            }
+        }.trim()
+        val bodyEn = buildString {
+            appendLine("📖 Surah ${st.surahNameEn} (${st.surahNumber}:${st.ayahNumber}):")
+            appendLine(verseText)
+            if (st.translationText.isNotBlank()) {
+                appendLine()
+                appendLine(st.translationText)
+            }
+            if (st.tafsirMuyassarAr.isNotBlank()) {
+                appendLine()
+                appendLine(st.tafsirMuyassarAr)
+            }
+        }.trim()
+        val answer = NoorAiAnswer(
+            query = "تفسير سورة ${st.surahNameAr} آية ${st.ayahNumber}",
+            answerAr = bodyAr,
+            answerEn = bodyEn,
+            verificationLevel = AiVerificationLevel.VERIFIED,
+            sources = listOf(
+                AiCitedSource(
+                    title = "تفسير القرآن الكريم",
+                    reference = "${st.surahNameAr} (${st.surahNumber}:${st.ayahNumber}) · ${st.sourceLabelAr}",
+                    kind = "QURAN_TEXT"
+                )
+            ),
+            scholarlyNote = "التفسير الميسّر وتفسير الجلالين",
+            disclaimerAr = "مصدر التفسير: التفسير الميسّر وتفسير الجلالين.",
+            disclaimerEn = "Tafsir source: Al-Muyassar & Al-Jalalayn.",
+            confidencePercent = 100
+        )
+        pinSingleAnswerToHistory("تفسير ${st.surahNameAr} (${st.ayahNumber})", answer)
+    }
+
+    fun selectFatwaTopic(topic: NoorFatwaTopic) {
+        _aiFatwaState.value = _aiFatwaState.value.copy(selectedTopic = topic)
+        if (_aiFatwaState.value.onlineHadithEvidence.isEmpty() && _aiFatwaState.value.searchQuery.isBlank()) {
+            loadOnlineFatwaEvidence(query = "", topic = topic)
+        }
+    }
+
+    fun updateFatwaSearchQuery(query: String) {
+        _aiFatwaState.value = _aiFatwaState.value.copy(searchQuery = query)
+    }
+
+    fun searchFatwasOnlineAndLocal(query: String) {
+        val clean = query.trim()
+        val topic = _aiFatwaState.value.selectedTopic
+        _aiFatwaState.value = _aiFatwaState.value.copy(searchQuery = clean)
+        loadOnlineFatwaEvidence(clean, topic)
+    }
+
+    private fun loadOnlineFatwaEvidence(query: String, topic: NoorFatwaTopic) {
+        fatwaOnlineJob?.cancel()
+        fatwaOnlineJob = viewModelScope.launch {
+            _aiFatwaState.value = _aiFatwaState.value.copy(isLoadingOnline = true, errorMessage = null)
+            val catId = NoorFatwaTopicClassifier.defaultHadithCategoryForTopic(topic)
+            val hadithDetails = mutableListOf<LiveHadithDetail>()
+            val quranHits = mutableListOf<com.example.data.remote.QuranSearchHit>()
+
+            runCatching {
+                val listRes = NoorLiveOnlineService.fetchHadithsByCategory("ar", catId, page = 1, perPage = 8)
+                val summaries = listRes.getOrDefault(emptyList())
+                val filtered = if (query.length >= 2) {
+                    summaries.filter { it.title.contains(query, ignoreCase = true) }.ifEmpty { summaries.take(3) }
+                } else {
+                    summaries.take(3)
+                }
+                for (summary in filtered.take(3)) {
+                    NoorLiveOnlineService.fetchHadithDetail("ar", summary.id).onSuccess { detail ->
+                        hadithDetails += detail
+                    }
+                }
+            }
+
+            if (query.length >= 2) {
+                NoorLiveOnlineService.searchFullQuran(query).onSuccess { hits ->
+                    quranHits += hits.take(5)
+                }
+            }
+
+            _aiFatwaState.value = _aiFatwaState.value.copy(
+                isLoadingOnline = false,
+                onlineHadithEvidence = hadithDetails,
+                onlineQuranHits = quranHits,
+                onlineLoadedForQuery = query,
+                errorMessage = if (hadithDetails.isEmpty() && quranHits.isEmpty() && query.isNotBlank()) {
+                    "تم البحث في الفتاوى المحلية الموثقة (لتعزيز الأدلة الحية تأكد من الاتصال بالإنترنت)."
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    fun pinFatwaItemToHistory(
+        question: String,
+        answerAr: String,
+        sourceRef: String,
+        scholarlyNote: String
+    ) {
+        val answer = NoorAiAnswer(
+            query = question,
+            answerAr = answerAr,
+            answerEn = answerAr,
+            verificationLevel = AiVerificationLevel.VERIFIED,
+            sources = listOf(
+                AiCitedSource(
+                    title = "فتوى موثّقة",
+                    reference = sourceRef.ifBlank { "الموسوعة الفقهية الموثّقة" },
+                    kind = "KNOWLEDGE_BASE"
+                )
+            ),
+            scholarlyNote = scholarlyNote,
+            disclaimerAr = "تنبيه شرعي: للوقائع الشخصية المعقدة يُرجى استشارة دار الإفتاء والعلماء الثقات.",
+            disclaimerEn = "Please consult qualified scholars for specific personal Fiqh rulings.",
+            confidencePercent = 96
+        )
+        pinSingleAnswerToHistory(question.take(64), answer)
     }
 
     fun addOrUpdateAiKnowledge(

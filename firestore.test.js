@@ -200,11 +200,12 @@ test("bootstrapped verified owner can manage admins, users, app_config, and cann
   // Owner CANNOT delete own account (lockout protection)
   await assertFails(ownerDb.collection("users").doc("owner-uid").delete());
 
-  // Regular user can read app_config but cannot modify it
+  // Regular user can read app_config/global, CANNOT list app_config or modify global config
   const userDb = dbFor(
     testEnv.authenticatedContext("user-1", { email: "u@example.com", email_verified: true })
   );
   await assertSucceeds(userDb.collection("app_config").doc("global").get());
+  await assertFails(userDb.collection("app_config").get());
   await assertFails(
     userDb.collection("app_config").doc("global").update({
       maintenanceMode: true,
@@ -332,6 +333,18 @@ test("support tickets are user-scoped on create/read and admin-managed on update
       category: "SYSTEM",
       severity: "INFO",
       details: "Resolved t_100",
+      createdAt: serverTimestamp(),
+    })
+  );
+  // Regular user CANNOT forge audit_logs entries
+  await assertFails(
+    user1Db.collection("audit_logs").doc("log_user_fake").set({
+      actorUid: "user-1",
+      actorEmail: "u1@example.com",
+      action: "FAKE_ADMIN_ACTION",
+      category: "SECURITY",
+      severity: "INFO",
+      details: "Spoofed log",
       createdAt: serverTimestamp(),
     })
   );
@@ -512,12 +525,43 @@ test("admin_messages enforce direct-message privacy, admin-only creation, and us
     })
   );
 
-  // user-1 can read both broadcast and own direct message
+  // user-1 can read both active broadcast and own active direct message
   await assertSucceeds(user1Db.collection("admin_messages").doc("msg_all_1").get());
   await assertSucceeds(user1Db.collection("admin_messages").doc("msg_direct_u1").get());
   await assertSucceeds(
+    user1Db.collection("admin_messages")
+      .where("active", "==", true)
+      .where("targetUserUid", "==", "user-1")
+      .get()
+  );
+  // Unfiltered query without active == true must fail because inactive drafts could match
+  await assertFails(
     user1Db.collection("admin_messages").where("targetUserUid", "==", "user-1").get()
   );
+
+  // Admin draft (active: false) is hidden from users
+  await assertSucceeds(
+    ownerDb.collection("admin_messages").doc("msg_draft_u1").set({
+      targetType: "USER",
+      targetGroup: "",
+      targetUserUid: "user-1",
+      targetUserEmail: "u1@example.com",
+      titleAr: "مسودة خاصة",
+      titleEn: "Draft",
+      bodyAr: "مسودة غير منشورة",
+      bodyEn: "Draft",
+      messageType: "DIRECT",
+      priority: "NORMAL",
+      imageUrl: "",
+      scheduledAtMillis: 0,
+      active: false,
+      readByUids: [],
+      createdBy: "owner-uid",
+      createdByEmail: OWNER_EMAIL,
+      createdAt: serverTimestamp(),
+    })
+  );
+  await assertFails(user1Db.collection("admin_messages").doc("msg_draft_u1").get());
 
   // user-2 can read broadcast, CANNOT read user-1's direct message
   await assertSucceeds(user2Db.collection("admin_messages").doc("msg_all_1").get());
@@ -804,9 +848,84 @@ test("competitions are admin-managed and competition_entries enforce phone+email
     })
   );
 
-  // Authenticated users can view leaderboard entries; unauthenticated cannot
-  await assertSucceeds(user2Db.collection("competition_entries").doc("entry_u1_1").get());
+  // Competition entries are strictly owner-private; public honor roll uses PII-free competition_leaderboard synced atomically
+  await assertSucceeds(user1Db.collection("competition_entries").doc("entry_u1_1").get());
+  await assertSucceeds(user1Db.collection("competition_entries").where("userId", "==", "user-1").get());
+  await assertFails(user2Db.collection("competition_entries").doc("entry_u1_1").get());
+  await assertFails(user2Db.collection("competition_entries").get());
   await assertFails(unauthDb.collection("competition_entries").doc("entry_u1_1").get());
+
+  // Forging a standalone competition_leaderboard doc without an atomic PASSED entry MUST fail
+  await assertFails(
+    user2Db.collection("competition_leaderboard").doc("fake_lb_1").set({
+      competitionId: "comp_ramadan_2026",
+      competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+      category: "MIXED_SCHOLARS",
+      difficulty: "SCHOLAR",
+      contestantName: "متسابق وهمي",
+      city: "مكة",
+      scorePercent: 100,
+      pointsEarned: 9999,
+      durationSeconds: 10,
+      gradeLabelAr: "ممتاز",
+      resultStatus: "PASSED",
+      adminAwardStatus: "PENDING",
+      awardRank: 0,
+      awardRewardText: "",
+      submittedAt: serverTimestamp(),
+    })
+  );
+
+  // Atomic WriteBatch submitting PASSED competition_entries + PII-free competition_leaderboard succeeds
+  const batchU2 = user2Db.batch();
+  const entryU2Ref = user2Db.collection("competition_entries").doc("entry_u2_batch");
+  const lbU2Ref = user2Db.collection("competition_leaderboard").doc("entry_u2_batch");
+  batchU2.set(entryU2Ref, {
+    userId: "user-2",
+    contestantName: "فاطمة الزهراء",
+    contestantEmail: "u2@example.com",
+    phoneNumber: "+966501112233",
+    city: "المدينة المنورة",
+    competitionId: "comp_ramadan_2026",
+    competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+    category: "MIXED_SCHOLARS",
+    difficulty: "SCHOLAR",
+    scorePercent: 95,
+    correctCount: 11,
+    totalQuestions: 12,
+    passThreshold: 80,
+    resultStatus: "PASSED",
+    gradeLabelAr: "ممتاز",
+    durationSeconds: 120,
+    pointsEarned: 1450,
+    adminAwardStatus: "PENDING",
+    awardRank: 0,
+    awardRewardText: "",
+    adminNote: "",
+    submittedAt: serverTimestamp(),
+  });
+  batchU2.set(lbU2Ref, {
+    competitionId: "comp_ramadan_2026",
+    competitionTitleAr: "مسابقة نور الكبرى في القرآن والحديث",
+    category: "MIXED_SCHOLARS",
+    difficulty: "SCHOLAR",
+    contestantName: "فاطمة الزهراء",
+    city: "المدينة المنورة",
+    scorePercent: 95,
+    pointsEarned: 1450,
+    durationSeconds: 120,
+    gradeLabelAr: "ممتاز",
+    resultStatus: "PASSED",
+    adminAwardStatus: "PENDING",
+    awardRank: 0,
+    awardRewardText: "",
+    submittedAt: serverTimestamp(),
+  });
+  await assertSucceeds(batchU2.commit());
+
+  // User-1 can read User-2's PII-free leaderboard entry, while User-2's phone/email remain unreachable
+  await assertSucceeds(user1Db.collection("competition_leaderboard").doc("entry_u2_batch").get());
+  await assertFails(user1Db.collection("competition_entries").doc("entry_u2_batch").get());
 
   // Super Admin crowns contestant as Rank #1 WINNER with rank reward + official note
   await assertSucceeds(
@@ -833,7 +952,9 @@ test("competitions are admin-managed and competition_entries enforce phone+email
   // Regular user cannot delete entries, Super Admin can
   await assertFails(user1Db.collection("competition_entries").doc("entry_u1_1").delete());
   await assertSucceeds(ownerDb.collection("competition_entries").doc("entry_u1_1").delete());
+  await assertSucceeds(ownerDb.collection("competition_leaderboard").doc("entry_u2_batch").delete());
 });
+
 
 
 
