@@ -104,138 +104,37 @@ fun HeroPrayerGlassCard(
 ) {
     val is24Hour = LocalIs24HourFormat.current
     val visualSettings = LocalNoorVisualSettings.current
-    val heroParallaxEnabled = visualSettings.effects3dHeroParallaxEnabled
-    val goldShimmerEnabled = visualSettings.effectsGoldShimmerEnabled
-    val density = LocalDensity.current.density
     val heroShape = RoundedCornerShape(30.dp)
+    val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
+    val use3dParallax = visualSettings.effects3dHeroParallaxEnabled
+    val useShimmer = visualSettings.effectsGoldShimmerEnabled || visualSettings.effectsGlassRefractionEnabled
 
-    val waveScope = rememberCoroutineScope()
-    var targetTouchTiltX by remember { mutableFloatStateOf(0f) }
-    var targetTouchTiltY by remember { mutableFloatStateOf(0f) }
-    var touchFingerOffset by remember { mutableStateOf<Offset?>(null) }
-    var touchActive by remember { mutableStateOf(false) }
-    val touchWaveAnim = remember { Animatable(0f) }
-
-    val smoothTouchTiltX by animateFloatAsState(
-        targetValue = if (heroParallaxEnabled) targetTouchTiltX else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
-        label = "hero_touch_tilt_x"
+    val infiniteTransition = rememberInfiniteTransition(label = "hero_3d_ambient")
+    val animatedShimmer by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "hero_shimmer_phase"
     )
-    val smoothTouchTiltY by animateFloatAsState(
-        targetValue = if (heroParallaxEnabled) targetTouchTiltY else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
-        label = "hero_touch_tilt_y"
+    val animatedOrbit by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "hero_orbital_angle"
     )
-    val touchGlowAlpha by animateFloatAsState(
-        targetValue = if (touchActive) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-        label = "hero_touch_glow_alpha"
-    )
-
-    val shimmerPhaseState: androidx.compose.runtime.State<Float>?
-    val ambientOrbitState: androidx.compose.runtime.State<Float>?
-    val goldSweepState: androidx.compose.runtime.State<Float>?
-    if (heroParallaxEnabled || goldShimmerEnabled) {
-        val infiniteTransition = rememberInfiniteTransition(label = "hero_emerald_shimmer")
-        shimmerPhaseState = infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "gold_glow_pulse"
-        )
-        ambientOrbitState = if (heroParallaxEnabled) {
-            infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = (2.0 * PI).toFloat(),
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 12000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "hero_parallax_sway"
-            )
-        } else {
-            null
-        }
-        goldSweepState = if (goldShimmerEnabled) {
-            infiniteTransition.animateFloat(
-                initialValue = -0.35f,
-                targetValue = 1.35f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 4600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "hero_gold_sheen_sweep"
-            )
-        } else {
-            null
-        }
-    } else {
-        shimmerPhaseState = null
-        ambientOrbitState = null
-        goldSweepState = null
-    }
-    val shimmerPhase = shimmerPhaseState?.value ?: 0.35f
-    val ambientOrbit = ambientOrbitState?.value ?: 0f
-    val intensity = visualSettings.effectsIntensity.coerceIn(0.4f, 1.5f)
-    val ambientTiltX = if (heroParallaxEnabled) sin(ambientOrbit.toDouble()).toFloat() * (2.6f * intensity) else 0f
-    val ambientTiltY = if (heroParallaxEnabled) cos(ambientOrbit.toDouble()).toFloat() * (3.6f * intensity) else 0f
-    val effectiveTiltX = smoothTouchTiltX + ambientTiltX
-    val effectiveTiltY = smoothTouchTiltY + ambientTiltY
-
-    val parallaxTouchModifier = if (heroParallaxEnabled) {
-        Modifier.pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val w = size.width.toFloat().coerceAtLeast(1f)
-                val h = size.height.toFloat().coerceAtLeast(1f)
-                fun updateTilt(x: Float, y: Float) {
-                    val cx = x.coerceIn(0f, w)
-                    val cy = y.coerceIn(0f, h)
-                    touchFingerOffset = Offset(cx, cy)
-                    val nx = ((cx / w) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
-                    val ny = ((cy / h) - 0.5f).coerceIn(-0.5f, 0.5f) * 2f
-                    targetTouchTiltY = nx * 8.6f
-                    targetTouchTiltX = -ny * 6.8f
-                }
-                touchActive = true
-                updateTilt(down.position.x, down.position.y)
-                waveScope.launch {
-                    touchWaveAnim.snapTo(0.02f)
-                    touchWaveAnim.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
-                    touchWaveAnim.snapTo(0f)
-                }
-                try {
-                    while (true) {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull() ?: break
-                        if (change.changedToUpIgnoreConsumed() || !change.pressed) break
-                        updateTilt(change.position.x, change.position.y)
-                    }
-                } finally {
-                    touchActive = false
-                    targetTouchTiltX = 0f
-                    targetTouchTiltY = 0f
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
+    val shimmerPhase = if (useShimmer) animatedShimmer else 0.35f
+    val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(224.dp)
-            .graphicsLayer {
-                if (heroParallaxEnabled) {
-                    cameraDistance = 16f * density
-                    rotationX = effectiveTiltX
-                    rotationY = effectiveTiltY
-                }
-            }
             .shadow(
                 elevation = 16.dp,
                 shape = heroShape,
@@ -244,25 +143,15 @@ fun HeroPrayerGlassCard(
                 clip = false
             )
             .clip(heroShape)
-            .then(parallaxTouchModifier)
             .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
-        // 1. Original signature Royal Emerald & Golden Sunbeam Islamic Geometric Background (parallax depth layer)
+        // 1. Original signature Royal Emerald & Golden Sunbeam Islamic Geometric Background
         Image(
             painter = painterResource(id = R.drawable.img_noor_hero_bg_1795289370813),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (heroParallaxEnabled) {
-                        scaleX = 1.07f
-                        scaleY = 1.07f
-                        translationX = -effectiveTiltY * 2.1f
-                        translationY = effectiveTiltX * 1.8f
-                    }
-                }
+            modifier = Modifier.fillMaxSize()
         )
 
         // 2. Depth vignette, breathing sunbeam aura, twinkling sky stars & diagonal gold shimmer sweep
@@ -276,75 +165,32 @@ fun HeroPrayerGlassCard(
                     )
                 )
             )
-            // Soft breathing golden light glow enhancing the upper-right sunbeam
+            // Soft golden light glow enhancing the upper-right sunbeam
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GoldBright.copy(alpha = 0.10f + shimmerPhase * 0.08f),
+                        GoldBright.copy(alpha = if (useShimmer) 0.14f + shimmerPhase * 0.06f else 0.12f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.88f, size.height * 0.12f),
                     radius = size.width * 0.58f
                 )
             )
-            if (visualSettings.effectsGlassRefractionEnabled) {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.14f * intensity.coerceAtMost(1.25f)),
-                            Color.Transparent,
-                            EmeraldSoft.copy(alpha = 0.08f * intensity.coerceAtMost(1.25f)),
-                            GoldBright.copy(alpha = 0.10f * intensity.coerceAtMost(1.25f))
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height)
-                    )
-                )
-            }
-            val sweepNorm = goldSweepState?.value
-            if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {
-                val sx = size.width * sweepNorm
+            // Diagonal liquid-gold & crystal refraction sweep when enabled
+            if (useShimmer) {
+                val sweepCenter = size.width * (shimmerPhase * 1.6f - 0.3f)
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            GoldBright.copy(alpha = (0.24f * intensity).coerceAtMost(0.38f)),
-                            Color.White.copy(alpha = (0.20f * intensity).coerceAtMost(0.34f)),
+                            GoldBright.copy(alpha = (0.10f * intensity).coerceAtMost(0.16f)),
+                            Color.White.copy(alpha = (0.06f * intensity).coerceAtMost(0.10f)),
                             Color.Transparent
                         ),
-                        start = Offset(sx - size.width * 0.24f, 0f),
-                        end = Offset(sx + size.width * 0.24f, size.height)
+                        start = Offset(sweepCenter - size.width * 0.25f, 0f),
+                        end = Offset(sweepCenter + size.width * 0.25f, size.height)
                     )
                 )
-            }
-            val fingerPos = touchFingerOffset
-            val waveP = touchWaveAnim.value
-            if (fingerPos != null && (touchGlowAlpha > 0.01f || waveP in 0.01f..0.99f)) {
-                if (touchGlowAlpha > 0.01f) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                GoldBright.copy(alpha = (0.28f * touchGlowAlpha * intensity).coerceAtMost(0.42f)),
-                                EmeraldSoft.copy(alpha = (0.14f * touchGlowAlpha).coerceAtMost(0.24f)),
-                                Color.Transparent
-                            ),
-                            center = fingerPos,
-                            radius = size.maxDimension * 0.44f
-                        ),
-                        radius = size.maxDimension * 0.44f,
-                        center = fingerPos
-                    )
-                }
-                if (waveP in 0.01f..0.99f) {
-                    val ringRadius = (16.dp.toPx() + size.maxDimension * 0.58f * waveP)
-                    val fade = 1f - waveP
-                    drawCircle(
-                        color = GoldBright.copy(alpha = fade * 0.48f),
-                        radius = ringRadius,
-                        center = fingerPos,
-                        style = Stroke(width = (2.2f - waveP * 1.4f).dp.toPx())
-                    )
-                }
             }
         }
 
@@ -555,26 +401,16 @@ fun HeroPrayerGlassCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Glowing Emerald & Gold Orbital Progress Circle (floating foreground 3D layer)
+                // Clean Emerald & Gold Orbital Progress Circle with 3D Astrolabe Halo
                 CelestialOrbitalProgressRing(
                     progress = nextInfo.progress,
                     prayer = nextInfo.nextPrayer,
                     accentColor = EmeraldSoft,
                     shimmerPhase = shimmerPhase,
                     ambientOrbit = ambientOrbit,
-                    show3dOrbitHalo = heroParallaxEnabled,
+                    show3dOrbitHalo = use3dParallax,
                     lang = lang,
-                    modifier = Modifier
-                        .size(124.dp)
-                        .graphicsLayer {
-                            if (heroParallaxEnabled) {
-                                cameraDistance = 12f * density
-                                translationX = effectiveTiltY * 1.85f
-                                translationY = -effectiveTiltX * 1.65f
-                                rotationY = effectiveTiltY * 0.45f
-                                rotationX = effectiveTiltX * 0.45f
-                            }
-                        }
+                    modifier = Modifier.size(124.dp)
                 )
             }
         }

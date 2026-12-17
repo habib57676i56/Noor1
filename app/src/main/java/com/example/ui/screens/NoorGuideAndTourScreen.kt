@@ -346,12 +346,13 @@ fun NoorWelcomeTourOverlay(
     onFinish: () -> Unit,
     onTryFeatureRoute: ((String) -> Unit)? = null
 ) {
-    if (!visible) return
+    if (!visible || welcomeTourSlides.isEmpty()) return
     val lang = LocalAppLanguage.current
     var pageIndex by remember { mutableIntStateOf(0) }
     var showStepDetails by remember { mutableStateOf(true) }
-    val slide = welcomeTourSlides[pageIndex]
-    val isLast = pageIndex == welcomeTourSlides.lastIndex
+    val safeIndex = pageIndex.coerceIn(0, welcomeTourSlides.lastIndex)
+    val slide = welcomeTourSlides[safeIndex]
+    val isLast = safeIndex >= welcomeTourSlides.lastIndex
 
     Box(
         modifier = Modifier
@@ -401,7 +402,10 @@ fun NoorWelcomeTourOverlay(
                     color = GoldPrimary
                 )
                 TextButton(
-                    onClick = onFinish,
+                    onClick = {
+                        pageIndex = 0
+                        onFinish()
+                    },
                     modifier = Modifier.testTag("welcome_tour_skip_btn")
                 ) {
                     Text(
@@ -422,11 +426,11 @@ fun NoorWelcomeTourOverlay(
                 Spacer(Modifier.height(6.dp))
 
                 AnimatedContent(
-                    targetState = pageIndex,
+                    targetState = safeIndex,
                     transitionSpec = { fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith fadeOut() },
                     label = "tour_slide_anim"
                 ) { idx ->
-                    val s = welcomeTourSlides[idx]
+                    val s = welcomeTourSlides[idx.coerceIn(0, welcomeTourSlides.lastIndex)]
                     val stepsList = if (lang == AppLanguage.ARABIC) s.stepByStepAr else s.stepByStepEn
                     val stepsArrow by animateFloatAsState(
                         targetValue = if (showStepDetails) 180f else 0f,
@@ -610,6 +614,7 @@ fun NoorWelcomeTourOverlay(
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = {
+                                    pageIndex = 0
                                     onFinish()
                                     onTryFeatureRoute(s.tryActionKey)
                                 },
@@ -640,7 +645,7 @@ fun NoorWelcomeTourOverlay(
             ) {
                 welcomeTourSlides.indices.forEach { idx ->
                     val dotWidth by animateDpAsState(
-                        targetValue = if (idx == pageIndex) 26.dp else 8.dp,
+                        targetValue = if (idx == safeIndex) 26.dp else 8.dp,
                         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         label = "dot_w"
                     )
@@ -649,8 +654,8 @@ fun NoorWelcomeTourOverlay(
                             .height(8.dp)
                             .width(dotWidth)
                             .clip(CircleShape)
-                            .background(if (idx == pageIndex) GoldPrimary else Color.White.copy(alpha = 0.28f))
-                            .clickable { pageIndex = idx }
+                            .background(if (idx == safeIndex) GoldPrimary else Color.White.copy(alpha = 0.28f))
+                            .clickable { pageIndex = idx.coerceIn(0, welcomeTourSlides.lastIndex) }
                             .testTag("welcome_tour_dot_$idx")
                     )
                 }
@@ -664,9 +669,9 @@ fun NoorWelcomeTourOverlay(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (pageIndex > 0) {
+                if (safeIndex > 0) {
                     OutlinedButton(
-                        onClick = { pageIndex -= 1 },
+                        onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
                         modifier = Modifier
                             .weight(0.42f)
                             .height(52.dp)
@@ -680,7 +685,12 @@ fun NoorWelcomeTourOverlay(
                 }
                 Button(
                     onClick = {
-                        if (isLast) onFinish() else pageIndex += 1
+                        if (pageIndex >= welcomeTourSlides.lastIndex) {
+                            pageIndex = 0
+                            onFinish()
+                        } else {
+                            pageIndex = (pageIndex + 1).coerceAtMost(welcomeTourSlides.lastIndex)
+                        }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -691,7 +701,7 @@ fun NoorWelcomeTourOverlay(
                 ) {
                     Text(
                         text = if (isLast) L10n.pick(lang, "ابدأ رحلتك في نور ✨", "Start Your Journey ✨")
-                        else L10n.pick(lang, "التالي (${pageIndex + 1}/${welcomeTourSlides.size})", "Next (${pageIndex + 1}/${welcomeTourSlides.size})"),
+                        else L10n.pick(lang, "التالي (${safeIndex + 1}/${welcomeTourSlides.size})", "Next (${safeIndex + 1}/${welcomeTourSlides.size})"),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 15.sp
                     )

@@ -303,6 +303,21 @@ object NoorLiveOnlineService {
             }
         }
 
+    /**
+     * Fetches any of the 6,236 Quran verses directly by its global index (1..6236)
+     * with Uthmani text, Arabic Tafsir (Muyassar/Jalalayn), and English/Uzbek/Russian translations.
+     */
+    suspend fun fetchAyahByGlobalNumber(globalAyahNumber: Int): Result<AyahMultiTafsirBundle> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val clamped = globalAyahNumber.coerceIn(1, 6236)
+                val url =
+                    "https://api.alquran.cloud/v1/ayah/$clamped/editions/quran-uthmani,ar.muyassar,ar.jalalayn,en.sahih,uz.sodik,ru.kuliev,ar.alafasy"
+                val raw = getStringSync(url)
+                parseAyahMultiTafsir(raw)
+            }
+        }
+
     internal fun parseAyahMultiTafsir(json: String): AyahMultiTafsirBundle {
         val root = JSONObject(json)
         val data = root.getJSONArray("data")

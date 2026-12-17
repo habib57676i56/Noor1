@@ -94,6 +94,8 @@ import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
 import com.example.domain.model.QuranVerse
 import com.example.domain.model.ThemeMode
+import com.example.domain.wisdom.DailyWisdomSnapshot
+import com.example.domain.wisdom.InfiniteWisdomEngine
 import com.example.domain.prayer.CityCatalog
 import com.example.domain.prayer.PrayerTimeCalculator
 import com.example.location.LocationHelper
@@ -238,6 +240,35 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerReplay3dLaunchSplash() {
         _replay3dSplashTrigger.value += 1
     }
+
+    // --- Endless Non-Repeating Daily Ayah & Authentic Hadith ---
+    private val infiniteWisdomPrefs by lazy { InfiniteWisdomEngine.openPrefs(application) }
+
+    private val _infiniteDailyAyah = MutableStateFlow(
+        DailyWisdomSnapshot(
+            item = AdhkarCatalog.dailyAyah(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)),
+            isLiveOnline = false,
+            seenCount = 0,
+            poolSize = AdhkarCatalog.dailyAyahs.size
+        )
+    )
+    val infiniteDailyAyah: StateFlow<DailyWisdomSnapshot<DailyAyahItem>> = _infiniteDailyAyah.asStateFlow()
+
+    private val _infiniteDailyHadith = MutableStateFlow(
+        DailyWisdomSnapshot(
+            item = AdhkarCatalog.dailyHadith(Calendar.getInstance().get(Calendar.DAY_OF_YEAR)),
+            isLiveOnline = false,
+            seenCount = 0,
+            poolSize = AdhkarCatalog.dailyHadiths.size
+        )
+    )
+    val infiniteDailyHadith: StateFlow<DailyWisdomSnapshot<AuthenticHadith>> = _infiniteDailyHadith.asStateFlow()
+
+    private val _isRefreshingDailyAyah = MutableStateFlow(false)
+    val isRefreshingDailyAyah: StateFlow<Boolean> = _isRefreshingDailyAyah.asStateFlow()
+
+    private val _isRefreshingDailyHadith = MutableStateFlow(false)
+    val isRefreshingDailyHadith: StateFlow<Boolean> = _isRefreshingDailyHadith.asStateFlow()
 
     // --- NOOR 3.0 Auth, RBAC, Live Cloud Config, Announcements & CMS Streams ---
     val currentUser: StateFlow<FirebaseUser?> = FirebaseAuthHelper.observeAuthState()
@@ -519,8 +550,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     val prayerDashboard: StateFlow<PrayerDashboardState> = combine(
         preferences,
         _nowMillis,
-        _officialPrayerSchedules
-    ) { prefs, now, officialPair ->
+        _officialPrayerSchedules,
+        _infiniteDailyAyah,
+        _infiniteDailyHadith
+    ) { prefs, now, officialPair, infiniteAyah, infiniteHadith ->
         val tz = TimeZone.getTimeZone(prefs.timezoneId)
         val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
         val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
@@ -585,8 +618,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             hijriToday = hijri,
             gregorianCal = todayCal,
             dailyDhikr = AdhkarCatalog.dailyDhikr(dayOfYear),
-            dailyAyah = AdhkarCatalog.dailyAyah(dayOfYear),
-            dailyHadith = AdhkarCatalog.dailyHadith(dayOfYear),
+            dailyAyah = infiniteAyah.item,
+            dailyHadith = infiniteHadith.item,
             isOfficialPrayerSyncActive = isOfficialSync
         )
     }.stateIn(
@@ -925,6 +958,25 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch(Dispatchers.IO) {
+            val todayKey = repo.todayDateKey()
+            val (ayahInit, ayahRolledOver) = InfiniteWisdomEngine.loadOrInitializeDailyAyah(infiniteWisdomPrefs, todayKey)
+            _infiniteDailyAyah.value = ayahInit
+            val (hadithInit, hadithRolledOver) = InfiniteWisdomEngine.loadOrInitializeDailyHadith(infiniteWisdomPrefs, todayKey)
+            _infiniteDailyHadith.value = hadithInit
+
+            if (isNetworkAvailable()) {
+                if (ayahRolledOver || !ayahInit.isLiveOnline) {
+                    InfiniteWisdomEngine.fetchLiveUnseenAyah(infiniteWisdomPrefs, todayKey)
+                        .onSuccess { _infiniteDailyAyah.value = it }
+                }
+                if (hadithRolledOver || !hadithInit.isLiveOnline) {
+                    InfiniteWisdomEngine.fetchLiveUnseenHadith(infiniteWisdomPrefs, todayKey, preferences.value.language)
+                        .onSuccess { _infiniteDailyHadith.value = it }
+                }
+            }
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
             var hasScheduledOnce = false
             preferences.collectLatest { prefs ->
                 if (hasScheduledOnce) {
@@ -939,6 +991,40 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(app)
                     QuranPlayerWidgetProvider.requestUpdate(app)
                 }
+            }
+        }
+    }
+
+    fun refreshNextInfiniteAyah() {
+        if (_isRefreshingDailyAyah.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isRefreshingDailyAyah.value = true
+            try {
+                val todayKey = repo.todayDateKey()
+                _infiniteDailyAyah.value = InfiniteWisdomEngine.advanceAyahOffline(infiniteWisdomPrefs, todayKey)
+                if (isNetworkAvailable()) {
+                    InfiniteWisdomEngine.fetchLiveUnseenAyah(infiniteWisdomPrefs, todayKey)
+                        .onSuccess { _infiniteDailyAyah.value = it }
+                }
+            } finally {
+                _isRefreshingDailyAyah.value = false
+            }
+        }
+    }
+
+    fun refreshNextInfiniteHadith() {
+        if (_isRefreshingDailyHadith.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isRefreshingDailyHadith.value = true
+            try {
+                val todayKey = repo.todayDateKey()
+                _infiniteDailyHadith.value = InfiniteWisdomEngine.advanceHadithOffline(infiniteWisdomPrefs, todayKey)
+                if (isNetworkAvailable()) {
+                    InfiniteWisdomEngine.fetchLiveUnseenHadith(infiniteWisdomPrefs, todayKey, preferences.value.language)
+                        .onSuccess { _infiniteDailyHadith.value = it }
+                }
+            } finally {
+                _isRefreshingDailyHadith.value = false
             }
         }
     }
@@ -2818,6 +2904,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         }.getOrDefault(false)
     }
+
+    private fun isNetworkAvailable(): Boolean =
+        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) && !isDeviceDefinitelyOffline()
 
     fun deleteOfflineTrack(trackId: String) = viewModelScope.launch {
         repo.deleteCachedAudioTrack(trackId)

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.TouchApp
@@ -73,26 +74,20 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material.icons.rounded.VolunteerActivism
-import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import com.example.ui.components.Icon
 import com.example.ui.components.Noor3DFeatureIconTile
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,42 +102,30 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.R
 import com.example.data.cloud.AdPlacement
 import com.example.data.local.catalog.AudioLibraryCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.competition.GrandCompetitionEngine
+import com.example.domain.model.AppLanguage
 import com.example.domain.model.HomeDashboardConfig
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeGate
-import com.example.ui.components.DailyNoorLightRingCard
-import com.example.ui.components.DailyNoorLightRingEngine
 import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
-import com.example.ui.components.LiveSacredMomentCard
 import com.example.ui.components.NoorAdCardBannerSection
 import com.example.ui.components.NoorSectionHeader
-import com.example.ui.components.NoorSupporterStore
 import com.example.ui.components.NoorUserAvatar
-import com.example.ui.components.PrivateWishesAndDuaHomeCard
-import com.example.ui.components.SacredDhikrPulseCard
-import com.example.ui.components.SacredMomentActionType
 import com.example.ui.components.SunnahDailyTrackerCard
-import com.example.ui.components.SunnahDailyTrackerStore
-import com.example.ui.components.SupporterSadaqahCard
 import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
@@ -155,8 +138,6 @@ import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 @Composable
@@ -231,12 +212,15 @@ fun HomeScreen(
     onOpenLockScreenCalligraphy: () -> Unit = {},
     onOpenKhushuMode: () -> Unit = {}
 ) {
-    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
     val noorColors = LocalNoorColors.current
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val dashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    val infiniteAyahSnapshot by viewModel.infiniteDailyAyah.collectAsStateWithLifecycle()
+    val infiniteHadithSnapshot by viewModel.infiniteDailyHadith.collectAsStateWithLifecycle()
+    val isRefreshingAyah by viewModel.isRefreshingDailyAyah.collectAsStateWithLifecycle()
+    val isRefreshingHadith by viewModel.isRefreshingDailyHadith.collectAsStateWithLifecycle()
     val todayActivity by viewModel.todayActivity.collectAsStateWithLifecycle()
     val recentAudio by viewModel.recentAudioTracks.collectAsStateWithLifecycle()
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
@@ -251,24 +235,12 @@ fun HomeScreen(
     val eveningItems by viewModel.eveningAdhkarItems.collectAsStateWithLifecycle()
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
 
-    var supporterBadgeEnabled by remember { mutableStateOf(false) }
-    var liveSunnahDone by remember { mutableStateOf(0) }
-    var liveSunnahTotal by remember { mutableStateOf(SunnahDailyTrackerStore.acts.size) }
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
-        supporterBadgeEnabled = withContext(Dispatchers.IO) {
-            NoorSupporterStore.load(context).supporterBadgeEnabled
-        }
-        val sunnahInit = withContext(Dispatchers.IO) {
-            SunnahDailyTrackerStore.load(context)
-        }
-        liveSunnahDone = sunnahInit.completedCount
-        liveSunnahTotal = sunnahInit.totalActs
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
     var showQuickEffectsStudio by remember { mutableStateOf(false) }
-    var discoveryHubExpanded by rememberSaveable { mutableStateOf(false) }
     var ecosystemExpanded by rememberSaveable { mutableStateOf(false) }
 
     val upcomingEvent = remember(prefs.hijriAdjustmentDays) {
@@ -335,29 +307,17 @@ fun HomeScreen(
                         Text(
                             text = com.example.data.cloud.NoorPlatformConstants.APP_VERSION_TAG,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (noorColors.isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            color = noorColors.goldAccent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF38BDF8).copy(alpha = 0.16f))
-                                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                .background(GoldPrimary.copy(alpha = 0.14f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                                 .testTag("home_app_version_badge")
                         )
-                        if (supporterBadgeEnabled) {
-                            Text(
-                                text = L10n.pick(lang, "داعم الخير ✨", "Supporter ✨"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = noorColors.goldAccent,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(GoldPrimary.copy(alpha = 0.18f))
-                                    .border(1.dp, GoldPrimary.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    .testTag("home_supporter_header_badge")
-                            )
-                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -740,190 +700,6 @@ fun HomeScreen(
             }
         }
 
-        // 1F. Quick Discovery Hub (Compact & Collapsible, 1-Tap Hideable from Home — Always Available in Settings)
-        if (!homeCfg.compactMode && homeCfg.showDiscoveryHub) {
-        item {
-            val hubArrowRotation by animateFloatAsState(
-                targetValue = if (discoveryHubExpanded) 180f else 0f,
-                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                label = "discovery_hub_arrow_rotation"
-            )
-            LiquidGlassCard(
-                goldBorder = true,
-                contentPadding = PaddingValues(12.dp),
-                modifier = Modifier.testTag("home_growth_hub_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { discoveryHubExpanded = !discoveryHubExpanded }
-                    ) {
-                        Text(
-                            text = L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت ✨", "Guide, Khatm, Certificates & Widget ✨"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = noorColors.goldAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                if (discoveryHubExpanded) "دائماً متاحة في الإعدادات حتى بعد الإخفاء" else "اضغط للعرض · أو أخفِها من الرئيسية (تبقى بالإعدادات)",
-                                if (discoveryHubExpanded) "Always stays available in Settings if hidden" else "Tap to expand · or hide from Home (stays in Settings)"
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(50))
-                            .clickable {
-                                viewModel.setHomeDashboardConfig(homeCfg.copy(showDiscoveryHub = false))
-                            }
-                            .padding(horizontal = 9.dp, vertical = 7.dp)
-                            .testTag("home_growth_hub_hide_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.VisibilityOff,
-                            contentDescription = L10n.pick(lang, "إخفاء من الشاشة الرئيسية", "Hide from Home Screen"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = L10n.pick(lang, "إخفاء", "Hide"),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    IconButton(
-                        onClick = { discoveryHubExpanded = !discoveryHubExpanded },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(GoldPrimary.copy(alpha = 0.16f))
-                            .border(1.dp, GoldPrimary.copy(alpha = 0.42f), CircleShape)
-                            .testTag("home_growth_hub_expand_toggle")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = L10n.pick(lang, "توسيع أو طيّ البطاقة", "Expand or collapse card"),
-                            tint = noorColors.goldAccent,
-                            modifier = Modifier.rotate(hubArrowRotation)
-                        )
-                    }
-                }
-                AnimatedVisibility(
-                    visible = discoveryHubExpanded,
-                    enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                    ) + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
-                ) {
-                    Column {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "كيف تستخدم نور", "App Guide"),
-                                subtitle = L10n.pick(lang, "دليل وجولة ترحيبية", "Tour & Tips"),
-                                icon = Icons.Rounded.AutoStories,
-                                accent = noorColors.goldAccent,
-                                testTag = "home_tile_app_guide",
-                                onClick = onOpenAppGuide,
-                                modifier = Modifier.weight(1f)
-                            )
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "شهاداتي المعتمدة", "My Certificates"),
-                                subtitle = L10n.pick(lang, "تصدر من إدارة نور", "Admin Issued"),
-                                icon = Icons.Rounded.WorkspacePremium,
-                                accent = if (noorColors.isDark) Color(0xFFFBBF24) else Color(0xFFB45309),
-                                testTag = "home_tile_certificates",
-                                onClick = onOpenCertificatesStudio,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "منبّهات السنن", "Sunnah Alerts"),
-                                subtitle = L10n.pick(lang, "الكهف والبيض والوتر", "6 Smart Alerts"),
-                                icon = Icons.Rounded.NotificationsActive,
-                                accent = if (noorColors.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB),
-                                testTag = "home_tile_sunnah_reminders",
-                                onClick = onOpenSunnahReminders,
-                                modifier = Modifier.weight(1f)
-                            )
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "شارك نور للخير", "Share NOOR"),
-                                subtitle = L10n.pick(lang, "دعوة وبطاقة APK", "Sadaqah Card"),
-                                icon = Icons.Rounded.Share,
-                                accent = noorColors.emeraldAccent,
-                                testTag = "home_tile_share_invite",
-                                onClick = onOpenShareInvite,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "الختمة الجماعية", "Family Khatm"),
-                                subtitle = L10n.pick(lang, "٣٠ جزءاً حياً بالعائلة", "Live 30-Juz Room"),
-                                icon = Icons.Rounded.Groups,
-                                accent = EmeraldPrimary,
-                                testTag = "home_tile_shared_khatm",
-                                onClick = onOpenSharedKhatm,
-                                modifier = Modifier.weight(1f)
-                            )
-                            NoorHubMiniTile(
-                                title = L10n.pick(lang, "التقرير الإيماني", "Worship Wrapped"),
-                                subtitle = L10n.pick(lang, "ملخص أسبوعي/شهري", "Weekly & Monthly"),
-                                icon = Icons.Rounded.Insights,
-                                accent = noorColors.goldAccent,
-                                testTag = "home_tile_spiritual_wrapped",
-                                onClick = onOpenSpiritualWrapped,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        NoorHubMiniTile(
-                            title = L10n.pick(lang, "شاشة القفل والشاشة الدائمة والودجت", "Lock-Screen, Always-On & Widget"),
-                            subtitle = L10n.pick(lang, "آية بالخط العربي الجميل · OLED · ودجت التسبيح السريع", "Amiri Calligraphy · Always-On OLED · Quick Tasbih Widget"),
-                            icon = Icons.Rounded.Wallpaper,
-                            accent = if (noorColors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
-                            testTag = "home_tile_lockscreen_calligraphy",
-                            onClick = onOpenLockScreenCalligraphy,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
-        }
-        }
-
         // 2. Date & City Strip
         item {
             LiquidGlassCard(
@@ -1290,99 +1066,120 @@ fun HomeScreen(
             }
         }
 
-        // 4b. Live Sacred Moment & Instant Dhikr Impulse Card
-        if (!homeCfg.compactMode) {
-            item(key = "home_live_sacred_moment") {
-                LiveSacredMomentCard(
-                    schedule = dashboard.todaySchedule,
-                    hijriDate = dashboard.hijriToday,
-                    nowCal = dashboard.gregorianCal,
-                    onAction = { action ->
-                        when (action) {
-                            SacredMomentActionType.MORNING_ADHKAR -> onOpenMorningAdhkar()
-                            SacredMomentActionType.EVENING_ADHKAR -> onOpenEveningAdhkar()
-                            SacredMomentActionType.PRAYER_TIMES -> onOpenPrayers()
-                            SacredMomentActionType.TASBIH -> onOpenTasbih()
-                        }
-                    },
-                    onQuickDhikrTap = { viewModel.incrementTasbih() },
-                    modifier = Modifier.noor3dCardEntrance(delayMillis = 30)
-                )
-            }
-
-            item(key = "home_daily_noor_light_ring") {
-                val prayedTodayCount = listOfNotNull(
-                    todayActivity?.fajrPrayed,
-                    todayActivity?.dhuhrPrayed,
-                    todayActivity?.asrPrayed,
-                    todayActivity?.maghribPrayed,
-                    todayActivity?.ishaPrayed
-                ).count { it }
-                val totalAdhkarTarget = (morningItems.size + eveningItems.size).coerceAtLeast(1)
-                val ringSummary = DailyNoorLightRingEngine.compute(
-                    prayedCount = prayedTodayCount,
-                    sunnahDone = liveSunnahDone,
-                    sunnahTotal = liveSunnahTotal,
-                    adhkarDone = morningCompleted + eveningCompleted,
-                    adhkarTotal = totalAdhkarTarget,
-                    tasbihDone = todayActivity?.tasbihCount ?: 0,
-                    tasbihGoal = prefs.dailyTasbihGoal
-                )
-                DailyNoorLightRingCard(
-                    summary = ringSummary,
-                    onOpenPrayers = onOpenPrayers,
-                    onOpenAdhkar = onOpenAdhkar,
-                    onOpenTasbih = onOpenTasbih,
-                    onOpenAppGuide = onOpenAppGuide,
-                    modifier = Modifier.noor3dCardEntrance(delayMillis = 45)
-                )
-            }
-        }
-
-        // 5. Ayah of the Day (Framed by Ornamental Gold Rosettes)
+        // 5. Endless Live & Offline Non-Repeating Ayah Card
         if (homeCfg.showDailyAyah) {
-            item {
-                val ayah = dashboard.dailyAyah
+            item(key = "home_daily_ayah_card") {
+                val ayah = infiniteAyahSnapshot.item
+                val localizedSubline = when (lang) {
+                    AppLanguage.ARABIC -> ayah.tafsirAr
+                    AppLanguage.UZBEK -> ayah.meaningUz.ifBlank { ayah.meaningEn }
+                    AppLanguage.RUSSIAN -> ayah.meaningRu.ifBlank { ayah.meaningEn }
+                    AppLanguage.ENGLISH -> ayah.meaningEn
+                }
                 LiquidGlassCard(
                     goldBorder = true,
                     onClick = { onOpenSurah(ayah.surahNumber) },
-                    contentPadding = PaddingValues(18.dp)
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.testTag("home_daily_ayah_card")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IslamicRosetteOrnament(size = 28.dp)
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
+                            IslamicRosetteOrnament(size = 20.dp)
                             Text(
-                                text = L10n.pick(lang, "آية اليوم", "Ayah of the Day"),
-                                style = MaterialTheme.typography.labelMedium,
+                                text = L10n.pick(
+                                    lang,
+                                    "آية متجددة · بلا تكرار",
+                                    "Endless Daily Ayah",
+                                    "Takrorlanmas oyat",
+                                    "Аят без повторов"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
                                 color = noorColors.goldAccent,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = ayah.textAr,
-                                fontFamily = AmiriFontFamily,
-                                fontSize = 21.sp,
-                                lineHeight = 36.sp,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = L10n.pick(lang, ayah.referenceAr, "\"${ayah.meaningEn}\" — ${ayah.referenceEn}"),
+                                text = "${infiniteAyahSnapshot.seenCount.coerceAtLeast(1)}/${infiniteAyahSnapshot.poolSize}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(EmeraldPrimary.copy(alpha = 0.16f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        IslamicRosetteOrnament(size = 28.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.42f), RoundedCornerShape(50))
+                                .clickable(enabled = !isRefreshingAyah) { viewModel.refreshNextInfiniteAyah() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("home_next_ayah_btn")
+                        ) {
+                            if (isRefreshingAyah) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = noorColors.goldAccent
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = L10n.pick(lang, "آية أخرى جديدة", "Load Another Unseen Ayah"),
+                                    tint = noorColors.goldAccent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = L10n.pick(lang, "آية أخرى", "Next Ayah", "Boshqa oyat", "Другой аят"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = ayah.textAr,
+                        fontFamily = AmiriFontFamily,
+                        fontSize = 21.sp,
+                        lineHeight = 36.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = L10n.pick(lang, ayah.referenceAr, ayah.referenceEn),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = noorColors.goldAccent,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (localizedSubline.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = localizedSubline,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -1416,43 +1213,14 @@ fun HomeScreen(
             }
         }
 
-        // 6b. Interactive Kinetic Sacred Dhikr Pulse Card (AES-256-GCM + HKDF sealed)
-        if (!homeCfg.compactMode) {
-            item {
-                SacredDhikrPulseCard(modifier = Modifier.noor3dCardEntrance(delayMillis = 50))
-            }
-        }
-
-        // 6c. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed, time-gated)
+        // 6b. Daily Prophetic Sunnah & Rawatib Tracker (AES-256-GCM + HKDF sealed, time-gated)
         if (!homeCfg.compactMode && homeCfg.showSunnahTracker) {
             item(key = "home_sunnah_daily_tracker") {
                 SunnahDailyTrackerCard(
                     schedule = dashboard.todaySchedule,
                     timezoneId = prefs.timezoneId,
                     nowMillis = dashboard.gregorianCal.timeInMillis,
-                    onSnapshotChanged = { snap ->
-                        liveSunnahDone = snap.completedCount
-                        liveSunnahTotal = snap.totalActs
-                    },
                     modifier = Modifier.noor3dCardEntrance(delayMillis = 75)
-                )
-            }
-        }
-
-        // 6d. Encrypted Private Wishes & Duas Vault Card (AES-256-GCM + HKDF sealed)
-        if (!homeCfg.compactMode && homeCfg.showPrivateWishesCard) {
-            item(key = "home_private_wishes_vault") {
-                PrivateWishesAndDuaHomeCard()
-            }
-        }
-
-        // 6e. Voluntary NOOR Supporter & Sadaqah Jariyah Hub (100% Free, Zero Paywall)
-        if (!homeCfg.compactMode && homeCfg.showSupporterCard) {
-            item(key = "home_supporter_sadaqah_hub") {
-                SupporterSadaqahCard(
-                    onOpenShareInvite = onOpenShareInvite,
-                    onOpenSupport = onOpenSupport,
-                    onBadgeChanged = { supporterBadgeEnabled = it }
                 )
             }
         }
@@ -1553,25 +1321,87 @@ fun HomeScreen(
             }
         }
 
-        // 8. Authentic Hadith of the Day
+        // 8. Endless Live & Offline Non-Repeating Authentic Hadith
         if (!homeCfg.compactMode && homeCfg.showDailyHadith) {
-            item {
-                val hadith = dashboard.dailyHadith
-                LiquidGlassCard(contentPadding = PaddingValues(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Verified, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = L10n.pick(lang, "حديث نبوي صحيح", "Authentic Hadith of the Day"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = noorColors.goldAccent
-                        )
+            item(key = "home_daily_hadith_card") {
+                val hadith = infiniteHadithSnapshot.item
+                LiquidGlassCard(
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.testTag("home_daily_hadith_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Verified, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "حديث صحيح متجدد",
+                                    "Endless Sahih Hadith",
+                                    "Takrorlanmas hadis",
+                                    "Хадис без повторов"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${infiniteHadithSnapshot.seenCount.coerceAtLeast(1)}/${infiniteHadithSnapshot.poolSize}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(EmeraldPrimary.copy(alpha = 0.16f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(50))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(1.dp, GoldPrimary.copy(alpha = 0.42f), RoundedCornerShape(50))
+                                .clickable(enabled = !isRefreshingHadith) { viewModel.refreshNextInfiniteHadith() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("home_next_hadith_btn")
+                        ) {
+                            if (isRefreshingHadith) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = noorColors.goldAccent
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = L10n.pick(lang, "حديث آخر جديد", "Load Another Unseen Hadith"),
+                                    tint = noorColors.goldAccent,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = L10n.pick(lang, "حديث آخر", "Next Hadith", "Boshqa hadis", "Другой хадис"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = L10n.pick(lang, hadith.textAr, hadith.textEn),
-                        fontFamily = if (lang == com.example.domain.model.AppLanguage.ARABIC) AmiriFontFamily else MaterialTheme.typography.bodyLarge.fontFamily,
+                        fontFamily = if (lang == AppLanguage.ARABIC) AmiriFontFamily else MaterialTheme.typography.bodyLarge.fontFamily,
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -2000,16 +1830,13 @@ private fun CustomizeHomeDialog(
                 ToggleRow(L10n.pick(lang, "الوضع المختصر للرئيسية (إبقاء الأساسيات فقط)", "Compact Home Mode (Essentials Only)"), draft.compactMode) {
                     draft = draft.copy(compactMode = it)
                 }
-                ToggleRow(L10n.pick(lang, "دليل نور، الختمة، الشهادات والودجت", "Guide, Khatm, Certificates & Widget"), draft.showDiscoveryHub) {
-                    draft = draft.copy(showDiscoveryHub = it)
-                }
                 ToggleRow(L10n.pick(lang, "شريط الصلوات اليومي", "Daily Prayer Strip"), draft.showPrayerStrip) {
                     draft = draft.copy(showPrayerStrip = it)
                 }
-                ToggleRow(L10n.pick(lang, "آية اليوم", "Ayah of the Day"), draft.showDailyAyah) {
+                ToggleRow(L10n.pick(lang, "الآية المتجددة اليومية", "Endless Daily Ayah"), draft.showDailyAyah) {
                     draft = draft.copy(showDailyAyah = it)
                 }
-                ToggleRow(L10n.pick(lang, "الحديث النبوي اليومي", "Hadith of the Day"), draft.showDailyHadith) {
+                ToggleRow(L10n.pick(lang, "الحديث النبوي المتجدد", "Endless Authentic Hadith"), draft.showDailyHadith) {
                     draft = draft.copy(showDailyHadith = it)
                 }
                 ToggleRow(L10n.pick(lang, "أذكار الصباح والمساء", "Morning/Evening Adhkar"), draft.showAdhkarShortcut) {
@@ -2023,12 +1850,6 @@ private fun CustomizeHomeDialog(
                 }
                 ToggleRow(L10n.pick(lang, "متابع السنن النبوية اليومية", "Daily Prophetic Sunnah Tracker"), draft.showSunnahTracker) {
                     draft = draft.copy(showSunnahTracker = it)
-                }
-                ToggleRow(L10n.pick(lang, "خزنة الأماني والأدعية المشفّرة", "Encrypted Wishes & Private Duas"), draft.showPrivateWishesCard) {
-                    draft = draft.copy(showPrivateWishesCard = it)
-                }
-                ToggleRow(L10n.pick(lang, "بطاقة داعم نور والصدقة الجارية", "Supporter & Sadaqah Jariyah Card"), draft.showSupporterCard) {
-                    draft = draft.copy(showSupporterCard = it)
                 }
                 ToggleRow(L10n.pick(lang, "المناسبة الإسلامية القادمة", "Upcoming Event"), draft.showUpcomingEvent) {
                     draft = draft.copy(showUpcomingEvent = it)

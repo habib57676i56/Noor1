@@ -224,20 +224,12 @@ fun Ios27LiquidGlassBottomDock(
     val specularTop = noorColors.glassSpecularTop
     val primaryTint = MaterialTheme.colorScheme.primary
 
-    // Outer container gives extra vertical headroom (78.dp around 66.dp capsule) so the
-    // inflated liquid glass magnifying droplet & chromatic aura never clip!
+    // Outer container gives clean headroom around the glass dock capsule
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .height(76.dp)
-            .graphicsLayer {
-                if (visualSettings.effects3dCardsEnabled) {
-                    cameraDistance = 18f * density
-                    rotationY = refractionShiftState.value * 4.2f
-                    rotationX = liquidBloomState.value * 3.6f
-                }
-            }
             .onSizeChanged { sz ->
                 dockWidthPx = sz.width.toFloat()
             }
@@ -494,112 +486,77 @@ fun Ios27LiquidGlassBottomDock(
             val baseLensW = (slotW * 0.90f).coerceAtLeast(56.dp.toPx())
             val baseLensH = capsuleHeight - 10.dp.toPx()
 
-            // Elastic liquid jelly deformation: inflates on hold & elongates subtly with slide speed
-            val lensW = baseLensW * (1f + 0.15f * liquidBloom + velocityStretch)
-            val lensH = baseLensH * (1f + 0.20f * liquidBloom - velocityStretch * 0.22f)
+            // Elastic 3D convex liquid glass pill dimensions (bloom & velocity stretch in emerald/gold)
+            val useRefraction = visualSettings.effectsGlassRefractionEnabled
+            val lensW = baseLensW * (1f + velocityStretch * 0.42f + liquidBloom * 0.14f)
+            val lensH = baseLensH + 5.dp.toPx() * liquidBloom
             val lensRadius = lensH * 0.5f
             val lensLeft = (centerX - lensW * 0.5f).coerceIn(2.dp.toPx(), (w - lensW - 2.dp.toPx()).coerceAtLeast(2.dp.toPx()))
             val lensTop = centerY - lensH * 0.5f
 
-            // 6a. Ambient luminous refraction aura when held/dragged
-            if (liquidBloom > 0.02f) {
-                drawRoundRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            GoldBright.copy(alpha = (if (isDark) 0.26f else 0.22f) * liquidBloom),
-                            Color(0xFF7BE8FF).copy(alpha = (if (isDark) 0.16f else 0.14f) * liquidBloom),
-                            Color.Transparent
-                        ),
-                        center = Offset(lensLeft + lensW * 0.5f, centerY),
-                        radius = lensW * 0.85f
-                    ),
-                    topLeft = Offset(lensLeft - 10.dp.toPx(), lensTop - 8.dp.toPx()),
-                    size = Size(lensW + 20.dp.toPx(), lensH + 16.dp.toPx()),
-                    cornerRadius = CornerRadius(lensRadius + 8.dp.toPx(), lensRadius + 8.dp.toPx())
-                )
-            }
-
-            // 6b. Crystalline translucent liquid droplet body (convex optical glass fill)
-            val causticShiftPx = -refractionShift * 10.dp.toPx()
+            // 6b. Clean emerald & warm champagne-gold translucent refractive droplet
             drawRoundRect(
                 brush = Brush.radialGradient(
                     colors = if (isDark) {
                         listOf(
-                            Color.White.copy(alpha = 0.20f + 0.12f * liquidBloom),
-                            primaryTint.copy(alpha = 0.26f + 0.10f * liquidBloom),
-                            GoldPrimary.copy(alpha = 0.14f + 0.08f * liquidBloom)
+                            Color.White.copy(alpha = 0.16f + liquidBloom * 0.08f),
+                            primaryTint.copy(alpha = 0.24f + liquidBloom * 0.08f),
+                            GoldPrimary.copy(alpha = 0.16f + liquidBloom * 0.06f)
                         )
                     } else {
                         listOf(
-                            Color.White.copy(alpha = 0.78f + 0.14f * liquidBloom),
-                            Color.White.copy(alpha = 0.42f + 0.12f * liquidBloom),
-                            GoldPrimary.copy(alpha = 0.16f + 0.08f * liquidBloom)
+                            Color.White.copy(alpha = 0.82f + liquidBloom * 0.10f),
+                            Color.White.copy(alpha = 0.46f),
+                            GoldPrimary.copy(alpha = 0.18f + liquidBloom * 0.06f)
                         )
                     },
                     center = Offset(
-                        lensLeft + lensW * 0.5f + causticShiftPx,
+                        lensLeft + lensW * (0.5f + if (useRefraction) refractionShift * 0.14f else 0f),
                         lensTop + lensH * 0.34f
                     ),
-                    radius = lensW * 0.78f
+                    radius = lensW * (0.78f + liquidBloom * 0.14f)
                 ),
                 topLeft = Offset(lensLeft, lensTop),
                 size = Size(lensW, lensH),
                 cornerRadius = CornerRadius(lensRadius, lensRadius)
             )
 
-            // 6c. Upper convex liquid-glass specular crescent highlight (moves subtly with motion)
-            val highlightInsetX = lensW * 0.14f
+            // 6c. Crisp upper glass highlight (tracks velocity refraction shift)
+            val highlightInsetX = lensW * (0.14f + if (useRefraction) refractionShift * 0.06f else 0f)
             val highlightW = lensW * 0.72f
-            val highlightH = lensH * 0.36f
+            val highlightH = lensH * 0.34f
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (if (isDark) 0.44f else 0.86f) + 0.12f * liquidBloom),
+                        Color.White.copy(alpha = (if (isDark) 0.32f else 0.78f) + liquidBloom * 0.10f),
                         Color.White.copy(alpha = 0.0f)
                     ),
                     startY = lensTop + 1.5.dp.toPx(),
                     endY = lensTop + 1.5.dp.toPx() + highlightH
                 ),
                 topLeft = Offset(
-                    lensLeft + highlightInsetX + causticShiftPx * 0.35f,
+                    (lensLeft + highlightInsetX).coerceIn(lensLeft + 4.dp.toPx(), lensLeft + lensW - highlightW - 4.dp.toPx()),
                     lensTop + 2.dp.toPx()
                 ),
                 size = Size(highlightW, highlightH),
                 cornerRadius = CornerRadius(highlightH * 0.5f, highlightH * 0.5f)
             )
 
-            // 6d. Bottom internal refractive caustic glow (gives the 3D liquid droplet thickness)
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFF9DF0FF).copy(alpha = (if (isDark) 0.14f else 0.20f) + 0.14f * liquidBloom),
-                        GoldBright.copy(alpha = (if (isDark) 0.20f else 0.18f) + 0.12f * liquidBloom)
-                    ),
-                    startY = lensTop + lensH * 0.62f,
-                    endY = lensTop + lensH - 1.dp.toPx()
-                ),
-                topLeft = Offset(lensLeft + 3.dp.toPx(), lensTop + lensH * 0.60f),
-                size = Size((lensW - 6.dp.toPx()).coerceAtLeast(1f), lensH * 0.38f),
-                cornerRadius = CornerRadius(lensRadius, lensRadius)
-            )
-
-            // 6e. Prismatic optical refraction rim stroke (cyan-white-gold dispersion like iOS 27 Liquid Glass)
+            // 6d. Clean emerald-gold crystal rim stroke
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = (if (isDark) 0.68f else 0.96f)),
-                        Color(0xFF8BE9FF).copy(alpha = 0.32f + 0.36f * liquidBloom),
-                        GoldBright.copy(alpha = 0.44f + 0.34f * liquidBloom),
-                        Color.White.copy(alpha = (if (isDark) 0.48f else 0.78f))
+                        Color.White.copy(alpha = (if (isDark) 0.54f else 0.88f) + liquidBloom * 0.12f),
+                        GoldBright.copy(alpha = 0.48f + liquidBloom * 0.16f),
+                        Color.White.copy(alpha = if (isDark) 0.36f else 0.68f)
                     ),
-                    start = Offset(lensLeft + causticShiftPx * 0.5f, lensTop),
-                    end = Offset(lensLeft + lensW - causticShiftPx * 0.5f, lensTop + lensH)
+                    start = Offset(lensLeft, lensTop),
+                    end = Offset(lensLeft + lensW, lensTop + lensH)
                 ),
                 topLeft = Offset(lensLeft, lensTop),
                 size = Size(lensW, lensH),
                 cornerRadius = CornerRadius(lensRadius, lensRadius),
-                style = Stroke(width = (1.35f + 0.75f * liquidBloom).dp.toPx())
+                style = Stroke(width = 1.25.dp.toPx() + liquidBloom * 0.4.dp.toPx())
             )
         }
 
@@ -678,11 +635,10 @@ fun Ios27LiquidGlassBottomDock(
                                 if (isSelected) 1f else 0f
                             }
                             val bloom = liquidBloomState.value
-                            val scale = 1f + 0.10f * proximity + (0.14f * proximity * bloom)
-                            val liftPx = -(2.5f * proximity + 3.5f * proximity * bloom)
+                            val scale = 1f + 0.10f * proximity * (1f + 0.45f * bloom)
                             scaleX = scale
                             scaleY = scale
-                            translationY = liftPx
+                            translationY = -(2.0f * proximity + 2.5f * bloom * proximity)
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center

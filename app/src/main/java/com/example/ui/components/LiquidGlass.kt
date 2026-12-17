@@ -495,160 +495,69 @@ fun LiquidGlassCard(
         )
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    var isPointerDown by remember { mutableStateOf(false) }
-    val activePressed = isPressed || isPointerDown
-    val use3dCards = visualSettings.effects3dCardsEnabled
-    val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled && goldBorder
+    val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled
     val useGlassRefraction = visualSettings.effectsGlassRefractionEnabled
-    val useHolographicBorder = visualSettings.effectsHolographicBordersEnabled && goldBorder
-    val cardIntensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
+    val useHoloBorders = visualSettings.effectsHolographicBordersEnabled
+    val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
 
-    var cardSize by remember { mutableStateOf(IntSize.Zero) }
-    var fingerOrigin by remember { mutableStateOf<Offset?>(null) }
-    var targetTiltX by remember { mutableFloatStateOf(0f) }
-    var targetTiltY by remember { mutableFloatStateOf(0f) }
-
-    LaunchedEffect(activePressed) {
-        if (!activePressed) {
-            targetTiltX = 0f
-            targetTiltY = 0f
+    val activeBorderBrush = if ((goldBorder && useHoloBorders) || useGoldShimmer) {
+        val holoTransition = rememberInfiniteTransition(label = "card_holo_rim")
+        val phase by holoTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "card_holo_phase"
+        )
+        val shift = (phase - 0.5f) * 320f
+        if (goldBorder && useHoloBorders) {
+            Brush.linearGradient(
+                colors = listOf(
+                    GoldBright.copy(alpha = (0.90f * intensity).coerceAtMost(0.98f)),
+                    Color.White.copy(alpha = if (noorColors.isDark) 0.58f else 0.94f),
+                    EmeraldBright.copy(alpha = (0.48f * intensity).coerceAtMost(0.75f)),
+                    GoldPrimary.copy(alpha = 0.66f),
+                    GoldBright.copy(alpha = 0.88f)
+                ),
+                start = Offset(shift, 0f),
+                end = Offset(shift + 420f, 380f)
+            )
+        } else {
+            borderBrush
         }
+    } else {
+        borderBrush
     }
 
-    val pressScale by animateFloatAsState(
-        targetValue = if (use3dCards && activePressed) 0.972f else 1f,
-        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow),
-        label = "liquid_card_3d_scale"
-    )
-    val pressTiltX by animateFloatAsState(
-        targetValue = if (use3dCards && activePressed) targetTiltX else 0f,
-        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow),
-        label = "liquid_card_3d_tilt_x"
-    )
-    val pressTiltY by animateFloatAsState(
-        targetValue = if (use3dCards && activePressed) targetTiltY else 0f,
-        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMediumLow),
-        label = "liquid_card_3d_tilt_y"
-    )
-    val pressHaloState = animateFloatAsState(
-        targetValue = if (useGlassRefraction && activePressed) (0.36f * cardIntensity).coerceAtMost(0.52f) else 0f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
-        label = "liquid_card_refraction_halo"
-    )
-    val latestUseGlassRefraction = rememberUpdatedState(useGlassRefraction)
-    val latestUseHolographicBorder = rememberUpdatedState(useHolographicBorder)
-    val latestIsDark = rememberUpdatedState(noorColors.isDark)
-    val latestGoldBorder = rememberUpdatedState(goldBorder)
-    val latestCardIntensity = rememberUpdatedState(cardIntensity)
-
-    val shimmerProgressState: androidx.compose.runtime.State<Float>? = if (useGoldShimmer) {
-        val goldTransition = rememberInfiniteTransition(label = "liquid_gold_card_shimmer")
-        goldTransition.animateFloat(
+    val shimmerPhaseState = if (useGoldShimmer || useGlassRefraction) {
+        val shimmerTransition = rememberInfiniteTransition(label = "card_surface_sheen")
+        shimmerTransition.animateFloat(
             initialValue = -0.35f,
             targetValue = 1.35f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 3800, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
-            label = "gold_sheen_sweep"
+            label = "card_sheen_sweep"
         )
     } else {
         null
-    }
-
-    val holoOrbitState: androidx.compose.runtime.State<Float>? = if (useHolographicBorder) {
-        val holoTransition = rememberInfiniteTransition(label = "liquid_holographic_rim")
-        holoTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "holographic_rim_angle"
-        )
-    } else {
-        null
-    }
-
-    val depth3dMod = if (use3dCards) {
-        Modifier.graphicsLayer {
-            cameraDistance = 14f * density
-            scaleX = pressScale
-            scaleY = pressScale
-            rotationX = pressTiltX
-            rotationY = pressTiltY
-        }
-    } else {
-        Modifier
-    }
-
-    val touchTrackerMod = if (use3dCards || useGlassRefraction) {
-        Modifier
-            .onSizeChanged { cardSize = it }
-            .pointerInput(cardIntensity, use3dCards, useGlassRefraction) {
-                val touchSlop = viewConfiguration.touchSlop
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val w = cardSize.width.toFloat().coerceAtLeast(1f)
-                    val h = cardSize.height.toFloat().coerceAtLeast(1f)
-                    val px = down.position.x.coerceIn(0f, w)
-                    val py = down.position.y.coerceIn(0f, h)
-                    fingerOrigin = Offset(px, py)
-                    val normX = ((px / w) - 0.5f) * 2f
-                    val normY = ((py / h) - 0.5f) * 2f
-                    targetTiltX = (-normY * 5.8f * cardIntensity).coerceIn(-7.5f, 7.5f)
-                    targetTiltY = (normX * 5.4f * cardIntensity).coerceIn(-7.5f, 7.5f)
-                    isPointerDown = true
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) break
-                            val moved = kotlin.math.hypot(
-                                (change.position.x - down.position.x).toDouble(),
-                                (change.position.y - down.position.y).toDouble()
-                            ).toFloat()
-                            if (moved > touchSlop * 2.2f) {
-                                // Smoothly release 3D press tilt during scroll gestures
-                                isPointerDown = false
-                                targetTiltX = 0f
-                                targetTiltY = 0f
-                            }
-                        }
-                    } finally {
-                        isPointerDown = false
-                        targetTiltX = 0f
-                        targetTiltY = 0f
-                    }
-                }
-            }
-    } else {
-        Modifier
     }
 
     val clickMod = if (onClick != null) {
-        Modifier.clickable(
-            interactionSource = interactionSource,
-            indication = androidx.compose.foundation.LocalIndication.current,
-            onClick = onClick
-        )
+        Modifier.clickable(onClick = onClick)
     } else {
         Modifier
     }
 
     Box(
         modifier = modifier
-            .then(depth3dMod)
             .then(elevationMod)
-            .then(touchTrackerMod)
             .clip(shape)
             .background(fillBrush)
             .drawWithCache {
-                val cardOutline = shape.createOutline(size, layoutDirection, this)
-                val holoRimStroke = Stroke(width = 2.4.dp.toPx())
                 val sheenBrush = Brush.verticalGradient(
                     colors = listOf(specularTop, Color.Transparent),
                     startY = 0f,
@@ -659,83 +568,38 @@ fun LiquidGlassCard(
                     center = Offset(size.width * 0.14f, 0f),
                     radius = size.width * 0.68f
                 )
-                val prismEdgeBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = (if (latestIsDark.value) 0.14f else 0.24f) * latestCardIntensity.value.coerceAtMost(1.25f)),
-                        EmeraldSoft.copy(alpha = (if (latestIsDark.value) 0.08f else 0.12f) * latestCardIntensity.value.coerceAtMost(1.25f)),
-                        Color.Transparent,
-                        GoldBright.copy(alpha = (if (latestGoldBorder.value) 0.12f else 0.06f) * latestCardIntensity.value.coerceAtMost(1.25f))
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height)
-                )
                 onDrawWithContent {
-                    if (latestUseGlassRefraction.value) {
-                        drawRect(brush = prismEdgeBrush)
-                    }
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
-                    val haloAlpha = pressHaloState.value
-                    val origin = fingerOrigin ?: Offset(size.width * 0.5f, size.height * 0.5f)
-                    if (haloAlpha > 0.01f) {
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = (haloAlpha * 0.65f).coerceAtMost(0.45f)),
-                                    GoldBright.copy(alpha = haloAlpha),
-                                    EmeraldSoft.copy(alpha = haloAlpha * 0.55f),
-                                    Color.Transparent
-                                ),
-                                center = origin,
-                                radius = size.maxDimension * 0.58f
-                            )
-                        )
-                    }
-                    val sweepNorm = shimmerProgressState?.value
-                    if (sweepNorm != null && sweepNorm in -0.25f..1.25f) {
-                        val sx = size.width * sweepNorm
+                    val phaseVal = shimmerPhaseState?.value
+                    if (phaseVal != null && (useGoldShimmer || useGlassRefraction)) {
+                        val sweepX = size.width * phaseVal
+                        val sweepAlpha = if (goldBorder && useGoldShimmer) {
+                            (0.11f * intensity).coerceAtMost(0.18f)
+                        } else {
+                            (0.06f * intensity).coerceAtMost(0.10f)
+                        }
+                        val sweepColor = if (goldBorder && useGoldShimmer) GoldBright else Color.White
                         drawRect(
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    GoldBright.copy(alpha = ((if (noorColors.isDark) 0.22f else 0.28f) * cardIntensity).coerceAtMost(0.42f)),
-                                    Color.White.copy(alpha = ((if (noorColors.isDark) 0.14f else 0.28f) * cardIntensity).coerceAtMost(0.38f)),
+                                    sweepColor.copy(alpha = sweepAlpha),
                                     Color.Transparent
                                 ),
-                                start = Offset(sx - size.width * 0.26f, 0f),
-                                end = Offset(sx + size.width * 0.26f, size.height)
+                                start = Offset(sweepX - size.width * 0.35f, 0f),
+                                end = Offset(sweepX + size.width * 0.35f, size.height)
                             )
                         )
                     }
                     drawContent()
-                    val holoAngle = holoOrbitState?.value
-                    if (latestUseHolographicBorder.value && holoAngle != null) {
-                        val cx = size.width * 0.5f
-                        val cy = size.height * 0.5f
-                        val rx = size.width * 0.55f
-                        val ry = size.height * 0.55f
-                        val dx = (cos(holoAngle.toDouble()) * rx).toFloat()
-                        val dy = (sin(holoAngle.toDouble()) * ry).toFloat()
-                        val alphaBoost = (0.52f * latestCardIntensity.value).coerceIn(0.35f, 0.85f)
-                        drawOutline(
-                            outline = cardOutline,
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    GoldBright.copy(alpha = alphaBoost),
-                                    Color(0xFF38BDF8).copy(alpha = alphaBoost * 0.72f),
-                                    EmeraldBright.copy(alpha = alphaBoost * 0.80f),
-                                    Color.White.copy(alpha = alphaBoost * 0.85f),
-                                    GoldPrimary.copy(alpha = alphaBoost * 0.65f)
-                                ),
-                                start = Offset(cx - dx, cy - dy),
-                                end = Offset(cx + dx, cy + dy)
-                            ),
-                            style = holoRimStroke
-                        )
-                    }
                 }
             }
-            .border(width = if (goldBorder) 1.25.dp else 1.1.dp, brush = borderBrush, shape = shape)
+            .border(
+                width = if (goldBorder) 1.3.dp else 1.1.dp,
+                brush = activeBorderBrush,
+                shape = shape
+            )
             .then(clickMod)
     ) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -986,21 +850,17 @@ fun Modifier.noor3dCardEntrance(delayMillis: Int = 0): Modifier {
         if (delayMillis > 0) delay(delayMillis.toLong())
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.74f,
-                stiffness = Spring.StiffnessMediumLow
-            )
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
         )
     }
+    val p = progress.value
     return this.graphicsLayer {
-        val t = progress.value.coerceIn(0f, 1.05f)
-        val inv = (1f - t).coerceAtLeast(0f)
-        cameraDistance = 16f * density
-        rotationX = inv * (7.5f * intensity)
-        val s = (1f - inv * 0.045f * intensity).coerceIn(0.88f, 1f)
+        rotationX = (1f - p) * 11f * intensity
+        translationY = (1f - p) * 24f * intensity
+        val s = 0.94f + 0.06f * p
         scaleX = s
         scaleY = s
-        alpha = (0.35f + t * 0.65f).coerceIn(0f, 1f)
-        translationY = inv * 18f * density * 0.45f
+        alpha = (0.45f + 0.55f * p).coerceIn(0f, 1f)
+        cameraDistance = 14f * density
     }
 }

@@ -77,7 +77,7 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         assertTrue(defaults.effects3dLaunchEnabled)
         assertTrue(defaults.effects3dTransitionsEnabled)
         assertTrue(defaults.effects3dCardsEnabled)
-        assertFalse(defaults.effectsGoldShimmerEnabled)
+        assertTrue(defaults.effectsGoldShimmerEnabled)
         assertTrue(defaults.effects3dHeroParallaxEnabled)
         assertTrue(defaults.effectsCelebrationsEnabled)
         assertTrue(defaults.effectsGlassRefractionEnabled)
@@ -268,7 +268,7 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         val visuals = NoorVisualSettings()
         assertFalse(visuals.effectsStarlightEnabled)
         assertFalse(visuals.effectsAuroraEnabled)
-        assertFalse(visuals.effectsGoldShimmerEnabled)
+        assertTrue(visuals.effectsGoldShimmerEnabled)
         assertTrue(visuals.effectsGlassRefractionEnabled)
         assertTrue(visuals.effects3dFloatingTilesEnabled)
 
@@ -506,6 +506,13 @@ class Noor3DEffectsStudioAndHifzRestoreTest {
         composeRule.waitForIdle()
         assertEquals(1, finished)
         assertEquals("prayers", triedRoute)
+
+        // Rapidly step through all 8 slides including extra clicks past final slide (must never throw ArrayIndexOutOfBoundsException)
+        repeat(10) {
+            composeRule.onNodeWithTag("welcome_tour_next_btn").performClick()
+        }
+        composeRule.waitForIdle()
+        assertTrue(finished >= 2)
     }
 
     @Test

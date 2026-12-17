@@ -11,8 +11,13 @@ data class DailyAyahItem(
     val surahNameAr: String,
     val surahNameEn: String,
     val textAr: String,
-    val meaningEn: String
+    val meaningEn: String,
+    val meaningUz: String = "",
+    val meaningRu: String = "",
+    val tafsirAr: String = "",
+    val globalAyahNumber: Int = 0
 ) {
+    val key: String get() = "$surahNumber:$ayahNumber"
     val referenceAr: String get() = "سورة $surahNameAr · آية $ayahNumber"
     val referenceEn: String get() = "$surahNameEn ($surahNumber:$ayahNumber)"
 }
