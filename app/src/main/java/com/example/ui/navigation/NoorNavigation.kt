@@ -713,7 +713,28 @@ fun NoorAppShell(
                                         }
                                     },
                                     onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) { launchSingleTop = true } },
-                                    onBack = null
+                                    onBack = null,
+                                    onOpenHifzAi = { navController.navigate(NoorRoutes.HIFZ_AI) },
+                                    onOpenTafseer = { navController.navigate(NoorRoutes.TAFSEER_EXPLORER) },
+                                    onOpenTajweed = { navController.navigate(NoorRoutes.TAJWEED) },
+                                    onOpenKhatm = { navController.navigate(NoorRoutes.KHATM) },
+                                    onOpenGlobalQuranSearch = { navController.navigate(NoorRoutes.GLOBAL_QURAN_SEARCH) },
+                                    onOpenMakharijLab = { navController.navigate(NoorRoutes.TAJWEED_MAKHARIJ_LAB) },
+                                    onOpenVoiceAnalyzer = { navController.navigate(NoorRoutes.TAJWEED_VOICE_ANALYZER) },
+                                    onOpenAsbabAlNuzul = { navController.navigate(NoorRoutes.ASBAB_AL_NUZUL) },
+                                    onOpenMutashabihat = { navController.navigate(NoorRoutes.QURAN_MUTASHABIHAT) },
+                                    onOpenQuranIrabSarf = { navController.navigate(NoorRoutes.QURAN_IRAB_SARF) },
+                                    onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
+                                    onOpenQuranUniverse = { navController.navigate(NoorRoutes.QURAN_UNIVERSE) },
+                                    onOpenMaqamatAcademy = { navController.navigate(NoorRoutes.QURAN_MAQAMAT_ACADEMY) },
+                                    onOpenSanadChain = { navController.navigate(NoorRoutes.QURAN_SANAD_CHAIN) },
+                                    onOpenHifzSm2 = { navController.navigate(NoorRoutes.HIFZ_SM2_FLASHCARDS) },
+                                    onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
+                                    onOpenMiraclesProphets = { navController.navigate(NoorRoutes.QURAN_MIRACLES_PROPHETS) },
+                                    onOpenSoulRemedy = { navController.navigate(NoorRoutes.QURAN_SOUL_REMEDY) },
+                                    onOpenCardDesigner = { navController.navigate(NoorRoutes.CARD_DESIGNER) },
+                                    onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
+                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) }
                                 )
                             }
                             composable(NoorRoutes.QURAN_INDEX) {
@@ -736,7 +757,28 @@ fun NoorAppShell(
                                         }
                                     },
                                     onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) { launchSingleTop = true } },
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onOpenHifzAi = { navController.navigate(NoorRoutes.HIFZ_AI) },
+                                    onOpenTafseer = { navController.navigate(NoorRoutes.TAFSEER_EXPLORER) },
+                                    onOpenTajweed = { navController.navigate(NoorRoutes.TAJWEED) },
+                                    onOpenKhatm = { navController.navigate(NoorRoutes.KHATM) },
+                                    onOpenGlobalQuranSearch = { navController.navigate(NoorRoutes.GLOBAL_QURAN_SEARCH) },
+                                    onOpenMakharijLab = { navController.navigate(NoorRoutes.TAJWEED_MAKHARIJ_LAB) },
+                                    onOpenVoiceAnalyzer = { navController.navigate(NoorRoutes.TAJWEED_VOICE_ANALYZER) },
+                                    onOpenAsbabAlNuzul = { navController.navigate(NoorRoutes.ASBAB_AL_NUZUL) },
+                                    onOpenMutashabihat = { navController.navigate(NoorRoutes.QURAN_MUTASHABIHAT) },
+                                    onOpenQuranIrabSarf = { navController.navigate(NoorRoutes.QURAN_IRAB_SARF) },
+                                    onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
+                                    onOpenQuranUniverse = { navController.navigate(NoorRoutes.QURAN_UNIVERSE) },
+                                    onOpenMaqamatAcademy = { navController.navigate(NoorRoutes.QURAN_MAQAMAT_ACADEMY) },
+                                    onOpenSanadChain = { navController.navigate(NoorRoutes.QURAN_SANAD_CHAIN) },
+                                    onOpenHifzSm2 = { navController.navigate(NoorRoutes.HIFZ_SM2_FLASHCARDS) },
+                                    onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
+                                    onOpenMiraclesProphets = { navController.navigate(NoorRoutes.QURAN_MIRACLES_PROPHETS) },
+                                    onOpenSoulRemedy = { navController.navigate(NoorRoutes.QURAN_SOUL_REMEDY) },
+                                    onOpenCardDesigner = { navController.navigate(NoorRoutes.CARD_DESIGNER) },
+                                    onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
+                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) }
                                 )
                             }
                             composable(

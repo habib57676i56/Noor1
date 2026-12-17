@@ -1,23 +1,16 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,11 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,12 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -87,8 +70,8 @@ import kotlin.math.sin
 /**
  * Luxury Emerald & Gold Liquid Glass Next-Prayer Hero Card.
  * Preserves the iconic deep-emerald Islamic geometric golden-ray hero background
- * in full vivid clarity, paired with a luminous Orbital Circular Progress Dial,
- * metallic gold countdown, frosted emerald-gold pills, and quick Tahajjud shortcut.
+ * with smooth ambient 3D parallax background motion, celestial stardust glints,
+ * a luminous Orbital Circular Progress Dial, and quick Tahajjud shortcut.
  */
 @Composable
 fun HeroPrayerGlassCard(
@@ -131,10 +114,23 @@ fun HeroPrayerGlassCard(
     val shimmerPhase = if (useShimmer) animatedShimmer else 0.35f
     val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
+    // Gentle ambient 3D harmonic waves (purely visual, no press-hold flip)
+    val waveX = if (use3dParallax) sin(ambientOrbit.toDouble()).toFloat() else 0f
+    val waveY = if (use3dParallax) cos(ambientOrbit.toDouble()).toFloat() else 0f
+    val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(224.dp)
+            .graphicsLayer {
+                if (use3dParallax) {
+                    cameraDistance = 20f * density
+                    rotationX = waveY * (1.15f * intensity)
+                    rotationY = waveX * (1.55f * intensity)
+                    translationY = waveSlow * 1.6.dp.toPx()
+                }
+            }
             .shadow(
                 elevation = 16.dp,
                 shape = heroShape,
@@ -146,15 +142,29 @@ fun HeroPrayerGlassCard(
             .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
-        // 1. Original signature Royal Emerald & Golden Sunbeam Islamic Geometric Background
+        // 1. Living 3D Parallax Royal Emerald & Golden Sunbeam Geometric Background
         Image(
             painter = painterResource(id = R.drawable.img_noor_hero_bg_1795289370813),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (use3dParallax) {
+                        val zoomBreath = 1.11f + (0.03f * intensity) * ((waveSlow + 1f) * 0.5f)
+                        scaleX = zoomBreath
+                        scaleY = zoomBreath
+                        translationX = waveX * 11.dp.toPx() * intensity
+                        translationY = waveY * 7.dp.toPx() * intensity
+                        rotationZ = waveX * (0.75f * intensity)
+                    } else {
+                        scaleX = 1.02f
+                        scaleY = 1.02f
+                    }
+                }
         )
 
-        // 2. Depth vignette, breathing sunbeam aura, twinkling sky stars & diagonal gold shimmer sweep
+        // 2. Depth vignette, drifting sunbeam aura, celestial stardust glints & gold shimmer sweep
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.verticalGradient(
@@ -165,17 +175,56 @@ fun HeroPrayerGlassCard(
                     )
                 )
             )
-            // Soft golden light glow enhancing the upper-right sunbeam
+            // Soft drifting golden light glow enhancing the upper-right sunbeam
+            val rayX = size.width * (0.86f + waveX * 0.05f)
+            val rayY = size.height * (0.14f + waveY * 0.04f)
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GoldBright.copy(alpha = if (useShimmer) 0.14f + shimmerPhase * 0.06f else 0.12f),
+                        GoldBright.copy(alpha = if (useShimmer) 0.16f + (0.5f + waveX * 0.5f) * 0.07f else 0.12f),
+                        EmeraldSoft.copy(alpha = if (use3dParallax) 0.05f else 0f),
                         Color.Transparent
                     ),
-                    center = Offset(size.width * 0.88f, size.height * 0.12f),
-                    radius = size.width * 0.58f
+                    center = Offset(rayX, rayY),
+                    radius = size.width * (0.60f + waveSlow * 0.04f)
                 )
             )
+
+            // Floating ambient celestial stardust glints inside the hero backdrop
+            if (use3dParallax) {
+                val particleAnchors = listOf(
+                    0.16f to 0.24f,
+                    0.34f to 0.18f,
+                    0.52f to 0.30f,
+                    0.72f to 0.22f,
+                    0.22f to 0.78f,
+                    0.46f to 0.82f,
+                    0.66f to 0.72f,
+                    0.88f to 0.52f
+                )
+                particleAnchors.forEachIndexed { idx, (ax, ay) ->
+                    val phase = ambientOrbit + idx * 0.85f
+                    val px = size.width * ax + sin(phase.toDouble()).toFloat() * 7.dp.toPx() * intensity
+                    val py = size.height * ay + cos((phase * 0.9f).toDouble()).toFloat() * 5.dp.toPx() * intensity
+                    val alpha = (0.22f + 0.32f * ((sin((phase * 1.4f).toDouble()).toFloat() + 1f) * 0.5f))
+                        .coerceIn(0.12f, 0.65f)
+                    val glowR = (if (idx % 2 == 0) 5.5.dp else 4.dp).toPx()
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFF8DF).copy(alpha = alpha),
+                                GoldBright.copy(alpha = alpha * 0.45f),
+                                Color.Transparent
+                            ),
+                            center = Offset(px, py),
+                            radius = glowR
+                        ),
+                        radius = glowR,
+                        center = Offset(px, py)
+                    )
+                }
+            }
+
             // Diagonal liquid-gold & crystal refraction sweep when enabled
             if (useShimmer) {
                 val sweepCenter = size.width * (shimmerPhase * 1.6f - 0.3f)
@@ -202,11 +251,13 @@ fun HeroPrayerGlassCard(
                     width = 1.4.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            GoldBright.copy(alpha = 0.92f),
-                            Color.White.copy(alpha = 0.45f),
-                            EmeraldSoft.copy(alpha = 0.45f),
-                            GoldPrimary.copy(alpha = 0.55f)
-                        )
+                            GoldBright.copy(alpha = if (useShimmer) 0.78f + (0.5f + waveX * 0.5f) * 0.2f else 0.92f),
+                            Color.White.copy(alpha = 0.48f),
+                            EmeraldSoft.copy(alpha = 0.48f),
+                            GoldPrimary.copy(alpha = 0.60f)
+                        ),
+                        start = Offset(if (use3dParallax) waveX * 140f else 0f, 0f),
+                        end = Offset(480f + if (use3dParallax) waveY * 140f else 0f, 320f)
                     ),
                     shape = heroShape
                 )

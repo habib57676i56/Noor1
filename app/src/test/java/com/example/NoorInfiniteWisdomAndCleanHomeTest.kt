@@ -18,6 +18,7 @@ import com.example.notifications.NoorAlarmReceiver
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.QuranScreen
 import com.example.ui.theme.NoorTheme
 import com.example.viewmodel.NoorViewModel
 import org.junit.After
@@ -193,5 +194,55 @@ class NoorInfiniteWisdomAndCleanHomeTest {
             vm.infiniteDailyHadith.value.item.id != firstHadithId && !vm.isRefreshingDailyHadith.value
         }
         assertNotEquals(firstHadithId, vm.infiniteDailyHadith.value.item.id)
+    }
+
+    @Test
+    fun quranScreen_displaysFeaturesAndExtensionsHubAndRoutesAllTiles() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = NoorViewModel(app)
+        var tafseerOpened = 0
+        var tajweedOpened = 0
+        var hifzOpened = 0
+        var khatmOpened = 0
+        var asbabOpened = 0
+        var irabOpened = 0
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                NoorTheme(themeMode = ThemeMode.DARK) {
+                    QuranScreen(
+                        viewModel = vm,
+                        onOpenSurah = {},
+                        onOpenTafseer = { tafseerOpened += 1 },
+                        onOpenTajweed = { tajweedOpened += 1 },
+                        onOpenHifzAi = { hifzOpened += 1 },
+                        onOpenKhatm = { khatmOpened += 1 },
+                        onOpenAsbabAlNuzul = { asbabOpened += 1 },
+                        onOpenQuranIrabSarf = { irabOpened += 1 }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("quran_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("continue_reading_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_features_hub_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_feature_tile_tafseer").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_feature_tile_tajweed").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_feature_tile_hifz").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_feature_tile_khatm").assertIsDisplayed().performClick()
+
+        assertEquals(1, tafseerOpened)
+        assertEquals(1, tajweedOpened)
+        assertEquals(1, hifzOpened)
+        assertEquals(1, khatmOpened)
+
+        composeRule.onNodeWithTag("quran_features_more_pill").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quran_features_expanded_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_feature_tile_asbab").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_feature_tile_irab").assertIsDisplayed().performClick()
+        assertEquals(1, asbabOpened)
+        assertEquals(1, irabOpened)
     }
 }
