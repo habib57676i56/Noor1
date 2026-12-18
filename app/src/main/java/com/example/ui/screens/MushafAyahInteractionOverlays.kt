@@ -102,6 +102,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -366,17 +367,31 @@ fun MushafAyahHighlightOverlay(
 ) {
     if (layout == null || !layout.hasVerifiedCoordinates || imageWidth <= 0 || imageHeight <= 0) return
 
+    val breathTransition = rememberInfiniteTransition(label = "mushaf_nur_glow_breath")
     val pulseState: androidx.compose.runtime.State<Float>? =
         if (highlightStyle.pulseAnimated && activeRecitedAyah != null) {
-            val pulseTransition = rememberInfiniteTransition(label = "mushaf_highlight_pulse")
-            pulseTransition.animateFloat(
-                initialValue = 0.88f,
+            breathTransition.animateFloat(
+                initialValue = 0.68f,
                 targetValue = 1.0f,
                 animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                    animation = tween(durationMillis = 1650, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
                 ),
                 label = "pulse_alpha"
+            )
+        } else {
+            null
+        }
+    val nurShimmerPos: androidx.compose.runtime.State<Float>? =
+        if (highlightStyle.pulseAnimated && activeRecitedAyah != null) {
+            breathTransition.animateFloat(
+                initialValue = 1.35f,
+                targetValue = -0.35f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "nur_shimmer_rtl"
             )
         } else {
             null
@@ -426,14 +441,14 @@ fun MushafAyahHighlightOverlay(
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 180, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 250, easing = silkyEase)
                     )
                 }
                 nextRegion != null -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 160, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 220, easing = silkyEase)
                     )
                 }
                 else -> {
@@ -621,11 +636,50 @@ fun MushafAyahHighlightOverlay(
         // 1B. Incoming / Current Recited Ayah — silky RTL sweep across all lines with luminous leading aura
         if (cachedInPath != null && cachedInRects.isNotEmpty()) {
             if (p >= 0.995f) {
+                // Radiant Breathing Nur Outer Halo (layered golden bloom around the recited Ayah)
+                val nurColor = if (nightMode) GoldBright else preset.wordFillColor
+                if (highlightStyle.pulseAnimated) {
+                    val glowStrength = (0.14f + 0.16f * ((effectivePulse - 0.68f) / 0.32f).coerceIn(0f, 1f))
+                    drawPath(
+                        path = cachedInPath,
+                        color = nurColor.copy(alpha = glowStrength * 0.65f),
+                        style = Stroke(width = 7.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawPath(
+                        path = cachedInPath,
+                        color = GoldBright.copy(alpha = glowStrength),
+                        style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
                 drawPath(path = cachedInPath, color = preset.ayahFillColor.copy(alpha = targetAlpha))
+                // Gentle RTL luminous golden sheen gliding smoothly across the active verse
+                val shimmerX = nurShimmerPos?.value
+                if (shimmerX != null) {
+                    val firstRect = cachedInRects.first()
+                    val lastRect = cachedInRects.last()
+                    val spanW = (cachedInRects.maxOf { it.right } - cachedInRects.minOf { it.left }).coerceAtLeast(40f)
+                    val cx = cachedInRects.minOf { it.left } + spanW * shimmerX
+                    val bandHalf = spanW * 0.22f
+                    clipPath(cachedInPath) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    GoldBright.copy(alpha = if (nightMode) 0.22f else 0.18f),
+                                    Color.Transparent
+                                ),
+                                startX = cx - bandHalf,
+                                endX = cx + bandHalf
+                            ),
+                            topLeft = Offset(cx - bandHalf, firstRect.top - 4f),
+                            size = Size(bandHalf * 2f, (lastRect.bottom - firstRect.top + 8f).coerceAtLeast(10f))
+                        )
+                    }
+                }
                 drawPath(
                     path = cachedInPath,
-                    color = preset.wordFillColor.copy(alpha = (targetAlpha * 0.68f).coerceIn(0.10f, 0.28f)),
-                    style = Stroke(width = 1.25.dp.toPx())
+                    color = nurColor.copy(alpha = (targetAlpha * 0.78f).coerceIn(0.14f, 0.38f)),
+                    style = Stroke(width = 1.4.dp.toPx())
                 )
             } else {
                 // Soft whispered underglow so the eye immediately locks onto the arriving verse
@@ -1969,11 +2023,12 @@ fun MushafGoldenVerseCardDialog(
     ayahTextUthmani: String,
     onCopyFormatted: () -> Unit,
     onShareFormatted: () -> Unit,
+    onShareAsImage: ((themeIndex: Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val lang = LocalAppLanguage.current
     val surah = remember(surahNumber) { SurahCatalog.findSurah(surahNumber) }
-    var presetIndex by remember { mutableIntStateOf(0) } // 0: Emerald Gold, 1: Royal Parchment, 2: Deep Starlit
+    var presetIndex by remember { mutableIntStateOf(0) } // 0: Emerald, 1: Parchment, 2: Midnight, 3: Fajr Rose
     val sheenTransition = rememberInfiniteTransition(label = "golden_card_sheen")
     val sheenPos by sheenTransition.animateFloat(
         initialValue = -0.3f,
@@ -1988,17 +2043,22 @@ fun MushafGoldenVerseCardDialog(
     val bgBrush = when (presetIndex) {
         1 -> Brush.verticalGradient(listOf(Color(0xFFFAF0CA), Color(0xFFEBD9AD)))
         2 -> Brush.verticalGradient(listOf(Color(0xFF09131D), Color(0xFF102436)))
+        3 -> Brush.verticalGradient(listOf(Color(0xFF2D1B38), Color(0xFF5C3048), Color(0xFFBC7660)))
         else -> Brush.verticalGradient(listOf(EmeraldDeep, EmeraldForest, Color(0xFF07231A)))
     }
     val cardInk = if (presetIndex == 1) Color(0xFF1E1912) else Color.White
-    val accentCol = if (presetIndex == 1) Color(0xFF8C6214) else GoldBright
+    val accentCol = when (presetIndex) {
+        1 -> Color(0xFF8C6214)
+        3 -> Color(0xFFFFE2AE)
+        else -> GoldBright
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("mushaf_golden_verse_card_dialog"),
         title = {
             Text(
-                text = L10n.pick(lang, "بطاقة الآية المذهّبة", "Golden Verse Card"),
+                text = L10n.pick(lang, "استوديو بطاقة الآية الفاخرة", "Luxury Ayah Card Studio"),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -2009,12 +2069,13 @@ fun MushafGoldenVerseCardDialog(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val styles = listOf(
                         0 to L10n.pick(lang, "زمردي", "Emerald"),
-                        1 to L10n.pick(lang, "رق أثري", "Parchment"),
-                        2 to L10n.pick(lang, "ليلي", "Midnight")
+                        1 to L10n.pick(lang, "أثري", "Parchment"),
+                        2 to L10n.pick(lang, "ليلي", "Night"),
+                        3 to L10n.pick(lang, "فجر", "Fajr")
                     )
                     styles.forEach { (idx, label) ->
                         val picked = presetIndex == idx
@@ -2033,13 +2094,14 @@ fun MushafGoldenVerseCardDialog(
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
                             ) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (picked) Color.White else MaterialTheme.colorScheme.onSurface
+                                    color = if (picked) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -2052,7 +2114,7 @@ fun MushafGoldenVerseCardDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .background(bgBrush)
-                        .border(1.8.dp, accentCol.copy(alpha = 0.82f), RoundedCornerShape(22.dp))
+                        .border(1.8.dp, accentCol.copy(alpha = 0.85f), RoundedCornerShape(22.dp))
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
                         val beamX = size.width * sheenPos
@@ -2060,13 +2122,23 @@ fun MushafGoldenVerseCardDialog(
                             brush = Brush.linearGradient(
                                 colors = listOf(
                                     Color.Transparent,
-                                    accentCol.copy(alpha = 0.14f),
+                                    accentCol.copy(alpha = 0.16f),
                                     Color.Transparent
                                 ),
                                 start = Offset(beamX - size.width * 0.28f, 0f),
                                 end = Offset(beamX + size.width * 0.28f, size.height)
                             )
                         )
+                        // Subtle twinkling stars on Night / Fajr themes
+                        if (presetIndex == 2 || presetIndex == 3) {
+                            listOf(0.14f to 0.18f, 0.84f to 0.16f, 0.18f to 0.82f, 0.86f to 0.78f, 0.50f to 0.12f).forEachIndexed { idx, (sx, sy) ->
+                                drawCircle(
+                                    color = Color(0xFFFFF8E1).copy(alpha = if (idx % 2 == 0) 0.55f else 0.30f),
+                                    radius = (if (idx % 2 == 0) 2.4.dp else 1.5.dp).toPx(),
+                                    center = Offset(size.width * sx, size.height * sy)
+                                )
+                            }
+                        }
                     }
 
                     Column(
@@ -2125,7 +2197,7 @@ fun MushafGoldenVerseCardDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = onCopyFormatted,
                     modifier = Modifier
@@ -2137,7 +2209,13 @@ fun MushafGoldenVerseCardDialog(
                     Text(L10n.pick(lang, "نسخ", "Copy"))
                 }
                 Button(
-                    onClick = onShareFormatted,
+                    onClick = {
+                        if (onShareAsImage != null) {
+                            onShareAsImage(presetIndex)
+                        } else {
+                            onShareFormatted()
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -2145,7 +2223,10 @@ fun MushafGoldenVerseCardDialog(
                 ) {
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(L10n.pick(lang, "مشاركة", "Share"))
+                    Text(
+                        if (onShareAsImage != null) L10n.pick(lang, "مشاركة صورة", "Share Image")
+                        else L10n.pick(lang, "مشاركة", "Share")
+                    )
                 }
             }
         },

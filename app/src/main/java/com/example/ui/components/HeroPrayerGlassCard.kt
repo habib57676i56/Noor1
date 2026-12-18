@@ -165,31 +165,94 @@ fun HeroPrayerGlassCard(
                 }
         )
 
-        // 2. Depth vignette, drifting sunbeam aura, celestial stardust glints & gold shimmer sweep
+        // 1B. Living Sky Atmosphere synced automatically to the active prayer phase
+        val skyAtmosphere = when (nextInfo.nextPrayer) {
+            PrayerName.FAJR -> Triple(Color(0xFF0A1432), Color(0xFF132C4A), Color(0xFF0B221E)) // Deep starry night before Fajr
+            PrayerName.SUNRISE -> Triple(Color(0xFF3E2247), Color(0xFF9C4D65), Color(0xFFD68D61)) // Rose-amber Fajr dawn
+            PrayerName.DHUHR -> Triple(Color(0xFF0D4D5E), Color(0xFF0E6856), Color(0xFF287D6A)) // Bright radiant sky-emerald morning
+            PrayerName.ASR -> Triple(Color(0xFF1B4A41), Color(0xFF6B5326), Color(0xFF9E6B24)) // Warm golden-honey afternoon
+            PrayerName.MAGHRIB -> Triple(Color(0xFF3D1D3B), Color(0xFF8C362D), Color(0xFFD47A2A)) // Vivid sunset crimson-gold
+            PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
+        }
+        val showMoonAndStars = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA || nextInfo.nextPrayer == PrayerName.SUNRISE
+
+        // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & gold shimmer sweep
         Canvas(modifier = Modifier.fillMaxSize()) {
+            // Atmospheric time-of-day sky wash blending harmoniously with the 3D parallax backdrop
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x1007281E),
-                        Color(0x1A082A20),
-                        Color(0x2807261C)
+                        skyAtmosphere.first.copy(alpha = if (showMoonAndStars) 0.56f else 0.34f),
+                        skyAtmosphere.second.copy(alpha = if (showMoonAndStars) 0.42f else 0.24f),
+                        skyAtmosphere.third.copy(alpha = if (showMoonAndStars) 0.52f else 0.30f)
                     )
                 )
             )
-            // Soft drifting golden light glow enhancing the upper-right sunbeam
+            // Soft drifting sun/sunset/moon glow matching the current sky phase
+            val orbGlowColor = when (nextInfo.nextPrayer) {
+                PrayerName.SUNRISE -> Color(0xFFFFB28A)
+                PrayerName.MAGHRIB -> Color(0xFFFF9843)
+                PrayerName.ASR -> Color(0xFFFFD166)
+                PrayerName.DHUHR -> Color(0xFFFFF3B0)
+                else -> GoldBright
+            }
             val rayX = size.width * (0.86f + waveX * 0.05f)
             val rayY = size.height * (0.14f + waveY * 0.04f)
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        GoldBright.copy(alpha = if (useShimmer) 0.16f + (0.5f + waveX * 0.5f) * 0.07f else 0.12f),
-                        EmeraldSoft.copy(alpha = if (use3dParallax) 0.05f else 0f),
+                        orbGlowColor.copy(alpha = if (useShimmer) 0.22f + (0.5f + waveX * 0.5f) * 0.08f else 0.16f),
+                        skyAtmosphere.second.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
                     center = Offset(rayX, rayY),
-                    radius = size.width * (0.60f + waveSlow * 0.04f)
+                    radius = size.width * (0.64f + waveSlow * 0.04f)
                 )
             )
+
+            // Living Crescent Moon & twinkling starfield during night / twilight / dawn
+            if (showMoonAndStars) {
+                val moonCx = size.width * (0.14f - waveX * 0.015f)
+                val moonCy = size.height * (0.28f - waveY * 0.015f)
+                val moonR = 12.dp.toPx()
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFF6D1).copy(alpha = 0.30f),
+                            Color.Transparent
+                        ),
+                        center = Offset(moonCx, moonCy),
+                        radius = moonR * 2.4f
+                    ),
+                    radius = moonR * 2.4f,
+                    center = Offset(moonCx, moonCy)
+                )
+                drawCircle(
+                    color = Color(0xFFFFF4C6).copy(alpha = 0.85f),
+                    radius = moonR,
+                    center = Offset(moonCx, moonCy)
+                )
+                drawCircle(
+                    color = skyAtmosphere.first.copy(alpha = 0.92f),
+                    radius = moonR * 0.84f,
+                    center = Offset(moonCx + moonR * 0.38f, moonCy - moonR * 0.18f)
+                )
+
+                val nightStars = listOf(
+                    0.26f to 0.14f, 0.38f to 0.22f, 0.48f to 0.10f, 0.59f to 0.17f,
+                    0.69f to 0.12f, 0.81f to 0.26f, 0.91f to 0.18f, 0.08f to 0.48f,
+                    0.31f to 0.72f, 0.56f to 0.79f, 0.74f to 0.66f, 0.88f to 0.74f
+                )
+                nightStars.forEachIndexed { idx, (sx, sy) ->
+                    val tw = 0.35f + 0.65f * ((sin((ambientOrbit * 1.8f + idx * 1.15f).toDouble()).toFloat() + 1f) * 0.5f)
+                    val sr = (if (idx % 3 == 0) 2.1.dp else 1.25.dp).toPx()
+                    drawCircle(
+                        color = Color(0xFFFFFAE6).copy(alpha = (tw * 0.82f).coerceIn(0.18f, 0.90f)),
+                        radius = sr,
+                        center = Offset(size.width * sx, size.height * sy)
+                    )
+                }
+            }
 
             // Floating ambient celestial stardust glints inside the hero backdrop
             if (use3dParallax) {
@@ -214,7 +277,7 @@ fun HeroPrayerGlassCard(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 Color(0xFFFFF8DF).copy(alpha = alpha),
-                                GoldBright.copy(alpha = alpha * 0.45f),
+                                orbGlowColor.copy(alpha = alpha * 0.45f),
                                 Color.Transparent
                             ),
                             center = Offset(px, py),
@@ -256,7 +319,7 @@ fun HeroPrayerGlassCard(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            GoldBright.copy(alpha = (0.11f * intensity).coerceAtMost(0.17f)),
+                            orbGlowColor.copy(alpha = (0.12f * intensity).coerceAtMost(0.18f)),
                             Color.White.copy(alpha = (0.065f * intensity).coerceAtMost(0.10f)),
                             EmeraldSoft.copy(alpha = (0.055f * intensity).coerceAtMost(0.09f)),
                             Color.Transparent

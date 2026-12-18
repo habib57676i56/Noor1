@@ -343,8 +343,14 @@ fun MadinahMushafReaderView(
     var activeLinguisticAnalysis by remember { mutableStateOf<AyahLinguisticAnalysis?>(null) }
     var activeLinguisticTab by remember { mutableStateOf(LinguisticSheetTab.IRAB) }
 
-    // Repeat Ayah Range Dialog State
+    // Repeat Ayah Range / Smart Hifz Repeat Dialog & Engine State
     var repeatRangeTarget by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var smartHifzSession by remember { mutableStateOf<SmartHifzRepeatSession?>(null) }
+    var smartHifzWasPlaying by remember { mutableStateOf(false) }
+
+    // Persistent Daily Khatmah Plan State
+    var showKhatmahPlanDialog by remember { mutableStateOf(false) }
+    var khatmahPlan by remember { mutableStateOf(KhatmahPlanStore.load(context)) }
 
     // Pictured Madinah Mushaf Word-Level Blanks & Live Tasmee State
     var hifzMaskMode by rememberSaveable { mutableStateOf(MushafBlankMaskMode.OFF) }
@@ -727,17 +733,19 @@ fun MadinahMushafReaderView(
 
                 val pageTurnGraphicsModifier = if (absOffset > 0.001f && zoomScale <= 1.02f) {
                     Modifier.graphicsLayer {
-                        cameraDistance = 16f * density
+                        cameraDistance = 12f * density
                         transformOrigin = if (pageOffset >= 0f) {
                             TransformOrigin(1.0f, 0.5f)
                         } else {
                             TransformOrigin(0.0f, 0.5f)
                         }
-                        rotationY = -pageOffset * 16f
-                        val curlScale = 1f - (absOffset * 0.055f)
-                        scaleX = curlScale
-                        scaleY = curlScale
-                        alpha = (1f - absOffset * 0.16f).coerceIn(0.82f, 1f)
+                        rotationY = -pageOffset * 38f
+                        val curlScaleX = 1f - (absOffset * 0.085f)
+                        val curlScaleY = 1f - (absOffset * 0.045f)
+                        scaleX = curlScaleX
+                        scaleY = curlScaleY
+                        translationY = -absOffset * 6.dp.toPx()
+                        alpha = (1f - absOffset * 0.20f).coerceIn(0.76f, 1f)
                     }
                 } else {
                     Modifier
@@ -968,10 +976,10 @@ fun MadinahMushafReaderView(
                         )
                     }
 
-                    // Dynamic 3D paper-curl edge shading + warm gold parchment highlight while turning pages
-                    if (absOffset > 0.015f && zoomScale <= 1.02f) {
-                        val edgeAlpha = (absOffset * 0.28f).coerceIn(0f, 0.28f)
-                        val goldRimAlpha = (absOffset * 0.22f).coerceIn(0f, 0.16f)
+                    // Realistic 3D curved paper-book spine shadow + gliding warm parchment specular sheen
+                    if (absOffset > 0.012f && zoomScale <= 1.02f) {
+                        val edgeAlpha = (absOffset * 0.42f).coerceIn(0f, 0.42f)
+                        val sheenAlpha = (absOffset * 0.28f).coerceIn(0f, 0.20f)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -980,13 +988,17 @@ fun MadinahMushafReaderView(
                                         if (pageOffset > 0f) {
                                             listOf(
                                                 Color.Black.copy(alpha = edgeAlpha),
-                                                GoldBright.copy(alpha = goldRimAlpha),
+                                                Color(0x301A140C),
+                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
+                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
                                                 Color.Transparent
                                             )
                                         } else {
                                             listOf(
                                                 Color.Transparent,
-                                                GoldBright.copy(alpha = goldRimAlpha),
+                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
+                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
+                                                Color(0x301A140C),
                                                 Color.Black.copy(alpha = edgeAlpha)
                                             )
                                         }
@@ -1387,6 +1399,99 @@ fun MadinahMushafReaderView(
                         }
                     }
                 }
+            }
+        }
+
+        // Smart Hifz Repeat live status & echo pause countdown pill (shown ONLY while active)
+        val activeRepeatSession = smartHifzSession
+        if (activeRepeatSession != null) {
+            LaunchedEffect(
+                activeRepeatSession.config,
+                activeRepeatSession.currentAyah,
+                activeRepeatSession.currentAyahIteration,
+                activeRepeatSession.currentRangeIteration,
+                activeRepeatSession.isEchoPauseActive,
+                audioState.isPlaying,
+                audioState.isBuffering
+            ) {
+                val cfg = activeRepeatSession.config
+                if (activeRepeatSession.isEchoPauseActive) {
+                    var rem = cfg.pauseSeconds.coerceAtLeast(1)
+                    while (rem > 0) {
+                        smartHifzSession = smartHifzSession?.copy(echoSecondsRemaining = rem)
+                        kotlinx.coroutines.delay(1000L)
+                        rem--
+                    }
+                    val cur = smartHifzSession ?: return@LaunchedEffect
+                    val nextAyahIter = cur.currentAyahIteration + 1
+                    val (nextAyah, nextIter, nextRangeIter) = when {
+                        nextAyahIter <= cfg.perAyahRepeat -> Triple(cur.currentAyah, nextAyahIter, cur.currentRangeIteration)
+                        cur.currentAyah < cfg.toAyah -> Triple(cur.currentAyah + 1, 1, cur.currentRangeIteration)
+                        cfg.rangeRepeat == 0 || cur.currentRangeIteration < cfg.rangeRepeat -> Triple(cfg.fromAyah, 1, cur.currentRangeIteration + 1)
+                        else -> {
+                            smartHifzSession = null
+                            onStatusBanner(L10n.pick(lang, "ما شاء الله! أتممت دورة التكرار الذكي.", "Smart Hifz repeat complete!"))
+                            return@LaunchedEffect
+                        }
+                    }
+                    smartHifzWasPlaying = false
+                    smartHifzSession = cur.copy(
+                        currentAyah = nextAyah,
+                        currentAyahIteration = nextIter,
+                        currentRangeIteration = nextRangeIter,
+                        isEchoPauseActive = false,
+                        echoSecondsRemaining = 0
+                    )
+                    onPlaySingleAyah(cfg.surahNumber, nextAyah, currentPageNumber)
+                } else {
+                    if (audioState.isPlaying || audioState.isBuffering) {
+                        smartHifzWasPlaying = true
+                    } else if (smartHifzWasPlaying) {
+                        smartHifzWasPlaying = false
+                        if (cfg.pauseSeconds > 0) {
+                            smartHifzSession = activeRepeatSession.copy(
+                                isEchoPauseActive = true,
+                                echoSecondsRemaining = cfg.pauseSeconds
+                            )
+                        } else {
+                            val nextAyahIter = activeRepeatSession.currentAyahIteration + 1
+                            val (nextAyah, nextIter, nextRangeIter) = when {
+                                nextAyahIter <= cfg.perAyahRepeat -> Triple(activeRepeatSession.currentAyah, nextAyahIter, activeRepeatSession.currentRangeIteration)
+                                activeRepeatSession.currentAyah < cfg.toAyah -> Triple(activeRepeatSession.currentAyah + 1, 1, activeRepeatSession.currentRangeIteration)
+                                cfg.rangeRepeat == 0 || activeRepeatSession.currentRangeIteration < cfg.rangeRepeat -> Triple(cfg.fromAyah, 1, activeRepeatSession.currentRangeIteration + 1)
+                                else -> {
+                                    smartHifzSession = null
+                                    onStatusBanner(L10n.pick(lang, "ما شاء الله! أتممت دورة التكرار الذكي.", "Smart Hifz repeat complete!"))
+                                    return@LaunchedEffect
+                                }
+                            }
+                            smartHifzSession = activeRepeatSession.copy(
+                                currentAyah = nextAyah,
+                                currentAyahIteration = nextIter,
+                                currentRangeIteration = nextRangeIter,
+                                isEchoPauseActive = false,
+                                echoSecondsRemaining = 0
+                            )
+                            onPlaySingleAyah(cfg.surahNumber, nextAyah, currentPageNumber)
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (isOverlayVisible) 62.dp else 10.dp, start = 12.dp, end = 12.dp)
+            ) {
+                SmartHifzRepeatStatusBanner(
+                    session = activeRepeatSession,
+                    onStop = {
+                        smartHifzSession = null
+                        smartHifzWasPlaying = false
+                        if (audioState.isPlaying) onToggleAudio()
+                    }
+                )
             }
         }
 
@@ -1911,14 +2016,23 @@ fun MadinahMushafReaderView(
         )
     }
 
-    // Repeat Ayah Range Dialog
+    // Smart Hifz Repeat Dialog (per-Ayah repeat, range loop & silent echo pause)
     repeatRangeTarget?.let { (sNum, fromAyah) ->
-        MushafRepeatRangeDialog(
+        MushafSmartHifzRepeatDialog(
             surahNumber = sNum,
             initialFromAyah = fromAyah,
-            onConfirmRange = { f, t ->
+            onStartRepeat = { cfg ->
                 repeatRangeTarget = null
-                onRepeatAyahRange(sNum, f, t)
+                smartHifzWasPlaying = false
+                smartHifzSession = SmartHifzRepeatSession(
+                    config = cfg,
+                    currentAyah = cfg.fromAyah,
+                    currentAyahIteration = 1,
+                    currentRangeIteration = 1,
+                    isEchoPauseActive = false,
+                    echoSecondsRemaining = 0
+                )
+                onPlaySingleAyah(cfg.surahNumber, cfg.fromAyah, currentPageNumber)
             },
             onDismiss = { repeatRangeTarget = null }
         )
@@ -2108,6 +2222,77 @@ fun MadinahMushafReaderView(
                                 color = Color.White
                             )
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showMushafSettingsDialog = false
+                                val seedAyah = activeRecitedAyah
+                                    ?.takeIf { it.first == currentMeta.primarySurahNumber }
+                                    ?.second
+                                    ?: firstVerseOnPage?.numberInSurah
+                                    ?: 1
+                                repeatRangeTarget = currentMeta.primarySurahNumber to seedAyah
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mushaf_settings_smart_repeat_btn")
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "تكرار ذكي للحفظ", "Smart Repeat"),
+                                maxLines = 1,
+                                color = if (smartHifzSession != null) GoldBright else Color.White
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showMushafSettingsDialog = false
+                                khatmahPlan = KhatmahPlanStore.load(context)
+                                showKhatmahPlanDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mushaf_settings_khatmah_btn")
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "خطة الختمة", "Khatmah Plan"),
+                                maxLines = 1,
+                                color = GoldBright
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showMushafSettingsDialog = false
+                            val v = currentPageVerses.firstOrNull {
+                                activeRecitedAyah != null && it.surahNumber == activeRecitedAyah.first && it.numberInSurah == activeRecitedAyah.second
+                            } ?: firstVerseOnPage
+                            if (v != null) {
+                                goldenCardTarget = AyahPageRegion(
+                                    surahNumber = v.surahNumber,
+                                    ayahNumber = v.numberInSurah,
+                                    pageNumber = currentPageNumber,
+                                    lineRegions = emptyList(),
+                                    endMarkerBounds = null
+                                )
+                            } else {
+                                onStatusBanner(L10n.pick(lang, "اضغط مطوّلًا على أي آية لإنشاء بطاقة فاخرة.", "Long-press any Ayah to design a luxury card."))
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("mushaf_settings_card_studio_btn")
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "صانع بطاقة الآية الفاخرة (صورة)", "Luxury Ayah Card Studio"),
+                            color = Color.White
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -2300,9 +2485,49 @@ fun MadinahMushafReaderView(
         )
     }
 
-    // Golden Verse Calligraphy Card Studio ("بطاقة آية ذهبية") from any long-pressed Ayah
+    // Interactive Daily Khatmah Plan Dialog
+    if (showKhatmahPlanDialog) {
+        MushafKhatmahPlanDialog(
+            plan = khatmahPlan,
+            currentMushafPage = currentPageNumber,
+            onChangeTargetDays = { days ->
+                val updated = khatmahPlan.copy(
+                    targetDays = days,
+                    currentDay = khatmahPlan.currentDay.coerceIn(1, days)
+                )
+                khatmahPlan = updated
+                KhatmahPlanStore.save(context, updated)
+            },
+            onMarkTodayDone = {
+                val updated = khatmahPlan.copy(
+                    currentDay = (khatmahPlan.currentDay + 1).coerceAtMost(khatmahPlan.targetDays + 1)
+                )
+                khatmahPlan = updated
+                KhatmahPlanStore.save(context, updated)
+                onStatusBanner(L10n.pick(lang, "تقبّل الله! تم إنجاز ورد اليوم بنجاح.", "Today's Khatmah portion completed!"))
+            },
+            onJumpToPage = { page ->
+                showKhatmahPlanDialog = false
+                scope.launch { pagerState.animateScrollToPage((page - 1).coerceIn(0, MadinahMushafPageCatalog.TOTAL_PAGES - 1)) }
+            },
+            onResetPlan = {
+                val reset = KhatmahPlanState(
+                    targetDays = khatmahPlan.targetDays,
+                    currentDay = 1,
+                    startPage = 1,
+                    startedAtMillis = System.currentTimeMillis()
+                )
+                khatmahPlan = reset
+                KhatmahPlanStore.save(context, reset)
+            },
+            onDismiss = { showKhatmahPlanDialog = false }
+        )
+    }
+
+    // Luxury Ayah Share Card Studio ("استوديو بطاقة الآية الفاخرة") — 4 Themes + 1080x1350 PNG Export
     goldenCardTarget?.let { targetAyah ->
         val verseObj = resolveVerseFor(targetAyah.surahNumber, targetAyah.ayahNumber)
+        val surahObj = remember(targetAyah.surahNumber) { SurahCatalog.findSurah(targetAyah.surahNumber) }
         MushafGoldenVerseCardDialog(
             surahNumber = targetAyah.surahNumber,
             ayahNumber = targetAyah.ayahNumber,
@@ -2315,6 +2540,25 @@ fun MadinahMushafReaderView(
             onShareFormatted = {
                 shareAyahIntent(targetAyah)
                 goldenCardTarget = null
+            },
+            onShareAsImage = { themeIdx ->
+                val textUth = verseObj?.textUthmani.orEmpty()
+                goldenCardTarget = null
+                scope.launch {
+                    val res = MushafAyahCardBitmapRenderer.renderAndShareCard(
+                        context = context,
+                        surahNameAr = surahObj.nameAr,
+                        surahNameEn = surahObj.nameEn,
+                        ayahNumber = targetAyah.ayahNumber,
+                        pageNumber = targetAyah.pageNumber,
+                        ayahTextUthmani = textUth,
+                        themeIndex = themeIdx,
+                        isArabic = lang.code == "ar"
+                    )
+                    if (res.isFailure) {
+                        onStatusBanner(L10n.pick(lang, "تعذر إنشاء صورة البطاقة، تم نسخ الآية بدلًا من ذلك.", "Could not render card image."))
+                    }
+                }
             },
             onDismiss = { goldenCardTarget = null }
         )
