@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -128,10 +129,12 @@ import com.example.data.quran.MushafHighlightStyle
 import com.example.data.quran.MushafPageLayout
 import com.example.data.quran.NormalizedRect
 import com.example.data.quran.WordLinguisticAnalysis
+import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldForest
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -848,6 +851,7 @@ fun MushafAyahContextualMenu(
     onAddToMemorization: () -> Unit,
     onOpenInMemorization: () -> Unit,
     onStartVisualHifzFromHere: () -> Unit = {},
+    onOpenGoldenCard: () -> Unit = {},
     onDismiss: () -> Unit,
     onPlaySingleAyahWithRepeat: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -1122,6 +1126,14 @@ fun MushafAyahContextualMenu(
                         nightMode = nightMode,
                         testTag = "mushaf_menu_add_hifz",
                         onClick = onAddToMemorization
+                    )
+                    ContextualMiniActionChip(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = L10n.pick(lang, "بطاقة ذهبية", "Golden Card"),
+                        ink = GoldPrimary,
+                        nightMode = nightMode,
+                        testTag = "mushaf_menu_golden_card",
+                        onClick = onOpenGoldenCard
                     )
                     ContextualMiniActionChip(
                         icon = Icons.Rounded.Visibility,
@@ -1943,3 +1955,208 @@ fun MushafRepeatRangeDialog(
         }
     )
 }
+
+/**
+ * Ornamental Golden Verse Calligraphy Card Studio ("بطاقة آية ذهبية") triggered from any
+ * long-pressed Ayah in the Madinah Mushaf. Displays the exact immutable Uthmani text in an
+ * illuminated calligraphy frame with 3 sacred visual themes and instant copy/share actions.
+ */
+@Composable
+fun MushafGoldenVerseCardDialog(
+    surahNumber: Int,
+    ayahNumber: Int,
+    pageNumber: Int,
+    ayahTextUthmani: String,
+    onCopyFormatted: () -> Unit,
+    onShareFormatted: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val surah = remember(surahNumber) { SurahCatalog.findSurah(surahNumber) }
+    var presetIndex by remember { mutableIntStateOf(0) } // 0: Emerald Gold, 1: Royal Parchment, 2: Deep Starlit
+    val sheenTransition = rememberInfiniteTransition(label = "golden_card_sheen")
+    val sheenPos by sheenTransition.animateFloat(
+        initialValue = -0.3f,
+        targetValue = 1.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "golden_card_sheen_pos"
+    )
+
+    val bgBrush = when (presetIndex) {
+        1 -> Brush.verticalGradient(listOf(Color(0xFFFAF0CA), Color(0xFFEBD9AD)))
+        2 -> Brush.verticalGradient(listOf(Color(0xFF09131D), Color(0xFF102436)))
+        else -> Brush.verticalGradient(listOf(EmeraldDeep, EmeraldForest, Color(0xFF07231A)))
+    }
+    val cardInk = if (presetIndex == 1) Color(0xFF1E1912) else Color.White
+    val accentCol = if (presetIndex == 1) Color(0xFF8C6214) else GoldBright
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("mushaf_golden_verse_card_dialog"),
+        title = {
+            Text(
+                text = L10n.pick(lang, "بطاقة الآية المذهّبة", "Golden Verse Card"),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val styles = listOf(
+                        0 to L10n.pick(lang, "زمردي", "Emerald"),
+                        1 to L10n.pick(lang, "رق أثري", "Parchment"),
+                        2 to L10n.pick(lang, "ليلي", "Midnight")
+                    )
+                    styles.forEach { (idx, label) ->
+                        val picked = presetIndex == idx
+                        Surface(
+                            onClick = { presetIndex = idx },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (picked) EmeraldPrimary else Color.Transparent,
+                            border = BorderStroke(
+                                1.dp,
+                                if (picked) GoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("golden_card_style_$idx")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (picked) Color.White else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Illuminated Verse Calligraphy Frame
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(bgBrush)
+                        .border(1.8.dp, accentCol.copy(alpha = 0.82f), RoundedCornerShape(22.dp))
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val beamX = size.width * sheenPos
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    accentCol.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(beamX - size.width * 0.28f, 0f),
+                                end = Offset(beamX + size.width * 0.28f, size.height)
+                            )
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            IslamicRosetteOrnament(size = 22.dp, tint = accentCol)
+                            Text(
+                                text = L10n.pick(lang, "سورة ${surah.nameAr}", surah.nameEn),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = accentCol
+                            )
+                            IslamicRosetteOrnament(size = 22.dp, tint = accentCol)
+                        }
+
+                        Text(
+                            text = if (ayahTextUthmani.isNotBlank()) {
+                                "﴿ $ayahTextUthmani ﴾"
+                            } else {
+                                L10n.pick(lang, "الآية $ayahNumber — صفحة $pageNumber", "Ayah $ayahNumber — p.$pageNumber")
+                            },
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 20.sp,
+                            lineHeight = 36.sp,
+                            color = cardInk,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = accentCol.copy(alpha = 0.14f),
+                            border = BorderStroke(0.9.dp, accentCol.copy(alpha = 0.55f))
+                        ) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "الآية $ayahNumber · صفحة $pageNumber",
+                                    "Ayah $ayahNumber · Page $pageNumber"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = accentCol,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onCopyFormatted,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("golden_card_copy_btn")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(L10n.pick(lang, "نسخ", "Copy"))
+                }
+                Button(
+                    onClick = onShareFormatted,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("golden_card_share_btn")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(L10n.pick(lang, "مشاركة", "Share"))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(L10n.pick(lang, "إغلاق", "Close"))
+            }
+        }
+    )
+}
+

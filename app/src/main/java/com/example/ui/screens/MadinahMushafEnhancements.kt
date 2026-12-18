@@ -40,12 +40,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranVerse
 import com.example.ui.components.Icon
@@ -423,6 +427,7 @@ internal fun MushafInPageToolsStrip(
     onOpenPageNote: () -> Unit,
     isFocusSpotlightActive: Boolean = false,
     onToggleFocusSpotlight: () -> Unit = {},
+    onOpenJumpDialog: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
@@ -500,6 +505,87 @@ internal fun MushafInPageToolsStrip(
                 onClick = onOpenPageNote
             )
         }
+        item(key = "tool_jump") {
+            MushafInPageToolChip(
+                label = L10n.pick(lang, "انتقال سريع", "Quick Jump"),
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                highlighted = false,
+                testTag = "mushaf_tool_jump_btn",
+                onClick = onOpenJumpDialog
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MushafPageScrubberStrip(
+    currentPage: Int,
+    onJumpToPage: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lang = LocalAppLanguage.current
+    var isScrubbing by remember { mutableIntStateOf(0) }
+    var sliderVal by remember(currentPage) { mutableFloatStateOf(currentPage.toFloat()) }
+    val previewPage = sliderVal.toInt().coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+    val previewMeta = remember(previewPage) { MadinahMushafPageCatalog.pageMeta(previewPage) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .testTag("mushaf_page_scrubber_strip"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (isScrubbing > 0) GoldBright.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.10f),
+            border = BorderStroke(0.8.dp, if (isScrubbing > 0) GoldBright else Color.White.copy(alpha = 0.18f))
+        ) {
+            Text(
+                text = if (isScrubbing > 0) {
+                    L10n.pick(lang, "ص $previewPage · ${previewMeta.primarySurahNameAr}", "p.$previewPage · ${previewMeta.primarySurahNameEn}")
+                } else {
+                    L10n.pick(lang, "ص $currentPage/٦٠٤", "p.$currentPage/604")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isScrubbing > 0) GoldBright else Color(0xFFEAEFF3),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+        Slider(
+            value = sliderVal,
+            onValueChange = {
+                isScrubbing = 1
+                sliderVal = it
+            },
+            onValueChangeFinished = {
+                val target = sliderVal.toInt().coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
+                isScrubbing = 0
+                if (target != currentPage) {
+                    onJumpToPage(target)
+                }
+            },
+            valueRange = 1f..MadinahMushafPageCatalog.TOTAL_PAGES.toFloat(),
+            colors = SliderDefaults.colors(
+                thumbColor = GoldBright,
+                activeTrackColor = GoldBright,
+                inactiveTrackColor = Color.White.copy(alpha = 0.20f)
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .testTag("mushaf_page_scrubber_slider")
+        )
+        Text(
+            text = L10n.pick(lang, "ج${previewMeta.juzNumber}", "J${previewMeta.juzNumber}"),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = GoldBright
+        )
     }
 }
 
@@ -660,6 +746,19 @@ internal fun MushafInPageInsightsDialog(
                             color = if (nightMode) GoldBright else EmeraldPrimary,
                             trackColor = GoldPrimary.copy(alpha = 0.18f),
                             strokeCap = StrokeCap.Round
+                        )
+                        val remainingPages = (604 - pageNumber).coerceAtLeast(0)
+                        val estDaysAt20 = ((remainingPages + 19) / 20).coerceAtLeast(if (remainingPages == 0) 0 else 1)
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                if (remainingPages == 0) "وصلت إلى ختام المصحف الشريف!"
+                                else "متبقي $remainingPages صفحة للختمة · ≈ $estDaysAt20 يوم عند قراءة جزء يومياً",
+                                if (remainingPages == 0) "Completed the entire Holy Quran!"
+                                else "$remainingPages pages remaining · ~$estDaysAt20 days at 1 Juz/day"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = inkSecondary
                         )
                     }
                 }

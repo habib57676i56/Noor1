@@ -48,6 +48,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
@@ -58,10 +60,8 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MoreVert
@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -165,6 +166,7 @@ import com.example.domain.quran.MushafBlankMaskMode
 import com.example.domain.quran.MushafWordSlot
 import com.example.domain.quran.ProgressiveRecitationState
 import com.example.domain.quran.ProgressiveSessionReport
+import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -494,6 +496,7 @@ fun MadinahMushafReaderView(
     }
     var showPageNoteDialog by remember { mutableStateOf(false) }
     var showInPageInsightsDialog by remember { mutableStateOf(false) }
+    var goldenCardTarget by remember { mutableStateOf<AyahPageRegion?>(null) }
     val masteredPagesCount = remember(masteredVaultVersion) {
         MadinahMushafHifzVault.getMasteredPageCount(context)
     }
@@ -641,7 +644,7 @@ fun MadinahMushafReaderView(
         val verse = resolveVerseFor(ayah.surahNumber, ayah.ayahNumber)
         val surah = SurahCatalog.findSurah(ayah.surahNumber)
         val text = if (!verse?.textUthmani.isNullOrBlank()) {
-            "﴿${verse!!.textUthmani}﴾ [${surah.nameAr}: ${ayah.ayahNumber}]"
+            "﴿${verse.textUthmani}﴾ [${surah.nameAr}: ${ayah.ayahNumber}]"
         } else {
             "سورة ${surah.nameAr} — آية ${ayah.ayahNumber} (صفحة ${ayah.pageNumber})"
         }
@@ -656,7 +659,7 @@ fun MadinahMushafReaderView(
         val verse = resolveVerseFor(ayah.surahNumber, ayah.ayahNumber)
         val surah = SurahCatalog.findSurah(ayah.surahNumber)
         val shareText = if (!verse?.textUthmani.isNullOrBlank()) {
-            "﴿${verse!!.textUthmani}﴾\n— سورة ${surah.nameAr}، آية ${ayah.ayahNumber} (ص ${ayah.pageNumber})\nعبر تطبيق نور"
+            "﴿${verse.textUthmani}﴾\n— سورة ${surah.nameAr}، آية ${ayah.ayahNumber} (ص ${ayah.pageNumber})\nعبر تطبيق نور"
         } else {
             "سورة ${surah.nameAr} — آية ${ayah.ayahNumber} (ص ${ayah.pageNumber})"
         }
@@ -716,12 +719,17 @@ fun MadinahMushafReaderView(
 
                 val pageTurnGraphicsModifier = if (absOffset > 0.001f && zoomScale <= 1.02f) {
                     Modifier.graphicsLayer {
-                        cameraDistance = 14f * density
-                        rotationY = -pageOffset * 13f
-                        val curlScale = 1f - (absOffset * 0.045f)
+                        cameraDistance = 16f * density
+                        transformOrigin = if (pageOffset >= 0f) {
+                            TransformOrigin(1.0f, 0.5f)
+                        } else {
+                            TransformOrigin(0.0f, 0.5f)
+                        }
+                        rotationY = -pageOffset * 16f
+                        val curlScale = 1f - (absOffset * 0.055f)
                         scaleX = curlScale
                         scaleY = curlScale
-                        alpha = (1f - absOffset * 0.14f).coerceIn(0.84f, 1f)
+                        alpha = (1f - absOffset * 0.16f).coerceIn(0.82f, 1f)
                     }
                 } else {
                     Modifier
@@ -952,18 +960,27 @@ fun MadinahMushafReaderView(
                         )
                     }
 
-                    // Dynamic paper-curl edge shading only while swiping between pages
+                    // Dynamic 3D paper-curl edge shading + warm gold parchment highlight while turning pages
                     if (absOffset > 0.015f && zoomScale <= 1.02f) {
-                        val edgeAlpha = (absOffset * 0.24f).coerceIn(0f, 0.24f)
+                        val edgeAlpha = (absOffset * 0.28f).coerceIn(0f, 0.28f)
+                        val goldRimAlpha = (absOffset * 0.22f).coerceIn(0f, 0.16f)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
                                         if (pageOffset > 0f) {
-                                            listOf(Color.Black.copy(alpha = edgeAlpha), Color.Transparent)
+                                            listOf(
+                                                Color.Black.copy(alpha = edgeAlpha),
+                                                GoldBright.copy(alpha = goldRimAlpha),
+                                                Color.Transparent
+                                            )
                                         } else {
-                                            listOf(Color.Transparent, Color.Black.copy(alpha = edgeAlpha))
+                                            listOf(
+                                                Color.Transparent,
+                                                GoldBright.copy(alpha = goldRimAlpha),
+                                                Color.Black.copy(alpha = edgeAlpha)
+                                            )
                                         }
                                     )
                                 )
@@ -1059,6 +1076,11 @@ fun MadinahMushafReaderView(
                             startSurah = targetSurah,
                             startAyah = targetAyah
                         )
+                    },
+                    onOpenGoldenCard = {
+                        goldenCardTarget = activeSelected
+                        showContextualMenu = false
+                        selectedAyah = null
                     },
                     onDismiss = {
                         showContextualMenu = false
@@ -1163,7 +1185,7 @@ fun MadinahMushafReaderView(
                                 .testTag("mushaf_split_tafsir_toggle")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MenuBook,
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                                 contentDescription = L10n.pick(lang, "تفسير مقسّم أسفل الصفحة", "Split Tafsir Pane"),
                                 tint = if (showSplitTafsir) GoldBright else Color.White
                             )
@@ -1225,7 +1247,7 @@ fun MadinahMushafReaderView(
                             )
                             DropdownMenuItem(
                                 text = { Text(L10n.pick(lang, "التفسير والمعاني", "Tafsir & Translation")) },
-                                leadingIcon = { Icon(Icons.Rounded.MenuBook, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onSwitchDisplayMode(QuranDisplayMode.STUDY)
@@ -1261,7 +1283,7 @@ fun MadinahMushafReaderView(
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text(L10n.pick(lang, "الانتقال إلى صفحة / جزء", "Jump to Page / Juz")) },
-                                leadingIcon = { Icon(Icons.Rounded.MenuBook, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showJumpDialog = true
@@ -1286,7 +1308,7 @@ fun MadinahMushafReaderView(
                             if (onOpenSurahIndex != null) {
                                 DropdownMenuItem(
                                     text = { Text(L10n.pick(lang, "فهرس السور", "Surah Index")) },
-                                    leadingIcon = { Icon(Icons.Rounded.FormatListBulleted, contentDescription = null) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
                                         onOpenSurahIndex()
@@ -1423,7 +1445,8 @@ fun MadinahMushafReaderView(
                         },
                         onOpenPageNote = { showPageNoteDialog = true },
                         isFocusSpotlightActive = focusSpotlightEnabled,
-                        onToggleFocusSpotlight = { focusSpotlightEnabled = !focusSpotlightEnabled }
+                        onToggleFocusSpotlight = { focusSpotlightEnabled = !focusSpotlightEnabled },
+                        onOpenJumpDialog = { showJumpDialog = true }
                     )
                 }
             }
@@ -1676,6 +1699,14 @@ fun MadinahMushafReaderView(
                         }
                     }
 
+                    MushafPageScrubberStrip(
+                        currentPage = currentPageNumber,
+                        onJumpToPage = { targetPage ->
+                            val targetIndex = (targetPage - 1).coerceIn(0, MadinahMushafPageCatalog.TOTAL_PAGES - 1)
+                            scope.launch { pagerState.animateScrollToPage(targetIndex) }
+                        }
+                    )
+
                     AnimatedContent(
                         targetState = audioState.hasActiveSession,
                         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -1740,16 +1771,58 @@ fun MadinahMushafReaderView(
                                 }
                             }
                         } else {
-                            // Active audio session: full 7-icon compact audio transport bar in standard LTR media order
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            // Active audio session: live recitation waveform header + full 7-icon compact audio transport bar
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                val recitingSurahMeta = remember(audioState.playingSurah) {
+                                    audioState.playingSurah.takeIf { it in 1..114 }?.let { SurahCatalog.findSurah(it) }
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = 54.dp)
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        .background(EmeraldDeep.copy(alpha = 0.55f))
+                                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                                        .testTag("mushaf_bottom_audio_visualizer_row"),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    Text(
+                                        text = if (recitingSurahMeta != null) {
+                                            val pAyah = audioState.playingAyah ?: 0
+                                            L10n.pick(
+                                                lang,
+                                                "سورة ${recitingSurahMeta.nameAr}" +
+                                                    if (pAyah > 0) " · آية $pAyah" else "",
+                                                "${recitingSurahMeta.nameEn}" +
+                                                    if (pAyah > 0) " · Ayah $pAyah" else ""
+                                            )
+                                        } else {
+                                            selectedReciterName.ifBlank { L10n.pick(lang, "التلاوة القرآنية", "Quran Recitation") }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldBright,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    AudioWaveformVisualizer(
+                                        isPlaying = isAudioPlaying,
+                                        barCount = 16,
+                                        modifier = Modifier
+                                            .width(96.dp)
+                                            .height(18.dp)
+                                    )
+                                }
+
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 54.dp)
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
                                     IconButton(
                                         onClick = onStopAudio,
                                         modifier = Modifier
@@ -1884,6 +1957,7 @@ fun MadinahMushafReaderView(
                                         )
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -2110,6 +2184,26 @@ fun MadinahMushafReaderView(
             },
             onOpenReciterPicker = onOpenReciterPicker,
             onDismiss = { showInPageInsightsDialog = false }
+        )
+    }
+
+    // Golden Verse Calligraphy Card Studio ("بطاقة آية ذهبية") from any long-pressed Ayah
+    goldenCardTarget?.let { targetAyah ->
+        val verseObj = resolveVerseFor(targetAyah.surahNumber, targetAyah.ayahNumber)
+        MushafGoldenVerseCardDialog(
+            surahNumber = targetAyah.surahNumber,
+            ayahNumber = targetAyah.ayahNumber,
+            pageNumber = targetAyah.pageNumber,
+            ayahTextUthmani = verseObj?.textUthmani.orEmpty(),
+            onCopyFormatted = {
+                copyAyahToClipboard(targetAyah)
+                goldenCardTarget = null
+            },
+            onShareFormatted = {
+                shareAyahIntent(targetAyah)
+                goldenCardTarget = null
+            },
+            onDismiss = { goldenCardTarget = null }
         )
     }
 }
@@ -2645,7 +2739,7 @@ private fun MadinahMushafSinglePageCard(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                Icons.Rounded.MenuBook,
+                                Icons.AutoMirrored.Rounded.MenuBook,
                                 contentDescription = null,
                                 tint = GoldPrimary,
                                 modifier = Modifier.size(44.dp)

@@ -185,11 +185,13 @@ class NoorRegressionUiVerificationTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("mushaf_top_overlay_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_page_scrubber_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_bottom_overlay_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("quran_reader_back_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_bookmark_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_tafsir_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_more_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_page_scrubber_strip").assertIsDisplayed()
 
         composeRule.onNodeWithTag("mushaf_overlay_play_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_reciter_btn").assertIsDisplayed()
@@ -202,10 +204,11 @@ class NoorRegressionUiVerificationTest {
         composeRule.onAllNodesWithTag("mushaf_overlay_speed_btn").assertCountEquals(0)
         composeRule.onAllNodesWithTag("mushaf_overlay_settings_btn").assertCountEquals(0)
 
-        // 3. Tapping Play activates Sheikh playback -> bottom bar switches smoothly to 7-icon transport row
+        // 3. Tapping Play activates Sheikh playback -> bottom bar switches smoothly to 7-icon transport row + live waveform
         composeRule.onNodeWithTag("mushaf_overlay_play_btn").performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("mushaf_bottom_audio_visualizer_row").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_stop_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_prev_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_play_btn").assertIsDisplayed()
@@ -629,5 +632,37 @@ class NoorRegressionUiVerificationTest {
         composeRule.onNodeWithTag("mushaf_menu_play_single").performClick()
         composeRule.waitForIdle()
         assertEquals(7, requestedRepeat)
+    }
+
+    @Test
+    fun mushafGoldenVerseCardDialog_switchesThemesAndTriggersCopyAndShare() {
+        var copied = false
+        var shared = false
+
+        composeRule.setContent {
+            NoorTheme {
+                com.example.ui.screens.MushafGoldenVerseCardDialog(
+                    surahNumber = 1,
+                    ayahNumber = 1,
+                    pageNumber = 1,
+                    ayahTextUthmani = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+                    onCopyFormatted = { copied = true },
+                    onShareFormatted = { shared = true },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mushaf_golden_verse_card_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("golden_card_style_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("golden_card_style_1").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("golden_card_style_2").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("golden_card_copy_btn").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("golden_card_share_btn").assertIsDisplayed().performClick()
+        assertTrue(copied)
+        assertTrue(shared)
     }
 }

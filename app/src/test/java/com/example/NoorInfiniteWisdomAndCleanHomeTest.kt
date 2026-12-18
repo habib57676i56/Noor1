@@ -198,15 +198,14 @@ class NoorInfiniteWisdomAndCleanHomeTest {
     }
 
     @Test
-    fun quranScreen_displaysFeaturesAndExtensionsHubAndRoutesAllTiles() {
+    fun quranScreen_removesEcosystemHubAndProvidesPureQuranPillarsTelemetryAndFilters() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = NoorViewModel(app)
         var tafseerOpened = 0
         var tajweedOpened = 0
         var hifzOpened = 0
         var khatmOpened = 0
-        var asbabOpened = 0
-        var irabOpened = 0
+        var searchOpened = 0
 
         composeRule.setContent {
             CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
@@ -218,8 +217,7 @@ class NoorInfiniteWisdomAndCleanHomeTest {
                         onOpenTajweed = { tajweedOpened += 1 },
                         onOpenHifzAi = { hifzOpened += 1 },
                         onOpenKhatm = { khatmOpened += 1 },
-                        onOpenAsbabAlNuzul = { asbabOpened += 1 },
-                        onOpenQuranIrabSarf = { irabOpened += 1 }
+                        onOpenGlobalQuranSearch = { searchOpened += 1 }
                     )
                 }
             }
@@ -227,24 +225,38 @@ class NoorInfiniteWisdomAndCleanHomeTest {
 
         composeRule.onNodeWithTag("quran_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("continue_reading_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("quran_features_hub_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("quran_feature_tile_tafseer").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("quran_feature_tile_tajweed").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("quran_feature_tile_hifz").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("quran_feature_tile_khatm").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_hero_khatm_telemetry", useUnmergedTree = true).assertIsDisplayed()
+
+        // Ecosystem hub / drawer MUST be completely absent from the Quran tab
+        assertTrue(composeRule.onAllNodesWithTag("quran_features_hub_card").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("quran_features_expanded_grid").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("quran_features_more_pill").fetchSemanticsNodes().isEmpty())
+
+        // Sleek 1-row pure Quran pillars work smoothly
+        composeRule.onNodeWithTag("quran_quick_pillars_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_pillar_tafseer").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_pillar_tajweed").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_pillar_hifz").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_pillar_khatm").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quran_quick_pillars_row")
+            .performScrollToNode(hasTestTag("quran_pillar_search"))
+        composeRule.onNodeWithTag("quran_pillar_search").assertIsDisplayed().performClick()
 
         assertEquals(1, tafseerOpened)
         assertEquals(1, tajweedOpened)
         assertEquals(1, hifzOpened)
         assertEquals(1, khatmOpened)
+        assertEquals(1, searchOpened)
 
-        composeRule.onNodeWithTag("quran_features_more_pill").performClick()
+        // Revelation filter strips allow instant filtering (e.g. Juz Amma hides Al-Baqarah)
+        composeRule.onNodeWithTag("quran_surah_filter_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_surah_filter_short").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("quran_features_expanded_grid").assertIsDisplayed()
-        composeRule.onNodeWithTag("quran_feature_tile_asbab").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("quran_feature_tile_irab").assertIsDisplayed().performClick()
-        assertEquals(1, asbabOpened)
-        assertEquals(1, irabOpened)
+        assertTrue(composeRule.onAllNodesWithTag("surah_item_2").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("quran_surah_filter_all").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quran_lazy_list").performScrollToNode(hasTestTag("surah_item_2"))
+        composeRule.onNodeWithTag("surah_item_2").assertIsDisplayed()
     }
 
     @Test
