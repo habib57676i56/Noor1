@@ -173,6 +173,35 @@ class NoorAlarmReceiver : BroadcastReceiver() {
                                 }
                             }
                         }
+                    } else if (willPlayReminderAudio && !fgsStarted && !customVoiceId.isNullOrBlank()) {
+                        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        val isSilentOrVibrate = audioManager != null &&
+                            audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL
+                        val canPlayReminder = isTestAlarm || !(prefs.adhanRespectSilentMode && isSilentOrVibrate)
+                        if (canPlayReminder) {
+                            var voice = AdhanCatalog.resolveVoice(customVoiceId, prefs.customAdhanRecords, context)
+                            if (voice.localFilePath.isNullOrBlank() &&
+                                !customLocalPath.isNullOrBlank() &&
+                                File(customLocalPath).let { it.exists() && it.length() > 0L }
+                            ) {
+                                voice = voice.copy(localFilePath = customLocalPath, isDownloadedOffline = true)
+                            }
+                            val appPlayer = (context.applicationContext as? NoorApplication)?.adhanAudioPlayer
+                            if (appPlayer != null) {
+                                val startedSignal = CompletableDeferred<Boolean>()
+                                appPlayer.playVoice(
+                                    voice = voice,
+                                    isAlarmPlayback = true,
+                                    volume = prefs.adhanVolume,
+                                    fallbackOfflinePath = null,
+                                    onStarted = { startedSignal.complete(true) },
+                                    onCompleted = { startedSignal.complete(false) }
+                                )
+                                withTimeoutOrNull(4_000L) {
+                                    startedSignal.await()
+                                }
+                            }
+                        }
                     }
 
                     if (!isTestAlarm) {

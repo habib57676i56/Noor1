@@ -45,6 +45,7 @@ object NoorAlarmScheduler {
     const val REQ_TAHAJJUD_REMINDER = 2205
     const val REQ_HADITH_HIFZ_REMINDER = 2206
     const val REQ_SAHUR_REMINDER = 2207
+    const val REQ_FRIDAY_SALAWAT = 2208
     private const val REQ_TEST_ADHAN = 2299
 
     fun hasExactAlarmPermission(context: Context): Boolean {
@@ -195,18 +196,54 @@ object NoorAlarmScheduler {
         return if (todayCandidate > nowMillis + 5_000L) todayCandidate else (tomorrowFajrMillis - leadMs)
     }
 
+    /**
+     * Computes the next repeating trigger for periodic Tasbih & Adhkar intervals (e.g. every 30/60/120/180/240 min),
+     * aligned to cleanly stepped slots starting from the configured anchor hour:minute.
+     */
+    fun computeNextPeriodicIntervalTriggerMillis(
+        intervalMinutes: Int,
+        anchorHour: Int,
+        anchorMinute: Int,
+        nowMillis: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long {
+        val safeInterval = intervalMinutes.coerceIn(15, 720)
+        val intervalMs = safeInterval * 60_000L
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, anchorHour.coerceIn(0, 23))
+            set(Calendar.MINUTE, anchorMinute.coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        // Step back 24h from anchor so anchor alignments from earlier in the day stay exact
+        var probe = cal.timeInMillis - 24L * 60L * 60_000L
+        val minTrigger = nowMillis + 15_000L
+        while (probe <= minTrigger) {
+            probe += intervalMs
+        }
+        return probe
+    }
+
+    fun fridaySalawatVoiceId(variant: String): String =
+        if (variant == UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY) {
+            AdhanCatalog.VOICE_FRIDAY_SALAWAT_ID
+        } else {
+            AdhanCatalog.VOICE_FRIDAY_SALAWAT_SHARE_ID
+        }
+
     fun reminderCopy(type: String, lang: AppLanguage): Pair<String, String> = when (type) {
         "morning" -> when (lang) {
-            AppLanguage.ARABIC -> "تذكير صلاة الصبح وأذكار الصباح" to "أصبحنا وأصبح الملك لله — حافظ على صلاة الصبح وأذكار الصباح"
+            AppLanguage.ARABIC -> "تذكير صلاة الصبح وأذكار الصباح" to "أخي المسلم، لا تنسى أذكار الصباح — أصبحنا وأصبح الملك لله"
             AppLanguage.UZBEK -> "Bomdod va tonggi zikrlar eslatmasi" to "Bomdod namozi va tonggi zikrlarni o'qish vaqti keldi"
             AppLanguage.RUSSIAN -> "Напоминание о Фаджре и утренних азкарах" to "Начните утро с намаза Фаджр и поминания Аллаха"
-            AppLanguage.ENGLISH -> "Morning Prayer & Adhkar Reminder" to "Begin your morning with Fajr prayer and remembrance of Allah"
+            AppLanguage.ENGLISH -> "Morning Prayer & Adhkar Reminder" to "Brother in Islam, do not forget your Morning Adhkar"
         }
         "evening" -> when (lang) {
-            AppLanguage.ARABIC -> "تذكير المساء وأذكار المساء" to "أمسينا وأمسى الملك لله — حافظ على ورد أذكار المساء والسكينة"
+            AppLanguage.ARABIC -> "تذكير المساء وأذكار المساء" to "أخي المسلم، لا تنسى أذكار المساء — أمسينا وأمسى الملك لله"
             AppLanguage.UZBEK -> "Kechki zikrlar eslatmasi" to "Kechki zikrlar va sokinlik virdini o'qish vaqti keldi"
             AppLanguage.RUSSIAN -> "Напоминание о вечерних азкарах" to "Время вечерних азкаров и спокойного поминания Аллаха"
-            AppLanguage.ENGLISH -> "Evening Adhkar Reminder" to "Keep your evening Adhkar routine and peaceful remembrance"
+            AppLanguage.ENGLISH -> "Evening Adhkar Reminder" to "Brother in Islam, do not forget your Evening Adhkar"
         }
         "tahajjud" -> when (lang) {
             AppLanguage.ARABIC -> "تذكير صلاة التهجد وقيام الليل" to "قم في الثلث الأخير من الليل — وقت استجابة الدعاء ومناجاة الله"
@@ -232,11 +269,23 @@ object NoorAlarmScheduler {
             AppLanguage.RUSSIAN -> "Благословенный сухур" to "Примите сухур, ведь в сухуре благодать — скоро время Фаджра"
             AppLanguage.ENGLISH -> "Blessed Sahur Reminder" to "Awake for pre-dawn Sahur — Fajr prayer is approaching"
         }
+        "friday_salawat_only" -> when (lang) {
+            AppLanguage.ARABIC -> "يوم الجمعة · صلِّ على النبي ﷺ" to "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ في يوم الجمعة المبارك"
+            AppLanguage.UZBEK -> "Juma kuni · Payg'ambar ﷺ ga salavot" to "Allohumma solli va sallim ala Nabiyyina Muhammad"
+            AppLanguage.RUSSIAN -> "Пятница · Благословение Пророку ﷺ" to "Аллахумма салли ва саллим аля Набийина Мухаммад"
+            AppLanguage.ENGLISH -> "Friday Blessing · Send Salawat ﷺ" to "Allahumma salli wa sallim ala Nabiyyina Muhammad"
+        }
+        "friday_salawat_share", "friday_salawat" -> when (lang) {
+            AppLanguage.ARABIC -> "يوم الجمعة · صلِّ على النبي وذكّر غيرك ﷺ" to "أكثروا من الصلاة على النبي ﷺ يوم الجمعة وذكّروا غيركم بهذا الفضل العظيم"
+            AppLanguage.UZBEK -> "Juma kuni · Salavot ayting va boshqalarga eslating ﷺ" to "Juma kuni Payg'ambarimiz ﷺ ga ko'p salavot ayting va boshqalarga ham eslating"
+            AppLanguage.RUSSIAN -> "Пятница · Благословение Пророку и напоминание другим ﷺ" to "Умножьте салават Пророку ﷺ в пятницу и напомните другим"
+            AppLanguage.ENGLISH -> "Friday Blessing · Send Salawat & Remind Others ﷺ" to "Multiply Salawat upon Prophet Muhammad ﷺ this Friday and remind others"
+        }
         else -> when (lang) {
-            AppLanguage.ARABIC -> "تذكير التسبيح" to "سبحان الله والحمد لله والله أكبر"
-            AppLanguage.UZBEK -> "Tasbeh eslatmasi" to "Subhanalloh, Alhamdulillah, Allohu Akbar"
-            AppLanguage.RUSSIAN -> "Напоминание о тасбихе" to "Субханаллах, Альхамдулиллях, Аллаху Акбар"
-            AppLanguage.ENGLISH -> "Tasbih Reminder" to "SubhanAllah, Alhamdulillah, Allahu Akbar"
+            AppLanguage.ARABIC -> "تذكير التسبيح والأذكار" to "سبحان الله والحمد لله ولا إله إلا الله والله أكبر"
+            AppLanguage.UZBEK -> "Tasbeh va zikr eslatmasi" to "Subhanalloh, Alhamdulillah, La ilaha illalloh, Allohu Akbar"
+            AppLanguage.RUSSIAN -> "Напоминание о тасбихе и поминании" to "Субханаллах, Альхамдулиллях, Ля иляха илляЛлах, Аллаху Акбар"
+            AppLanguage.ENGLISH -> "Tasbih & Adhkar Reminder" to "SubhanAllah, Alhamdulillah, La ilaha illAllah, Allahu Akbar"
         }
     }
 
@@ -380,17 +429,71 @@ object NoorAlarmScheduler {
         )
 
         val (tasbihTitle, tasbihBody) = reminderCopy("tasbih", lang)
-        scheduleDailyReminder(
-            context = context,
-            alarmManager = alarmManager,
-            requestCode = REQ_TASBIH_REMINDER,
-            enabled = prefs.tasbihReminderEnabled,
-            hour = prefs.tasbihReminderHour,
-            minute = prefs.tasbihReminderMinute,
-            title = tasbihTitle,
-            body = tasbihBody,
-            reminderType = "tasbih"
-        )
+        if (prefs.tasbihReminderEnabled) {
+            val tasbihTrigger = if (prefs.tasbihReminderIntervalMinutes > 0) {
+                computeNextPeriodicIntervalTriggerMillis(
+                    intervalMinutes = prefs.tasbihReminderIntervalMinutes,
+                    anchorHour = prefs.tasbihReminderHour,
+                    anchorMinute = prefs.tasbihReminderMinute,
+                    nowMillis = now,
+                    timeZone = tz
+                )
+            } else {
+                computeNextTriggerMillis(prefs.tasbihReminderHour, prefs.tasbihReminderMinute, now, tz)
+            }
+            val resolvedTasbihVoice = AdhanCatalog.resolveVoice(
+                prefs.tasbihReminderSoundId.ifBlank { AdhanCatalog.VOICE_TASBIH_BAQIYAT_ID },
+                prefs.customAdhanRecords,
+                context
+            )
+            scheduleSingleAlarm(
+                context = context,
+                alarmManager = alarmManager,
+                requestCode = REQ_TASBIH_REMINDER,
+                triggerAtMillis = tasbihTrigger,
+                channelId = NoorNotificationHelper.CHANNEL_REMINDER,
+                title = tasbihTitle,
+                body = tasbihBody,
+                reminderType = "tasbih",
+                customVoiceId = resolvedTasbihVoice.id,
+                customLocalPath = resolvedTasbihVoice.localFilePath
+            )
+        } else {
+            cancelAlarm(context, alarmManager, REQ_TASBIH_REMINDER)
+        }
+
+        // Optional Friday Salawat voice notification ("صلِّ على النبي" or "صلِّ على النبي وذكّر غيرك")
+        if (prefs.fridaySalawatEnabled) {
+            val fridayType = if (prefs.fridaySalawatVariant == UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY) {
+                "friday_salawat_only"
+            } else {
+                "friday_salawat_share"
+            }
+            val (fridayTitle, fridayBody) = reminderCopy(fridayType, lang)
+            val fridayTrigger = SunnahRemindersManager.computeNextWeekdayTriggerMillis(
+                targetDaysOfWeek = setOf(Calendar.FRIDAY),
+                hour = prefs.fridaySalawatHour,
+                minute = prefs.fridaySalawatMinute,
+                nowMillis = now,
+                timeZone = tz
+            )
+            val fridayVoiceId = fridaySalawatVoiceId(prefs.fridaySalawatVariant)
+            val resolvedFridayVoice = AdhanCatalog.resolveVoice(fridayVoiceId, prefs.customAdhanRecords, context)
+            scheduleSingleAlarm(
+                context = context,
+                alarmManager = alarmManager,
+                requestCode = REQ_FRIDAY_SALAWAT,
+                triggerAtMillis = fridayTrigger,
+                channelId = NoorNotificationHelper.CHANNEL_REMINDER,
+                title = fridayTitle,
+                body = fridayBody,
+                reminderType = fridayType,
+                customVoiceId = resolvedFridayVoice.id,
+                customLocalPath = resolvedFridayVoice.localFilePath
+            )
+        } else {
+            cancelAlarm(context, alarmManager, REQ_FRIDAY_SALAWAT)
+        }
 
         // Sync daily Hadith Memorization & Review schedule reminder if enabled by user
         val hifzProg = com.example.data.local.HadithMemorizationStore.load(context)

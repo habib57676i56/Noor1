@@ -426,21 +426,21 @@ fun MushafAyahHighlightOverlay(
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 320, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 180, easing = silkyEase)
                     )
                 }
                 nextRegion != null -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 280, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 160, easing = silkyEase)
                     )
                 }
                 else -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                     )
                 }
             }

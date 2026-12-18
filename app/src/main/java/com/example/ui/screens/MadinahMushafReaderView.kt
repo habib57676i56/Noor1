@@ -12,11 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -678,6 +683,29 @@ fun MadinahMushafReaderView(
         resolveMushafPaperStyle(activePaperTheme, nightInvertEnabled)
     }
     val fullScreenPaperBg = paperStyle.paperBg
+    val localDensity = LocalDensity.current
+    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
+    val targetTopInset = if (isOverlayVisible) {
+        with(localDensity) { topOverlayHeightPx.toDp() }
+    } else {
+        0.dp
+    }
+    val targetBottomInset = if (isOverlayVisible) {
+        with(localDensity) { bottomOverlayHeightPx.toDp() }
+    } else {
+        0.dp
+    }
+    val animatedTopInset by animateDpAsState(
+        targetValue = targetTopInset,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "mushaf_top_overlay_inset"
+    )
+    val animatedBottomInset by animateDpAsState(
+        targetValue = targetBottomInset,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "mushaf_bottom_overlay_inset"
+    )
     val activeSelected = selectedAyah
     val menuPlacement = remember(activeSelected) {
         activeSelected?.let { MushafCoordinateTransform.computeContextualMenuPlacement(it) }
@@ -696,9 +724,13 @@ fun MadinahMushafReaderView(
             .testTag("madinah_mushaf_image_reader")
     ) {
         // Authentic Printed Madinah Mushaf 604-Page Interactive Swipeable Viewer
-        // Supports single-page handheld mode + side-by-side RTL two-page spread on tablets (>=700dp)
-        // with gentle 3D book-curl transition during page turns.
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Frame the page cleanly BETWEEN the top and bottom overlay bars whenever bars are visible,
+        // so tapping the Mushaf never obscures Surah banners or Ayahs.
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = animatedTopInset, bottom = animatedBottomInset)
+        ) {
             val canShowTwoPageSpread = maxWidth >= 700.dp
             val isSpreadActive = canShowTwoPageSpread && twoPageSpreadEnabled && zoomScale <= 1.05f
 
@@ -1102,6 +1134,7 @@ fun MadinahMushafReaderView(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { topOverlayHeightPx = it.height }
                     .testTag("mushaf_top_overlay_bar")
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -1669,6 +1702,7 @@ fun MadinahMushafReaderView(
                 shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onSizeChanged { bottomOverlayHeightPx = it.height }
                     .testTag("mushaf_bottom_overlay_bar")
             ) {
                 Column(

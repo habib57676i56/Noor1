@@ -258,9 +258,9 @@ class QuranWordTimingRepository(private val appContext: Context) {
         if (mp3Read != null) {
             val rawTiming = fetchMp3QuranAyatTiming(mp3Read.id, surahNumber)
             if (rawTiming != null) {
-                val baseFolder = mp3Read.folderUrl.trimEnd('/')
+                val baseFolder = normalizeHttpsUrl(mp3Read.folderUrl.trimEnd('/'))
                 val paddedSurah = surahNumber.toString().padStart(3, '0')
-                val surahAudioUrl = if (baseFolder.startsWith("http") && isAudioUrlAuthenticForReciter(reciter, baseFolder)) {
+                val surahAudioUrl = if (baseFolder.startsWith("https://") && isAudioUrlAuthenticForReciter(reciter, baseFolder)) {
                     "$baseFolder/$paddedSurah.mp3"
                 } else {
                     reciter.fullSurahUrl(surahNumber)
@@ -360,7 +360,7 @@ class QuranWordTimingRepository(private val appContext: Context) {
         }
         val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
         if (obj.optString("format") == "mp3quran_v3") {
-            val url = obj.optString("audio_url", reciter.fullSurahUrl(surahNumber))
+            val url = normalizeHttpsUrl(obj.optString("audio_url", reciter.fullSurahUrl(surahNumber)))
             val arr = obj.optJSONArray("timings") ?: return null
             return runCatching {
                 parseMp3QuranAyatTimingJson(reciter.id, surahNumber, url, arr.toString())
@@ -543,10 +543,32 @@ class QuranWordTimingRepository(private val appContext: Context) {
             QuranReciter.NASSER_AL_QATAMI -> null
         }
 
+        internal fun normalizeHttpsUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            return if (trimmed.startsWith("http://", ignoreCase = true)) {
+                "https://${trimmed.substring(7)}"
+            } else {
+                trimmed
+            }
+        }
+
+        private val excludedVariantTokens = listOf(
+            "مجود", "mujawwad", "mujawad", "mujawd", "mjwd",
+            "معلم", "muallim", "teacher", "tchr",
+            "ورش", "warsh", "wrsh",
+            "قالون", "qaloon", "qalon", "qln",
+            "دوري", "duri", "شعبة", "shuba", "خلف", "khalaf",
+            "السوسي", "susi", "soosi",
+            "translation", "english", "urdu", "kids"
+        )
+
+        private fun isStandardHafsMurattal(textLower: String): Boolean =
+            excludedVariantTokens.none { textLower.contains(it) }
+
         /**
          * Strictly matches an MP3Quran `ayat_timing/reads` entry by folder slug first, then
-         * keyword priority (never matching bare first names like "yasser" alone so Yasser Al-Dosari
-         * never collides with Yasser Salama, Yasser Al-Mazrouy, or Yasser Al-Qurashi).
+         * keyword priority excluding Mujawad / Warsh / Qaloon / Teacher styles so Murattal
+         * Mashayikh never receive mismatched recitation timings.
          */
         internal fun resolveMp3QuranTimingReadFromList(
             reciter: QuranReciter,
@@ -579,7 +601,10 @@ class QuranWordTimingRepository(private val appContext: Context) {
             for (kw in strictKeywords) {
                 val lowerKw = kw.lowercase()
                 val match = reads.firstOrNull { read ->
-                    read.name.lowercase().contains(lowerKw) || read.folderUrl.lowercase().contains(lowerKw)
+                    val nameLower = read.name.lowercase()
+                    val folderLower = read.folderUrl.lowercase()
+                    (nameLower.contains(lowerKw) || folderLower.contains(lowerKw)) &&
+                        isStandardHafsMurattal("$nameLower $folderLower")
                 }
                 if (match != null) return match
             }
@@ -587,7 +612,8 @@ class QuranWordTimingRepository(private val appContext: Context) {
         }
 
         /**
-         * Resolves Quran.com QDC reciter ID using strict priority order over surname/unambiguous tokens.
+         * Resolves Quran.com QDC reciter ID using strict priority order over surname/unambiguous tokens
+         * while excluding Mujawad / Muallim / Warsh / Qaloon styles.
          */
         internal fun resolveQdcReciterIdFromCatalog(
             reciter: QuranReciter,
@@ -611,7 +637,9 @@ class QuranWordTimingRepository(private val appContext: Context) {
                 QuranReciter.NASSER_AL_QATAMI -> listOf("qatami")
             }
             for (kw in strictKeywords) {
-                val matchedEntry = catalog.entries.firstOrNull { (nameLower, _) -> nameLower.contains(kw) }
+                val matchedEntry = catalog.entries.firstOrNull { (nameLower, _) ->
+                    nameLower.contains(kw) && isStandardHafsMurattal(nameLower)
+                }
                 if (matchedEntry != null) return matchedEntry.value
             }
             return when (reciter) {
@@ -623,12 +651,13 @@ class QuranWordTimingRepository(private val appContext: Context) {
 
         /**
          * Verifies that a remote or cached stream URL actually belongs to the requested Sheikh
-         * so a wrong-reciter CDN path (such as `ar.alafasy` or another reciter named Yasser)
-         * is rejected before playback or caching.
+         * and standard Murattal style so wrong-reciter or Mujawad/Warsh streams cannot cause
+         * timestamp desync.
          */
         fun isAudioUrlAuthenticForReciter(reciter: QuranReciter, url: String): Boolean {
             val lower = url.trim().lowercase()
             if (lower.isBlank()) return false
+            if (!isStandardHafsMurattal(lower)) return false
             return when (reciter) {
                 QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> {
                     val forbidden = listOf(

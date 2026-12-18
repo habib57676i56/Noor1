@@ -1401,6 +1401,24 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setSahurReminder(enabled, minutesBeforeFajr)
     }
 
+    fun setTasbihReminderConfig(
+        enabled: Boolean,
+        hour: Int? = null,
+        minute: Int? = null,
+        intervalMinutes: Int? = null
+    ) = viewModelScope.launch {
+        repo.prefs.setTasbihReminderConfig(enabled, hour, minute, intervalMinutes)
+    }
+
+    fun setFridaySalawatReminder(
+        enabled: Boolean,
+        hour: Int? = null,
+        minute: Int? = null,
+        variant: String? = null
+    ) = viewModelScope.launch {
+        repo.prefs.setFridaySalawatReminder(enabled, hour, minute, variant)
+    }
+
     fun setReminderSound(type: String, voiceId: String) = viewModelScope.launch {
         runCatching {
             repo.prefs.setReminderSound(type, voiceId)
@@ -1452,18 +1470,31 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     fun sendTestReminderAlert(type: String): Boolean {
         val prefs = preferences.value
         val lang = prefs.language
-        val (title, body) = NoorAlarmScheduler.reminderCopy(type, lang)
-        val voiceId = when (type) {
+        val resolvedType = when (type) {
+            "friday_salawat" -> if (prefs.fridaySalawatVariant == UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY) {
+                "friday_salawat_only"
+            } else {
+                "friday_salawat_share"
+            }
+            else -> type
+        }
+        val (title, body) = NoorAlarmScheduler.reminderCopy(resolvedType, lang)
+        val voiceId = when (resolvedType) {
             "morning" -> prefs.morningReminderSoundId
             "evening" -> prefs.eveningReminderSoundId
             "tahajjud" -> prefs.tahajjudReminderSoundId
+            "tasbih" -> prefs.tasbihReminderSoundId
+            "friday_salawat_only" -> AdhanCatalog.VOICE_FRIDAY_SALAWAT_ID
+            "friday_salawat_share" -> AdhanCatalog.VOICE_FRIDAY_SALAWAT_SHARE_ID
             "sahur" -> prefs.sahurReminderSoundId
             else -> AdhanCatalog.SYSTEM_DEFAULT_ID
         }
-        val notifId = when (type) {
+        val notifId = when (resolvedType) {
             "morning" -> NoorAlarmScheduler.REQ_MORNING_ADHKAR
             "evening" -> NoorAlarmScheduler.REQ_EVENING_ADHKAR
             "tahajjud" -> NoorAlarmScheduler.REQ_TAHAJJUD_REMINDER
+            "tasbih" -> NoorAlarmScheduler.REQ_TASBIH_REMINDER
+            "friday_salawat_only", "friday_salawat_share" -> NoorAlarmScheduler.REQ_FRIDAY_SALAWAT
             "sahur" -> NoorAlarmScheduler.REQ_SAHUR_REMINDER
             else -> 9998
         }
@@ -1484,7 +1515,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 title = title,
                 body = body,
                 isTestAlarm = true,
-                reminderType = type,
+                reminderType = resolvedType,
                 customLocalPath = resolvedVoice.localFilePath
             )
         }
@@ -2162,9 +2193,11 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             val verifiedManifest = quranWordTimingRepository.getContinuousSurahManifest(reciter, surahNumber)
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // If timing API is unreachable during normal listening OR when a local Surah MP3 is downloaded offline,
-            // STILL build the proportional Surah manifest so offline full-Surah MP3s & Ayah-range loops work seamlessly!
-            val manifest = verifiedManifest ?: if (!repeatRange || hasLocalSurahAudio) {
+            // Never guess Ayah timestamps from character length during online streaming when verified timings
+            // are unavailable — fall through cleanly to Engine B (gapless per-Ayah EveryAyah queue) so
+            // Ayah highlighting stays 100% locked for all 15 Mashayikh regardless of recitation pace.
+            // Use proportional Surah manifest only when an offline single-file Surah MP3 is already cached.
+            val manifest = verifiedManifest ?: if (hasLocalSurahAudio) {
                 val ayahWeights = if (surahVerses.isNotEmpty()) {
                     surahVerses.map { it.numberInSurah to it.textUthmani.length.coerceAtLeast(15) }
                 } else {

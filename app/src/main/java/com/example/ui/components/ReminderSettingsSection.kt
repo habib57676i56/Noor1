@@ -26,8 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -67,6 +69,7 @@ import com.example.audio.AdhanCatalog
 import com.example.audio.AdhanVoiceOption
 import com.example.data.local.prefs.UserPreferences
 import com.example.domain.model.AppLanguage
+import com.example.notifications.NoorAlarmScheduler
 import com.example.notifications.NoorNotificationHelper
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -111,7 +114,7 @@ fun SpiritualRemindersStudioSection(
     val previewingVoiceId by viewModel.previewingAdhanVoiceId.collectAsStateWithLifecycle()
 
     val allVoices = remember(prefs.customAdhanRecords) {
-        AdhanCatalog.allVoices(prefs.customAdhanRecords, context = null)
+        AdhanCatalog.reminderVoices(prefs.customAdhanRecords, context = null)
     }
     val sahurAllVoices = remember(prefs.customAdhanRecords) {
         AdhanCatalog.sahurVoices(prefs.customAdhanRecords, context = null)
@@ -380,6 +383,451 @@ fun SpiritualRemindersStudioSection(
             }
         }
 
+        // Tasbih & Adhkar Periodic / Daily Voice Reminder (Background audio with studio voice or custom audio)
+        val tasbihConfig = remember(prefs, noorColors.goldAccent) {
+            SpiritualReminderConfig(
+                type = "tasbih",
+                titleAr = "تذكير التسبيح والأذكار (بالصوت في الخلفية)",
+                titleEn = "Tasbih & Adhkar Voice Reminder",
+                titleUz = "Tasbeh va zikrlar ovozli eslatmasi",
+                subtitleAr = "يذكّرك بالباقيات الصالحات بالصوت المختار يومياً أو كل عدة ساعات",
+                subtitleEn = "Reminds you with your chosen voice daily or at repeating intervals",
+                subtitleUz = "Tanlangan ovoz bilan har kuni yoki bir necha soatda eslatadi",
+                icon = Icons.Rounded.AutoAwesome,
+                accentColor = EmeraldBright,
+                enabled = prefs.tasbihReminderEnabled,
+                hour = prefs.tasbihReminderHour,
+                minute = prefs.tasbihReminderMinute,
+                soundId = prefs.tasbihReminderSoundId,
+                presets = listOf(10 to 0, 15 to 0, 17 to 0, 21 to 0)
+            )
+        }
+        val selectedTasbihVoice = remember(prefs.tasbihReminderSoundId, allVoices) {
+            allVoices.firstOrNull { it.id == prefs.tasbihReminderSoundId } ?: allVoices.first()
+        }
+        val tasbihVoiceLabel = L10n.pick(lang, selectedTasbihVoice.nameAr, selectedTasbihVoice.nameEn)
+        val isPreviewingTasbih = previewingVoiceId == selectedTasbihVoice.id
+
+        LiquidGlassCard(
+            goldBorder = prefs.tasbihReminderEnabled,
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.testTag("reminder_card_tasbih")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(EmeraldBright.copy(alpha = 0.34f), EmeraldBright.copy(alpha = 0.08f))
+                            )
+                        )
+                        .border(1.dp, EmeraldBright.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = EmeraldBright,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(lang, tasbihConfig.titleAr, tasbihConfig.titleEn, tasbihConfig.titleUz),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (prefs.tasbihReminderEnabled) EmeraldBright else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = L10n.pick(lang, tasbihConfig.subtitleAr, tasbihConfig.subtitleEn, tasbihConfig.subtitleUz),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = prefs.tasbihReminderEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        }
+                        viewModel.setTasbihReminderConfig(
+                            enabled = enabled,
+                            hour = prefs.tasbihReminderHour,
+                            minute = prefs.tasbihReminderMinute,
+                            intervalMinutes = prefs.tasbihReminderIntervalMinutes
+                        )
+                    },
+                    modifier = Modifier.testTag("reminder_toggle_tasbih")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (noorColors.isDark) Color(0x5212382E) else Color(0xD9E4F4EE)
+                        )
+                        .border(1.dp, noorColors.glassBorderBottom, RoundedCornerShape(16.dp))
+                        .clickable { editingTimeFor = tasbihConfig }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("reminder_time_tasbih"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = formatReminderTime(prefs.tasbihReminderHour, prefs.tasbihReminderMinute, lang),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (noorColors.isDark) Color(0x5212382E) else Color(0xD9E4F4EE)
+                        )
+                        .border(1.dp, noorColors.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clickable { editingSoundFor = tasbihConfig }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("reminder_sound_tasbih"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (selectedTasbihVoice.isCustomImported) Icons.Rounded.AudioFile else Icons.Rounded.MusicNote,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = tasbihVoiceLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = L10n.pick(lang, "تكرار التنبيه التلقائي:", "Repeat Schedule:", "Takrorlash oralig'i:"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val intervalOptions = listOf(
+                    0 to L10n.pick(lang, "يومياً", "Daily", "Har kuni"),
+                    30 to L10n.pick(lang, "٣٠د", "30m", "30d"),
+                    60 to L10n.pick(lang, "١س", "1h", "1s"),
+                    120 to L10n.pick(lang, "٢س", "2h", "2s"),
+                    240 to L10n.pick(lang, "٤س", "4h", "4s")
+                )
+                intervalOptions.forEach { (mins, label) ->
+                    LiquidGlassChip(
+                        label = label,
+                        selected = prefs.tasbihReminderIntervalMinutes == mins,
+                        onClick = {
+                            viewModel.setTasbihReminderConfig(
+                                enabled = prefs.tasbihReminderEnabled,
+                                hour = prefs.tasbihReminderHour,
+                                minute = prefs.tasbihReminderMinute,
+                                intervalMinutes = mins
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tasbih_interval_$mins")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تخصيص الصوت", "Custom Sound", "Maxsus ovoz"),
+                    selected = false,
+                    icon = Icons.Rounded.GraphicEq,
+                    onClick = { editingSoundFor = tasbihConfig },
+                    modifier = Modifier.weight(1f)
+                )
+                LiquidGlassChip(
+                    label = if (isPreviewingTasbih) {
+                        L10n.pick(lang, "إيقاف", "Stop", "To'xtatish")
+                    } else {
+                        L10n.pick(lang, "معاينة", "Preview", "Tinglash")
+                    },
+                    selected = isPreviewingTasbih,
+                    icon = if (isPreviewingTasbih) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    onClick = {
+                        if (isPreviewingTasbih) {
+                            viewModel.stopAdhanPreview()
+                        } else {
+                            viewModel.previewOrStopAdhan(selectedTasbihVoice)
+                        }
+                    },
+                    modifier = Modifier.testTag("reminder_preview_tasbih")
+                )
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تجربة", "Test Alert", "Sinov"),
+                    selected = false,
+                    icon = Icons.Rounded.NotificationsActive,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        } else {
+                            viewModel.sendTestReminderAlert("tasbih")
+                        }
+                    },
+                    modifier = Modifier.testTag("reminder_test_tasbih")
+                )
+            }
+        }
+
+        // Optional Friday Salawat Voice Reminder Card (صلِّ على النبي / صلِّ على النبي وذكّر غيرك)
+        val fridayVoiceId = NoorAlarmScheduler.fridaySalawatVoiceId(prefs.fridaySalawatVariant)
+        val selectedFridayVoice = remember(fridayVoiceId, allVoices) {
+            allVoices.firstOrNull { it.id == fridayVoiceId } ?: allVoices.first()
+        }
+        val fridayConfig = remember(prefs, noorColors.goldAccent) {
+            SpiritualReminderConfig(
+                type = "friday_salawat",
+                titleAr = "تذكير يوم الجمعة بالصلاة على النبي ﷺ (اختياري)",
+                titleEn = "Optional Friday Salawat Voice Reminder",
+                titleUz = "Juma kuni salovot aytish eslatmasi (ixtiyoriy)",
+                subtitleAr = "تنبيه صوتي مخصص كل يوم جمعة بالصيغة التي تختارها",
+                subtitleEn = "Weekly Friday voice reminder with your chosen Salawat phrase",
+                subtitleUz = "Har juma tanlangan ibora bilan ovozli eslatma",
+                icon = Icons.Rounded.Mosque,
+                accentColor = noorColors.goldAccent,
+                enabled = prefs.fridaySalawatEnabled,
+                hour = prefs.fridaySalawatHour,
+                minute = prefs.fridaySalawatMinute,
+                soundId = fridayVoiceId,
+                presets = listOf(9 to 0, 10 to 0, 11 to 30, 15 to 0)
+            )
+        }
+        val isPreviewingFriday = previewingVoiceId == selectedFridayVoice.id
+
+        LiquidGlassCard(
+            goldBorder = prefs.fridaySalawatEnabled,
+            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.testTag("reminder_card_friday_salawat")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(noorColors.goldAccent.copy(alpha = 0.34f), noorColors.goldAccent.copy(alpha = 0.08f))
+                            )
+                        )
+                        .border(1.dp, noorColors.goldAccent.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mosque,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(lang, fridayConfig.titleAr, fridayConfig.titleEn, fridayConfig.titleUz),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (prefs.fridaySalawatEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = L10n.pick(lang, fridayConfig.subtitleAr, fridayConfig.subtitleEn, fridayConfig.subtitleUz),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Switch(
+                    checked = prefs.fridaySalawatEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        }
+                        viewModel.setFridaySalawatReminder(
+                            enabled = enabled,
+                            hour = prefs.fridaySalawatHour,
+                            minute = prefs.fridaySalawatMinute,
+                            variant = prefs.fridaySalawatVariant
+                        )
+                    },
+                    modifier = Modifier.testTag("reminder_toggle_friday_salawat")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = L10n.pick(lang, "اختر صيغة النداء الصوتي ليوم الجمعة:", "Choose Friday Voice Phrase:", "Juma ovozli iborasini tanlang:"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "صلِّ على النبي ﷺ", "Salawat on Prophet ﷺ", "Salovot ayting ﷺ"),
+                    selected = prefs.fridaySalawatVariant == UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY,
+                    onClick = {
+                        viewModel.setFridaySalawatReminder(
+                            enabled = prefs.fridaySalawatEnabled,
+                            hour = prefs.fridaySalawatHour,
+                            minute = prefs.fridaySalawatMinute,
+                            variant = UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("friday_salawat_variant_only")
+                )
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "صلِّ على النبي وذكّر غيرك ﷺ", "Salawat & Remind Others ﷺ", "Salovot va eslatma ﷺ"),
+                    selected = prefs.fridaySalawatVariant != UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY,
+                    onClick = {
+                        viewModel.setFridaySalawatReminder(
+                            enabled = prefs.fridaySalawatEnabled,
+                            hour = prefs.fridaySalawatHour,
+                            minute = prefs.fridaySalawatMinute,
+                            variant = UserPreferences.FRIDAY_SALAWAT_VARIANT_SHARE
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("friday_salawat_variant_share")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (noorColors.isDark) Color(0x5212382E) else Color(0xD9E4F4EE)
+                        )
+                        .border(1.dp, noorColors.glassBorderBottom, RoundedCornerShape(16.dp))
+                        .clickable { editingTimeFor = fridayConfig }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .testTag("reminder_time_friday_salawat"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = formatReminderTime(prefs.fridaySalawatHour, prefs.fridaySalawatMinute, lang),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                LiquidGlassChip(
+                    label = if (isPreviewingFriday) {
+                        L10n.pick(lang, "إيقاف", "Stop", "To'xtatish")
+                    } else {
+                        L10n.pick(lang, "معاينة الصوت", "Preview", "Tinglash")
+                    },
+                    selected = isPreviewingFriday,
+                    icon = if (isPreviewingFriday) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                    onClick = {
+                        if (isPreviewingFriday) {
+                            viewModel.stopAdhanPreview()
+                        } else {
+                            viewModel.previewOrStopAdhan(selectedFridayVoice)
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("reminder_preview_friday_salawat")
+                )
+
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تجربة", "Test Alert", "Sinov"),
+                    selected = false,
+                    icon = Icons.Rounded.NotificationsActive,
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !NoorNotificationHelper.hasNotificationPermission(context)
+                        ) {
+                            onRequestNotificationPermission()
+                        } else {
+                            viewModel.sendTestReminderAlert("friday_salawat")
+                        }
+                    },
+                    modifier = Modifier.testTag("reminder_test_friday_salawat")
+                )
+            }
+        }
+
         // Blessed Pre-Fajr Sahur Reminder (strictly opt-in, defaults OFF until enabled)
         val sahurConfig = remember(prefs, noorColors.goldAccent) {
             SpiritualReminderConfig(
@@ -590,7 +1038,21 @@ fun SpiritualRemindersStudioSection(
             config = cfg,
             onDismiss = { editingTimeFor = null },
             onConfirm = { newHour, newMinute ->
-                viewModel.setReminder(cfg.type, true, newHour, newMinute)
+                when (cfg.type) {
+                    "tasbih" -> viewModel.setTasbihReminderConfig(
+                        enabled = true,
+                        hour = newHour,
+                        minute = newMinute,
+                        intervalMinutes = prefs.tasbihReminderIntervalMinutes
+                    )
+                    "friday_salawat" -> viewModel.setFridaySalawatReminder(
+                        enabled = true,
+                        hour = newHour,
+                        minute = newMinute,
+                        variant = prefs.fridaySalawatVariant
+                    )
+                    else -> viewModel.setReminder(cfg.type, true, newHour, newMinute)
+                }
                 editingTimeFor = null
             }
         )
@@ -748,7 +1210,7 @@ private fun TimeNumberStepper(
         IconButton(
             onClick = onIncrement,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(EmeraldPrimary.copy(alpha = 0.2f))
         ) {
@@ -764,7 +1226,7 @@ private fun TimeNumberStepper(
         IconButton(
             onClick = onDecrement,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(EmeraldPrimary.copy(alpha = 0.2f))
         ) {
@@ -881,7 +1343,7 @@ private fun ReminderSoundPickerDialog(
                             }
                             IconButton(
                                 onClick = { onPreviewVoice(voice) },
-                                modifier = Modifier.size(40.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,

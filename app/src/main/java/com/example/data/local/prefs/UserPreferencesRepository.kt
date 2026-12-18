@@ -69,8 +69,8 @@ data class UserPreferences(
     val tahajjudReminderEnabled: Boolean = false,
     val tahajjudReminderHour: Int = 2,
     val tahajjudReminderMinute: Int = 30,
-    val morningReminderSoundId: String = AdhanCatalog.DEFAULT_VOICE_ID,
-    val eveningReminderSoundId: String = AdhanCatalog.DEFAULT_VOICE_ID,
+    val morningReminderSoundId: String = AdhanCatalog.VOICE_MORNING_ADHKAR_ID,
+    val eveningReminderSoundId: String = AdhanCatalog.VOICE_EVENING_ADHKAR_ID,
     val tahajjudReminderSoundId: String = AdhanCatalog.DEFAULT_VOICE_ID,
     val quranReminderEnabled: Boolean = false,
     val quranReminderHour: Int = 21,
@@ -78,6 +78,12 @@ data class UserPreferences(
     val tasbihReminderEnabled: Boolean = false,
     val tasbihReminderHour: Int = 15,
     val tasbihReminderMinute: Int = 0,
+    val tasbihReminderIntervalMinutes: Int = 0,
+    val tasbihReminderSoundId: String = AdhanCatalog.VOICE_TASBIH_BAQIYAT_ID,
+    val fridaySalawatEnabled: Boolean = false,
+    val fridaySalawatHour: Int = 10,
+    val fridaySalawatMinute: Int = 0,
+    val fridaySalawatVariant: String = FRIDAY_SALAWAT_VARIANT_SHARE,
     val sahurReminderEnabled: Boolean = false,
     val sahurMinutesBeforeFajr: Int = 45,
     val sahurReminderSoundId: String = AdhanCatalog.DEFAULT_SAHUR_SOUND_ID,
@@ -133,6 +139,11 @@ data class UserPreferences(
         PrayerName.ASR -> notifyAsr
         PrayerName.MAGHRIB -> notifyMaghrib
         PrayerName.ISHA -> notifyIsha
+    }
+
+    companion object {
+        const val FRIDAY_SALAWAT_VARIANT_ONLY = "salawat_only"
+        const val FRIDAY_SALAWAT_VARIANT_SHARE = "salawat_share"
     }
 }
 
@@ -194,6 +205,12 @@ class UserPreferencesRepository(private val context: Context) {
         val REMIND_TASBIH = booleanPreferencesKey("remind_tasbih")
         val REMIND_TASBIH_H = intPreferencesKey("remind_tasbih_h")
         val REMIND_TASBIH_M = intPreferencesKey("remind_tasbih_m")
+        val REMIND_TASBIH_INTERVAL_MIN = intPreferencesKey("remind_tasbih_interval_min")
+        val REMIND_TASBIH_SOUND = stringPreferencesKey("remind_tasbih_sound")
+        val REMIND_FRIDAY_SALAWAT = booleanPreferencesKey("remind_friday_salawat")
+        val REMIND_FRIDAY_SALAWAT_H = intPreferencesKey("remind_friday_salawat_h")
+        val REMIND_FRIDAY_SALAWAT_M = intPreferencesKey("remind_friday_salawat_m")
+        val REMIND_FRIDAY_SALAWAT_VARIANT = stringPreferencesKey("remind_friday_salawat_variant")
         val REMIND_SAHUR = booleanPreferencesKey("remind_sahur")
         val REMIND_SAHUR_MIN_BEFORE_FAJR = intPreferencesKey("remind_sahur_min_before_fajr")
         val REMIND_SAHUR_SOUND = stringPreferencesKey("remind_sahur_sound")
@@ -339,8 +356,8 @@ class UserPreferencesRepository(private val context: Context) {
             tahajjudReminderEnabled = p[Keys.REMIND_TAHAJJUD] ?: false,
             tahajjudReminderHour = p[Keys.REMIND_TAHAJJUD_H] ?: 2,
             tahajjudReminderMinute = p[Keys.REMIND_TAHAJJUD_M] ?: 30,
-            morningReminderSoundId = p[Keys.REMIND_MORNING_SOUND] ?: AdhanCatalog.DEFAULT_VOICE_ID,
-            eveningReminderSoundId = p[Keys.REMIND_EVENING_SOUND] ?: AdhanCatalog.DEFAULT_VOICE_ID,
+            morningReminderSoundId = p[Keys.REMIND_MORNING_SOUND] ?: AdhanCatalog.VOICE_MORNING_ADHKAR_ID,
+            eveningReminderSoundId = p[Keys.REMIND_EVENING_SOUND] ?: AdhanCatalog.VOICE_EVENING_ADHKAR_ID,
             tahajjudReminderSoundId = p[Keys.REMIND_TAHAJJUD_SOUND] ?: AdhanCatalog.DEFAULT_VOICE_ID,
             quranReminderEnabled = p[Keys.REMIND_QURAN] ?: false,
             quranReminderHour = p[Keys.REMIND_QURAN_H] ?: 21,
@@ -348,6 +365,13 @@ class UserPreferencesRepository(private val context: Context) {
             tasbihReminderEnabled = p[Keys.REMIND_TASBIH] ?: false,
             tasbihReminderHour = p[Keys.REMIND_TASBIH_H] ?: 15,
             tasbihReminderMinute = p[Keys.REMIND_TASBIH_M] ?: 0,
+            tasbihReminderIntervalMinutes = (p[Keys.REMIND_TASBIH_INTERVAL_MIN] ?: 0).coerceIn(0, 480),
+            tasbihReminderSoundId = p[Keys.REMIND_TASBIH_SOUND] ?: AdhanCatalog.VOICE_TASBIH_BAQIYAT_ID,
+            fridaySalawatEnabled = p[Keys.REMIND_FRIDAY_SALAWAT] ?: false,
+            fridaySalawatHour = p[Keys.REMIND_FRIDAY_SALAWAT_H] ?: 10,
+            fridaySalawatMinute = p[Keys.REMIND_FRIDAY_SALAWAT_M] ?: 0,
+            fridaySalawatVariant = p[Keys.REMIND_FRIDAY_SALAWAT_VARIANT]
+                ?: UserPreferences.FRIDAY_SALAWAT_VARIANT_SHARE,
             sahurReminderEnabled = p[Keys.REMIND_SAHUR] ?: false,
             sahurMinutesBeforeFajr = (p[Keys.REMIND_SAHUR_MIN_BEFORE_FAJR] ?: 45).coerceIn(15, 120),
             sahurReminderSoundId = p[Keys.REMIND_SAHUR_SOUND] ?: AdhanCatalog.DEFAULT_SAHUR_SOUND_ID,
@@ -588,14 +612,56 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setReminderSound(type: String, voiceId: String) {
-        val fallbackId = if (type == "sahur") AdhanCatalog.DEFAULT_SAHUR_SOUND_ID else AdhanCatalog.DEFAULT_VOICE_ID
+        val fallbackId = when (type) {
+            "sahur" -> AdhanCatalog.DEFAULT_SAHUR_SOUND_ID
+            "morning" -> AdhanCatalog.VOICE_MORNING_ADHKAR_ID
+            "evening" -> AdhanCatalog.VOICE_EVENING_ADHKAR_ID
+            "tasbih" -> AdhanCatalog.VOICE_TASBIH_BAQIYAT_ID
+            else -> AdhanCatalog.DEFAULT_VOICE_ID
+        }
         val cleanId = voiceId.ifBlank { fallbackId }
         context.noorDataStore.edit {
             when (type) {
                 "morning" -> it[Keys.REMIND_MORNING_SOUND] = cleanId
                 "evening" -> it[Keys.REMIND_EVENING_SOUND] = cleanId
                 "tahajjud" -> it[Keys.REMIND_TAHAJJUD_SOUND] = cleanId
+                "tasbih" -> it[Keys.REMIND_TASBIH_SOUND] = cleanId
                 "sahur" -> it[Keys.REMIND_SAHUR_SOUND] = cleanId
+            }
+        }
+    }
+
+    suspend fun setTasbihReminderConfig(
+        enabled: Boolean,
+        hour: Int? = null,
+        minute: Int? = null,
+        intervalMinutes: Int? = null
+    ) {
+        context.noorDataStore.edit {
+            it[Keys.REMIND_TASBIH] = enabled
+            if (hour != null) it[Keys.REMIND_TASBIH_H] = hour.coerceIn(0, 23)
+            if (minute != null) it[Keys.REMIND_TASBIH_M] = minute.coerceIn(0, 59)
+            if (intervalMinutes != null) it[Keys.REMIND_TASBIH_INTERVAL_MIN] = intervalMinutes.coerceIn(0, 480)
+        }
+    }
+
+    suspend fun setFridaySalawatReminder(
+        enabled: Boolean,
+        hour: Int? = null,
+        minute: Int? = null,
+        variant: String? = null
+    ) {
+        context.noorDataStore.edit {
+            it[Keys.REMIND_FRIDAY_SALAWAT] = enabled
+            if (hour != null) it[Keys.REMIND_FRIDAY_SALAWAT_H] = hour.coerceIn(0, 23)
+            if (minute != null) it[Keys.REMIND_FRIDAY_SALAWAT_M] = minute.coerceIn(0, 59)
+            if (variant != null) {
+                it[Keys.REMIND_FRIDAY_SALAWAT_VARIANT] =
+                    if (variant == UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY) {
+                        UserPreferences.FRIDAY_SALAWAT_VARIANT_ONLY
+                    } else {
+                        UserPreferences.FRIDAY_SALAWAT_VARIANT_SHARE
+                    }
             }
         }
     }
@@ -734,9 +800,10 @@ class UserPreferencesRepository(private val context: Context) {
             if (prefs[Keys.ADHAN_ASR_VOICE] == recordId) prefs[Keys.ADHAN_ASR_VOICE] = ""
             if (prefs[Keys.ADHAN_MAGHRIB_VOICE] == recordId) prefs[Keys.ADHAN_MAGHRIB_VOICE] = ""
             if (prefs[Keys.ADHAN_ISHA_VOICE] == recordId) prefs[Keys.ADHAN_ISHA_VOICE] = ""
-            if (prefs[Keys.REMIND_MORNING_SOUND] == recordId) prefs[Keys.REMIND_MORNING_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
-            if (prefs[Keys.REMIND_EVENING_SOUND] == recordId) prefs[Keys.REMIND_EVENING_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
+            if (prefs[Keys.REMIND_MORNING_SOUND] == recordId) prefs[Keys.REMIND_MORNING_SOUND] = AdhanCatalog.VOICE_MORNING_ADHKAR_ID
+            if (prefs[Keys.REMIND_EVENING_SOUND] == recordId) prefs[Keys.REMIND_EVENING_SOUND] = AdhanCatalog.VOICE_EVENING_ADHKAR_ID
             if (prefs[Keys.REMIND_TAHAJJUD_SOUND] == recordId) prefs[Keys.REMIND_TAHAJJUD_SOUND] = AdhanCatalog.DEFAULT_VOICE_ID
+            if (prefs[Keys.REMIND_TASBIH_SOUND] == recordId) prefs[Keys.REMIND_TASBIH_SOUND] = AdhanCatalog.VOICE_TASBIH_BAQIYAT_ID
             if (prefs[Keys.REMIND_SAHUR_SOUND] == recordId) prefs[Keys.REMIND_SAHUR_SOUND] = AdhanCatalog.DEFAULT_SAHUR_SOUND_ID
         }
     }
@@ -900,6 +967,14 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.REMIND_SAHUR_SOUND] = prefs.sahurReminderSoundId
             it[Keys.REMIND_QURAN] = prefs.quranReminderEnabled
             it[Keys.REMIND_TASBIH] = prefs.tasbihReminderEnabled
+            it[Keys.REMIND_TASBIH_H] = prefs.tasbihReminderHour
+            it[Keys.REMIND_TASBIH_M] = prefs.tasbihReminderMinute
+            it[Keys.REMIND_TASBIH_INTERVAL_MIN] = prefs.tasbihReminderIntervalMinutes
+            it[Keys.REMIND_TASBIH_SOUND] = prefs.tasbihReminderSoundId
+            it[Keys.REMIND_FRIDAY_SALAWAT] = prefs.fridaySalawatEnabled
+            it[Keys.REMIND_FRIDAY_SALAWAT_H] = prefs.fridaySalawatHour
+            it[Keys.REMIND_FRIDAY_SALAWAT_M] = prefs.fridaySalawatMinute
+            it[Keys.REMIND_FRIDAY_SALAWAT_VARIANT] = prefs.fridaySalawatVariant
             it[Keys.TASBIH_VIBRATION] = prefs.tasbihVibrationEnabled
             it[Keys.TASBIH_SOUND] = prefs.tasbihSoundEnabled
             it[Keys.LAST_READ_SURAH] = prefs.lastReadSurah

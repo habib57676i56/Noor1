@@ -568,7 +568,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             manifest.surahNumber != 1 &&
             manifest.surahNumber != 9 &&
             firstAyah.startMs > 400L &&
-            positionMs < firstAyah.startMs - 150L
+            positionMs < firstAyah.startMs - 50L
         ) {
             val page = continuousPageResolver?.invoke(manifest.surahNumber, firstAyah.ayahNumber)
             val current = _state.value
@@ -612,7 +612,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             current.playingSurah != manifest.surahNumber ||
             current.playingAyah != activeRange.ayahNumber ||
             current.playingPageNumber != (page ?: current.playingPageNumber) ||
-            kotlin.math.abs(current.currentPositionMs - positionMs) >= 220L
+            kotlin.math.abs(current.currentPositionMs - positionMs) >= 120L
 
         if (needsUpdate) {
             updateState {
@@ -1408,7 +1408,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                     } catch (_: Exception) {
                     }
                 }
-                delay(80L)
+                delay(40L)
             }
         }
     }

@@ -131,6 +131,11 @@ object AdhanCatalog {
     const val DEFAULT_VOICE_ID = "adhan_qatami"
     const val DEFAULT_SAHUR_SOUND_ID = "sahur_hijaz_chime"
     const val SYSTEM_DEFAULT_ID = "adhan_system_default"
+    const val VOICE_MORNING_ADHKAR_ID = "noor_voice_morning_adhkar"
+    const val VOICE_EVENING_ADHKAR_ID = "noor_voice_evening_adhkar"
+    const val VOICE_FRIDAY_SALAWAT_ID = "noor_voice_friday_salawat"
+    const val VOICE_FRIDAY_SALAWAT_SHARE_ID = "noor_voice_friday_salawat_share"
+    const val VOICE_TASBIH_BAQIYAT_ID = "noor_voice_tasbih_baqiyat"
 
     val supportedExtensions = setOf("mp3", "m4a", "wav")
     val supportedMimeTypes = arrayOf(
@@ -322,6 +327,64 @@ object AdhanCatalog {
         )
     )
 
+    val reminderStudioVoices: List<AdhanVoiceOption> = listOf(
+        AdhanVoiceOption(
+            id = VOICE_TASBIH_BAQIYAT_ID,
+            nameAr = "سبحان الله والحمد لله ولا إله إلا الله والله أكبر (أستوديو ✨)",
+            nameEn = "SubhanAllah · Alhamdulillah · Allahu Akbar (Studio Voice ✨)",
+            muezzinAr = "تسجيلك الصوتي المحسّن بتأثيرات الأستوديو والصدى الروحاني (بدون إنترنت)",
+            muezzinEn = "Your recorded voice with studio EQ, reverb & soft opening chime (Offline)",
+            rawResId = R.raw.noor_voice_tasbih_baqiyat,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "NOOR Studio Remastered Voice"
+        ),
+        AdhanVoiceOption(
+            id = VOICE_MORNING_ADHKAR_ID,
+            nameAr = "أخي المسلم، لا تنسى أذكار الصباح (أستوديو ✨)",
+            nameEn = "Morning Adhkar Reminder (Studio Voice ✨)",
+            muezzinAr = "تسجيلك الصوتي المحسّن لتنبيه أذكار الصباح (يعمل بالخلفية)",
+            muezzinEn = "Remastered studio voice for Morning Adhkar background alerts",
+            rawResId = R.raw.noor_voice_morning_adhkar,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "NOOR Studio Remastered Voice"
+        ),
+        AdhanVoiceOption(
+            id = VOICE_EVENING_ADHKAR_ID,
+            nameAr = "أخي المسلم، لا تنسى أذكار المساء (أستوديو ✨)",
+            nameEn = "Evening Adhkar Reminder (Studio Voice ✨)",
+            muezzinAr = "تسجيلك الصوتي المحسّن لتنبيه أذكار المساء (يعمل بالخلفية)",
+            muezzinEn = "Remastered studio voice for Evening Adhkar background alerts",
+            rawResId = R.raw.noor_voice_evening_adhkar,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "NOOR Studio Remastered Voice"
+        ),
+        AdhanVoiceOption(
+            id = VOICE_FRIDAY_SALAWAT_ID,
+            nameAr = "صلِّ على النبي ﷺ (الجمعة · أستوديو ✨)",
+            nameEn = "Send Salawat Upon the Prophet ﷺ (Friday Studio Voice ✨)",
+            muezzinAr = "تسجيلك الصوتي بتأثيرات المسجد الدافئة لتذكير يوم الجمعة",
+            muezzinEn = "Studio-enhanced Friday Salawat voice alert",
+            rawResId = R.raw.noor_voice_friday_salawat,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "NOOR Studio Remastered Voice"
+        ),
+        AdhanVoiceOption(
+            id = VOICE_FRIDAY_SALAWAT_SHARE_ID,
+            nameAr = "صلِّ على النبي وذكّر غيرك ﷺ (الجمعة · أستوديو ✨)",
+            nameEn = "Send Salawat & Remind Others ﷺ (Friday Studio Voice ✨)",
+            muezzinAr = "تسجيلك الصوتي بتأثيرات الأستوديو والصدى اللطيف لتذكير الجمعة",
+            muezzinEn = "Studio-enhanced Friday Salawat & Share voice alert",
+            rawResId = R.raw.noor_voice_friday_salawat_share,
+            isBundledOffline = true,
+            isDownloadedOffline = true,
+            attribution = "NOOR Studio Remastered Voice"
+        )
+    )
+
     fun offlineDir(context: Context): File =
         File(context.filesDir, "adhan_offline").apply { mkdirs() }
 
@@ -430,7 +493,7 @@ object AdhanCatalog {
 
     fun scanOfflineDownloadStates(context: Context): Map<String, AdhanDownloadState> {
         val map = mutableMapOf<String, AdhanDownloadState>()
-        (builtInVoices + sahurBuiltInVoices).filter { !it.isSystemDefault }.forEach { voice ->
+        (builtInVoices + sahurBuiltInVoices + reminderStudioVoices).filter { !it.isSystemDefault }.forEach { voice ->
             if (voice.rawResId != 0) {
                 val rawBytes = runCatching {
                     context.resources.openRawResourceFd(voice.rawResId)?.use { it.length }
@@ -595,12 +658,26 @@ object AdhanCatalog {
         return (dedicatedSahur + customOptions + enrichedAdhan).distinctBy { it.id }
     }
 
+    fun reminderVoices(
+        customRecords: List<CustomAdhanRecord>,
+        context: Context? = null
+    ): List<AdhanVoiceOption> {
+        val studioVoices = enrichOptions(reminderStudioVoices, context)
+        val customOptions = buildCustomOptions(customRecords)
+        val enrichedAdhan = enrichOptions(builtInVoices, context)
+        return (studioVoices + customOptions + enrichedAdhan).distinctBy { it.id }
+    }
+
     fun resolveVoice(
         voiceId: String,
         customRecords: List<CustomAdhanRecord>,
         context: Context? = null
     ): AdhanVoiceOption {
-        val combined = (sahurVoices(customRecords, context) + allVoices(customRecords, context)).distinctBy { it.id }
+        val combined = (
+            reminderVoices(customRecords, context) +
+                sahurVoices(customRecords, context) +
+                allVoices(customRecords, context)
+            ).distinctBy { it.id }
         val matched = combined.firstOrNull { it.id == voiceId }
         if (matched != null) {
             if (matched.isCustomImported) {

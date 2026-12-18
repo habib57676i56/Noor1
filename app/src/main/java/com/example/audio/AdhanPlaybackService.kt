@@ -574,10 +574,11 @@ class AdhanPlaybackService : Service() {
                 armVolumeButtonStopControls(sessionTitle = title)
 
                 ensureChannel()
+                val isWakeupAlarm = reminderType == "sahur" || reminderType == "tahajjud"
                 val notification = buildNotification(
                     title = title,
                     subtitle = body,
-                    includeFullScreenAlarm = true,
+                    includeFullScreenAlarm = isWakeupAlarm,
                     reminderType = reminderType
                 )
                 val inForeground = promoteToForegroundSafely(notification)
@@ -639,11 +640,12 @@ class AdhanPlaybackService : Service() {
                         if (!isActive || playGen != servicePlayGeneration.get()) return@launch
                         val soundLabel = if (prefs.language == AppLanguage.ARABIC) voice.nameAr else voice.nameEn
                         val subText = if (body.isNotBlank()) "$soundLabel · $body" else soundLabel
+                        val isWakeupAlarm = reminderType == "sahur" || reminderType == "tahajjud"
                         runCatching {
                             val updatedNotif = buildNotification(
                                 title = title,
                                 subtitle = subText,
-                                includeFullScreenAlarm = true,
+                                includeFullScreenAlarm = isWakeupAlarm,
                                 reminderType = reminderType,
                                 onlyAlertOnce = true
                             )
@@ -653,12 +655,14 @@ class AdhanPlaybackService : Service() {
 
                         armSafetyAutoStop()
                         armVolumeButtonStopControls(sessionTitle = title)
-                        AdhanLockScreenActivity.launchIfScreenOffOrLocked(
-                            context = applicationContext,
-                            title = title,
-                            subtitle = subText,
-                            reminderType = reminderType
-                        )
+                        if (isWakeupAlarm) {
+                            AdhanLockScreenActivity.launchIfScreenOffOrLocked(
+                                context = applicationContext,
+                                title = title,
+                                subtitle = subText,
+                                reminderType = reminderType
+                            )
+                        }
                         adhanPlayer.playVoice(
                             voice = voice,
                             isAlarmPlayback = true,
@@ -682,14 +686,17 @@ class AdhanPlaybackService : Service() {
                         ) {
                             fallbackVoice = fallbackVoice.copy(localFilePath = intentLocalPath, isDownloadedOffline = true)
                         }
+                        val isWakeupAlarm = reminderType == "sahur" || reminderType == "tahajjud"
                         armSafetyAutoStop()
                         armVolumeButtonStopControls(sessionTitle = title)
-                        AdhanLockScreenActivity.launchIfScreenOffOrLocked(
-                            context = applicationContext,
-                            title = title,
-                            subtitle = body,
-                            reminderType = reminderType
-                        )
+                        if (isWakeupAlarm) {
+                            AdhanLockScreenActivity.launchIfScreenOffOrLocked(
+                                context = applicationContext,
+                                title = title,
+                                subtitle = body,
+                                reminderType = reminderType
+                            )
+                        }
                         adhanPlayer.playVoice(
                             voice = fallbackVoice,
                             isAlarmPlayback = true,
@@ -790,7 +797,11 @@ class AdhanPlaybackService : Service() {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 android.R.drawable.ic_media_pause,
-                if (reminderType == "sahur") "إيقاف السحور / Stop" else "إيقاف الأذان / Stop",
+                when {
+                    reminderType == "sahur" -> "إيقاف السحور / Stop"
+                    reminderType.isNotBlank() -> "إيقاف التذكير / Stop"
+                    else -> "إيقاف الأذان / Stop"
+                },
                 stopPendingIntent
             )
 

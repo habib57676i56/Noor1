@@ -1307,11 +1307,6 @@ fun SettingsScreen(
                     checked = prefs.quranReminderEnabled,
                     onCheckedChange = { viewModel.setReminder("quran", it) }
                 )
-                SettingsToggleRow(
-                    title = L10n.pick(lang, "تذكير التسبيح (٣:٠٠ م)", "Tasbih Reminder (3:00 PM)"),
-                    checked = prefs.tasbihReminderEnabled,
-                    onCheckedChange = { viewModel.setReminder("tasbih", it) }
-                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
