@@ -203,7 +203,7 @@ internal fun MushafThemeQuickPickerRow(
                     color = if (isSelected) GoldBright else Color.White.copy(alpha = 0.22f)
                 ),
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("mushaf_paper_theme_${theme.key}")
             ) {
                 Row(

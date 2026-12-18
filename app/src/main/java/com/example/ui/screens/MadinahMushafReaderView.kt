@@ -50,7 +50,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
@@ -190,7 +192,7 @@ import kotlinx.coroutines.launch
 // Warm eye-comfort yellowish cream parchment matching the Madinah Mushaf reading screenshots
 private val MushafPaperBg = Color(0xFFFAF0CA)
 private val MushafNightPaper = Color(0xFF0A1411)
-private val MushafOverlayBarBg = Color(0xF21D1E22)
+private val MushafOverlayBarBg = Color(0xE016191D)
 
 // Soft yellowish cream tint for daytime width_1024 PNGs: maps pure white (255,255,255) -> #FAF0CA while keeping ink crisp black
 private val MushafWarmPaperColorFilter = ColorFilter.colorMatrix(
@@ -324,6 +326,7 @@ fun MadinahMushafReaderView(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showOfflineManagerDialog by remember { mutableStateOf(false) }
     var showHighlightSettingsDialog by remember { mutableStateOf(false) }
+    var showMushafSettingsDialog by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffset by remember { mutableStateOf(Offset.Zero) }
@@ -683,29 +686,6 @@ fun MadinahMushafReaderView(
         resolveMushafPaperStyle(activePaperTheme, nightInvertEnabled)
     }
     val fullScreenPaperBg = paperStyle.paperBg
-    val localDensity = LocalDensity.current
-    var topOverlayHeightPx by remember { mutableIntStateOf(0) }
-    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
-    val targetTopInset = if (isOverlayVisible) {
-        with(localDensity) { topOverlayHeightPx.toDp() }
-    } else {
-        0.dp
-    }
-    val targetBottomInset = if (isOverlayVisible) {
-        with(localDensity) { bottomOverlayHeightPx.toDp() }
-    } else {
-        0.dp
-    }
-    val animatedTopInset by animateDpAsState(
-        targetValue = targetTopInset,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "mushaf_top_overlay_inset"
-    )
-    val animatedBottomInset by animateDpAsState(
-        targetValue = targetBottomInset,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "mushaf_bottom_overlay_inset"
-    )
     val activeSelected = selectedAyah
     val menuPlacement = remember(activeSelected) {
         activeSelected?.let { MushafCoordinateTransform.computeContextualMenuPlacement(it) }
@@ -723,13 +703,9 @@ fun MadinahMushafReaderView(
             .background(fullScreenPaperBg)
             .testTag("madinah_mushaf_image_reader")
     ) {
-        // Authentic Printed Madinah Mushaf 604-Page Interactive Swipeable Viewer
-        // Frame the page cleanly BETWEEN the top and bottom overlay bars whenever bars are visible,
-        // so tapping the Mushaf never obscures Surah banners or Ayahs.
+        // Authentic Printed Madinah Mushaf 604-Page Full-Screen Fixed Viewer (stationary, non-zoomable)
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = animatedTopInset, bottom = animatedBottomInset)
+            modifier = Modifier.fillMaxSize()
         ) {
             val canShowTwoPageSpread = maxWidth >= 700.dp
             val isSpreadActive = canShowTwoPageSpread && twoPageSpreadEnabled && zoomScale <= 1.05f
@@ -1131,126 +1107,89 @@ fun MadinahMushafReaderView(
         ) {
             Surface(
                 color = MushafOverlayBarBg,
-                shadowElevation = 6.dp,
+                shadowElevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { topOverlayHeightPx = it.height }
                     .testTag("mushaf_top_overlay_bar")
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onBack,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("quran_reader_back_btn")
                     ) {
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("quran_reader_back_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = L10n.pick(lang, "رجوع", "Back"),
-                                tint = Color.White
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = L10n.pick(lang, "رجوع", "Back"),
+                            tint = Color.White
+                        )
+                    }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 6.dp)
-                        ) {
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "سورة ${currentMeta.primarySurahNameAr}",
-                                    "Surah ${currentMeta.primarySurahNameEn}"
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "صفحة $currentPageNumber، جزء ${currentMeta.juzNumber}",
-                                    "Page $currentPageNumber, Juz ${currentMeta.juzNumber}"
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFB8BDC4),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "سورة ${currentMeta.primarySurahNameAr}",
+                                "Surah ${currentMeta.primarySurahNameEn}"
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "ص $currentPageNumber · ج ${currentMeta.juzNumber}",
+                                "p.$currentPageNumber · Juz ${currentMeta.juzNumber}"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFB8BDC4),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
-                        IconButton(
-                            onClick = {
-                                if (hifzMaskMode == MushafBlankMaskMode.OFF) {
-                                    hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
-                                    peekedWordIndices.clear()
-                                    if (isOverlayVisible) onToggleOverlay()
-                                } else {
-                                    hifzMaskMode = MushafBlankMaskMode.OFF
-                                    peekedWordIndices.clear()
-                                    ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
-                                }
-                            },
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("mushaf_overlay_hifz_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoFixHigh,
-                                contentDescription = L10n.pick(lang, "تسميع بالفراغات على المصحف المصوّر", "Madani Page Hifz Blanks"),
-                                tint = if (hifzMaskMode != MushafBlankMaskMode.OFF) GoldBright else Color.White
-                            )
-                        }
+                    IconButton(
+                        onClick = {
+                            onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
+                        },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_overlay_bookmark_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = L10n.pick(lang, "حفظ علامة", "Bookmark Page"),
+                            tint = if (isCurrentPageBookmarked) GoldBright else Color.White
+                        )
+                    }
 
-                        IconButton(
-                            onClick = { showSplitTafsir = !showSplitTafsir },
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("mushaf_split_tafsir_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                contentDescription = L10n.pick(lang, "تفسير مقسّم أسفل الصفحة", "Split Tafsir Pane"),
-                                tint = if (showSplitTafsir) GoldBright else Color.White
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
-                            },
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("mushaf_overlay_bookmark_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (isCurrentPageBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                                contentDescription = L10n.pick(lang, "حفظ علامة", "Bookmark Page"),
-                                tint = if (isCurrentPageBookmarked) GoldBright else Color.White
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onSwitchDisplayMode(QuranDisplayMode.STUDY) },
-                            modifier = Modifier
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("mushaf_overlay_tafsir_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Public,
-                                contentDescription = L10n.pick(lang, "التفسير والمعاني", "Tafsir & Translation"),
-                                tint = Color.White
-                            )
-                        }
+                    IconButton(
+                        onClick = { showMushafSettingsDialog = true },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_top_settings_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = L10n.pick(lang, "إعدادات المصحف والمظهر", "Mushaf Settings"),
+                            tint = Color.White
+                        )
+                    }
 
                     Box {
                         IconButton(
@@ -1447,40 +1386,6 @@ fun MadinahMushafReaderView(
                             )
                         }
                     }
-                    }
-                    MushafThemeQuickPickerRow(
-                        selectedTheme = activePaperTheme,
-                        effectiveNight = nightInvertEnabled,
-                        onSelectTheme = { chosen ->
-                            activePaperTheme = chosen
-                            nightInvertEnabled = (chosen == QuranReadingTheme.NIGHT)
-                            onSelectReadingTheme(chosen)
-                        }
-                    )
-                    MushafInPageToolsStrip(
-                        pageNumber = currentPageNumber,
-                        hizbNumber = currentMeta.hizbNumber,
-                        selectedReciterName = selectedReciterName,
-                        isHifzBlanksActive = hifzMaskMode != MushafBlankMaskMode.OFF,
-                        hasPageNote = currentPageNote?.noteText?.isNotBlank() == true,
-                        onOpenReciterPicker = onOpenReciterPicker,
-                        onOpenPageInsights = { showInPageInsightsDialog = true },
-                        onToggleHifzBlanks = {
-                            if (hifzMaskMode == MushafBlankMaskMode.OFF) {
-                                hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
-                                peekedWordIndices.clear()
-                                if (isOverlayVisible) onToggleOverlay()
-                            } else {
-                                hifzMaskMode = MushafBlankMaskMode.OFF
-                                peekedWordIndices.clear()
-                                ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
-                            }
-                        },
-                        onOpenPageNote = { showPageNoteDialog = true },
-                        isFocusSpotlightActive = focusSpotlightEnabled,
-                        onToggleFocusSpotlight = { focusSpotlightEnabled = !focusSpotlightEnabled },
-                        onOpenJumpDialog = { showJumpDialog = true }
-                    )
                 }
             }
         }
@@ -1699,10 +1604,9 @@ fun MadinahMushafReaderView(
         ) {
             Surface(
                 color = MushafOverlayBarBg,
-                shadowElevation = 8.dp,
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { bottomOverlayHeightPx = it.height }
                     .testTag("mushaf_bottom_overlay_bar")
             ) {
                 Column(
@@ -1732,14 +1636,6 @@ fun MadinahMushafReaderView(
                             }
                         }
                     }
-
-                    MushafPageScrubberStrip(
-                        currentPage = currentPageNumber,
-                        onJumpToPage = { targetPage ->
-                            val targetIndex = (targetPage - 1).coerceIn(0, MadinahMushafPageCatalog.TOTAL_PAGES - 1)
-                            scope.launch { pagerState.animateScrollToPage(targetIndex) }
-                        }
-                    )
 
                     AnimatedContent(
                         targetState = audioState.hasActiveSession,
@@ -2052,6 +1948,189 @@ fun MadinahMushafReaderView(
                 glyphDbImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
             },
             onDismiss = { showHighlightSettingsDialog = false }
+        )
+    }
+
+    // Unified Mushaf Settings Dialog (Theme, Reciter, Study/Hifz tools, Navigation, Coordinates)
+    if (showMushafSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showMushafSettingsDialog = false },
+            containerColor = Color(0xFF16201D),
+            titleContentColor = Color.White,
+            textContentColor = Color.White,
+            title = {
+                Text(
+                    text = L10n.pick(lang, "إعدادات وأدوات المصحف", "Mushaf Settings & Tools"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = L10n.pick(lang, "مظهر ولون الصفحة", "Page Appearance"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoldBright,
+                        fontWeight = FontWeight.Bold
+                    )
+                    MushafThemeQuickPickerRow(
+                        selectedTheme = activePaperTheme,
+                        effectiveNight = nightInvertEnabled,
+                        onSelectTheme = { chosen ->
+                            activePaperTheme = chosen
+                            nightInvertEnabled = (chosen == QuranReadingTheme.NIGHT)
+                            onSelectReadingTheme(chosen)
+                        }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                    Text(
+                        text = L10n.pick(lang, "الأدوات والقراءة", "Tools & Navigation"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoldBright,
+                        fontWeight = FontWeight.Bold
+                    )
+                    MushafInPageToolsStrip(
+                        pageNumber = currentPageNumber,
+                        hizbNumber = currentMeta.hizbNumber,
+                        selectedReciterName = selectedReciterName,
+                        isHifzBlanksActive = hifzMaskMode != MushafBlankMaskMode.OFF,
+                        hasPageNote = currentPageNote?.noteText?.isNotBlank() == true,
+                        onOpenReciterPicker = {
+                            showMushafSettingsDialog = false
+                            onOpenReciterPicker()
+                        },
+                        onOpenPageInsights = {
+                            showMushafSettingsDialog = false
+                            showInPageInsightsDialog = true
+                        },
+                        onToggleHifzBlanks = {
+                            showMushafSettingsDialog = false
+                            if (hifzMaskMode == MushafBlankMaskMode.OFF) {
+                                hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
+                                peekedWordIndices.clear()
+                                if (isOverlayVisible) onToggleOverlay()
+                            } else {
+                                hifzMaskMode = MushafBlankMaskMode.OFF
+                                peekedWordIndices.clear()
+                                ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
+                            }
+                        },
+                        onOpenPageNote = {
+                            showMushafSettingsDialog = false
+                            showPageNoteDialog = true
+                        },
+                        isFocusSpotlightActive = focusSpotlightEnabled,
+                        onToggleFocusSpotlight = {
+                            focusSpotlightEnabled = !focusSpotlightEnabled
+                        },
+                        onOpenJumpDialog = {
+                            showMushafSettingsDialog = false
+                            showJumpDialog = true
+                        }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showMushafSettingsDialog = false
+                                showSplitTafsir = !showSplitTafsir
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mushaf_split_tafsir_toggle")
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "تفسير مقسّم", "Split Tafsir"),
+                                maxLines = 1,
+                                color = if (showSplitTafsir) GoldBright else Color.White
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showMushafSettingsDialog = false
+                                onSwitchDisplayMode(QuranDisplayMode.STUDY)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mushaf_overlay_tafsir_btn")
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "التفسير والمعاني", "Tafsir"),
+                                maxLines = 1,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onOpenSurahIndex != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    showMushafSettingsDialog = false
+                                    onOpenSurahIndex()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = L10n.pick(lang, "فهرس السور", "Surah Index"),
+                                    maxLines = 1,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showMushafSettingsDialog = false
+                                showHighlightSettingsDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "التظليل والإحداثيات", "Highlight"),
+                                maxLines = 1,
+                                color = Color.White
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showMushafSettingsDialog = false
+                            showOfflineManagerDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "إدارة صفحات المصحف دون إنترنت (٦٠٤)", "Offline 604 Pages"),
+                            color = Color.White
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMushafSettingsDialog = false }) {
+                    Text(L10n.pick(lang, "إغلاق", "Close"), color = GoldBright)
+                }
+            },
+            modifier = Modifier.testTag("mushaf_settings_dialog")
         )
     }
 
@@ -2608,62 +2687,6 @@ private fun MadinahMushafSinglePageCard(
                                 }
                             }
                         )
-                    }
-                    .pointerInput(pageNumber, isRtl) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            var edgeOverscrollX = 0f
-                            var flippedThisGesture = false
-                            do {
-                                val event = awaitPointerEvent()
-                                val pressedCount = event.changes.count { it.pressed }
-                                val isMultiTouch = pressedCount >= 2
-                                val isZoomedPan = pressedCount == 1 && latestZoomScale > 1.02f
-
-                                if (isMultiTouch || isZoomedPan) {
-                                    val zoomChange = if (isMultiTouch) event.calculateZoom() else 1f
-                                    val panChange = event.calculatePan()
-                                    val nextScale = (latestZoomScale * zoomChange).coerceIn(1f, 2.8f)
-                                    val cSize = latestContainerSize
-                                    val maxPanX = ((cSize.width * (nextScale - 1f)) * 0.5f).coerceAtLeast(0f)
-                                    val maxPanY = ((cSize.height * (nextScale - 1f)) * 0.5f).coerceAtLeast(0f)
-                                    val rawNextX = latestZoomOffset.x + panChange.x
-                                    val clampedX = rawNextX.coerceIn(-maxPanX, maxPanX)
-                                    val clampedY = (latestZoomOffset.y + panChange.y).coerceIn(-maxPanY, maxPanY)
-                                    val nextOffset = if (nextScale > 1.02f) {
-                                        Offset(clampedX, clampedY)
-                                    } else {
-                                        Offset.Zero
-                                    }
-
-                                    if (!isMultiTouch && !flippedThisGesture && nextScale > 1.02f &&
-                                        kotlin.math.abs(panChange.x) > kotlin.math.abs(panChange.y)
-                                    ) {
-                                        val overflowX = rawNextX - clampedX
-                                        if (kotlin.math.abs(overflowX) > 0.5f) {
-                                            edgeOverscrollX += overflowX
-                                            val thresholdPx = (cSize.width * 0.14f).coerceIn(85f, 160f)
-                                            if (kotlin.math.abs(edgeOverscrollX) >= thresholdPx) {
-                                                flippedThisGesture = true
-                                                val goNext = if (isRtl) edgeOverscrollX > 0f else edgeOverscrollX < 0f
-                                                if (goNext) latestOnSwipeNext() else latestOnSwipePrev()
-                                            }
-                                        } else {
-                                            edgeOverscrollX = 0f
-                                        }
-                                    }
-
-                                    if (!flippedThisGesture && (nextScale != latestZoomScale || nextOffset != latestZoomOffset)) {
-                                        latestOnZoomChange(nextScale, nextOffset)
-                                    }
-                                    if (isMultiTouch || panChange != Offset.Zero) {
-                                        event.changes.forEach { change ->
-                                            if (change.pressed) change.consume()
-                                        }
-                                    }
-                                }
-                            } while (event.changes.any { it.pressed })
-                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -2687,14 +2710,7 @@ private fun MadinahMushafSinglePageCard(
                             CircularProgressIndicator(color = GoldPrimary)
                         } else {
                             val imageBitmap = result.imageBitmap
-                            val sharedTransform = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer(
-                                    scaleX = zoomScale,
-                                    scaleY = zoomScale,
-                                    translationX = zoomOffset.x,
-                                    translationY = zoomOffset.y
-                                )
+                            val sharedTransform = Modifier.fillMaxSize()
 
                             // Layer 1: Authentic printed Madinah Mushaf page image tinted with chosen eye-comfort parchment
                             Image(
@@ -2745,22 +2761,6 @@ private fun MadinahMushafSinglePageCard(
                                 )
                             }
 
-                            if (zoomScale > 1.05f) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(8.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(EmeraldDeep.copy(alpha = 0.85f))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = GoldBright, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("${(zoomScale * 100).toInt()}%", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
                         }
                     }
 

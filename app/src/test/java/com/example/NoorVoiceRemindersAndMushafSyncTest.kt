@@ -141,21 +141,28 @@ class NoorVoiceRemindersAndMushafSyncTest {
             .getUnclippedBoundsInRoot()
 
         assertTrue(
-            "Top overlay bar height must be positive (got $topBounds)",
-            topBounds.bottom > topBounds.top
+            "Top overlay bar height must be compact single row (got ${topBounds.bottom - topBounds.top})",
+            (topBounds.bottom - topBounds.top).value in 40f..110f
         )
         assertTrue(
-            "Bottom overlay bar height must be positive (got $bottomBounds)",
-            bottomBounds.bottom > bottomBounds.top
+            "Bottom overlay bar height must be compact without page slider (got ${bottomBounds.bottom - bottomBounds.top})",
+            (bottomBounds.bottom - bottomBounds.top).value in 40f..110f
         )
-        assertTrue(
-            "Mushaf page top (${pageBounds.top}) must not sit under top overlay bar bottom (${topBounds.bottom})",
-            pageBounds.top.value >= topBounds.bottom.value - 1f
+        assertEquals(
+            "Mushaf page must stay full-screen and stationary at top",
+            0f,
+            pageBounds.top.value,
+            1f
         )
-        assertTrue(
-            "Mushaf page bottom (${pageBounds.bottom}) must not sit under bottom overlay bar top (${bottomBounds.top})",
-            pageBounds.bottom.value <= bottomBounds.top.value + 1f
-        )
+        composeRule.onNodeWithTag("mushaf_page_scrubber_strip").assertDoesNotExist()
+
+        // Open compact top settings button -> shows themes & tools inside settings dialog
+        composeRule.onNodeWithTag("mushaf_top_settings_btn").assertExists().performClick()
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mushaf_settings_dialog").assertExists()
+        composeRule.onNodeWithTag("mushaf_paper_theme_row").assertExists()
+        composeRule.onNodeWithTag("mushaf_in_page_tools_strip").assertExists()
     }
 
     @Test

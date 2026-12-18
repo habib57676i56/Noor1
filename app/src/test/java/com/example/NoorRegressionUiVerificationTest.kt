@@ -185,13 +185,12 @@ class NoorRegressionUiVerificationTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("mushaf_top_overlay_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("mushaf_page_scrubber_strip").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("mushaf_page_scrubber_strip").assertCountEquals(0)
         composeRule.onNodeWithTag("mushaf_bottom_overlay_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("quran_reader_back_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_bookmark_btn").assertIsDisplayed()
-        composeRule.onNodeWithTag("mushaf_overlay_tafsir_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_top_settings_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_more_btn").assertIsDisplayed()
-        composeRule.onNodeWithTag("mushaf_page_scrubber_strip").assertIsDisplayed()
 
         composeRule.onNodeWithTag("mushaf_overlay_play_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_overlay_reciter_btn").assertIsDisplayed()
@@ -492,7 +491,9 @@ class NoorRegressionUiVerificationTest {
         composeRule.onNodeWithTag("mushaf_page_gilded_progress_1", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_page_bookmark_indicator_1", useUnmergedTree = true).assertIsDisplayed()
 
-        // In-page study tools strip in top overlay -> opens Page Study dialog -> triggers Play Ayah
+        // In-page study tools live inside the unified Mushaf Settings dialog -> opens Page Study dialog -> triggers Play Ayah
+        composeRule.onNodeWithTag("mushaf_top_settings_btn").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mushaf_in_page_tools_strip").assertIsDisplayed()
         composeRule.onNodeWithTag("mushaf_tool_insights_btn").performClick()
         composeRule.waitForIdle()
@@ -559,6 +560,8 @@ class NoorRegressionUiVerificationTest {
         composeRule.waitForIdle()
 
         // Turn Focus Spotlight ON from top tools strip
+        composeRule.onNodeWithTag("mushaf_top_settings_btn").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("mushaf_tool_focus_btn").performClick()
         composeRule.waitForIdle()
 
