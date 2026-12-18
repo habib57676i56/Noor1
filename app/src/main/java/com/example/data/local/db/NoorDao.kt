@@ -110,7 +110,7 @@ interface NoorDao {
     @Query("SELECT * FROM daily_activity_log WHERE dateKey = :dateKey")
     suspend fun getDailyActivityOnce(dateKey: String): DailyActivityEntity?
 
-    @Query("SELECT * FROM daily_activity_log ORDER BY dateKey DESC LIMIT 35")
+    @Query("SELECT * FROM daily_activity_log ORDER BY dateKey DESC LIMIT 366")
     fun observeRecentDailyActivities(): Flow<List<DailyActivityEntity>>
 
     @Query("SELECT * FROM daily_activity_log ORDER BY dateKey DESC")

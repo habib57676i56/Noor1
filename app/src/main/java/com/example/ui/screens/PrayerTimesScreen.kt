@@ -71,6 +71,7 @@ import com.example.domain.prayer.CityCatalog
 import com.example.domain.prayer.PrayerTimeGate
 import com.example.location.LocationHelper
 import com.example.ui.components.CelestialPrayerHorizonCard
+import com.example.ui.components.GoldenBlessedTimesCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
@@ -481,6 +482,18 @@ fun PrayerTimesScreen(
                     timezoneId = prefs.timezoneId,
                     lang = lang,
                     is24Hour = is24Hour,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+            item(key = "golden_blessed_times") {
+                GoldenBlessedTimesCard(
+                    todaySchedule = dashboard.todaySchedule,
+                    weeklySchedules = dashboard.weeklySchedules,
+                    nowMillis = nowMillis,
+                    prefs = prefs,
+                    lang = lang,
+                    is24Hour = is24Hour,
+                    onMessage = { msg -> viewModel.showBannerMessage(msg) },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }

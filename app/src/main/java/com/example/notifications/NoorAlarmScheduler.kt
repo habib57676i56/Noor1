@@ -541,6 +541,14 @@ object NoorAlarmScheduler {
             hijriAdjustmentDays = prefs.hijriAdjustmentDays
         )
 
+        // Sync dynamic prayer-derived Golden Blessed Times (Duha, Last Third of Night, Friday Hour of Response)
+        GoldenTimesReminderManager.scheduleAll(
+            context = context,
+            prefs = prefs,
+            todaySchedule = todaySchedule,
+            tomorrowSchedule = tomorrowSchedule
+        )
+
         // Sync persistent prayer notification bar and Prayer Times / Adhkar Home Screen Widgets
         com.example.widgets.PrayerWidgetSupport.saveSnapshot(context, prefs)
         PrayerNotificationController.updateOrCancel(context, prefs)

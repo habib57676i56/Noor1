@@ -45,12 +45,22 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.example.notifications.SunnahRemindersManager
+import com.example.ui.components.FastingRemindersToggleCard
+import com.example.ui.components.HijriOccasionCountdownCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
+import com.example.ui.components.SelectedHijriDayCard
+import com.example.ui.components.findNextSunnahFastDay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.GoldBright
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
 import java.util.Calendar
@@ -66,15 +76,26 @@ fun HijriCalendarScreen(
     val dashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
     val noorColors = LocalNoorColors.current
 
+    val context = LocalContext.current
     val initialCal = remember { Calendar.getInstance() }
     var displayYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
     var displayMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH) + 1) } // 1..12
+    var selectedGregDay by remember { mutableIntStateOf(initialCal.get(Calendar.DAY_OF_MONTH)) }
+    var sunnahConfig by remember { mutableStateOf(SunnahRemindersManager.load(context)) }
 
     val monthCells = remember(displayYear, displayMonth, prefs.hijriAdjustmentDays) {
         HijriCalendarEngine.buildMonthCells(displayYear, displayMonth, prefs.hijriAdjustmentDays)
     }
     val upcomingOccasions = remember(prefs.hijriAdjustmentDays) {
         HijriCalendarEngine.getUpcomingOccasions(prefs.hijriAdjustmentDays)
+    }
+    val nextSunnahFast = remember(prefs.hijriAdjustmentDays) {
+        findNextSunnahFastDay(prefs.hijriAdjustmentDays)
+    }
+    val selectedCell = remember(monthCells, selectedGregDay) {
+        monthCells.firstOrNull { it.gregorianDay == selectedGregDay }
+            ?: monthCells.firstOrNull { it.isToday }
+            ?: monthCells.firstOrNull()
     }
 
     val firstCellDow = (monthCells.firstOrNull()?.dayOfWeek ?: Calendar.SUNDAY) - 1 // 0..6
@@ -121,9 +142,19 @@ fun HijriCalendarScreen(
     ) {
         item {
             NoorScreenHeader(
-                title = L10n.pick(lang, "التقويم الهجري", "Hijri Calendar"),
+                title = L10n.pick(lang, "التقويم الهجري الذكي", "Smart Hijri Calendar"),
                 subtitle = HijriCalendarEngine.formatHijri(dashboard.hijriToday, lang),
                 onBack = onBack
+            )
+        }
+
+        // Next Major Occasion Countdown & Nearest Sunnah Fast Hero Card
+        item(key = "hijri_occasion_hero") {
+            HijriOccasionCountdownCard(
+                nextOccasion = upcomingOccasions.firstOrNull(),
+                nextFast = nextSunnahFast,
+                lang = lang,
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
 
@@ -253,26 +284,34 @@ fun HijriCalendarScreen(
                                     Spacer(modifier = Modifier.weight(1f))
                                 } else {
                                     val cell = monthCells[idx]
+                                    val isSelected = selectedCell?.gregorianDay == cell.gregorianDay
+                                    val isMonOrThu = cell.dayOfWeek == Calendar.MONDAY || cell.dayOfWeek == Calendar.THURSDAY
+                                    val hasOccasion = !cell.occasionNameAr.isNullOrBlank()
                                     val bg = when {
                                         cell.isToday -> MaterialTheme.colorScheme.primary
-                                        cell.isMonthStart -> noorColors.goldAccent.copy(alpha = 0.24f)
-                                        cell.isWhiteDay -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        hasOccasion -> GoldBright.copy(alpha = 0.24f)
+                                        cell.isRamadan -> noorColors.goldAccent.copy(alpha = 0.16f)
+                                        cell.isWhiteDay -> Color(0xFF94A3B8).copy(alpha = 0.22f)
+                                        cell.isMonthStart -> noorColors.goldAccent.copy(alpha = 0.18f)
+                                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
                                     }
                                     val fg = if (cell.isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                    val borderCol = when {
+                                        isSelected -> GoldBright
+                                        hasOccasion && !cell.isToday -> GoldBright.copy(alpha = 0.72f)
+                                        cell.isSunnahFastDay && !cell.isToday -> EmeraldBright.copy(alpha = 0.45f)
+                                        else -> Color.Transparent
+                                    }
 
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(bg)
-                                            .border(
-                                                1.dp,
-                                                if (cell.isSunnahFastDay && !cell.isToday) noorColors.goldAccent.copy(alpha = 0.5f)
-                                                else androidx.compose.ui.graphics.Color.Transparent,
-                                                RoundedCornerShape(12.dp)
-                                            )
-                                            .padding(vertical = 6.dp),
+                                            .border(if (isSelected) 1.6.dp else 1.dp, borderCol, RoundedCornerShape(12.dp))
+                                            .clickable { selectedGregDay = cell.gregorianDay }
+                                            .padding(vertical = 5.dp)
+                                            .testTag("hijri_day_cell_${cell.gregorianDay}"),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
                                         Text(
@@ -286,6 +325,18 @@ fun HijriCalendarScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = fg.copy(alpha = 0.7f)
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            if (hasOccasion || cell.isLaylatAlQadrNight) {
+                                                Box(Modifier.size(4.dp).clip(CircleShape).background(GoldBright))
+                                            }
+                                            if (cell.isWhiteDay) {
+                                                Box(Modifier.size(4.dp).clip(CircleShape).background(Color(0xFFE2E8F0)))
+                                            }
+                                            if (isMonOrThu && !cell.isRamadan) {
+                                                Box(Modifier.size(4.dp).clip(CircleShape).background(EmeraldBright))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -301,9 +352,50 @@ fun HijriCalendarScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     LegendDot(MaterialTheme.colorScheme.primary, L10n.pick(lang, "اليوم", "Today"))
-                    LegendDot(noorColors.goldAccent, L10n.pick(lang, "الصيام / العشر الأواخر", "Fasting / Odd Nights"))
+                    LegendDot(Color(0xFFE2E8F0), L10n.pick(lang, "الأيام البيض", "White Days"))
+                    LegendDot(EmeraldBright, L10n.pick(lang, "إثنين/خميس", "Mon/Thu"))
+                    LegendDot(GoldBright, L10n.pick(lang, "مناسبة/رمضان", "Occasion"))
                 }
             }
+        }
+
+        // Selected Day Interactive Details
+        if (selectedCell != null) {
+            item(key = "hijri_selected_day_detail") {
+                SelectedHijriDayCard(
+                    cell = selectedCell,
+                    lang = lang,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        // Optional Fasting Eve Reminder Toggles
+        item(key = "hijri_fasting_reminders") {
+            FastingRemindersToggleCard(
+                whiteDaysEnabled = sunnahConfig.whiteDaysFastingEnabled,
+                monThuEnabled = sunnahConfig.monThuFastingEnabled,
+                onToggleWhiteDays = { enabled ->
+                    val updated = sunnahConfig.copy(whiteDaysFastingEnabled = enabled)
+                    sunnahConfig = updated
+                    SunnahRemindersManager.saveAndSchedule(context, updated, lang, prefs.hijriAdjustmentDays)
+                    viewModel.showBannerMessage(
+                        if (enabled) L10n.pick(lang, "تم تفعيل تذكير صيام الأيام البيض", "White Days fasting reminder enabled")
+                        else L10n.pick(lang, "تم إيقاف تذكير الأيام البيض", "White Days fasting reminder disabled")
+                    )
+                },
+                onToggleMonThu = { enabled ->
+                    val updated = sunnahConfig.copy(monThuFastingEnabled = enabled)
+                    sunnahConfig = updated
+                    SunnahRemindersManager.saveAndSchedule(context, updated, lang, prefs.hijriAdjustmentDays)
+                    viewModel.showBannerMessage(
+                        if (enabled) L10n.pick(lang, "تم تفعيل تذكير صيام الإثنين والخميس", "Mon/Thu fasting reminder enabled")
+                        else L10n.pick(lang, "تم إيقاف تذكير الإثنين والخميس", "Mon/Thu fasting reminder disabled")
+                    )
+                },
+                lang = lang,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
 
         // Interactive Hijri <-> Gregorian Date Converter

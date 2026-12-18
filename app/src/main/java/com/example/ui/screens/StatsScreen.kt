@@ -64,6 +64,7 @@ import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeGate
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.MonthlyStarMapCard
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.i18n.L10n
@@ -160,6 +161,17 @@ fun StatsScreen(
                     }
                 }
             }
+        }
+
+        // Luminous Monthly Consistency Star Map & Calm Badges
+        item(key = "monthly_star_map") {
+            MonthlyStarMapCard(
+                activities = stats.recentActivities,
+                currentStreakDays = stats.currentStreakDays,
+                todayKey = todayKey,
+                lang = lang,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
         }
 
         // Today's Worship Goals & 5 Daily Prayers Tracker
