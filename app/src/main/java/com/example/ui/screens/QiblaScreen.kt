@@ -5,7 +5,13 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,12 +45,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -173,6 +182,24 @@ fun QiblaScreen(
 
     val deltaToQibla = QiblaCalculator.shortestAngleDelta(headingDeg.toDouble(), qiblaBearing)
     val isAligned = sensorAvailable && abs(deltaToQibla) <= 6.0
+    val haptics = LocalHapticFeedback.current
+    var wasAligned by remember { mutableStateOf(false) }
+    LaunchedEffect(isAligned) {
+        if (isAligned && !wasAligned) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        wasAligned = isAligned
+    }
+    val glowTransition = rememberInfiniteTransition(label = "qibla_luminous_halo")
+    val alignmentPulse by glowTransition.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "qibla_halo_pulse"
+    )
     val animatedDialRotation by animateFloatAsState(
         targetValue = if (sensorAvailable) -headingDeg else 0f,
         label = "compass_dial"
@@ -280,15 +307,22 @@ fun QiblaScreen(
                         }
                     } else if (sensorAvailable) {
                         Column(horizontalAlignment = Alignment.End) {
+                            val turnDeg = abs(deltaToQibla).roundToInt()
+                            val turnRight = deltaToQibla > 0.0
                             Text(
-                                text = L10n.pick(lang, "اتجاه الهاتف", "Heading"),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = L10n.pick(
+                                    lang,
+                                    if (turnRight) "در $turnDeg° يميناً" else "در $turnDeg° يساراً",
+                                    if (turnRight) "Turn $turnDeg° right" else "Turn $turnDeg° left"
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
                             )
                             Text(
                                 text = "${headingDeg.roundToInt()}°",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -302,22 +336,51 @@ fun QiblaScreen(
                         .height(290.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(270.dp)) {
+                    Canvas(modifier = Modifier.size(278.dp)) {
                         val cx = size.width / 2f
                         val cy = size.height / 2f
-                        val r = size.minDimension / 2f - 8.dp.toPx()
+                        val r = size.minDimension / 2f - 14.dp.toPx()
 
-                        // Outer luminous ring
+                        // Luminous Golden-Emerald Aura Halo pulsing brilliantly when locked onto Qibla
+                        val auraAlpha = if (isAligned) 0.42f * alignmentPulse else 0.14f
+                        val auraColor = if (isAligned) Color(0xFF4ADE80) else GoldBright
                         drawCircle(
                             brush = Brush.radialGradient(
-                                listOf(EmeraldPrimary.copy(alpha = 0.28f), EmeraldDeep.copy(alpha = 0.9f))
+                                colors = listOf(
+                                    auraColor.copy(alpha = auraAlpha),
+                                    GoldBright.copy(alpha = auraAlpha * 0.45f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(cx, cy),
+                                radius = r + 14.dp.toPx()
+                            ),
+                            radius = r + 14.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
+
+                        // Deep celestial compass dial face
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(
+                                    if (isAligned) Color(0xFF0E4F37).copy(alpha = 0.85f) else EmeraldPrimary.copy(alpha = 0.34f),
+                                    EmeraldDeep.copy(alpha = 0.94f)
+                                )
                             ),
                             radius = r
                         )
+                        // Subtle twinkling compass stars
+                        listOf(0.28f to 0.30f, 0.72f to 0.28f, 0.25f to 0.68f, 0.74f to 0.66f, 0.50f to 0.22f).forEachIndexed { idx, (sx, sy) ->
+                            val starAlpha = if (isAligned) 0.75f * alignmentPulse else 0.26f
+                            drawCircle(
+                                color = Color(0xFFFFF9E0).copy(alpha = if (idx % 2 == 0) starAlpha else starAlpha * 0.6f),
+                                radius = (if (idx % 2 == 0) 2.2.dp else 1.4.dp).toPx(),
+                                center = Offset(size.width * sx, size.height * sy)
+                            )
+                        }
                         drawCircle(
-                            color = if (isAligned) SemanticSuccess else GoldPrimary.copy(alpha = 0.7f),
+                            color = if (isAligned) Color(0xFF4ADE80) else GoldPrimary.copy(alpha = 0.72f),
                             radius = r,
-                            style = Stroke(width = if (isAligned) 4.dp.toPx() else 2.dp.toPx())
+                            style = Stroke(width = if (isAligned) 4.2.dp.toPx() else 2.2.dp.toPx())
                         )
 
                         // Rotating compass rose
@@ -343,8 +406,25 @@ fun QiblaScreen(
                                 )
                             }
 
-                            // Golden Qibla Pointer Needle
+                            // Luminous Qibla Pointer Needle & Kaaba Beacon
                             rotate(degrees = qiblaBearing.toFloat(), pivot = Offset(cx, cy)) {
+                                if (isAligned) {
+                                    // Radiant alignment light beam from center straight to Kaaba beacon
+                                    drawLine(
+                                        brush = Brush.verticalGradient(
+                                            listOf(
+                                                Color(0xFF4ADE80).copy(alpha = 0.85f * alignmentPulse),
+                                                GoldBright.copy(alpha = 0.30f)
+                                            ),
+                                            startY = cy - r + 14.dp.toPx(),
+                                            endY = cy
+                                        ),
+                                        start = Offset(cx, cy - r + 14.dp.toPx()),
+                                        end = Offset(cx, cy),
+                                        strokeWidth = 10.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
                                 val pointer = Path().apply {
                                     moveTo(cx, cy - r + 20.dp.toPx())
                                     lineTo(cx - 14.dp.toPx(), cy + 12.dp.toPx())
@@ -355,27 +435,44 @@ fun QiblaScreen(
                                 drawPath(
                                     path = pointer,
                                     brush = Brush.verticalGradient(
-                                        listOf(if (isAligned) SemanticSuccess else GoldBright, GoldPrimary)
+                                        listOf(if (isAligned) Color(0xFF4ADE80) else GoldBright, GoldPrimary)
                                     )
                                 )
-                                // Kaaba golden square emblem near tip
+                                // Glowing Kaaba Beacon halo at tip
+                                val tip = Offset(cx, cy - r + 20.dp.toPx())
                                 drawCircle(
-                                    color = if (isAligned) SemanticSuccess else GoldBright,
-                                    radius = 8.dp.toPx(),
-                                    center = Offset(cx, cy - r + 20.dp.toPx())
+                                    brush = Brush.radialGradient(
+                                        listOf(
+                                            (if (isAligned) Color(0xFF4ADE80) else GoldBright).copy(alpha = if (isAligned) 0.78f * alignmentPulse else 0.42f),
+                                            Color.Transparent
+                                        ),
+                                        center = tip,
+                                        radius = 20.dp.toPx()
+                                    ),
+                                    radius = 20.dp.toPx(),
+                                    center = tip
+                                )
+                                drawCircle(
+                                    color = if (isAligned) Color(0xFF4ADE80) else GoldBright,
+                                    radius = 8.5.dp.toPx(),
+                                    center = tip
                                 )
                             }
                         }
 
                         // Fixed top phone alignment notch
                         drawLine(
-                            color = GoldBright,
-                            start = Offset(cx, 0f),
-                            end = Offset(cx, 14.dp.toPx()),
-                            strokeWidth = 3.dp.toPx(),
+                            color = if (isAligned) Color(0xFF4ADE80) else GoldBright,
+                            start = Offset(cx, 2.dp.toPx()),
+                            end = Offset(cx, 16.dp.toPx()),
+                            strokeWidth = 3.5.dp.toPx(),
                             cap = StrokeCap.Round
                         )
-                        drawCircle(color = GoldBright, radius = 6.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(
+                            color = if (isAligned) Color(0xFF4ADE80) else GoldBright,
+                            radius = 6.5.dp.toPx(),
+                            center = Offset(cx, cy)
+                        )
                     }
                 }
 

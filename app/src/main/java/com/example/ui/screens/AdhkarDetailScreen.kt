@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,8 +72,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.AdhkarCatalog
 import com.example.domain.model.AdhkarCategory
 import com.example.domain.model.DhikrItem
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.ui.components.AdhkarAutoScrollBar
 import com.example.ui.components.AdhkarCompletedStatusBanner
 import com.example.ui.components.AdhkarCompletionCelebrationOverlay
+import com.example.ui.components.AdhkarLightRippleOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.WarmIvoryParchmentCard
@@ -106,6 +112,12 @@ fun AdhkarDetailScreen(
 
     var focusCardMode by remember { mutableStateOf(true) }
     var activeIndex by remember { mutableIntStateOf(0) }
+    var tapPulseToken by remember { mutableIntStateOf(0) }
+    var completeBurstToken by remember { mutableIntStateOf(0) }
+    var isAutoScrolling by remember { mutableStateOf(false) }
+    var autoScrollSpeed by remember { mutableFloatStateOf(1.0f) }
+    val adhkarListState = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
 
     DisposableEffect(Unit) {
         onDispose { viewModel.stopSpeakingDhikr() }
@@ -262,18 +274,25 @@ fun AdhkarDetailScreen(
                     }
                 }
 
-                // Luxury Warm Ivory Parchment Card
-                WarmIvoryParchmentCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            viewModel.incrementDhikr(currentItem)
-                            if (currentCount + 1 >= currentItem.targetCount && safeIdx < items.lastIndex) {
-                                activeIndex = safeIdx + 1
+                // Luxury Warm Ivory Parchment Card with Golden Light Ripple & Sparkle Burst
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    WarmIvoryParchmentCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val willComplete = currentCount + 1 >= currentItem.targetCount
+                                tapPulseToken += 1
+                                haptics.performHapticFeedback(
+                                    if (willComplete) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                                )
+                                if (willComplete) completeBurstToken += 1
+                                viewModel.incrementDhikr(currentItem)
+                                if (willComplete && safeIdx < items.lastIndex) {
+                                    activeIndex = safeIdx + 1
+                                }
                             }
-                        }
-                        .testTag("dhikr_focus_card")
-                ) {
+                            .testTag("dhikr_focus_card")
+                    ) {
                     Text(
                         text = currentItem.textAr,
                         fontFamily = AmiriFontFamily,
@@ -382,6 +401,12 @@ fun AdhkarDetailScreen(
                         }
                     }
                 }
+                    AdhkarLightRippleOverlay(
+                        tapPulseToken = tapPulseToken,
+                        completeBurstToken = completeBurstToken,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
 
                 // Previous / Count / Next controls
                 Row(
@@ -402,7 +427,15 @@ fun AdhkarDetailScreen(
                         Text(L10n.pick(lang, "السابق", "Previous"))
                     }
                     Button(
-                        onClick = { viewModel.incrementDhikr(currentItem) },
+                        onClick = {
+                            val willComplete = currentCount + 1 >= currentItem.targetCount
+                            tapPulseToken += 1
+                            haptics.performHapticFeedback(
+                                if (willComplete) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                            )
+                            if (willComplete) completeBurstToken += 1
+                            viewModel.incrementDhikr(currentItem)
+                        },
                         modifier = Modifier
                             .weight(1.3f)
                             .height(50.dp),
@@ -438,11 +471,22 @@ fun AdhkarDetailScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                AdhkarAutoScrollBar(
+                    isRunning = isAutoScrolling,
+                    speedMultiplier = autoScrollSpeed,
+                    listState = adhkarListState,
+                    onToggleRunning = { isAutoScrolling = !isAutoScrolling },
+                    onPauseFromUserScroll = { isAutoScrolling = false },
+                    onSpeedChange = { autoScrollSpeed = it },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+                LazyColumn(
+                    state = adhkarListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 if (allCompleted) {
                     item(key = "cat_completed_banner") {
                         AdhkarCompletedStatusBanner(
@@ -529,6 +573,7 @@ fun AdhkarDetailScreen(
                         )
                     }
                 }
+            }
             }
         }
             }

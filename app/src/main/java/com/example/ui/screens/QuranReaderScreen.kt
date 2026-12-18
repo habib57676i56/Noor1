@@ -815,6 +815,7 @@ fun QuranReaderScreen(
                     pendingVisualHifzPageRequest = pendingVisualMushafHifzRequest,
                     onConsumeVisualHifzRequest = { viewModel.consumeVisualMushafHifzRequest() },
                     startVisualHifzMode = (prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE),
+                    onSetSleepTimerMinutes = { viewModel.setAudioSleepTimer(it) },
                     modifier = Modifier.fillMaxSize()
                 )
                 }

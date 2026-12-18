@@ -1291,19 +1291,28 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
     fun setSleepTimerMinutes(minutes: Int?) {
         sleepTimerJob?.cancel()
         if (minutes == null || minutes <= 0) {
+            runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
             updateState { it.copy(sleepTimerRemainingSec = null) }
             return
         }
         var remaining = minutes * 60
+        runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
         updateState { it.copy(sleepTimerRemainingSec = remaining) }
         sleepTimerJob = scope.launch {
             while (isActive && remaining > 0) {
                 delay(1000L)
                 remaining -= 1
+                // Smooth serene cosine volume fade-out over the final 15 seconds
+                if (remaining in 1..15) {
+                    val t = remaining / 15.0f
+                    val gain = ((1.0f - kotlin.math.cos(t * Math.PI.toFloat())) * 0.5f).coerceIn(0.05f, 1.0f)
+                    runCatching { mediaPlayer?.setVolume(gain, gain) }
+                }
                 updateState { it.copy(sleepTimerRemainingSec = remaining) }
             }
             if (remaining <= 0) {
                 pause()
+                runCatching { mediaPlayer?.setVolume(1.0f, 1.0f) }
                 updateState { it.copy(sleepTimerRemainingSec = null) }
             }
         }
@@ -1331,6 +1340,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 if (!mp.isPlaying) {
                     requestAudioFocus()
                     registerNoisyReceiver()
+                    runCatching { mp.setVolume(1.0f, 1.0f) }
                     mp.start()
                     val desiredSpeed = _state.value.playbackSpeed
                     if (abs(desiredSpeed - 1.0f) >= 0.01f) {

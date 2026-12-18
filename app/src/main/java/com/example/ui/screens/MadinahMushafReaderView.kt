@@ -293,6 +293,7 @@ fun MadinahMushafReaderView(
     onConsumeVisualHifzRequest: () -> Unit = {},
     startVisualHifzMode: Boolean = false,
     onPlaySingleAyahRepeat: ((surahNumber: Int, ayahNumber: Int, pageNumber: Int, repeatCount: Int) -> Unit)? = null,
+    onSetSleepTimerMinutes: (Int?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -348,9 +349,10 @@ fun MadinahMushafReaderView(
     var smartHifzSession by remember { mutableStateOf<SmartHifzRepeatSession?>(null) }
     var smartHifzWasPlaying by remember { mutableStateOf(false) }
 
-    // Persistent Daily Khatmah Plan State
+    // Persistent Daily Khatmah Plan & Sleep Timer Dialog State
     var showKhatmahPlanDialog by remember { mutableStateOf(false) }
     var khatmahPlan by remember { mutableStateOf(KhatmahPlanStore.load(context)) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
 
     // Pictured Madinah Mushaf Word-Level Blanks & Live Tasmee State
     var hifzMaskMode by rememberSaveable { mutableStateOf(MushafBlankMaskMode.OFF) }
@@ -1495,6 +1497,23 @@ fun MadinahMushafReaderView(
             }
         }
 
+        // Compact Sleep Timer countdown pill (shown ONLY while active)
+        val activeSleepSec = audioState.sleepTimerRemainingSec
+        if (activeSleepSec != null && activeSleepSec > 0 && smartHifzSession == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(top = if (isOverlayVisible) 62.dp else 10.dp, start = 12.dp)
+            ) {
+                MushafSleepTimerActiveChip(
+                    remainingSeconds = activeSleepSec,
+                    onOpenDialog = { showSleepTimerDialog = true },
+                    onCancel = { onSetSleepTimerMinutes(null) }
+                )
+            }
+        }
+
         // Compact pill when Khashoo Focus Spotlight is active so the user can turn it off in 1 tap anytime
         AnimatedVisibility(
             visible = focusSpotlightEnabled && !isOverlayVisible && !showContextualMenu,
@@ -2297,6 +2316,30 @@ fun MadinahMushafReaderView(
                     OutlinedButton(
                         onClick = {
                             showMushafSettingsDialog = false
+                            showSleepTimerDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("mushaf_settings_sleep_timer_btn")
+                    ) {
+                        val timerSec = audioState.sleepTimerRemainingSec
+                        Text(
+                            text = if (timerSec != null) {
+                                L10n.pick(
+                                    lang,
+                                    "مؤقت النوم (${formatSleepRemaining(timerSec)})",
+                                    "Sleep Timer (${formatSleepRemaining(timerSec)})"
+                                )
+                            } else {
+                                L10n.pick(lang, "مؤقت النوم والتلاوة الليلية", "Night Sleep Timer")
+                            },
+                            color = if (timerSec != null) GoldBright else Color.White
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showMushafSettingsDialog = false
                             showOfflineManagerDialog = true
                         },
                         modifier = Modifier
@@ -2521,6 +2564,27 @@ fun MadinahMushafReaderView(
                 KhatmahPlanStore.save(context, reset)
             },
             onDismiss = { showKhatmahPlanDialog = false }
+        )
+    }
+
+    // Serene Night Sleep Timer Dialog with Animated Golden Soundwaves
+    if (showSleepTimerDialog) {
+        MushafSleepTimerDialog(
+            remainingSeconds = audioState.sleepTimerRemainingSec,
+            isPlayingAudio = audioState.isPlaying,
+            onSelectMinutes = { mins ->
+                onSetSleepTimerMinutes(mins)
+                if (mins != null) {
+                    onStatusBanner(
+                        L10n.pick(
+                            lang,
+                            "تم ضبط مؤقت النوم على $mins دقيقة مع خفض تدريجي للصوت.",
+                            "Sleep timer set for $mins min with gentle fade-out."
+                        )
+                    )
+                }
+            },
+            onDismiss = { showSleepTimerDialog = false }
         )
     }
 

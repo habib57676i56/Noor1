@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,8 +73,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import com.example.ui.components.AdhkarAutoScrollBar
+import com.example.ui.components.AdhkarLightRippleOverlay
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -171,6 +177,12 @@ private fun DedicatedMorningEveningAdhkarView(
     var showTranslation by rememberSaveable { mutableStateOf(true) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var reportTargetDhikr by remember { mutableStateOf<DhikrItem?>(null) }
+    var tapPulseToken by remember { mutableIntStateOf(0) }
+    var completeBurstToken by remember { mutableIntStateOf(0) }
+    var isAutoScrolling by remember { mutableStateOf(false) }
+    var autoScrollSpeed by remember { mutableFloatStateOf(1.0f) }
+    val listState = rememberLazyListState()
+    val haptics = LocalHapticFeedback.current
 
     // Resume from first incomplete item when returning to an in-progress session
     val initialIndex = remember(items.size) {
@@ -358,36 +370,51 @@ private fun DedicatedMorningEveningAdhkarView(
                             }
                         }
 
-                        AnimatedContent(targetState = activeDhikr, label = "dhikr_card") { dhikr ->
-                            AuthenticParchmentDhikrCard(
-                                dhikr = dhikr,
-                                indexNumber = safeIndex + 1,
-                                totalNumber = items.size,
-                                currentCount = prog,
-                                isCompleted = isDone,
-                                isFavorite = isFav,
-                                isSpeaking = speakingId == dhikr.id,
-                                showTranslation = showTranslation,
-                                onIncrement = {
-                                    val willComplete = prog + 1 >= dhikr.targetCount
-                                    viewModel.incrementDhikr(dhikr)
-                                    if (willComplete && safeIndex + 1 < items.size) {
-                                        currentIndex = safeIndex + 1
-                                    }
-                                },
-                                onMarkDone = {
-                                    viewModel.markDhikrCompleted(dhikr)
-                                    if (safeIndex + 1 < items.size) {
-                                        currentIndex = safeIndex + 1
-                                    }
-                                },
-                                onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
-                                onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
-                                onCopy = {
-                                    clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
-                                    viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
-                                },
-                                onReport = { reportTargetDhikr = dhikr }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            AnimatedContent(targetState = activeDhikr, label = "dhikr_card") { dhikr ->
+                                AuthenticParchmentDhikrCard(
+                                    dhikr = dhikr,
+                                    indexNumber = safeIndex + 1,
+                                    totalNumber = items.size,
+                                    currentCount = prog,
+                                    isCompleted = isDone,
+                                    isFavorite = isFav,
+                                    isSpeaking = speakingId == dhikr.id,
+                                    showTranslation = showTranslation,
+                                    onIncrement = {
+                                        val willComplete = prog + 1 >= dhikr.targetCount
+                                        tapPulseToken += 1
+                                        haptics.performHapticFeedback(
+                                            if (willComplete) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                                        )
+                                        if (willComplete) completeBurstToken += 1
+                                        viewModel.incrementDhikr(dhikr)
+                                        if (willComplete && safeIndex + 1 < items.size) {
+                                            currentIndex = safeIndex + 1
+                                        }
+                                    },
+                                    onMarkDone = {
+                                        tapPulseToken += 1
+                                        completeBurstToken += 1
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        viewModel.markDhikrCompleted(dhikr)
+                                        if (safeIndex + 1 < items.size) {
+                                            currentIndex = safeIndex + 1
+                                        }
+                                    },
+                                    onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
+                                    onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
+                                    onCopy = {
+                                        clipboard.setText(AnnotatedString("${dhikr.textAr}\n(${dhikr.sourceAr})"))
+                                        viewModel.showBannerMessage(L10n.pick(lang, "تم نسخ الذكر مع المصدر", "Copied Dhikr with source"))
+                                    },
+                                    onReport = { reportTargetDhikr = dhikr }
+                                )
+                            }
+                            AdhkarLightRippleOverlay(
+                                tapPulseToken = tapPulseToken,
+                                completeBurstToken = completeBurstToken,
+                                modifier = Modifier.matchParentSize()
                             )
                         }
 
@@ -424,11 +451,22 @@ private fun DedicatedMorningEveningAdhkarView(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        AdhkarAutoScrollBar(
+                            isRunning = isAutoScrolling,
+                            speedMultiplier = autoScrollSpeed,
+                            listState = listState,
+                            onToggleRunning = { isAutoScrolling = !isAutoScrolling },
+                            onPauseFromUserScroll = { isAutoScrolling = false },
+                            onSpeedChange = { autoScrollSpeed = it },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                         if (allCompleted) {
                             item(key = "completed_banner") {
                                 AdhkarCompletedStatusBanner(
@@ -498,6 +536,7 @@ private fun DedicatedMorningEveningAdhkarView(
                                 onReport = { reportTargetDhikr = dhikr }
                             )
                         }
+                    }
                     }
                 }
             }
