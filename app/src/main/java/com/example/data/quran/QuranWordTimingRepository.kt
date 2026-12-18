@@ -203,25 +203,29 @@ class QuranWordTimingRepository(private val appContext: Context) {
         manifestCache.get(cacheKey)?.let { return@withContext it }
 
         val quranComId = quranComReciterIdFor(reciter)
-        val localFile = File(timingsDir, "timings_${reciter.id}_s${surahNumber.toString().padStart(3, '0')}.json")
+        val localFile = File(timingsDir, "timings_v2_${reciter.id}_s${surahNumber.toString().padStart(3, '0')}.json")
+        val legacyReciterFile = File(timingsDir, "timings_${reciter.id}_s${surahNumber.toString().padStart(3, '0')}.json")
         val legacyLocalFile = quranComId?.let {
             File(timingsDir, "timings_${it}_s${surahNumber.toString().padStart(3, '0')}.json")
         }
 
-        // 1. Check local disk cache first (supports v4, QDC, and mp3quran formats)
-        val existingCacheFile = when {
-            localFile.exists() && localFile.length() > 32L -> localFile
-            legacyLocalFile != null && legacyLocalFile.exists() && legacyLocalFile.length() > 32L -> legacyLocalFile
-            else -> null
-        }
-        if (existingCacheFile != null) {
-            val raw = runCatching { existingCacheFile.readText() }.getOrNull()
-            if (!raw.isNullOrBlank()) {
-                val parsed = parseAnyCachedManifest(reciter, quranComId ?: 0, surahNumber, raw)
-                if (parsed != null && parsed.ayahs.isNotEmpty() && parsed.audioUrl.isNotBlank()) {
-                    manifestCache.put(cacheKey, parsed)
-                    return@withContext parsed
-                }
+        // 1. Check local disk cache first (supports v4, QDC, and mp3quran formats) and strictly validate URL ownership!
+        val candidateFiles = listOfNotNull(localFile, legacyReciterFile, legacyLocalFile)
+        for (cacheFile in candidateFiles) {
+            if (!cacheFile.exists() || cacheFile.length() <= 32L) continue
+            val raw = runCatching { cacheFile.readText() }.getOrNull()
+            if (raw.isNullOrBlank()) continue
+            val parsed = parseAnyCachedManifest(reciter, quranComId ?: 0, surahNumber, raw)
+            if (parsed != null &&
+                parsed.ayahs.isNotEmpty() &&
+                parsed.audioUrl.isNotBlank() &&
+                isAudioUrlAuthenticForReciter(reciter, parsed.audioUrl)
+            ) {
+                manifestCache.put(cacheKey, parsed)
+                return@withContext parsed
+            } else {
+                // Purge poisoned / mismatched reciter cache entry cleanly
+                runCatching { cacheFile.delete() }
             }
         }
 
@@ -236,7 +240,11 @@ class QuranWordTimingRepository(private val appContext: Context) {
                 val parsed = runCatching {
                     parseQuranComContinuousManifestJson(reciter.id, quranComId, surahNumber, remoteJson)
                 }.getOrNull()
-                if (parsed != null && parsed.ayahs.isNotEmpty() && parsed.audioUrl.isNotBlank()) {
+                if (parsed != null &&
+                    parsed.ayahs.isNotEmpty() &&
+                    parsed.audioUrl.isNotBlank() &&
+                    isAudioUrlAuthenticForReciter(reciter, parsed.audioUrl)
+                ) {
                     runCatching { localFile.writeText(remoteJson) }
                     cacheManifestAndWords(cacheKey, reciter.id, surahNumber, parsed)
                     return@withContext parsed
@@ -252,7 +260,7 @@ class QuranWordTimingRepository(private val appContext: Context) {
             if (rawTiming != null) {
                 val baseFolder = mp3Read.folderUrl.trimEnd('/')
                 val paddedSurah = surahNumber.toString().padStart(3, '0')
-                val surahAudioUrl = if (baseFolder.startsWith("http")) {
+                val surahAudioUrl = if (baseFolder.startsWith("http") && isAudioUrlAuthenticForReciter(reciter, baseFolder)) {
                     "$baseFolder/$paddedSurah.mp3"
                 } else {
                     reciter.fullSurahUrl(surahNumber)
@@ -265,7 +273,10 @@ class QuranWordTimingRepository(private val appContext: Context) {
                         rawJson = rawTiming
                     )
                 }.getOrNull()
-                if (parsed != null && parsed.ayahs.isNotEmpty()) {
+                if (parsed != null &&
+                    parsed.ayahs.isNotEmpty() &&
+                    isAudioUrlAuthenticForReciter(reciter, parsed.audioUrl)
+                ) {
                     // Wrap with audio_url metadata so offline disk cache restores exact URL cleanly
                     val wrapped = JSONObject().apply {
                         put("format", "mp3quran_v3")
@@ -287,7 +298,11 @@ class QuranWordTimingRepository(private val appContext: Context) {
                 val parsed = runCatching {
                     parseQdcAudioFilesJson(reciter.id, qdcId, surahNumber, qdcJson)
                 }.getOrNull()
-                if (parsed != null && parsed.ayahs.isNotEmpty() && parsed.audioUrl.isNotBlank()) {
+                if (parsed != null &&
+                    parsed.ayahs.isNotEmpty() &&
+                    parsed.audioUrl.isNotBlank() &&
+                    isAudioUrlAuthenticForReciter(reciter, parsed.audioUrl)
+                ) {
                     runCatching { localFile.writeText(qdcJson) }
                     cacheManifestAndWords(cacheKey, reciter.id, surahNumber, parsed)
                     return@withContext parsed
@@ -363,25 +378,7 @@ class QuranWordTimingRepository(private val appContext: Context) {
 
     private fun resolveMp3QuranTimingRead(reciter: QuranReciter): Mp3QuranTimingRead? {
         val reads = loadMp3QuranReadsCatalog()
-        if (reads.isEmpty()) return null
-        val targetSlug = reciter.mp3QuranBaseUrl.trimEnd('/').substringAfterLast('/').lowercase()
-        val bySlug = reads.firstOrNull { read ->
-            read.folderUrl.trimEnd('/').substringAfterLast('/').equals(targetSlug, ignoreCase = true)
-        }
-        if (bySlug != null) return bySlug
-
-        val keywords = when (reciter) {
-            QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> listOf("ياسر الدوسري", "yasser", "dosari", "dussary")
-            QuranReciter.MAHER_AL_MUAIQLY -> listOf("ماهر المعيقلي", "maher", "muaiqly")
-            QuranReciter.ALAFASY -> listOf("العفاسي", "afasy", "alafasy")
-            QuranReciter.HUSARY -> listOf("الحصري", "husary")
-            QuranReciter.MINSHAWI -> listOf("المنشاوي", "minshawi")
-            QuranReciter.ABDUL_BASIT -> listOf("عبد الباسط", "basit")
-        }
-        return reads.firstOrNull { read ->
-            val lower = "${read.name} ${read.folderUrl}".lowercase()
-            keywords.any { kw -> lower.contains(kw.lowercase()) }
-        }
+        return resolveMp3QuranTimingReadFromList(reciter, reads)
     }
 
     private fun loadMp3QuranReadsCatalog(): List<Mp3QuranTimingRead> {
@@ -420,22 +417,7 @@ class QuranWordTimingRepository(private val appContext: Context) {
 
     private fun resolveQdcReciterId(reciter: QuranReciter): Int? {
         val map = loadQdcRecitersCatalog()
-        val keywords = when (reciter) {
-            QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> listOf("dussary", "dosari", "yasser")
-            QuranReciter.MAHER_AL_MUAIQLY -> listOf("muaiqly", "maher")
-            QuranReciter.ALAFASY -> listOf("afasy")
-            QuranReciter.HUSARY -> listOf("husary")
-            QuranReciter.MINSHAWI -> listOf("minshawi")
-            QuranReciter.ABDUL_BASIT -> listOf("abdulbaset", "basit")
-        }
-        for ((nameLower, id) in map) {
-            if (keywords.any { kw -> nameLower.contains(kw) }) return id
-        }
-        return when (reciter) {
-            QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> 174
-            QuranReciter.MAHER_AL_MUAIQLY -> 161
-            else -> quranComReciterIdFor(reciter)
-        }
+        return resolveQdcReciterIdFromCatalog(reciter, map)
     }
 
     private fun loadQdcRecitersCatalog(): Map<String, Int> {
@@ -548,9 +530,121 @@ class QuranWordTimingRepository(private val appContext: Context) {
             QuranReciter.HUSARY -> 6           // Mahmoud Khalil Al-Husary
             QuranReciter.MINSHAWI -> 9         // Mohamed Siddiq al-Minshawi (Murattal)
             QuranReciter.ABDUL_BASIT -> 2      // AbdulBaset AbdulSamad (Murattal)
-            QuranReciter.YASSER_AL_DOSARI -> null
-            QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> null
-            QuranReciter.MAHER_AL_MUAIQLY -> null
+            QuranReciter.SUDAIS -> 3           // Abdur-Rahman as-Sudais
+            QuranReciter.SHURAIM -> 10         // Sa'ud ash-Shuraym
+            QuranReciter.YASSER_AL_DOSARI,
+            QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM,
+            QuranReciter.MAHER_AL_MUAIQLY,
+            QuranReciter.SAAD_AL_GHAMDI,
+            QuranReciter.MUHAMMAD_AYYUB,
+            QuranReciter.HUDHAIFY,
+            QuranReciter.AJMY,
+            QuranReciter.ALI_JABER,
+            QuranReciter.NASSER_AL_QATAMI -> null
+        }
+
+        /**
+         * Strictly matches an MP3Quran `ayat_timing/reads` entry by folder slug first, then
+         * keyword priority (never matching bare first names like "yasser" alone so Yasser Al-Dosari
+         * never collides with Yasser Salama, Yasser Al-Mazrouy, or Yasser Al-Qurashi).
+         */
+        internal fun resolveMp3QuranTimingReadFromList(
+            reciter: QuranReciter,
+            reads: List<Mp3QuranTimingRead>
+        ): Mp3QuranTimingRead? {
+            if (reads.isEmpty()) return null
+            val targetSlug = reciter.mp3QuranBaseUrl.trimEnd('/').substringAfterLast('/').lowercase()
+            val bySlug = reads.firstOrNull { read ->
+                read.folderUrl.trimEnd('/').substringAfterLast('/').equals(targetSlug, ignoreCase = true)
+            }
+            if (bySlug != null) return bySlug
+
+            val strictKeywords = when (reciter) {
+                QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM ->
+                    listOf("الدوسري", "dussary", "dosari", "dossary")
+                QuranReciter.MAHER_AL_MUAIQLY -> listOf("المعيقلي", "muaiqly", "moaiqly")
+                QuranReciter.ALAFASY -> listOf("العفاسي", "afasy", "alafasy")
+                QuranReciter.HUSARY -> listOf("الحصري", "husary")
+                QuranReciter.MINSHAWI -> listOf("المنشاوي", "minshawi")
+                QuranReciter.ABDUL_BASIT -> listOf("عبد الباسط", "abdulbaset", "basit")
+                QuranReciter.SUDAIS -> listOf("السديس", "sudais", "sudays")
+                QuranReciter.SHURAIM -> listOf("الشريم", "shuraim", "shuraym")
+                QuranReciter.SAAD_AL_GHAMDI -> listOf("الغامدي", "ghamdi", "ghamadi")
+                QuranReciter.MUHAMMAD_AYYUB -> listOf("محمد أيوب", "ayyub", "ayyoub")
+                QuranReciter.HUDHAIFY -> listOf("الحذيفي", "hudhaify")
+                QuranReciter.AJMY -> listOf("العجمي", "ajmy", "ajamy")
+                QuranReciter.ALI_JABER -> listOf("علي جابر", "ali jaber", "jaber")
+                QuranReciter.NASSER_AL_QATAMI -> listOf("القطامي", "qatami")
+            }
+            for (kw in strictKeywords) {
+                val lowerKw = kw.lowercase()
+                val match = reads.firstOrNull { read ->
+                    read.name.lowercase().contains(lowerKw) || read.folderUrl.lowercase().contains(lowerKw)
+                }
+                if (match != null) return match
+            }
+            return null
+        }
+
+        /**
+         * Resolves Quran.com QDC reciter ID using strict priority order over surname/unambiguous tokens.
+         */
+        internal fun resolveQdcReciterIdFromCatalog(
+            reciter: QuranReciter,
+            catalog: Map<String, Int>
+        ): Int? {
+            val strictKeywords = when (reciter) {
+                QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM ->
+                    listOf("dussary", "dosari", "dossary", "ad-dussary")
+                QuranReciter.MAHER_AL_MUAIQLY -> listOf("muaiqly", "moaiqly")
+                QuranReciter.ALAFASY -> listOf("afasy", "alafasy")
+                QuranReciter.HUSARY -> listOf("husary")
+                QuranReciter.MINSHAWI -> listOf("minshawi")
+                QuranReciter.ABDUL_BASIT -> listOf("abdulbaset", "basit")
+                QuranReciter.SUDAIS -> listOf("sudais", "sudays")
+                QuranReciter.SHURAIM -> listOf("shuraim", "shuraym")
+                QuranReciter.SAAD_AL_GHAMDI -> listOf("ghamdi", "ghamadi")
+                QuranReciter.MUHAMMAD_AYYUB -> listOf("ayyub", "ayyoub")
+                QuranReciter.HUDHAIFY -> listOf("hudhaify")
+                QuranReciter.AJMY -> listOf("ajmy", "ajamy")
+                QuranReciter.ALI_JABER -> listOf("ali jaber", "jaber")
+                QuranReciter.NASSER_AL_QATAMI -> listOf("qatami")
+            }
+            for (kw in strictKeywords) {
+                val matchedEntry = catalog.entries.firstOrNull { (nameLower, _) -> nameLower.contains(kw) }
+                if (matchedEntry != null) return matchedEntry.value
+            }
+            return when (reciter) {
+                QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> 174
+                QuranReciter.MAHER_AL_MUAIQLY -> 161
+                else -> quranComReciterIdFor(reciter)
+            }
+        }
+
+        /**
+         * Verifies that a remote or cached stream URL actually belongs to the requested Sheikh
+         * so a wrong-reciter CDN path (such as `ar.alafasy` or another reciter named Yasser)
+         * is rejected before playback or caching.
+         */
+        fun isAudioUrlAuthenticForReciter(reciter: QuranReciter, url: String): Boolean {
+            val lower = url.trim().lowercase()
+            if (lower.isBlank()) return false
+            return when (reciter) {
+                QuranReciter.YASSER_AL_DOSARI, QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM -> {
+                    val forbidden = listOf(
+                        "alafasy", "afasy", "husary", "minshawi", "basit", "sudais", "shuraym",
+                        "shuraim", "ghamdi", "ghamadi", "ayyub", "hudhaify", "ajmy", "qatami",
+                        "yasser_salama", "salama", "mazrouy", "qurashi", "faylakawi"
+                    )
+                    if (forbidden.any { lower.contains(it) }) return false
+                    lower.contains("dussary") ||
+                        lower.contains("dosari") ||
+                        lower.contains("dossary") ||
+                        Regex(".*/yasser(?:/|$)").containsMatchIn(lower) ||
+                        lower.contains("/yasser/")
+                }
+                else -> true
+            }
         }
 
         const val CUSTOM_PROPORTIONAL_RECITER_ID = -1

@@ -1761,4 +1761,100 @@ class NoorInteractiveMushafVerificationTest {
         player.simulateContinuousPollForTest(ay2Start + 100L)
         assertEquals("Stale forward poll must not snap playingAyah back to Ayah 2", 3, player.state.value.playingAyah)
     }
+
+    @Test
+    fun yasserAlDosari_audioUrlsAndTimingResolution_strictlyMatchAuthenticReciterAndRejectDecoys() {
+        val yasserReciters = listOf(
+            QuranReciter.YASSER_AL_DOSARI,
+            QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM
+        )
+        for (reciter in yasserReciters) {
+            assertFalse("Yasser cdnSlug must never point to Alafasy", reciter.cdnSlug.contains("alafasy", ignoreCase = true))
+            val ayahUrl = reciter.ayahAudioUrl(2, 255)
+            val fullUrl = reciter.fullSurahUrl(2)
+            val globalUrl = com.example.data.local.catalog.SurahCatalog.audioUrlForGlobalAyah(262, reciter)
+            assertTrue("Yasser ayah URL must use Yasser_Ad-Dussary_128kbps: $ayahUrl", ayahUrl.contains("Yasser_Ad-Dussary_128kbps"))
+            assertTrue("Yasser full Surah URL must use server11.mp3quran.net/yasser: $fullUrl", fullUrl.contains("server11.mp3quran.net/yasser/"))
+            assertTrue("Global Ayah URL must resolve to authentic Yasser folder: $globalUrl", globalUrl.contains("Yasser_Ad-Dussary_128kbps"))
+            assertFalse("Global Ayah URL must never fall back to ar.alafasy", globalUrl.contains("alafasy", ignoreCase = true))
+        }
+
+        // MP3Quran decoy resolution: bare "yasser" reciters must be ignored in favor of Al-Dosari / slug "yasser"
+        val decoyReads = listOf(
+            QuranWordTimingRepository.Mp3QuranTimingRead(11, "ياسر سلامة", "https://server12.mp3quran.net/salama/"),
+            QuranWordTimingRepository.Mp3QuranTimingRead(22, "ياسر المزروعي", "https://server8.mp3quran.net/mazrouy/"),
+            QuranWordTimingRepository.Mp3QuranTimingRead(33, "ياسر القرشي", "https://server9.mp3quran.net/qurashi/"),
+            QuranWordTimingRepository.Mp3QuranTimingRead(92, "ياسر الدوسري", "https://server11.mp3quran.net/yasser/")
+        )
+        val matchedRead = QuranWordTimingRepository.resolveMp3QuranTimingReadFromList(
+            QuranReciter.YASSER_AL_DOSARI,
+            decoyReads
+        )
+        assertNotNull(matchedRead)
+        assertEquals(92, matchedRead!!.id)
+        assertTrue(matchedRead.folderUrl.endsWith("/yasser/"))
+
+        // If only decoys exist, resolution must return null instead of picking the wrong Yasser!
+        assertNull(
+            QuranWordTimingRepository.resolveMp3QuranTimingReadFromList(
+                QuranReciter.YASSER_AL_DOSARI,
+                decoyReads.filter { it.id != 92 }
+            )
+        )
+
+        // QDC catalog decoy check
+        val qdcCatalog = mapOf(
+            "yasser salama" to 301,
+            "yasser al-mazrouy" to 302,
+            "yasser ad-dussary" to 174
+        )
+        assertEquals(174, QuranWordTimingRepository.resolveQdcReciterIdFromCatalog(QuranReciter.YASSER_AL_DOSARI, qdcCatalog))
+
+        // URL authenticity validation rejects wrong reciters & accepts genuine Yasser CDNs
+        assertTrue(QuranWordTimingRepository.isAudioUrlAuthenticForReciter(QuranReciter.YASSER_AL_DOSARI, "https://server11.mp3quran.net/yasser/001.mp3"))
+        assertTrue(QuranWordTimingRepository.isAudioUrlAuthenticForReciter(QuranReciter.YASSER_AL_DOSARI, "https://download.quranicaudio.com/qdc/yasser_ad-dussary/murattal/1.mp3"))
+        assertFalse(QuranWordTimingRepository.isAudioUrlAuthenticForReciter(QuranReciter.YASSER_AL_DOSARI, "https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3"))
+        assertFalse(QuranWordTimingRepository.isAudioUrlAuthenticForReciter(QuranReciter.YASSER_AL_DOSARI, "https://server12.mp3quran.net/salama/001.mp3"))
+    }
+
+    @Test
+    fun continuousSingleAyahFiniteRepeatCount_loopsRequestedCountBeforeStopping() {
+        val player = QuranAudioPlayer(context)
+        val manifest = QuranWordTimingRepository.buildProportionalSurahManifest(
+            reciterId = QuranReciter.YASSER_AL_DOSARI.id,
+            surahNumber = 112,
+            audioSource = QuranReciter.YASSER_AL_DOSARI.fullSurahUrl(112),
+            ayahWeights = listOf(1 to 20, 2 to 20, 3 to 20, 4 to 20),
+            totalDurationMs = 12_000L
+        )
+        player.playContinuousSurahManifest(
+            manifest = manifest,
+            surahTitleAr = "سورة الإخلاص",
+            surahTitleEn = "Al-Ikhlas",
+            reciterNameAr = QuranReciter.YASSER_AL_DOSARI.nameAr,
+            reciterNameEn = QuranReciter.YASSER_AL_DOSARI.nameEn,
+            pageResolver = { _, _ -> 604 },
+            startAyah = 2,
+            repeatRangeStartAyah = 2,
+            repeatRangeEndAyah = 2,
+            repeatRangeLabel = "آية 2 ×3",
+            stopAfterRangeEnd = true,
+            repeatCount = 3
+        )
+        val endMs = manifest.findAyahRange(2)!!.endMs + 200L
+
+        // Pass 1 end -> loops back (still active!)
+        player.simulateContinuousPositionForTest(endMs)
+        assertTrue("After pass 1 of 3, playback must stay active", player.state.value.hasActiveSession)
+        assertEquals(2, player.state.value.playingAyah)
+
+        // Pass 2 end -> loops back (still active!)
+        player.simulateContinuousPositionForTest(endMs)
+        assertTrue("After pass 2 of 3, playback must stay active", player.state.value.hasActiveSession)
+        assertEquals(2, player.state.value.playingAyah)
+
+        // Pass 3 end -> stops cleanly
+        player.simulateContinuousPositionForTest(endMs)
+        assertFalse("After pass 3 of 3, playback must stop cleanly", player.state.value.hasActiveSession)
+    }
 }

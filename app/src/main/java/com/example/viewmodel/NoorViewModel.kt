@@ -2313,7 +2313,13 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
      * Plays a single selected Ayah once from the Interactive Mushaf contextual menu.
      * Supports offline playback from both per-Ayah cache and downloaded full-Surah MP3s.
      */
-    fun playSingleMushafAyah(surahNumber: Int, ayahNumber: Int, pageNumber: Int? = null) {
+    fun playSingleMushafAyah(
+        surahNumber: Int,
+        ayahNumber: Int,
+        pageNumber: Int? = null,
+        repeatCount: Int = 1
+    ) {
+        val safeRepeatCount = repeatCount.coerceIn(1, 20)
         val myToken = cancelPendingPlaybackRequests()
         val reciter = preferences.value.quranReciter
         val surah = SurahCatalog.findSurah(surahNumber)
@@ -2353,7 +2359,9 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                     startAyah = ayahNumber,
                     repeatRangeStartAyah = ayahNumber,
                     repeatRangeEndAyah = ayahNumber,
+                    repeatRangeLabel = if (safeRepeatCount > 1) "آية $ayahNumber ×$safeRepeatCount" else null,
                     stopAfterRangeEnd = true,
+                    repeatCount = safeRepeatCount,
                     initialSpeed = preferences.value.audioPlaybackSpeed
                 )
             }
@@ -2374,11 +2382,19 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             surahNumber = surahNumber,
             ayahNumber = ayahNumber,
             audioUrl = url,
-            titleAr = "سورة ${surah.nameAr} · آية $ayahNumber",
-            titleEn = "${surah.nameEn} · Ayah $ayahNumber",
+            titleAr = if (safeRepeatCount > 1) {
+                "سورة ${surah.nameAr} · آية $ayahNumber (×$safeRepeatCount)"
+            } else {
+                "سورة ${surah.nameAr} · آية $ayahNumber"
+            },
+            titleEn = if (safeRepeatCount > 1) {
+                "${surah.nameEn} · Ayah $ayahNumber (×$safeRepeatCount)"
+            } else {
+                "${surah.nameEn} · Ayah $ayahNumber"
+            },
             reciterNameAr = reciter.nameAr,
             reciterNameEn = reciter.nameEn,
-            repeatRemaining = 1,
+            repeatRemaining = safeRepeatCount,
             pageNumber = pageNumber ?: surah.startPage,
             trackId = ayahTrackId
         )

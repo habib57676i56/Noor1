@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.test.core.app.ApplicationProvider
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.QuranReciter
 import com.example.domain.model.ThemeMode
 import com.example.domain.wisdom.InfiniteWisdomEngine
 import com.example.notifications.NoorAlarmReceiver
@@ -244,5 +245,47 @@ class NoorInfiniteWisdomAndCleanHomeTest {
         composeRule.onNodeWithTag("quran_feature_tile_irab").assertIsDisplayed().performClick()
         assertEquals(1, asbabOpened)
         assertEquals(1, irabOpened)
+    }
+
+    @Test
+    fun quranScreen_quickMashayikhStripIncludes15RecitersAndUpdatesActiveReciter() {
+        assertEquals(15, QuranReciter.entries.size)
+        QuranReciter.entries.forEach { reciter ->
+            val surahUrl = reciter.fullSurahUrl(1)
+            val ayahUrl = reciter.ayahAudioUrl(1, 1)
+            assertTrue("Expected HTTPS surah URL for ${reciter.id}", surahUrl.startsWith("https://"))
+            assertTrue("Expected HTTPS ayah URL for ${reciter.id}", ayahUrl.startsWith("https://"))
+        }
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = NoorViewModel(app)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalAppLanguage provides AppLanguage.ARABIC) {
+                NoorTheme(themeMode = ThemeMode.DARK) {
+                    QuranScreen(
+                        viewModel = vm,
+                        onOpenSurah = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("quran_screen_reciters_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("quran_screen_reciters_strip")
+            .performScrollToNode(hasTestTag("quran_quick_reciter_${QuranReciter.SUDAIS.id}"))
+        composeRule.onNodeWithTag("quran_quick_reciter_${QuranReciter.SUDAIS.id}").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        val deadline = System.currentTimeMillis() + 6_000L
+        while (vm.preferences.value.quranReciter != QuranReciter.SUDAIS && System.currentTimeMillis() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            Thread.sleep(50L)
+        }
+        assertEquals(
+            "Expected active reciter SUDAIS after tapping strip, but was ${vm.preferences.value.quranReciter}",
+            QuranReciter.SUDAIS,
+            vm.preferences.value.quranReciter
+        )
     }
 }

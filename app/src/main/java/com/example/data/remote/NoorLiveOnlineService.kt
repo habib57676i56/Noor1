@@ -213,8 +213,9 @@ object NoorLiveOnlineService {
                         return body
                     }
                     val retryable = resp.code == 429 || resp.code in 502..504
-                    lastError = IllegalStateException("HTTP ${resp.code}")
-                    if (!retryable || attempt == 2) throw lastError!!
+                    val httpErr = IllegalStateException("HTTP ${resp.code}")
+                    lastError = httpErr
+                    if (!retryable || attempt == 2) throw httpErr
                 }
             } catch (e: IOException) {
                 lastError = e

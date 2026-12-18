@@ -331,7 +331,7 @@ enum class QuranReciter(
         nameEn = "Sheikh Yasser Al-Dosari",
         styleAr = "إمام المسجد الحرام · مرتل",
         styleEn = "Imam of Masjid al-Haram · Murattal",
-        cdnSlug = "ar.alafasy",
+        cdnSlug = "ar.yasseraddossari",
         everyAyahFolder = "Yasser_Ad-Dussary_128kbps",
         mp3QuranBaseUrl = "https://server11.mp3quran.net/yasser",
         isFeatured = true
@@ -342,7 +342,7 @@ enum class QuranReciter(
         nameEn = "Yasser Al-Dosari (Iraqi Maqam)",
         styleAr = "مقام العراق والتلاوات الخاشعة · الحرم المكي",
         styleEn = "Iraqi Maqam & Emotional Tarawih · Makkah",
-        cdnSlug = "ar.alafasy",
+        cdnSlug = "ar.yasseraddossari",
         everyAyahFolder = "Yasser_Ad-Dussary_128kbps",
         mp3QuranBaseUrl = "https://server11.mp3quran.net/yasser",
         isFeatured = true
@@ -396,6 +396,88 @@ enum class QuranReciter(
         cdnSlug = "ar.abdulbasitmurattal",
         everyAyahFolder = "Abdul_Basit_Murattal_192kbps",
         mp3QuranBaseUrl = "https://server7.mp3quran.net/basit"
+    ),
+    SUDAIS(
+        id = "sudais",
+        nameAr = "عبد الرحمن السديس",
+        nameEn = "Abdul Rahman Al-Sudais",
+        styleAr = "إمام المسجد الحرام · مرتل",
+        styleEn = "Imam of Masjid al-Haram · Murattal",
+        cdnSlug = "ar.abdurrahmaanasudais",
+        everyAyahFolder = "Abdurrahmaan_As-Sudais_192kbps",
+        mp3QuranBaseUrl = "https://server11.mp3quran.net/sds",
+        isFeatured = true
+    ),
+    SHURAIM(
+        id = "shuraim",
+        nameAr = "سعود الشريم",
+        nameEn = "Saud Al-Shuraim",
+        styleAr = "إمام المسجد الحرام · مرتل",
+        styleEn = "Imam of Masjid al-Haram · Murattal",
+        cdnSlug = "ar.saoodshuraym",
+        everyAyahFolder = "Saood_ash-Shuraym_128kbps",
+        mp3QuranBaseUrl = "https://server7.mp3quran.net/shur"
+    ),
+    SAAD_AL_GHAMDI(
+        id = "ghamdi",
+        nameAr = "سعد الغامدي",
+        nameEn = "Saad Al-Ghamdi",
+        styleAr = "تلاوة هادئة مرتلة · السعودية",
+        styleEn = "Serene Murattal · Saudi Arabia",
+        cdnSlug = "ar.saadalghamdi",
+        everyAyahFolder = "Ghamadi_40kbps",
+        mp3QuranBaseUrl = "https://server7.mp3quran.net/s_gmd"
+    ),
+    MUHAMMAD_AYYUB(
+        id = "ayyub",
+        nameAr = "محمد أيوب",
+        nameEn = "Muhammad Ayyub",
+        styleAr = "إمام المسجد النبوي · الحجازية",
+        styleEn = "Imam of Masjid an-Nabawi · Hijazi",
+        cdnSlug = "ar.muhammadayyoub",
+        everyAyahFolder = "Muhammad_Ayyoub_128kbps",
+        mp3QuranBaseUrl = "https://server8.mp3quran.net/ayyub"
+    ),
+    HUDHAIFY(
+        id = "hudhaify",
+        nameAr = "علي الحذيفي",
+        nameEn = "Ali Al-Hudhaify",
+        styleAr = "إمام المسجد النبوي · مرتل",
+        styleEn = "Imam of Masjid an-Nabawi · Murattal",
+        cdnSlug = "ar.hudhaify",
+        everyAyahFolder = "Hudhaify_128kbps",
+        mp3QuranBaseUrl = "https://server9.mp3quran.net/hthfi"
+    ),
+    AJMY(
+        id = "ajmy",
+        nameAr = "أحمد بن علي العجمي",
+        nameEn = "Ahmed ibn Ali Al-Ajmy",
+        styleAr = "تلاوة خاشعة مؤثرة · السعودية",
+        styleEn = "Reverent Murattal · Saudi Arabia",
+        cdnSlug = "ar.ahmedajamy",
+        everyAyahFolder = "Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net",
+        mp3QuranBaseUrl = "https://server10.mp3quran.net/ajm"
+    ),
+    ALI_JABER(
+        id = "ali_jaber",
+        nameAr = "علي عبد الله جابر",
+        nameEn = "Ali Abdullah Jaber",
+        styleAr = "إمام المسجد الحرام الأسبق · مرتل",
+        styleEn = "Former Imam of Masjid al-Haram",
+        cdnSlug = "ar.alijaber",
+        everyAyahFolder = "Ali_Jaber_64kbps",
+        mp3QuranBaseUrl = "https://server11.mp3quran.net/a_jbr"
+    ),
+    NASSER_AL_QATAMI(
+        id = "qatami",
+        nameAr = "ناصر القطامي",
+        nameEn = "Nasser Al-Qatami",
+        styleAr = "تلاوات خاشعة · الرياض",
+        styleEn = "Heart-Moving Recitation · Riyadh",
+        cdnSlug = "ar.nasseralqatami",
+        everyAyahFolder = "Nasser_Alqatami_128kbps",
+        mp3QuranBaseUrl = "https://server6.mp3quran.net/qtm",
+        isFeatured = true
     );
 
     fun fullSurahUrl(surahNumber: Int): String {

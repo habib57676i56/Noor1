@@ -95,6 +95,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
     private var continuousRangeStartAyah: Int? = null
     private var continuousRangeEndAyah: Int? = null
     private var continuousStopAfterRangeEnd: Boolean = false
+    private var continuousRangeRemainingLoops: Int? = null
     private var onContinuousAyahChangedCallback: ((surah: Int, ayah: Int, page: Int?) -> Unit)? = null
     private var onContinuousSurahCompletedCallback: (() -> Unit)? = null
     private var lastReportedContinuousAyah: Int? = null
@@ -207,6 +208,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         repeatRangeEndAyah: Int? = null,
         repeatRangeLabel: String? = null,
         stopAfterRangeEnd: Boolean = false,
+        repeatCount: Int? = null,
         initialSpeed: Float = _state.value.playbackSpeed,
         onAyahChanged: ((surah: Int, ayah: Int, page: Int?) -> Unit)? = null,
         onSurahCompleted: (() -> Unit)? = null
@@ -228,6 +230,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
             continuousRangeStartAyah = repeatRangeStartAyah
             continuousRangeEndAyah = repeatRangeEndAyah
             continuousStopAfterRangeEnd = stopAfterRangeEnd
+            continuousRangeRemainingLoops = if (stopAfterRangeEnd) (repeatCount ?: 1).coerceAtLeast(1) else null
             repeatRangeLabelActive = repeatRangeLabel
             onContinuousAyahChangedCallback = onAyahChanged
             onContinuousSurahCompletedCallback = onSurahCompleted
@@ -273,6 +276,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         continuousRangeStartAyah = repeatRangeStartAyah
         continuousRangeEndAyah = repeatRangeEndAyah
         continuousStopAfterRangeEnd = stopAfterRangeEnd
+        continuousRangeRemainingLoops = if (stopAfterRangeEnd) (repeatCount ?: 1).coerceAtLeast(1) else null
         repeatRangeLabelActive = repeatRangeLabel
         onContinuousAyahChangedCallback = onAyahChanged
         onContinuousSurahCompletedCallback = onSurahCompleted
@@ -536,6 +540,15 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
                 positionMs >= (endRange.endMs - 60L).coerceAtLeast(startRange.startMs + 100L)
             ) {
                 if (continuousStopAfterRangeEnd) {
+                    val remaining = continuousRangeRemainingLoops ?: 1
+                    if (remaining > 1) {
+                        continuousRangeRemainingLoops = remaining - 1
+                        if (seekPlayerIfLooping) {
+                            seekContinuousPlayer(mediaPlayer, startRange.startMs)
+                        }
+                        applyContinuousRangeState(manifest, startRange, startRange.startMs)
+                        return
+                    }
                     stop()
                     return
                 }
@@ -1510,6 +1523,7 @@ class QuranAudioPlayer(private val appContext: Context? = null) {
         continuousRangeStartAyah = null
         continuousRangeEndAyah = null
         continuousStopAfterRangeEnd = false
+        continuousRangeRemainingLoops = null
         onContinuousAyahChangedCallback = null
         onContinuousSurahCompletedCallback = null
         lastReportedContinuousAyah = null

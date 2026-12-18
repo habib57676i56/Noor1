@@ -24,14 +24,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +60,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranVerse
 import com.example.ui.components.Icon
@@ -278,7 +291,7 @@ internal fun MushafSplitTafsirPane(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MenuBook,
+                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                         contentDescription = null,
                         tint = if (isDark) GoldBright else EmeraldPrimary,
                         modifier = Modifier.size(18.dp)
@@ -396,3 +409,391 @@ internal fun MushafSplitTafsirPane(
         }
     }
 }
+
+@Composable
+internal fun MushafInPageToolsStrip(
+    pageNumber: Int,
+    hizbNumber: Int,
+    selectedReciterName: String,
+    isHifzBlanksActive: Boolean,
+    hasPageNote: Boolean,
+    onOpenReciterPicker: () -> Unit,
+    onOpenPageInsights: () -> Unit,
+    onToggleHifzBlanks: () -> Unit,
+    onOpenPageNote: () -> Unit,
+    isFocusSpotlightActive: Boolean = false,
+    onToggleFocusSpotlight: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val lang = LocalAppLanguage.current
+    val shortReciterLabel = remember(selectedReciterName, lang) {
+        val raw = selectedReciterName.trim()
+        if (raw.isBlank()) {
+            L10n.pick(lang, "اختيار الشيخ", "Choose Sheikh")
+        } else {
+            val cleaned = raw.removePrefix("الشيخ ").trim()
+            if (cleaned.length > 18) cleaned.take(17) + "…" else cleaned
+        }
+    }
+
+    LazyRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("mushaf_in_page_tools_strip"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+    ) {
+        item(key = "tool_insights") {
+            MushafInPageToolChip(
+                label = L10n.pick(lang, "دراسة ص $pageNumber · ح $hizbNumber", "Page $pageNumber Insights"),
+                icon = Icons.Rounded.AutoStories,
+                highlighted = false,
+                testTag = "mushaf_tool_insights_btn",
+                onClick = onOpenPageInsights
+            )
+        }
+        item(key = "tool_focus") {
+            MushafInPageToolChip(
+                label = if (isFocusSpotlightActive) {
+                    L10n.pick(lang, "تركيز الخشوع ✓", "Focus On ✓")
+                } else {
+                    L10n.pick(lang, "تركيز الخشوع", "Focus Mode")
+                },
+                icon = Icons.Rounded.CenterFocusStrong,
+                highlighted = isFocusSpotlightActive,
+                testTag = "mushaf_tool_focus_btn",
+                onClick = onToggleFocusSpotlight
+            )
+        }
+        item(key = "tool_reciter") {
+            MushafInPageToolChip(
+                label = shortReciterLabel,
+                icon = Icons.Rounded.RecordVoiceOver,
+                highlighted = selectedReciterName.isNotBlank(),
+                testTag = "mushaf_tool_reciter_btn",
+                onClick = onOpenReciterPicker
+            )
+        }
+        item(key = "tool_hifz") {
+            MushafInPageToolChip(
+                label = if (isHifzBlanksActive) {
+                    L10n.pick(lang, "إيقاف التسميع", "Stop Hifz")
+                } else {
+                    L10n.pick(lang, "تسميع الصفحة", "Page Hifz")
+                },
+                icon = Icons.Rounded.AutoFixHigh,
+                highlighted = isHifzBlanksActive,
+                testTag = "mushaf_tool_hifz_btn",
+                onClick = onToggleHifzBlanks
+            )
+        }
+        item(key = "tool_note") {
+            MushafInPageToolChip(
+                label = if (hasPageNote) {
+                    L10n.pick(lang, "ملاحظة الصفحة ✓", "Page Note ✓")
+                } else {
+                    L10n.pick(lang, "تدوين فائدة", "Page Note")
+                },
+                icon = Icons.Rounded.EditNote,
+                highlighted = hasPageNote,
+                testTag = "mushaf_tool_note_btn",
+                onClick = onOpenPageNote
+            )
+        }
+    }
+}
+
+@Composable
+private fun MushafInPageToolChip(
+    label: String,
+    icon: ImageVector,
+    highlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (highlighted) GoldBright.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.11f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (highlighted) GoldBright.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.22f)
+        ),
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (highlighted) GoldBright else Color(0xFFE7ECEF),
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                color = if (highlighted) GoldBright else Color(0xFFF3F6F8),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MushafInPageInsightsDialog(
+    pageNumber: Int,
+    surahNameAr: String,
+    surahNameEn: String,
+    juzNumber: Int,
+    hizbNumber: Int,
+    verses: List<QuranVerse>,
+    bookmarkedKeys: Set<Pair<Int, Int>>,
+    nightMode: Boolean,
+    onPlayAyah: (surahNumber: Int, ayahNumber: Int) -> Unit,
+    onToggleBookmark: (surahNumber: Int, ayahNumber: Int, textUthmani: String) -> Unit,
+    onCopyAyah: (QuranVerse) -> Unit,
+    onOpenReciterPicker: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val pct = ((pageNumber.toFloat() / 604f) * 100f).toInt().coerceIn(1, 100)
+    val wordCountEstimate = remember(verses) {
+        verses.sumOf { v -> v.textUthmani.trim().split(Regex("\\s+")).count { it.isNotBlank() } }
+    }
+    val cardBg = if (nightMode) Color(0xFF102820) else Color(0xFFFCF7EC)
+    val inkPrimary = if (nightMode) Color(0xFFECF3EF) else Color(0xFF1E1B16)
+    val inkSecondary = if (nightMode) Color(0xFFB5CEC4) else Color(0xFF5E5649)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = if (nightMode) Color(0xFF0A1D17) else Color(0xFFF6EEDF),
+        modifier = Modifier.testTag("mushaf_in_page_insights_dialog"),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(lang, "تفسير وآيات صفحة $pageNumber", "Page $pageNumber Study"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (nightMode) GoldBright else EmeraldDeep
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "سورة $surahNameAr · الجزء $juzNumber · الحزب $hizbNumber",
+                            "Surah $surahNameEn · Juz $juzNumber · Hizb $hizbNumber"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = inkSecondary
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = L10n.pick(lang, "إغلاق", "Close"),
+                        tint = inkSecondary
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cardBg,
+                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.35f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "${verses.size} آية · $wordCountEstimate كلمة تقريباً",
+                                    "${verses.size} Ayahs · ~$wordCountEstimate words"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (nightMode) GoldBright else EmeraldPrimary
+                            )
+                            Text(
+                                text = L10n.pick(lang, "تقدم الختمة $pct%", "$pct% Khatm"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = GoldPrimary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { (pageNumber / 604f).coerceIn(0.01f, 1f) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = if (nightMode) GoldBright else EmeraldPrimary,
+                            trackColor = GoldPrimary.copy(alpha = 0.18f),
+                            strokeCap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (verses.isEmpty()) {
+                        Text(
+                            text = L10n.pick(lang, "جارٍ تجهيز آيات الصفحة...", "Preparing page verses..."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = inkSecondary
+                        )
+                    } else {
+                        verses.forEach { verse ->
+                            val isBookmarked = bookmarkedKeys.contains(verse.surahNumber to verse.numberInSurah)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = cardBg,
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isBookmarked) GoldBright.copy(alpha = 0.65f) else GoldPrimary.copy(alpha = 0.22f)
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("mushaf_insight_verse_${verse.surahNumber}_${verse.numberInSurah}")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${verse.textUthmani} ﴿${verse.numberInSurah}﴾",
+                                        fontFamily = AmiriFontFamily,
+                                        fontSize = 18.sp,
+                                        lineHeight = 30.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (nightMode) GoldBright else EmeraldDeep
+                                    )
+                                    if (verse.tafsirAr.isNotBlank()) {
+                                        Text(
+                                            text = verse.tafsirAr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            lineHeight = 20.sp,
+                                            color = inkPrimary
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = { onPlayAyah(verse.surahNumber, verse.numberInSurah) },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("mushaf_insight_play_${verse.surahNumber}_${verse.numberInSurah}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = L10n.pick(lang, "استماع للآية", "Play Ayah"),
+                                                tint = if (nightMode) GoldBright else EmeraldPrimary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                onToggleBookmark(verse.surahNumber, verse.numberInSurah, verse.textUthmani)
+                                            },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("mushaf_insight_bookmark_${verse.surahNumber}_${verse.numberInSurah}")
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                                contentDescription = L10n.pick(lang, "حفظ الآية", "Bookmark Ayah"),
+                                                tint = if (isBookmarked) GoldBright else inkSecondary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onCopyAyah(verse) },
+                                            modifier = Modifier
+                                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("mushaf_insight_copy_${verse.surahNumber}_${verse.numberInSurah}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = L10n.pick(lang, "نسخ الآية", "Copy Ayah"),
+                                                tint = inkSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onOpenReciterPicker()
+                },
+                modifier = Modifier.testTag("mushaf_insight_reciter_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                    tint = if (nightMode) GoldBright else EmeraldPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = L10n.pick(lang, "تبديل الشيخ", "Switch Sheikh"),
+                    color = if (nightMode) GoldBright else EmeraldPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = L10n.pick(lang, "إغلاق", "Close"),
+                    color = inkSecondary
+                )
+            }
+        }
+    )
+}
+

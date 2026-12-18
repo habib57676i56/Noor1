@@ -5,9 +5,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -84,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -98,6 +102,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -391,8 +396,8 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Silky, non-blocking transition keyed strictly on structural region key & page number
-    val silkyEase = remember { CubicBezierEasing(0.22f, 0.90f, 0.30f, 1.0f) }
+    // Silky, luminous RTL ink-sweep transition keyed strictly on structural region key & page number
+    val silkyEase = remember { CubicBezierEasing(0.18f, 0.88f, 0.24f, 1.0f) }
     val latestActiveRegion by rememberUpdatedState(activeRegion)
     var displayedRegion by remember(layout.pageNumber) { mutableStateOf(activeRegion) }
     var outgoingRegion by remember(layout.pageNumber) { mutableStateOf<AyahPageRegion?>(null) }
@@ -418,21 +423,21 @@ fun MushafAyahHighlightOverlay(
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 170, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 320, easing = silkyEase)
                     )
                 }
                 nextRegion != null -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 160, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 280, easing = silkyEase)
                     )
                 }
                 else -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                     )
                 }
             }
@@ -455,7 +460,7 @@ fun MushafAyahHighlightOverlay(
             selectionAlphaProgress.snapTo(0f)
             selectionAlphaProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 180, easing = silkyEase)
+                animationSpec = tween(durationMillis = 240, easing = silkyEase)
             )
         }
     }
@@ -474,8 +479,8 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Precompute unified Skia Paths ONCE when region or fitted bounds change — ZERO Path.op inside draw frames!
-    val cachedOutPath = remember(
+    // Precompute unified Skia Paths & non-overlapping vertical slices ONCE when region or fitted bounds change — ZERO Path.op inside draw frames!
+    val cachedOutRects = remember(
         outgoingRegion?.key,
         outgoingRegion?.lineRegions,
         outgoingRegion?.endMarkerBounds,
@@ -483,10 +488,21 @@ fun MushafAyahHighlightOverlay(
     ) {
         val reg = outgoingRegion
         val f = fittedRect
-        if (reg == null || f == null) null
-        else {
-            val rects = buildSeamlessConnectedHighlightRects(reg.lineRegions, reg.endMarkerBounds, f)
-            if (rects.isEmpty()) null else buildUnifiedHighlightPath(rects).takeIf { !it.isEmpty }
+        if (reg == null || f == null) emptyList()
+        else buildSeamlessConnectedHighlightRects(reg.lineRegions, reg.endMarkerBounds, f)
+    }
+
+    val cachedOutPath = remember(cachedOutRects) {
+        if (cachedOutRects.isEmpty()) null
+        else buildUnifiedHighlightPath(cachedOutRects).takeIf { !it.isEmpty }
+    }
+
+    val cachedOutSlices = remember(cachedOutRects) {
+        List(cachedOutRects.size) { i ->
+            val r = cachedOutRects[i]
+            val top = if (i == 0) r.top - 4f else (cachedOutRects[i - 1].bottom + r.top) * 0.5f
+            val bottom = if (i == cachedOutRects.lastIndex) r.bottom + 4f else (r.bottom + cachedOutRects[i + 1].top) * 0.5f
+            top to bottom
         }
     }
 
@@ -505,6 +521,15 @@ fun MushafAyahHighlightOverlay(
     val cachedInPath = remember(cachedInRects) {
         if (cachedInRects.isEmpty()) null
         else buildUnifiedHighlightPath(cachedInRects).takeIf { !it.isEmpty }
+    }
+
+    val cachedInSlices = remember(cachedInRects) {
+        List(cachedInRects.size) { i ->
+            val r = cachedInRects[i]
+            val top = if (i == 0) r.top - 4f else (cachedInRects[i - 1].bottom + r.top) * 0.5f
+            val bottom = if (i == cachedInRects.lastIndex) r.bottom + 4f else (r.bottom + cachedInRects[i + 1].top) * 0.5f
+            top to bottom
+        }
     }
 
     val cachedSelectionPath = remember(
@@ -560,43 +585,127 @@ fun MushafAyahHighlightOverlay(
         val effectivePulse = if (highlightStyle.pulseAnimated && activeRecitedAyah != null) (pulseState?.value ?: 1f) else 1f
         val targetAlpha = (baseAlpha * effectivePulse * (if (nightMode) 1.12f else 0.96f)).coerceIn(0.16f, 0.42f)
         val p = transitionProgress.value.coerceIn(0f, 1f)
-        val outProgress = (p / 0.75f).coerceIn(0f, 1f)
+        val outProgress = (p / 0.85f).coerceIn(0f, 1f)
         val easeOutFade = 1f - (outProgress * outProgress * (3f - 2f * outProgress))
-        val inAlphaScale = (0.38f + 0.62f * p).coerceIn(0f, 1f)
+        val inAlphaScale = (0.35f + 0.65f * p).coerceIn(0f, 1f)
 
-        // 1A. Outgoing Ayah — smooth pre-cached GPU path dissolve (zero per-frame Path.op allocations)
-        if (cachedOutPath != null && easeOutFade > 0.01f) {
-            drawPath(path = cachedOutPath, color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade))
-        }
-
-        // 1B. Incoming / Current Recited Ayah — instant smooth transition using pre-cached unified Path
-        if (cachedInPath != null) {
-            val effectiveAlpha = if (p >= 0.995f) targetAlpha else (targetAlpha * inAlphaScale)
-            if (cachedInRects.size == 1 && p < 0.995f) {
-                val r = cachedInRects.first()
-                val eased = p * p * (3f - 2f * p)
-                val revealLeft = r.right - (r.right - r.left) * (0.28f + 0.72f * eased)
-                drawRect(
-                    color = preset.ayahFillColor.copy(alpha = effectiveAlpha),
-                    topLeft = Offset(revealLeft, r.top),
-                    size = Size((r.right - revealLeft).coerceAtLeast(1f), r.height)
-                )
-            } else {
-                drawPath(path = cachedInPath, color = preset.ayahFillColor.copy(alpha = effectiveAlpha))
+        // 1A. Outgoing Ayah — graceful RTL ink retraction + gentle dissolve toward end rosette
+        if (cachedOutPath != null && cachedOutRects.isNotEmpty() && easeOutFade > 0.01f) {
+            val outLineCount = cachedOutRects.size
+            val outOverlap = if (outLineCount > 1) 0.40f else 0f
+            val outSegDur = (1f + outOverlap * (outLineCount - 1)) / outLineCount.toFloat()
+            val outStepStart = (outSegDur - outOverlap).coerceAtLeast(0.05f)
+            clipPath(cachedOutPath) {
+                for (i in cachedOutRects.indices) {
+                    val r = cachedOutRects[i]
+                    val (sliceTop, sliceBottom) = cachedOutSlices[i]
+                    val sStart = (i * outStepStart).coerceIn(0f, 0.95f)
+                    val localP = ((outProgress - sStart) / outSegDur).coerceIn(0f, 1f)
+                    val easedLocal = localP * localP * (3f - 2f * localP)
+                    val retractRight = r.right - (r.right - r.left) * easedLocal
+                    val w = (retractRight - r.left + 2f).coerceAtLeast(0f)
+                    if (w > 1f) {
+                        drawRect(
+                            color = preset.ayahFillColor.copy(alpha = targetAlpha * easeOutFade),
+                            topLeft = Offset(r.left - 2f, sliceTop),
+                            size = Size(w, (sliceBottom - sliceTop).coerceAtLeast(1f))
+                        )
+                    }
+                }
             }
         }
 
-        // 2. Verified Word-by-Word Audio Highlight
+        // 1B. Incoming / Current Recited Ayah — silky RTL sweep across all lines with luminous leading aura
+        if (cachedInPath != null && cachedInRects.isNotEmpty()) {
+            if (p >= 0.995f) {
+                drawPath(path = cachedInPath, color = preset.ayahFillColor.copy(alpha = targetAlpha))
+                drawPath(
+                    path = cachedInPath,
+                    color = preset.wordFillColor.copy(alpha = (targetAlpha * 0.68f).coerceIn(0.10f, 0.28f)),
+                    style = Stroke(width = 1.25.dp.toPx())
+                )
+            } else {
+                // Soft whispered underglow so the eye immediately locks onto the arriving verse
+                drawPath(
+                    path = cachedInPath,
+                    color = preset.ayahFillColor.copy(alpha = targetAlpha * 0.22f * inAlphaScale)
+                )
+                val lineCount = cachedInRects.size
+                val overlap = if (lineCount > 1) 0.30f else 0f
+                val segDur = (1f + overlap * (lineCount - 1)) / lineCount.toFloat()
+                val stepStart = (segDur - overlap).coerceAtLeast(0.05f)
+
+                clipPath(cachedInPath) {
+                    for (i in cachedInRects.indices) {
+                        val r = cachedInRects[i]
+                        val (sliceTop, sliceBottom) = cachedInSlices[i]
+                        val sliceH = (sliceBottom - sliceTop).coerceAtLeast(1f)
+                        val sStart = (i * stepStart).coerceIn(0f, 0.95f)
+                        val localP = ((p - sStart) / segDur).coerceIn(0f, 1f)
+                        if (localP <= 0.005f) continue
+                        val easedLocal = localP * localP * (3f - 2f * localP)
+                        val sweepLeft = r.right - (r.right - r.left) * easedLocal
+                        drawRect(
+                            color = preset.ayahFillColor.copy(alpha = targetAlpha * inAlphaScale),
+                            topLeft = Offset(sweepLeft - 1f, sliceTop),
+                            size = Size((r.right - sweepLeft + 3f).coerceAtLeast(1f), sliceH)
+                        )
+                    }
+
+                    // Feathered golden/emerald leading beam gliding RTL ahead of the sweeping ink fill
+                    val frontiers = computeSweepFrontiers(cachedInRects, p)
+                    val beamHalf = (fitted.width * 0.036f).coerceIn(14f, 34f)
+                    for (f in frontiers) {
+                        val glowColor = if (nightMode) GoldBright else preset.wordFillColor
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    glowColor.copy(alpha = 0.42f * f.edgeStrength),
+                                    Color.Transparent
+                                ),
+                                startX = f.x - beamHalf,
+                                endX = f.x + beamHalf
+                            ),
+                            topLeft = Offset(f.x - beamHalf, f.rect.top - 2f),
+                            size = Size(beamHalf * 2f, f.rect.height + 4f)
+                        )
+                        drawLine(
+                            color = glowColor.copy(alpha = 0.78f * f.edgeStrength),
+                            start = Offset(f.x, f.rect.top),
+                            end = Offset(f.x, f.rect.bottom),
+                            strokeWidth = 1.6.dp.toPx()
+                        )
+                    }
+                }
+
+                // Radiant subtle perimeter tracing the arriving Ayah block
+                drawPath(
+                    path = cachedInPath,
+                    color = preset.wordFillColor.copy(alpha = (targetAlpha * 0.55f * p).coerceIn(0.06f, 0.24f)),
+                    style = Stroke(width = 1.25.dp.toPx())
+                )
+            }
+        }
+
+        // 2. Verified Word-by-Word Audio Highlight + Crisp Bottom Accent Bar
         if (cachedWordRect != null) {
+            val wordAlpha = ((baseAlpha + 0.12f).coerceAtMost(0.45f)) * inAlphaScale
             drawRoundRect(
-                color = preset.wordFillColor.copy(alpha = ((baseAlpha + 0.10f).coerceAtMost(0.42f)) * inAlphaScale),
+                color = preset.wordFillColor.copy(alpha = wordAlpha),
                 topLeft = Offset(cachedWordRect.left, cachedWordRect.top),
                 size = Size(cachedWordRect.width, cachedWordRect.height),
                 cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
+            drawLine(
+                color = (if (nightMode) GoldBright else preset.wordFillColor).copy(alpha = (wordAlpha + 0.35f).coerceAtMost(0.90f)),
+                start = Offset(cachedWordRect.left + 2f, cachedWordRect.bottom - 1f),
+                end = Offset(cachedWordRect.right - 2f, cachedWordRect.bottom - 1f),
+                strokeWidth = 2.dp.toPx()
+            )
         }
 
-        // 3. User-Selected Ayah Highlight — pre-cached unified path with smooth fade-in
+        // 3. User-Selected Ayah Highlight — pre-cached unified path with smooth fade-in & crisp rim
         if (cachedSelectionPath != null && selectedAyah != null) {
             val isSameAsActive = activeRegion != null &&
                 activeRegion.surahNumber == selectedAyah.surahNumber &&
@@ -605,7 +714,113 @@ fun MushafAyahHighlightOverlay(
                 val selP = selectionAlphaProgress.value.coerceIn(0f, 1f)
                 val selectionFill = preset.ayahFillColor.copy(alpha = (if (nightMode) 0.30f else 0.25f) * selP)
                 drawPath(path = cachedSelectionPath, color = selectionFill)
+                drawPath(
+                    path = cachedSelectionPath,
+                    color = preset.wordFillColor.copy(alpha = 0.42f * selP),
+                    style = Stroke(width = 1.3.dp.toPx())
+                )
             }
+        }
+    }
+}
+
+/**
+ * Khashoo Focus Spotlight Overlay ("تركيز الخشوع"):
+ * Gently dims surrounding text outside the currently recited or selected Ayah so the eye
+ * stays calmly anchored on the verse being recited or memorized. Zero per-frame Path.op allocations.
+ */
+@Composable
+fun MushafFocusSpotlightOverlay(
+    layout: MushafPageLayout?,
+    imageWidth: Int,
+    imageHeight: Int,
+    activeRecitedAyah: Pair<Int, Int>?,
+    selectedAyah: AyahPageRegion?,
+    focusSpotlightEnabled: Boolean,
+    nightMode: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (layout == null || !layout.hasVerifiedCoordinates || imageWidth <= 0 || imageHeight <= 0) return
+
+    val activeRegion = remember(layout, activeRecitedAyah) {
+        activeRecitedAyah?.let { (s, a) -> if (a <= 0) null else layout.findAyah(s, a) }
+    }
+    val focusTarget = activeRegion ?: selectedAyah
+
+    val targetAlpha = when {
+        !focusSpotlightEnabled -> 0f
+        focusTarget != null -> if (nightMode) 0.54f else 0.42f
+        else -> if (nightMode) 0.14f else 0.08f
+    }
+    val animatedScrimAlpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        label = "mushaf_focus_spotlight_alpha"
+    )
+    if (animatedScrimAlpha <= 0.01f && !focusSpotlightEnabled) return
+
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val fittedRect = remember(canvasSize, imageWidth, imageHeight) {
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            MushafCoordinateTransform.computeFittedImageRect(
+                containerWidth = canvasSize.width.toFloat(),
+                containerHeight = canvasSize.height.toFloat(),
+                imageWidth = imageWidth.toFloat(),
+                imageHeight = imageHeight.toFloat()
+            )
+        } else {
+            null
+        }
+    }
+
+    val cachedSpotlightCutout = remember(
+        focusTarget?.key,
+        focusTarget?.lineRegions,
+        focusTarget?.endMarkerBounds,
+        fittedRect
+    ) {
+        val reg = focusTarget
+        val f = fittedRect
+        if (reg == null || f == null) {
+            null
+        } else {
+            val rects = buildSeamlessConnectedHighlightRects(reg.lineRegions, reg.endMarkerBounds, f)
+            if (rects.isEmpty()) {
+                null
+            } else {
+                val padX = (f.width * 0.008f).coerceIn(4f, 10f)
+                val padY = (f.height * 0.002f).coerceIn(1.5f, 4f)
+                val expanded = rects.map { r ->
+                    FittedImageRect(
+                        left = (r.left - padX).coerceAtLeast(f.left),
+                        top = (r.top - padY).coerceAtLeast(f.top),
+                        width = ((r.right + padX).coerceAtMost(f.right) - (r.left - padX).coerceAtLeast(f.left)).coerceAtLeast(1f),
+                        height = ((r.bottom + padY).coerceAtMost(f.bottom) - (r.top - padY).coerceAtLeast(f.top)).coerceAtLeast(1f)
+                    )
+                }
+                buildUnifiedHighlightPath(expanded).takeIf { !it.isEmpty }
+            }
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { canvasSize = it }
+            .testTag("mushaf_focus_spotlight_overlay")
+    ) {
+        val scrimColor = Color(0xFF06110D).copy(alpha = animatedScrimAlpha)
+        if (cachedSpotlightCutout != null) {
+            clipPath(path = cachedSpotlightCutout, clipOp = ClipOp.Difference) {
+                drawRect(color = scrimColor)
+            }
+            drawPath(
+                path = cachedSpotlightCutout,
+                color = GoldBright.copy(alpha = if (nightMode) 0.58f else 0.72f),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        } else if (animatedScrimAlpha > 0.01f) {
+            drawRect(color = scrimColor)
         }
     }
 }
@@ -634,10 +849,12 @@ fun MushafAyahContextualMenu(
     onOpenInMemorization: () -> Unit,
     onStartVisualHifzFromHere: () -> Unit = {},
     onDismiss: () -> Unit,
+    onPlaySingleAyahWithRepeat: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
     val surahMeta = remember(selectedAyah.surahNumber) { SurahCatalog.findSurah(selectedAyah.surahNumber) }
+    var selectedLoopCount by remember(selectedAyah.key) { mutableIntStateOf(1) }
     val cardBg = if (nightMode) Color(0xFF0C1E18) else Color(0xFFFFFCF5)
     val ink = if (nightMode) Color(0xFFF1F7F4) else Color(0xFF10241D)
     val mutedInk = if (nightMode) Color(0xFFAFC8BE) else Color(0xFF51635B)
@@ -721,10 +938,11 @@ fun MushafAyahContextualMenu(
                     }
                 }
 
-                // Primary Actions: Start Reading from here | Listen to this Ayah | Memorize this Ayah
+                // Primary Actions: Start Reading from here | Listen + 1-Tap Repeat Count (x1/x3/x5/x7) | Memorize
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
                         onClick = onReadFromHere,
@@ -734,7 +952,7 @@ fun MushafAyahContextualMenu(
                         ),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1.2f)
+                            .weight(1.1f)
                             .heightIn(min = 48.dp)
                             .testTag("mushaf_menu_read_from_ayah")
                     ) {
@@ -750,40 +968,85 @@ fun MushafAyahContextualMenu(
                     }
 
                     OutlinedButton(
-                        onClick = onPlaySingleAyah,
+                        onClick = {
+                            if (onPlaySingleAyahWithRepeat != null) {
+                                onPlaySingleAyahWithRepeat(selectedLoopCount)
+                            } else {
+                                onPlaySingleAyah()
+                            }
+                        },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.0f)
                             .heightIn(min = 48.dp)
                             .testTag("mushaf_menu_play_single")
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = L10n.pick(lang, "استماع للآية", "Listen"),
+                            text = if (selectedLoopCount > 1) {
+                                L10n.pick(lang, "استماع ×$selectedLoopCount", "Listen ×$selectedLoopCount")
+                            } else {
+                                L10n.pick(lang, "استماع للآية", "Listen")
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = ink,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selectedLoopCount > 1) GoldPrimary.copy(alpha = 0.20f) else Color.Transparent,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (selectedLoopCount > 1) GoldPrimary else mutedInk.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                selectedLoopCount = when (selectedLoopCount) {
+                                    1 -> 3
+                                    3 -> 5
+                                    5 -> 7
+                                    else -> 1
+                                }
+                            }
+                            .testTag("mushaf_menu_repeat_count_btn")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "×$selectedLoopCount",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (selectedLoopCount > 1) GoldPrimary else ink
+                            )
+                        }
                     }
 
                     OutlinedButton(
                         onClick = onOpenInMemorization,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.9f)
                             .heightIn(min = 48.dp)
                             .testTag("mushaf_menu_open_hifz")
                     ) {
                         Icon(Icons.Rounded.Psychology, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = L10n.pick(lang, "تحفيظ", "Memorize"),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = ink,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

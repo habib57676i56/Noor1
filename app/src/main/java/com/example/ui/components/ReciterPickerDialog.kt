@@ -21,10 +21,12 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -157,8 +159,24 @@ fun ReciterSelectionDialog(
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
-    val playableCustomReciters = remember(customReciters) {
-        customReciters.filter { it.hasPlayableAudio() }
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredBuiltIn = remember(searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) QuranReciter.entries
+        else QuranReciter.entries.filter {
+            it.nameAr.contains(q, ignoreCase = true) ||
+                it.nameEn.contains(q, ignoreCase = true) ||
+                it.styleAr.contains(q, ignoreCase = true) ||
+                it.styleEn.contains(q, ignoreCase = true)
+        }
+    }
+    val playableCustomReciters = remember(customReciters, searchQuery) {
+        val q = searchQuery.trim()
+        customReciters.filter {
+            it.hasPlayableAudio() && (q.isEmpty() ||
+                it.nameAr.contains(q, ignoreCase = true) ||
+                it.nameEn.contains(q, ignoreCase = true))
+        }
     }
 
     AlertDialog(
@@ -167,7 +185,11 @@ fun ReciterSelectionDialog(
         title = {
             Column {
                 Text(
-                    text = L10n.pick(lang, "اختر القارئ في المصحف", "Choose Mushaf Reciter"),
+                    text = L10n.pick(
+                        lang,
+                        "اختر القارئ في المصحف (${QuranReciter.entries.size} مشايخ)",
+                        "Choose Mushaf Reciter (${QuranReciter.entries.size})"
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -183,14 +205,35 @@ fun ReciterSelectionDialog(
             }
         },
         text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 400.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Built-in Mushaf Reciters (including Sheikh Yasser Al-Dosari Iraqi Maqam)
-                items(QuranReciter.entries, key = { it.id }) { reciter ->
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    placeholder = {
+                        Text(
+                            L10n.pick(lang, "ابحث عن الشيخ أو المقام...", "Search reciter or style..."),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reciter_picker_search")
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .testTag("reciter_picker_list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                // Built-in Mushaf Reciters (including Sheikh Yasser Al-Dosari Iraqi Maqam & 15 Mashayikh)
+                items(filteredBuiltIn, key = { it.id }) { reciter ->
                     val isSelected = selectedCustomReciterId == null && reciter == selectedReciter
                     Surface(
                         modifier = Modifier
@@ -228,7 +271,7 @@ fun ReciterSelectionDialog(
                                 Text(
                                     text = L10n.pick(lang, reciter.styleAr, reciter.styleEn),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (reciter == QuranReciter.YASSER_AL_DOSARI_IRAQI_MAQAM) {
+                                    color = if (reciter.isFeatured) {
                                         noorColors.goldAccent
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,6 +366,7 @@ fun ReciterSelectionDialog(
                         }
                     }
                 }
+            }
             }
         },
         confirmButton = {

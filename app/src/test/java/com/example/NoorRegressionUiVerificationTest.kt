@@ -9,12 +9,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.example.audio.AudioPlaybackState
 import androidx.test.core.app.ApplicationProvider
@@ -25,6 +28,7 @@ import com.example.data.quran.MushafPageImageManager
 import com.example.data.quran.QuranLinguisticRepository
 import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
+import com.example.domain.model.QuranVerse
 import com.example.ui.components.AdhkarCompletedStatusBanner
 import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.ChooseReciterButton
@@ -83,7 +87,9 @@ class NoorRegressionUiVerificationTest {
             useUnmergedTree = true
         ).assertIsDisplayed()
 
-        // 3. Select a different reciter (Alafasy) -> updates selection and immediately closes menu
+        // 3. Select a different reciter (Alafasy) -> scroll inside list, update selection, and immediately close menu
+        composeRule.onNodeWithTag("reciter_picker_list")
+            .performScrollToNode(hasTestTag("reciter_option_${QuranReciter.ALAFASY.id}"))
         composeRule.onNodeWithTag("reciter_option_${QuranReciter.ALAFASY.id}").performClick()
         composeRule.waitForIdle()
 
@@ -92,6 +98,8 @@ class NoorRegressionUiVerificationTest {
 
         // 4. Re-opening shows Alafasy as the newly selected reciter
         composeRule.onNodeWithTag("choose_reciter_button").performClick()
+        composeRule.onNodeWithTag("reciter_picker_list")
+            .performScrollToNode(hasTestTag("reciter_option_${QuranReciter.ALAFASY.id}"))
         composeRule.onNodeWithTag(
             "reciter_selected_indicator_${QuranReciter.ALAFASY.id}",
             useUnmergedTree = true
@@ -377,5 +385,249 @@ class NoorRegressionUiVerificationTest {
         val reloadedAfterNight = runBlocking { prefsRepo.getPreferencesOnce() }
         assertEquals(QuranReadingTheme.NIGHT, reloadedAfterNight.quranReadingTheme)
         assertTrue(resolveMushafNightTheme(reloadedAfterNight.quranReadingTheme, appIsDark = false))
+    }
+
+    @Test
+    fun reciterPickerSearch_filters15MashayikhAndSelectsSudais() {
+        var pickedReciter = QuranReciter.YASSER_AL_DOSARI
+
+        composeRule.setContent {
+            NoorTheme {
+                var selected by remember { mutableStateOf(QuranReciter.YASSER_AL_DOSARI) }
+                ChooseReciterButton(
+                    selectedReciter = selected,
+                    onSelectReciter = { next ->
+                        selected = next
+                        pickedReciter = next
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("choose_reciter_button").performClick()
+        composeRule.onNodeWithTag("reciter_picker_search").assertIsDisplayed().performTextInput("السديس")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("reciter_option_${QuranReciter.SUDAIS.id}").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(QuranReciter.SUDAIS, pickedReciter)
+        composeRule.onAllNodesWithTag("reciter_picker_dialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun madinahMushafReader_displaysInPageToolsAndInsightsDialogAndProgressFooter() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val imageManager = MushafPageImageManager(context)
+        val coordRepo = MushafCoordinateRepository(context)
+        val linguisticRepo = QuranLinguisticRepository(context)
+
+        val file1 = imageManager.pageFile(1)
+        file1.parentFile?.mkdirs()
+        val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        FileOutputStream(file1).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.write(ByteArray(4500))
+        }
+        bmp.recycle()
+
+        var playedAyah: Pair<Int, Int>? = null
+        val sampleVerses = listOf(
+            QuranVerse(
+                surahNumber = 1,
+                numberInSurah = 1,
+                globalNumber = 1,
+                textUthmani = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ",
+                tafsirAr = "أبدأ قراءة القرآن مستعيناً باسم الله",
+                audioUrl = QuranReciter.YASSER_AL_DOSARI.ayahAudioUrl(1, 1),
+                translationEn = "In the name of Allah",
+                pageNumber = 1,
+                juzNumber = 1
+            )
+        )
+
+        composeRule.setContent {
+            NoorTheme {
+                var overlayVisible by remember { mutableStateOf(true) }
+                MadinahMushafReaderView(
+                    imageManager = imageManager,
+                    coordinateRepository = coordRepo,
+                    linguisticRepository = linguisticRepo,
+                    initialPage = 1,
+                    activeSyncedPage = null,
+                    activeSyncedVerse = null,
+                    activeRecitedAyah = null,
+                    activeWordPosition = null,
+                    hasVerifiedWordTiming = false,
+                    isAudioPlaying = false,
+                    isNightTheme = false,
+                    selectedReciterName = QuranReciter.YASSER_AL_DOSARI.nameAr,
+                    isOverlayVisible = overlayVisible,
+                    onToggleOverlay = { overlayVisible = !overlayVisible },
+                    highlightStyle = MushafHighlightStyle(),
+                    bookmarkedKeys = setOf(1 to 1),
+                    loadPageVerses = { sampleVerses },
+                    onPageChanged = { _, _, _ -> },
+                    onToggleAudio = {},
+                    onUpdateHighlightStyle = {},
+                    onReadFromAyah = { _, _ -> },
+                    onPlaySingleAyah = { s, a, _ -> playedAyah = s to a },
+                    onRepeatAyahRange = { _, _, _ -> },
+                    onToggleBookmarkAyah = { _, _, _ -> },
+                    onAddToMemorization = { _, _ -> },
+                    onOpenInMemorization = { _, _ -> },
+                    onStatusBanner = {},
+                    onSwitchToTextMushaf = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(200L)
+        composeRule.waitForIdle()
+
+        // Delicate in-page gilded Khatm progress bar and running bookmark indicator
+        composeRule.onNodeWithTag("mushaf_page_gilded_progress_1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_page_bookmark_indicator_1", useUnmergedTree = true).assertIsDisplayed()
+
+        // In-page study tools strip in top overlay -> opens Page Study dialog -> triggers Play Ayah
+        composeRule.onNodeWithTag("mushaf_in_page_tools_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_tool_insights_btn").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mushaf_in_page_insights_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_insight_play_1_1").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1 to 1, playedAyah)
+        composeRule.onAllNodesWithTag("mushaf_in_page_insights_dialog").assertCountEquals(0)
+    }
+
+    @Test
+    fun madinahMushaf_focusSpotlightToolToggle_activatesPillWhenOverlayHiddenAndTogglesOffCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val imageManager = MushafPageImageManager(context)
+        val coordRepo = MushafCoordinateRepository(context)
+        val linguisticRepo = QuranLinguisticRepository(context)
+
+        val file = imageManager.pageFile(1)
+        file.parentFile?.mkdirs()
+        val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+        FileOutputStream(file).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            out.write(ByteArray(4500))
+        }
+        bmp.recycle()
+
+        composeRule.setContent {
+            NoorTheme {
+                var overlayVisible by remember { mutableStateOf(true) }
+                MadinahMushafReaderView(
+                    imageManager = imageManager,
+                    coordinateRepository = coordRepo,
+                    linguisticRepository = linguisticRepo,
+                    initialPage = 1,
+                    activeSyncedPage = null,
+                    activeSyncedVerse = null,
+                    activeRecitedAyah = 1 to 2,
+                    activeWordPosition = null,
+                    hasVerifiedWordTiming = false,
+                    isAudioPlaying = true,
+                    isNightTheme = false,
+                    selectedReciterName = QuranReciter.YASSER_AL_DOSARI.nameAr,
+                    isOverlayVisible = overlayVisible,
+                    onToggleOverlay = { overlayVisible = !overlayVisible },
+                    highlightStyle = MushafHighlightStyle(),
+                    bookmarkedKeys = emptySet(),
+                    loadPageVerses = { emptyList() },
+                    onPageChanged = { _, _, _ -> },
+                    onToggleAudio = {},
+                    onUpdateHighlightStyle = {},
+                    onReadFromAyah = { _, _ -> },
+                    onPlaySingleAyah = { _, _, _ -> },
+                    onRepeatAyahRange = { _, _, _ -> },
+                    onToggleBookmarkAyah = { _, _, _ -> },
+                    onAddToMemorization = { _, _ -> },
+                    onOpenInMemorization = { _, _ -> },
+                    onStatusBanner = {},
+                    onSwitchToTextMushaf = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Turn Focus Spotlight ON from top tools strip
+        composeRule.onNodeWithTag("mushaf_tool_focus_btn").performClick()
+        composeRule.waitForIdle()
+
+        // Hide overlay bar -> spotlight overlay & quick-exit pill appear
+        composeRule.onNodeWithTag("mushaf_interactive_page_1").performTouchInput { click() }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mushaf_focus_spotlight_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("mushaf_focus_active_pill").assertIsDisplayed()
+
+        // Tap active pill -> turns Focus Spotlight off cleanly
+        composeRule.onNodeWithTag("mushaf_focus_active_pill").performClick()
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+
+        composeRule.onAllNodesWithTag("mushaf_focus_active_pill").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("mushaf_focus_spotlight_overlay").assertCountEquals(0)
+    }
+
+    @Test
+    fun mushafAyahContextualMenu_repeatCountCycles1To3To5To7AndInvokesCallback() {
+        var requestedRepeat = -1
+        val dummyAyah = com.example.data.quran.AyahPageRegion(
+            surahNumber = 1,
+            ayahNumber = 2,
+            pageNumber = 1,
+            lineRegions = emptyList(),
+            endMarkerBounds = null
+        )
+
+        composeRule.setContent {
+            NoorTheme {
+                com.example.ui.screens.MushafAyahContextualMenu(
+                    selectedAyah = dummyAyah,
+                    ayahTextUthmani = "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ",
+                    isBookmarked = false,
+                    placeAboveAyah = true,
+                    nightMode = false,
+                    onReadFromHere = {},
+                    onOpenIrab = {},
+                    onOpenSarf = {},
+                    onPlaySingleAyah = { requestedRepeat = 1 },
+                    onPlaySingleAyahWithRepeat = { count -> requestedRepeat = count },
+                    onRepeatRange = {},
+                    onCopyAyah = {},
+                    onShareAyah = {},
+                    onToggleBookmark = {},
+                    onAddToMemorization = {},
+                    onOpenInMemorization = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mushaf_menu_repeat_count_btn").assertIsDisplayed()
+        composeRule.onNodeWithText("×1").assertIsDisplayed()
+
+        // Cycle 1 -> 3 -> 5 -> 7
+        composeRule.onNodeWithTag("mushaf_menu_repeat_count_btn").performClick()
+        composeRule.onNodeWithText("×3").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mushaf_menu_repeat_count_btn").performClick()
+        composeRule.onNodeWithText("×5").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mushaf_menu_repeat_count_btn").performClick()
+        composeRule.onNodeWithText("×7").assertIsDisplayed()
+
+        // Tapping Listen passes repeatCount = 7
+        composeRule.onNodeWithTag("mushaf_menu_play_single").performClick()
+        composeRule.waitForIdle()
+        assertEquals(7, requestedRepeat)
     }
 }

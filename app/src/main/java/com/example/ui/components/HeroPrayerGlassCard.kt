@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -225,19 +226,43 @@ fun HeroPrayerGlassCard(
                 }
             }
 
-            // Diagonal liquid-gold & crystal refraction sweep when enabled
+            // Rotating Holographic Islamic Celestial Seal & Twin Orbit Halo behind the glass
+            if (use3dParallax) {
+                val sealCx = size.width * (0.78f + waveX * 0.02f)
+                val sealCy = size.height * (0.50f + waveY * 0.02f)
+                val sealR = size.minDimension * 0.44f
+                val sealRotDeg = (ambientOrbit * (180.0 / PI)).toFloat() * 0.5f
+                rotate(degrees = sealRotDeg, pivot = Offset(sealCx, sealCy)) {
+                    drawRubElHizb(
+                        cx = sealCx,
+                        cy = sealCy,
+                        radius = sealR,
+                        color = GoldBright.copy(alpha = 0.085f * intensity.coerceAtMost(1.25f)),
+                        strokeWidthPx = 1.1.dp.toPx()
+                    )
+                    drawCircle(
+                        color = EmeraldSoft.copy(alpha = 0.07f * intensity.coerceAtMost(1.25f)),
+                        radius = sealR * 1.14f,
+                        center = Offset(sealCx, sealCy),
+                        style = Stroke(width = 0.9.dp.toPx())
+                    )
+                }
+            }
+
+            // Diagonal liquid-gold & emerald-prism caustic ribbons when enabled
             if (useShimmer) {
                 val sweepCenter = size.width * (shimmerPhase * 1.6f - 0.3f)
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            GoldBright.copy(alpha = (0.10f * intensity).coerceAtMost(0.16f)),
-                            Color.White.copy(alpha = (0.06f * intensity).coerceAtMost(0.10f)),
+                            GoldBright.copy(alpha = (0.11f * intensity).coerceAtMost(0.17f)),
+                            Color.White.copy(alpha = (0.065f * intensity).coerceAtMost(0.10f)),
+                            EmeraldSoft.copy(alpha = (0.055f * intensity).coerceAtMost(0.09f)),
                             Color.Transparent
                         ),
-                        start = Offset(sweepCenter - size.width * 0.25f, 0f),
-                        end = Offset(sweepCenter + size.width * 0.25f, size.height)
+                        start = Offset(sweepCenter - size.width * 0.28f, 0f),
+                        end = Offset(sweepCenter + size.width * 0.28f, size.height)
                     )
                 )
             }
@@ -452,7 +477,7 @@ fun HeroPrayerGlassCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Clean Emerald & Gold Orbital Progress Circle with 3D Astrolabe Halo
+                // Clean Emerald & Gold Orbital Progress Circle floating in counter-parallax 3D depth
                 CelestialOrbitalProgressRing(
                     progress = nextInfo.progress,
                     prayer = nextInfo.nextPrayer,
@@ -461,7 +486,14 @@ fun HeroPrayerGlassCard(
                     ambientOrbit = ambientOrbit,
                     show3dOrbitHalo = use3dParallax,
                     lang = lang,
-                    modifier = Modifier.size(124.dp)
+                    modifier = Modifier
+                        .size(124.dp)
+                        .graphicsLayer {
+                            if (use3dParallax) {
+                                translationX = -waveX * 2.8.dp.toPx() * intensity
+                                translationY = -waveY * 2.0.dp.toPx() * intensity
+                            }
+                        }
                 )
             }
         }

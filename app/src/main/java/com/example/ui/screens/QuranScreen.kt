@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,8 +23,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +36,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -58,6 +62,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.SurahCatalog
+import com.example.domain.model.QuranReciter
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
@@ -296,41 +302,135 @@ fun QuranScreen(
                 }
             }
 
-            // Yasser Al-Dosari Audio Shortcut Strip
+            // Celebrated Mashayikh & Audio Library Card with Instant Reciter Switcher
             item {
                 LiquidGlassCard(
                     goldBorder = true,
-                    onClick = onOpenAudioLibrary,
                     contentPadding = PaddingValues(14.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(GoldPrimary.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .sizeIn(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenAudioLibrary)
+                                .padding(2.dp)
+                                .testTag("quran_open_audio_library_btn"),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Headphones, contentDescription = null, tint = noorColors.goldAccent)
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(GoldPrimary.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Headphones, contentDescription = null, tint = noorColors.goldAccent)
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "${prefs.quranReciter.nameAr} والمكتبة الصوتية",
+                                            "${prefs.quranReciter.nameEn} — Audio Library"
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = noorColors.goldAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = GoldPrimary.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = L10n.pick(
+                                                lang,
+                                                "${QuranReciter.entries.size} قارئ",
+                                                "${QuranReciter.entries.size} Reciters"
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = noorColors.goldAccent,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "مشايخ الحرمين ومصر · تلاوات كاملة ومؤقت النوم والتحميل دون نت",
+                                        "Master Mashayikh · Full 114-Surah streaming, sleep timer & offline cache"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Open Audio", tint = noorColors.goldAccent)
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = L10n.pick(lang, "تلاوات الشيخ ياسر الدوسري والمكتبة الصوتية", "Yasser Al-Dosari — Quran Recitations"),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = noorColors.goldAccent
-                            )
-                            Text(
-                                text = L10n.pick(lang, "استمع للمصحف المرتل الكامل مع مؤقت النوم والسرعة", "Full 114-Surah streaming, sleep timer, playlists & offline cache"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quran_screen_reciters_strip"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(QuranReciter.entries, key = { it.id }) { reciter ->
+                                val isSelected = prefs.quranReciter == reciter
+                                Surface(
+                                    onClick = { viewModel.setQuranReciter(reciter) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (isSelected) {
+                                        GoldPrimary.copy(alpha = 0.22f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.42f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) GoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
+                                    ),
+                                    modifier = Modifier
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .testTag("quran_quick_reciter_${reciter.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = L10n.pick(lang, "القارئ المحدد", "Selected Reciter"),
+                                                tint = GoldBright,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = L10n.pick(lang, reciter.nameAr, reciter.nameEn),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) GoldBright else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Open Audio", tint = noorColors.goldAccent)
                     }
                 }
             }

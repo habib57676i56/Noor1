@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FastForward
@@ -116,6 +117,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -281,6 +283,7 @@ fun MadinahMushafReaderView(
     pendingVisualHifzPageRequest: Pair<Int, Int>? = null,
     onConsumeVisualHifzRequest: () -> Unit = {},
     startVisualHifzMode: Boolean = false,
+    onPlaySingleAyahRepeat: ((surahNumber: Int, ayahNumber: Int, pageNumber: Int, repeatCount: Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -309,6 +312,7 @@ fun MadinahMushafReaderView(
         )
     }
     var twoPageSpreadEnabled by rememberSaveable { mutableStateOf(true) }
+    var focusSpotlightEnabled by rememberSaveable { mutableStateOf(false) }
     var showSplitTafsir by rememberSaveable { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showOfflineManagerDialog by remember { mutableStateOf(false) }
@@ -489,6 +493,7 @@ fun MadinahMushafReaderView(
         MadinahMushafHifzVault.getPageNote(context, currentPageNumber)
     }
     var showPageNoteDialog by remember { mutableStateOf(false) }
+    var showInPageInsightsDialog by remember { mutableStateOf(false) }
     val masteredPagesCount = remember(masteredVaultVersion) {
         MadinahMushafHifzVault.getMasteredPageCount(context)
     }
@@ -743,7 +748,9 @@ fun MadinahMushafReaderView(
                                     MadinahMushafSinglePageCard(
                                         pageNumber = rightPage,
                                         juzNumber = rightMeta.juzNumber,
+                                        hizbNumber = rightMeta.hizbNumber,
                                         surahNameAr = rightMeta.primarySurahNameAr,
+                                        isPageBookmarked = if (isCurrentPage) isCurrentPageBookmarked else false,
                                         isRightPage = true,
                                         imageManager = imageManager,
                                         coordinateRepository = coordinateRepository,
@@ -755,6 +762,7 @@ fun MadinahMushafReaderView(
                                         highlightStyle = highlightStyle,
                                         nightInvertEnabled = nightInvertEnabled,
                                         paperStyle = paperStyle,
+                                        focusSpotlightEnabled = focusSpotlightEnabled,
                                         zoomScale = 1f,
                                         zoomOffset = Offset.Zero,
                                         onZoomChange = { _, _ -> },
@@ -818,7 +826,9 @@ fun MadinahMushafReaderView(
                                         MadinahMushafSinglePageCard(
                                             pageNumber = leftPage,
                                             juzNumber = leftMeta.juzNumber,
+                                            hizbNumber = leftMeta.hizbNumber,
                                             surahNameAr = leftMeta.primarySurahNameAr,
+                                            isPageBookmarked = if (isCurrentPage) isCurrentPageBookmarked else false,
                                             isRightPage = false,
                                             imageManager = imageManager,
                                             coordinateRepository = coordinateRepository,
@@ -830,6 +840,7 @@ fun MadinahMushafReaderView(
                                             highlightStyle = highlightStyle,
                                             nightInvertEnabled = nightInvertEnabled,
                                             paperStyle = paperStyle,
+                                            focusSpotlightEnabled = focusSpotlightEnabled,
                                             zoomScale = 1f,
                                             zoomOffset = Offset.Zero,
                                             onZoomChange = { _, _ -> },
@@ -877,7 +888,9 @@ fun MadinahMushafReaderView(
                         MadinahMushafSinglePageCard(
                             pageNumber = pageNum,
                             juzNumber = meta.juzNumber,
+                            hizbNumber = meta.hizbNumber,
                             surahNameAr = meta.primarySurahNameAr,
+                            isPageBookmarked = if (isCurrentPage) isCurrentPageBookmarked else false,
                             isRightPage = meta.isRightPage,
                             imageManager = imageManager,
                             coordinateRepository = coordinateRepository,
@@ -889,6 +902,7 @@ fun MadinahMushafReaderView(
                             highlightStyle = highlightStyle,
                             nightInvertEnabled = nightInvertEnabled,
                             paperStyle = paperStyle,
+                            focusSpotlightEnabled = focusSpotlightEnabled,
                             zoomScale = if (isCurrentPage) zoomScale else 1f,
                             zoomOffset = if (isCurrentPage) zoomOffset else Offset.Zero,
                             onZoomChange = { newScale, newOffset ->
@@ -997,6 +1011,16 @@ fun MadinahMushafReaderView(
                         showContextualMenu = false
                         selectedAyah = null
                         onPlaySingleAyah(activeSelected.surahNumber, activeSelected.ayahNumber, activeSelected.pageNumber)
+                    },
+                    onPlaySingleAyahWithRepeat = { repeatCount ->
+                        showContextualMenu = false
+                        selectedAyah = null
+                        val repeatCb = onPlaySingleAyahRepeat
+                        if (repeatCb != null) {
+                            repeatCb(activeSelected.surahNumber, activeSelected.ayahNumber, activeSelected.pageNumber, repeatCount)
+                        } else {
+                            onPlaySingleAyah(activeSelected.surahNumber, activeSelected.ayahNumber, activeSelected.pageNumber)
+                        }
                     },
                     onRepeatRange = {
                         showContextualMenu = false
@@ -1306,6 +1330,23 @@ fun MadinahMushafReaderView(
                             DropdownMenuItem(
                                 text = {
                                     Text(
+                                        if (focusSpotlightEnabled) {
+                                            L10n.pick(lang, "إيقاف تركيز الخشوع", "Disable Focus Spotlight")
+                                        } else {
+                                            L10n.pick(lang, "وضع تركيز الخشوع", "Khashoo Focus Spotlight")
+                                        }
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.CenterFocusStrong, contentDescription = null) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    focusSpotlightEnabled = !focusSpotlightEnabled
+                                },
+                                modifier = Modifier.testTag("mushaf_menu_focus_toggle")
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
                                         if (twoPageSpreadEnabled) {
                                             L10n.pick(lang, "عرض صفحة واحدة (للأجهزة اللوحية)", "Single Page on Tablet")
                                         } else {
@@ -1360,6 +1401,70 @@ fun MadinahMushafReaderView(
                             nightInvertEnabled = (chosen == QuranReadingTheme.NIGHT)
                             onSelectReadingTheme(chosen)
                         }
+                    )
+                    MushafInPageToolsStrip(
+                        pageNumber = currentPageNumber,
+                        hizbNumber = currentMeta.hizbNumber,
+                        selectedReciterName = selectedReciterName,
+                        isHifzBlanksActive = hifzMaskMode != MushafBlankMaskMode.OFF,
+                        hasPageNote = currentPageNote?.noteText?.isNotBlank() == true,
+                        onOpenReciterPicker = onOpenReciterPicker,
+                        onOpenPageInsights = { showInPageInsightsDialog = true },
+                        onToggleHifzBlanks = {
+                            if (hifzMaskMode == MushafBlankMaskMode.OFF) {
+                                hifzMaskMode = MushafBlankMaskMode.OPEN_BLANKS
+                                peekedWordIndices.clear()
+                                if (isOverlayVisible) onToggleOverlay()
+                            } else {
+                                hifzMaskMode = MushafBlankMaskMode.OFF
+                                peekedWordIndices.clear()
+                                ecosystemViewModel?.stopHifzLiveMic(clearTranscript = false)
+                            }
+                        },
+                        onOpenPageNote = { showPageNoteDialog = true },
+                        isFocusSpotlightActive = focusSpotlightEnabled,
+                        onToggleFocusSpotlight = { focusSpotlightEnabled = !focusSpotlightEnabled }
+                    )
+                }
+            }
+        }
+
+        // Compact pill when Khashoo Focus Spotlight is active so the user can turn it off in 1 tap anytime
+        AnimatedVisibility(
+            visible = focusSpotlightEnabled && !isOverlayVisible && !showContextualMenu,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 10.dp, end = 12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = EmeraldDeep.copy(alpha = 0.88f),
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { focusSpotlightEnabled = false }
+                    .testTag("mushaf_focus_active_pill")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CenterFocusStrong,
+                        contentDescription = L10n.pick(lang, "إيقاف تركيز الخشوع", "Turn off focus spotlight"),
+                        tint = GoldBright,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = L10n.pick(lang, "تركيز الخشوع · إيقاف", "Focus · Off"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }
@@ -1977,6 +2082,36 @@ fun MadinahMushafReaderView(
             onDismiss = { showPageNoteDialog = false }
         )
     }
+
+    // In-Page Verses, Brief Tafsir, Play, Bookmark & Reading Progress Card
+    if (showInPageInsightsDialog) {
+        MushafInPageInsightsDialog(
+            pageNumber = currentPageNumber,
+            surahNameAr = currentMeta.primarySurahNameAr,
+            surahNameEn = currentMeta.primarySurahNameEn,
+            juzNumber = currentMeta.juzNumber,
+            hizbNumber = currentMeta.hizbNumber,
+            verses = currentPageVerses,
+            bookmarkedKeys = bookmarkedKeys,
+            nightMode = nightInvertEnabled,
+            onPlayAyah = { sNum, aNum ->
+                showInPageInsightsDialog = false
+                onPlaySingleAyah(sNum, aNum, currentPageNumber)
+            },
+            onToggleBookmark = { sNum, aNum, text ->
+                onToggleBookmarkAyah(sNum, aNum, text)
+            },
+            onCopyAyah = { verse ->
+                val surah = SurahCatalog.findSurah(verse.surahNumber)
+                val text = "﴿${verse.textUthmani}﴾ [${surah.nameAr}: ${verse.numberInSurah}]"
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Quran Ayah", text))
+                onStatusBanner(L10n.pick(lang, "تم نسخ الآية بنجاح", "Ayah copied to clipboard"))
+            },
+            onOpenReciterPicker = onOpenReciterPicker,
+            onDismiss = { showInPageInsightsDialog = false }
+        )
+    }
 }
 
 /**
@@ -2058,7 +2193,9 @@ fun MadinahMushafEmbeddedPageCard(
 private fun MadinahMushafSinglePageCard(
     pageNumber: Int,
     juzNumber: Int,
+    hizbNumber: Int = MadinahMushafPageCatalog.pageMeta(pageNumber).hizbNumber,
     surahNameAr: String,
+    isPageBookmarked: Boolean = false,
     isRightPage: Boolean,
     imageManager: MushafPageImageManager,
     coordinateRepository: MushafCoordinateRepository,
@@ -2083,6 +2220,7 @@ private fun MadinahMushafSinglePageCard(
     isLiveVoiceCursorActive: Boolean = false,
     peekedWordIndices: Set<Int> = emptySet(),
     onTogglePeekWord: (MushafWordSlot) -> Unit = {},
+    focusSpotlightEnabled: Boolean = false,
     compactEmbedded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -2278,17 +2416,37 @@ private fun MadinahMushafSinglePageCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    if (isPageBookmarked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = L10n.pick(lang, "علامة محفوظة", "Bookmarked Page"),
+                            tint = if (effectiveIsDark) GoldBright else GoldPrimary,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .testTag("mushaf_page_bookmark_indicator_$pageNumber")
+                        )
+                    }
+                    Text(
+                        text = "سورة $surahNameAr",
+                        fontFamily = AmiriFontFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = runningMetaInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
-                    text = "سورة $surahNameAr",
-                    fontFamily = AmiriFontFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = runningMetaInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "الجزء $juzNumber",
+                    text = L10n.pick(
+                        lang,
+                        "الحزب $hizbNumber · الجزء $juzNumber",
+                        "Hizb $hizbNumber · Juz $juzNumber"
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = runningMetaInk
@@ -2419,6 +2577,20 @@ private fun MadinahMushafSinglePageCard(
                                 modifier = sharedTransform
                             )
 
+                            // Layer 1B: Khashoo Focus Spotlight scrim gently dimming non-active lines
+                            if (focusSpotlightEnabled) {
+                                MushafFocusSpotlightOverlay(
+                                    layout = pageLayout,
+                                    imageWidth = safeBitmap.width,
+                                    imageHeight = safeBitmap.height,
+                                    activeRecitedAyah = activeRecitedAyah,
+                                    selectedAyah = selectedAyah,
+                                    focusSpotlightEnabled = true,
+                                    nightMode = effectiveIsDark,
+                                    modifier = sharedTransform
+                                )
+                            }
+
                             // Layer 2: Crisp Ayah highlight overlay aligned cleanly to words & end-of-Ayah medallion
                             MushafAyahHighlightOverlay(
                                 layout = pageLayout,
@@ -2502,13 +2674,8 @@ private fun MadinahMushafSinglePageCard(
                 }
             }
 
-            // Centered page number footer with safe navigation bar padding
-            Text(
-                text = pageNumber.toString(),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = runningMetaInk,
-                textAlign = TextAlign.Center,
+            // Centered page number footer + delicate gilded 1..604 reading progress indicator
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (compactEmbedded) Modifier else Modifier.navigationBarsPadding())
@@ -2517,8 +2684,29 @@ private fun MadinahMushafSinglePageCard(
                         indication = null,
                         onClick = { latestOnSingleTap() }
                     )
-                    .padding(top = 2.dp, bottom = if (compactEmbedded) 4.dp else 8.dp)
-            )
+                    .padding(top = 2.dp, bottom = if (compactEmbedded) 4.dp else 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = L10n.pick(lang, "صفحة $pageNumber / 604", "Page $pageNumber / 604"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = runningMetaInk,
+                    textAlign = TextAlign.Center
+                )
+                LinearProgressIndicator(
+                    progress = { (pageNumber.toFloat() / 604f).coerceIn(0.01f, 1f) },
+                    modifier = Modifier
+                        .width(110.dp)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .testTag("mushaf_page_gilded_progress_$pageNumber"),
+                    color = if (effectiveIsDark) GoldBright.copy(alpha = 0.65f) else GoldPrimary.copy(alpha = 0.62f),
+                    trackColor = runningMetaInk.copy(alpha = 0.16f),
+                    strokeCap = StrokeCap.Round
+                )
+            }
         }
     }
 }

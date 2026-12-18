@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -750,6 +751,13 @@ fun QuranReaderScreen(
                         viewModel.saveLastRead(sNum, aNum, pageNumber = pageNum)
                         viewModel.playSingleMushafAyah(sNum, aNum, pageNum)
                     },
+                    onPlaySingleAyahRepeat = { sNum, aNum, pageNum, repeatCount ->
+                        readerPlaybackSyncArmed = true
+                        lastVisibleAyah = aNum
+                        userHasInteractedWithSurah = true
+                        viewModel.saveLastRead(sNum, aNum, pageNumber = pageNum)
+                        viewModel.playSingleMushafAyah(sNum, aNum, pageNum, repeatCount)
+                    },
                     onRepeatAyahRange = { sNum, fromA, toA ->
                         readerPlaybackSyncArmed = true
                         lastVisibleAyah = fromA
@@ -1444,15 +1452,25 @@ fun QuranReaderScreen(
                         items(groupedByPage.entries.toList(), key = { "page_${it.key}" }) { (pageNum, pageVerses) ->
                             val hasTrackedOnPage = activeSyncedAyah != null &&
                                 pageVerses.any { it.numberInSurah == activeSyncedAyah }
+                            val animatedTrackedColor by animateColorAsState(
+                                targetValue = if (hasTrackedOnPage) GoldPrimary.copy(alpha = 0.30f) else Color.Transparent,
+                                animationSpec = tween(durationMillis = 320),
+                                label = "text_mushaf_ayah_bg"
+                            )
+                            val animatedPageBorder by animateColorAsState(
+                                targetValue = if (hasTrackedOnPage) GoldBright else GoldPrimary.copy(alpha = 0.55f),
+                                animationSpec = tween(durationMillis = 320),
+                                label = "text_mushaf_page_border"
+                            )
 
-                            val annotatedPage = remember(pageVerses, activeSyncedAyah, primaryInk) {
+                            val annotatedPage = remember(pageVerses, activeSyncedAyah, primaryInk, animatedTrackedColor) {
                                 buildAnnotatedString {
                                     pageVerses.forEachIndexed { idx, v ->
                                         val isTracked = activeSyncedAyah == v.numberInSurah
                                         if (isTracked) {
                                             withStyle(
                                                 SpanStyle(
-                                                    background = GoldPrimary.copy(alpha = 0.30f),
+                                                    background = animatedTrackedColor,
                                                     color = primaryInk,
                                                     fontWeight = FontWeight.Bold
                                                 )
@@ -1476,7 +1494,7 @@ fun QuranReaderScreen(
                                     .background(mushafPageBg)
                                     .border(
                                         width = if (hasTrackedOnPage) 2.dp else 1.2.dp,
-                                        color = if (hasTrackedOnPage) GoldBright else GoldPrimary.copy(alpha = 0.55f),
+                                        color = animatedPageBorder,
                                         shape = RoundedCornerShape(22.dp)
                                     )
                                     .padding(20.dp)
@@ -2074,11 +2092,16 @@ private fun VerseCard(
         Spacer(modifier = Modifier.height(10.dp))
 
         if (isRevealed) {
+            val animatedVerseBg by animateColorAsState(
+                targetValue = if (isLiveTracked) GoldPrimary.copy(alpha = 0.16f) else Color.Transparent,
+                animationSpec = tween(durationMillis = 320),
+                label = "verse_card_highlight_bg"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (isLiveTracked) GoldPrimary.copy(alpha = 0.14f) else Color.Transparent)
+                    .background(animatedVerseBg)
                     .padding(horizontal = if (isLiveTracked) 8.dp else 0.dp, vertical = if (isLiveTracked) 6.dp else 0.dp)
             ) {
                 Text(

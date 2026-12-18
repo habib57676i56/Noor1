@@ -267,7 +267,7 @@ fun AudioLibraryScreen(
             item {
                 val tabs = listOf(
                     0 to L10n.pick(lang, "ياسر الدوسري", "Yasser Al-Dosari"),
-                    1 to L10n.pick(lang, "القراء", "Reciters"),
+                    1 to L10n.pick(lang, "القراء (${QuranReciter.entries.size})", "Reciters (${QuranReciter.entries.size})"),
                     2 to L10n.pick(lang, "الأذان والتكبير", "Adhan"),
                     3 to L10n.pick(lang, "الأدعية", "Duas"),
                     4 to L10n.pick(lang, "المفضلة", "Favorites"),
@@ -288,7 +288,18 @@ fun AudioLibraryScreen(
             // Reciter Picker when on "All Reciters" tab (includes Super Admin Custom Reciters first!)
             if (selectedTab == 1) {
                 item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "${QuranReciter.entries.size} قارئاً من كبار مشايخ الحرمين ومصر",
+                                "${QuranReciter.entries.size} Celebrated Master Reciters"
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(customReciters, key = { "chip_${it.id}" }) { customRec ->
                             LiquidGlassChip(
                                 label = "★ " + L10n.pick(lang, customRec.nameAr, customRec.nameEn),
@@ -305,6 +316,7 @@ fun AudioLibraryScreen(
                                     selectedReciter = reciter
                                 }
                             )
+                            }
                         }
                     }
                 }

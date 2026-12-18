@@ -147,10 +147,20 @@ object SurahCatalog {
         reciter.ayahAudioUrl(surahNumber, ayahNumber)
 
     /**
-     * Legacy fallback kept for compatibility.
+     * Resolves a global Ayah index (1..6236) cleanly to `(surahNumber, ayahInSurah)` and routes
+     * to `reciter.ayahAudioUrl(...)` so every reciter (especially Sheikh Yasser Al-Dosari) always
+     * plays their authentic voice rather than falling back to another reciter's CDN slug.
      */
-    fun audioUrlForGlobalAyah(globalNumber: Int, reciter: QuranReciter): String =
-        "https://cdn.islamic.network/quran/audio/128/${reciter.cdnSlug}/$globalNumber.mp3"
+    fun audioUrlForGlobalAyah(globalNumber: Int, reciter: QuranReciter): String {
+        var remaining = globalNumber.coerceIn(1, 6236)
+        for (surah in allSurahs) {
+            if (remaining <= surah.verseCount) {
+                return reciter.ayahAudioUrl(surah.number, remaining)
+            }
+            remaining -= surah.verseCount
+        }
+        return reciter.ayahAudioUrl(1, 1)
+    }
 
     /**
      * Verified Asbab al-Nuzul (Occasions of Revelation) from Sahih al-Bukhari, Sahih Muslim, and Sunan At-Tirmidhi.
