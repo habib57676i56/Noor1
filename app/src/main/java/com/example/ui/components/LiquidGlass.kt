@@ -130,6 +130,9 @@ fun IslamicGeometricBackground(
             .fillMaxSize()
             .background(baseGradient)
     ) {
+        if (!pauseAnimation) {
+            SkyHarmonyAtmosphereOverlay()
+        }
         // Serene cached 8-point Rub el Hizb geometric lattice without background stars or aurora orbs
         Spacer(
             modifier = Modifier

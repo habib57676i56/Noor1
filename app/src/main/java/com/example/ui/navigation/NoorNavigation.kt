@@ -220,6 +220,8 @@ object NoorRoutes {
     const val NOTIFICATIONS = "notifications"
     const val ADMIN_CENTER = "admin_center"
     const val QURAN_READER = "quran_reader/{surahNumber}?openLastRead={openLastRead}"
+    const val CAR_NIGHT_LISTENING = "car_night_listening"
+    const val QURAN_TOPICS = "quran_topics"
     const val ADHKAR_DETAIL = "adhkar_detail/{categoryId}"
 
     // NOOR Complete Islamic Ecosystem Routes
@@ -338,6 +340,14 @@ fun NoorAppShell(
     val resolvedRole by viewModel.resolvedAdminRole.collectAsStateWithLifecycle()
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val pendingShortcut by viewModel.pendingShortcutRoute.collectAsStateWithLifecycle()
+    val prayerDash by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+
+    LaunchedEffect(prayerDash.todaySchedule, prayerDash.gregorianCal.timeInMillis) {
+        com.example.ui.components.NoorSkyHarmonyStore.updatePhaseFromSchedule(
+            schedule = prayerDash.todaySchedule,
+            nowMillis = prayerDash.gregorianCal.timeInMillis
+        )
+    }
 
     LaunchedEffect(resolvedRole) {
         adminViewModel.syncAuthorizedRole(resolvedRole)
@@ -734,7 +744,9 @@ fun NoorAppShell(
                                     onOpenSoulRemedy = { navController.navigate(NoorRoutes.QURAN_SOUL_REMEDY) },
                                     onOpenCardDesigner = { navController.navigate(NoorRoutes.CARD_DESIGNER) },
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
-                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) }
+                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) },
+                                    onOpenTopics = { navController.navigate(NoorRoutes.QURAN_TOPICS) { launchSingleTop = true } },
+                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } }
                                 )
                             }
                             composable(NoorRoutes.QURAN_INDEX) {
@@ -778,7 +790,9 @@ fun NoorAppShell(
                                     onOpenSoulRemedy = { navController.navigate(NoorRoutes.QURAN_SOUL_REMEDY) },
                                     onOpenCardDesigner = { navController.navigate(NoorRoutes.CARD_DESIGNER) },
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
-                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) }
+                                    onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) },
+                                    onOpenTopics = { navController.navigate(NoorRoutes.QURAN_TOPICS) { launchSingleTop = true } },
+                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } }
                                 )
                             }
                             composable(
@@ -819,7 +833,29 @@ fun NoorAppShell(
                                         if (!navController.popBackStack()) {
                                             navigateToTab(NoorRoutes.QURAN)
                                         }
+                                    },
+                                    onOpenCarNightMode = {
+                                        navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true }
                                     }
+                                )
+                            }
+                            composable(NoorRoutes.CAR_NIGHT_LISTENING) {
+                                com.example.ui.screens.CarNightListeningScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.QURAN_TOPICS) {
+                                com.example.ui.screens.QuranTopicsScreen(
+                                    viewModel = viewModel,
+                                    onOpenInMushaf = { sNum, aNum ->
+                                        viewModel.saveLastRead(sNum, aNum)
+                                        viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
+                                        navController.navigate(NoorRoutes.quranReader(sNum.coerceIn(1, 114), openLastRead = false)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(NoorRoutes.ADHKAR) {

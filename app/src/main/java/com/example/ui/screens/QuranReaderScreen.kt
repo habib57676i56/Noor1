@@ -198,7 +198,8 @@ fun QuranReaderScreen(
     onSystemBarsHiddenChanged: (Boolean) -> Unit = {},
     openAtLastReadPage: Boolean = false,
     showBackButton: Boolean = true,
-    onOpenSurahIndex: (() -> Unit)? = null
+    onOpenSurahIndex: (() -> Unit)? = null,
+    onOpenCarNightMode: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val currentView = LocalView.current
@@ -816,6 +817,7 @@ fun QuranReaderScreen(
                     onConsumeVisualHifzRequest = { viewModel.consumeVisualMushafHifzRequest() },
                     startVisualHifzMode = (prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE),
                     onSetSleepTimerMinutes = { viewModel.setAudioSleepTimer(it) },
+                    onOpenCarNightMode = onOpenCarNightMode,
                     modifier = Modifier.fillMaxSize()
                 )
                 }

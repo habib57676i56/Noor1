@@ -294,6 +294,7 @@ fun MadinahMushafReaderView(
     startVisualHifzMode: Boolean = false,
     onPlaySingleAyahRepeat: ((surahNumber: Int, ayahNumber: Int, pageNumber: Int, repeatCount: Int) -> Unit)? = null,
     onSetSleepTimerMinutes: (Int?) -> Unit = {},
+    onOpenCarNightMode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -2335,6 +2336,21 @@ fun MadinahMushafReaderView(
                                 L10n.pick(lang, "مؤقت النوم والتلاوة الليلية", "Night Sleep Timer")
                             },
                             color = if (timerSec != null) GoldBright else Color.White
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showMushafSettingsDialog = false
+                            onOpenCarNightMode()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("mushaf_settings_car_night_btn")
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "وضع الاستماع في السيارة والليل", "Car & Night Listening Mode"),
+                            color = Color.White
                         )
                     }
                     OutlinedButton(

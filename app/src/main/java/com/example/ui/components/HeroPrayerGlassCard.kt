@@ -115,9 +115,10 @@ fun HeroPrayerGlassCard(
     val shimmerPhase = if (useShimmer) animatedShimmer else 0.35f
     val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
-    // Gentle ambient 3D harmonic waves (purely visual, no press-hold flip)
-    val waveX = if (use3dParallax) sin(ambientOrbit.toDouble()).toFloat() else 0f
-    val waveY = if (use3dParallax) cos(ambientOrbit.toDouble()).toFloat() else 0f
+    // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
+    val gyroTilt = rememberGyroParallaxState(enabled = use3dParallax)
+    val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
+    val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
     val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
 
     Box(
@@ -127,8 +128,8 @@ fun HeroPrayerGlassCard(
             .graphicsLayer {
                 if (use3dParallax) {
                     cameraDistance = 20f * density
-                    rotationX = waveY * (1.15f * intensity)
-                    rotationY = waveX * (1.55f * intensity)
+                    rotationX = waveY * (2.6f * intensity)
+                    rotationY = waveX * (3.2f * intensity)
                     translationY = waveSlow * 1.6.dp.toPx()
                 }
             }

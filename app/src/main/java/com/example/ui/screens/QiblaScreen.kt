@@ -69,11 +69,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.AppLanguage
 import com.example.domain.prayer.QiblaCalculator
+import com.example.domain.prayer.SacredSite
+import com.example.domain.prayer.SacredSitesCalculator
 import com.example.ui.components.LiquidGlassCard
+import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.rememberGyroParallaxState
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldDeep
@@ -101,17 +106,23 @@ fun QiblaScreen(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val noorColors = LocalNoorColors.current
 
-    val qiblaBearing = remember(prefs.latitude, prefs.longitude) {
-        QiblaCalculator.calculateQiblaBearing(prefs.latitude, prefs.longitude)
+    val sacredVectors = remember(prefs.latitude, prefs.longitude) {
+        SacredSitesCalculator.vectorsFrom(prefs.latitude, prefs.longitude)
     }
-    val distanceKm = remember(prefs.latitude, prefs.longitude) {
-        QiblaCalculator.calculateDistanceToMakkahKm(prefs.latitude, prefs.longitude).roundToInt()
+    var selectedSite by remember { mutableStateOf(SacredSite.KAABA) }
+    val activeVector = remember(sacredVectors, selectedSite) {
+        sacredVectors.firstOrNull { it.site == selectedSite } ?: sacredVectors.first()
     }
+    val qiblaBearing = activeVector.bearingDeg
+    val distanceKm = activeVector.distanceKm.roundToInt()
 
     var sensorAvailable by remember { mutableStateOf(true) }
     var headingDeg by remember { mutableFloatStateOf(0f) }
     var accuracyLevel by remember { mutableIntStateOf(SensorManager.SENSOR_STATUS_ACCURACY_HIGH) }
+    var levelRollX by remember { mutableFloatStateOf(0f) }
+    var levelPitchY by remember { mutableFloatStateOf(0f) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
+    val gyroTilt = rememberGyroParallaxState(enabled = prefs.effects3dHeroParallaxEnabled)
 
     DisposableEffect(context) {
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -141,6 +152,10 @@ fun QiblaScreen(
                         Sensor.TYPE_ACCELEROMETER -> {
                             System.arraycopy(event.values, 0, gravity, 0, 3)
                             hasGravity = true
+                            val normX = (event.values[0] / 9.81f).coerceIn(-1f, 1f)
+                            val normY = (event.values[1] / 9.81f).coerceIn(-1f, 1f)
+                            levelRollX += (normX - levelRollX) * 0.2f
+                            levelPitchY += (normY - levelPitchY) * 0.2f
                             if (hasMagnet && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
                                 SensorManager.getOrientation(rotationMatrix, orientation)
                                 Math.toDegrees(orientation[0].toDouble()).toFloat()
@@ -169,6 +184,9 @@ fun QiblaScreen(
 
             if (rotationSensor != null) {
                 sensorManager.registerListener(listener, rotationSensor, SensorManager.SENSOR_DELAY_UI)
+                if (accelSensor != null) {
+                    sensorManager.registerListener(listener, accelSensor, SensorManager.SENSOR_DELAY_UI)
+                }
             } else {
                 sensorManager.registerListener(listener, accelSensor, SensorManager.SENSOR_DELAY_UI)
                 sensorManager.registerListener(listener, magnetSensor, SensorManager.SENSOR_DELAY_UI)
@@ -262,10 +280,45 @@ fun QiblaScreen(
             }
         }
 
+        // 3 Sacred Sites Selector (Kaaba / Prophet's Mosque / Al-Aqsa)
+        item(key = "qibla_sacred_sites_selector") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .testTag("qibla_sacred_sites_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                sacredVectors.forEach { vec ->
+                    val isSel = vec.site == selectedSite
+                    LiquidGlassChip(
+                        label = L10n.pick(
+                            lang,
+                            "${vec.site.shortAr} · ${vec.distanceKm.roundToInt()} كم",
+                            "${vec.site.shortEn} · ${vec.distanceKm.roundToInt()} km"
+                        ),
+                        selected = isSel,
+                        onClick = { selectedSite = vec.site },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("qibla_site_chip_${vec.site.key}")
+                    )
+                }
+            }
+        }
+
         // Luxury Compass Dial Card
         item {
             LiquidGlassCard(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .graphicsLayer {
+                        if (prefs.effects3dHeroParallaxEnabled) {
+                            cameraDistance = 18f * density
+                            rotationX = gyroTilt.y * 4.5f
+                            rotationY = gyroTilt.x * 5.5f
+                        }
+                    },
                 strong = true,
                 contentPadding = PaddingValues(22.dp)
             ) {
@@ -276,7 +329,7 @@ fun QiblaScreen(
                 ) {
                     Column {
                         Text(
-                            text = L10n.pick(lang, "زاوية القبلة", "Qibla Angle"),
+                            text = L10n.pick(lang, activeVector.site.nameAr, activeVector.site.nameEn),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -458,6 +511,29 @@ fun QiblaScreen(
                                     center = tip
                                 )
                             }
+                            // Orbital beacon pips for the other 2 Sacred Mosques
+                            sacredVectors.filter { it.site != selectedSite }.forEach { other ->
+                                val otherRad = (other.bearingDeg - 90.0) * PI / 180.0
+                                val pipPos = Offset(
+                                    cx + ((r - 22.dp.toPx()) * cos(otherRad)).toFloat(),
+                                    cy + ((r - 22.dp.toPx()) * sin(otherRad)).toFloat()
+                                )
+                                val pipColor = when (other.site) {
+                                    SacredSite.KAABA -> GoldBright
+                                    SacredSite.NABAWI -> Color(0xFF4ADE80)
+                                    SacredSite.AQSA -> Color(0xFF38BDF8)
+                                }
+                                drawCircle(
+                                    color = pipColor.copy(alpha = 0.28f),
+                                    radius = 10.dp.toPx(),
+                                    center = pipPos
+                                )
+                                drawCircle(
+                                    color = pipColor,
+                                    radius = 4.5.dp.toPx(),
+                                    center = pipPos
+                                )
+                            }
                         }
 
                         // Fixed top phone alignment notch
@@ -478,11 +554,64 @@ fun QiblaScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                // Real Accelerometer Bubble Spirit Level for compass precision
+                val isDeviceFlat = abs(levelRollX) < 0.14f && abs(levelPitchY) < 0.14f
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f))
+                        .border(
+                            1.dp,
+                            if (isDeviceFlat) SemanticSuccess.copy(alpha = 0.65f) else GoldPrimary.copy(alpha = 0.28f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("qibla_spirit_level"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isDeviceFlat) {
+                            L10n.pick(lang, "ميزان الاستواء: مستوٍ ✓ (أعلى دقة)", "Spirit Level: Flat ✓ (Best accuracy)")
+                        } else {
+                            L10n.pick(lang, "ميزان الاستواء: ضع الهاتف مستوياً", "Spirit Level: Hold phone flat")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDeviceFlat) SemanticSuccess else noorColors.goldAccent
+                    )
+                    Canvas(modifier = Modifier.size(34.dp)) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val maxR = size.minDimension / 2f - 2.dp.toPx()
+                        drawCircle(
+                            color = if (isDeviceFlat) SemanticSuccess.copy(alpha = 0.22f) else GoldPrimary.copy(alpha = 0.14f),
+                            radius = maxR,
+                            center = c
+                        )
+                        drawCircle(
+                            color = if (isDeviceFlat) SemanticSuccess else GoldPrimary.copy(alpha = 0.6f),
+                            radius = maxR,
+                            center = c,
+                            style = Stroke(width = 1.2.dp.toPx())
+                        )
+                        val bx = c.x + (levelRollX * (maxR - 5.dp.toPx())).coerceIn(-(maxR - 5.dp.toPx()), maxR - 5.dp.toPx())
+                        val by = c.y + (-levelPitchY * (maxR - 5.dp.toPx())).coerceIn(-(maxR - 5.dp.toPx()), maxR - 5.dp.toPx())
+                        drawCircle(
+                            color = if (isDeviceFlat) SemanticSuccess else GoldBright,
+                            radius = 4.8.dp.toPx(),
+                            center = Offset(bx, by)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
                     text = L10n.pick(
                         lang,
-                        "أبقِ الهاتف مستوياً وبعيداً عن المعادن والأجسام المغناطيسية.",
-                        "Hold your device flat and away from magnetic or metal objects."
+                        "الأخضر: النبوي · الأزرق: الأقصى · الذهبي: الكعبة. أبقِ الهاتف بعيداً عن المعادن.",
+                        "Green: Nabawi · Blue: Al-Aqsa · Gold: Kaaba. Keep phone away from magnets."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,

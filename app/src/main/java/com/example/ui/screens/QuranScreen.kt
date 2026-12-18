@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Headphones
@@ -149,7 +150,9 @@ fun QuranScreen(
     onOpenSoulRemedy: () -> Unit = {},
     onOpenCardDesigner: () -> Unit = {},
     onOpenYasserIraqiMaqam: () -> Unit = {},
-    onOpenCalligraphyStudio: () -> Unit = {}
+    onOpenCalligraphyStudio: () -> Unit = {},
+    onOpenTopics: () -> Unit = {},
+    onOpenCarNightMode: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -261,6 +264,20 @@ fun QuranScreen(
                 icon = Icons.Rounded.TravelExplore,
                 tint = GoldPrimary,
                 onClick = onOpenGlobalQuranSearch
+            ),
+            QuranQuickPillarSpec(
+                tag = "topics",
+                title = L10n.pick(lang, "المواضيع", "Topics"),
+                icon = Icons.Rounded.AutoStories,
+                tint = GoldBright,
+                onClick = onOpenTopics
+            ),
+            QuranQuickPillarSpec(
+                tag = "car_night",
+                title = L10n.pick(lang, "وضع السيارة", "Car/Night"),
+                icon = Icons.Rounded.Bedtime,
+                tint = Color(0xFF4ADE80),
+                onClick = onOpenCarNightMode
             )
         )
     }

@@ -611,15 +611,15 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "عمق وإمالة بطاقة الصلاة 3D", "3D Hero Card Parallax & Tilt"),
+                            text = L10n.pick(lang, "عمق وإمالة 3D بحركة الهاتف", "3D Gyro Parallax & Tilt"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تفاعل ثلاثي الأبعاد وتحرك الحلقة المدارية عند لمس بطاقة الصلاة",
-                                "Interactive 3D touch tilt & floating orbital ring depth on Home Hero"
+                                "تفاعل ثلاثي الأبعاد مع ميلان هاتفك في بطاقة الصلاة والقبلة (يمكن إطفاؤه)",
+                                "Live 3D tilt depth driven by phone motion on Hero & Qibla (toggleable)"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -629,6 +629,39 @@ fun SettingsScreen(
                         checked = prefs.effects3dHeroParallaxEnabled,
                         onCheckedChange = { viewModel.setEffects3dHeroParallaxEnabled(it) },
                         modifier = Modifier.testTag("settings_toggle_3d_hero_parallax")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Toggleable Sky Harmony (Solar-cycle app color atmosphere)
+                val skyCtx = androidx.compose.ui.platform.LocalContext.current
+                com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(skyCtx)
+                val skyHarmonyOn by com.example.ui.components.NoorSkyHarmonyStore.enabled.collectAsStateWithLifecycle()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "تناغم ألوان التطبيق مع الشمس", "Solar Sky Harmony"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تغيّر تدريجي هادئ لإضاءة الخلفية بين الفجر والنهار والغروب والليل",
+                                "Gentle ambient backdrop shift from dawn to daylight, sunset, and night"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = skyHarmonyOn,
+                        onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setEnabled(skyCtx, it) },
+                        modifier = Modifier.testTag("settings_toggle_sky_harmony")
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
