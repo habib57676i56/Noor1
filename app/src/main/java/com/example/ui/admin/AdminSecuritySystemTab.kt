@@ -426,6 +426,19 @@ fun AdminSecuritySystemTab(
             }
         }
 
+        // Time-Machine Config Timeline (unified snapshots + live audit history)
+        item(key = "admin_time_machine_timeline") {
+            AdminTimeMachineTimelineCard(
+                snapshots = snapshots,
+                auditLogs = auditLogs,
+                onCompareSnapshot = { diffTargetSnapshot = it },
+                onRestoreSnapshot = { snap -> onRequireMfa { adminViewModel.restoreRollbackSnapshot(snap) } },
+                onCreateCheckpoint = {
+                    adminViewModel.createRollbackSnapshot("Time-Machine Checkpoint")
+                }
+            )
+        }
+
         // Rollback Snapshots Section
         item {
             AdminPanelCard {

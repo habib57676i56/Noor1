@@ -86,6 +86,8 @@ fun AdminDashboardTab(
     val auditLogs by adminViewModel.auditLogs.collectAsStateWithLifecycle()
     val errorLogs by adminViewModel.systemErrorLogs.collectAsStateWithLifecycle()
     val snapshots by adminViewModel.backupSnapshots.collectAsStateWithLifecycle()
+    val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
+    val announcements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
 
@@ -350,6 +352,17 @@ fun AdminDashboardTab(
                 auditLogs = auditLogs,
                 errorLogs = errorLogs,
                 onOpenSecurity = onOpenSecurity
+            )
+        }
+
+        // 24x7 Activity Heatmap & 14-Day Worship Intensity Ribbon
+        item(key = "admin_activity_heatmap") {
+            AdminActivityHeatmapCard(
+                analytics = analytics,
+                auditLogs = auditLogs,
+                errorLogs = errorLogs,
+                tickets = tickets,
+                announcements = announcements
             )
         }
 

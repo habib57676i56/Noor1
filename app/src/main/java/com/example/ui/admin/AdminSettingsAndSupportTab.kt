@@ -88,6 +88,7 @@ fun AdminSettingsAndSupportTab(
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
     val liveConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
     val announcements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
+    val adminMessages by adminViewModel.allAdminMessages.collectAsStateWithLifecycle()
     val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
     val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
 
@@ -1064,6 +1065,14 @@ fun AdminSettingsAndSupportTab(
             }
 
             1 -> {
+                // Smart Broadcast Guard & Quiet Hours Shield
+                item(key = "admin_smart_broadcast_guard") {
+                    AdminSmartBroadcastGuardCard(
+                        announcements = announcements,
+                        adminMessages = adminMessages,
+                        liveConfig = liveConfig
+                    )
+                }
                 // Global Announcements Broadcast Manager
                 item(key = "admin_ab_broadcast_studio") {
                     AdminAbBroadcastLabCard(
