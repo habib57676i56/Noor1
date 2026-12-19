@@ -526,7 +526,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setPrayerOffset(prayer: PrayerName, offsetMinutes: Int) {
-        val clamped = offsetMinutes.coerceIn(-30, 30)
+        val clamped = offsetMinutes.coerceIn(-120, 120)
         context.noorDataStore.edit {
             when (prayer) {
                 PrayerName.FAJR -> it[Keys.OFFSET_FAJR] = clamped

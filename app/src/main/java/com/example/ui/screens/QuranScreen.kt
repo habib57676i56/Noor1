@@ -87,6 +87,7 @@ import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.model.QuranReciter
 import com.example.ui.components.AudioWaveformVisualizer
+import com.example.ui.components.AyahReflectionsJournalDialog
 import com.example.ui.components.Icon
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.components.LiquidGlassCard
@@ -167,6 +168,7 @@ fun QuranScreen(
     var surahFilter by remember { mutableStateOf(SurahFilterMode.ALL) }
     var searchQuery by remember { mutableStateOf("") }
     var pageInput by remember { mutableStateOf("1") }
+    var showReflectionsJournal by remember { mutableStateOf(false) }
 
     LaunchedEffect(searchQuery) {
         viewModel.searchQuranVerses(searchQuery)
@@ -269,6 +271,13 @@ fun QuranScreen(
                 icon = Icons.Rounded.Bedtime,
                 tint = Color(0xFF4ADE80),
                 onClick = onOpenCarNightMode
+            ),
+            QuranQuickPillarSpec(
+                tag = "reflections",
+                title = L10n.pick(lang, "خواطري", "Journal"),
+                icon = Icons.Rounded.AutoStories,
+                tint = GoldBright,
+                onClick = { showReflectionsJournal = true }
             )
         )
     }
@@ -1084,6 +1093,17 @@ fun QuranScreen(
                 }
             }
         }
+    }
+
+    if (showReflectionsJournal) {
+        AyahReflectionsJournalDialog(
+            defaultSurahRef = L10n.pick(
+                lang,
+                "سورة ${savedPageMeta.primarySurahNameAr} · الآية ${prefs.lastReadAyah}",
+                "${savedPageMeta.primarySurahNameEn} · Ayah ${prefs.lastReadAyah}"
+            ),
+            onDismiss = { showReflectionsJournal = false }
+        )
     }
 }
 

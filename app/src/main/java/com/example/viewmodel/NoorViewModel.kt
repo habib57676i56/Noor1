@@ -1345,6 +1345,17 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         repo.prefs.setPrayerOffset(prayer, offset)
     }
 
+    fun resetAllPrayerOffsets() = viewModelScope.launch {
+        PrayerName.entries.forEach { prayer ->
+            repo.prefs.setPrayerOffset(prayer, 0)
+        }
+    }
+
+    fun syncTimezoneToDevice() = viewModelScope.launch {
+        val deviceTz = java.util.TimeZone.getDefault().id
+        repo.prefs.updateTimezoneId(deviceTz)
+    }
+
     fun setIqamahDelays(delays: IqamahDelays) = viewModelScope.launch {
         repo.prefs.setIqamahDelays(delays)
     }

@@ -195,6 +195,11 @@ fun AdminSecuritySystemTab(
             )
         }
 
+        // Full Ecosystem Live Health Matrix (AlAdhan, Quran API, Overpass, Satellite & OSM Tiles)
+        item(key = "admin_ecosystem_health_matrix") {
+            AdminEcosystemHealthMatrixCard()
+        }
+
         // Owner Executive Vault One-Tap Export
         item(key = "admin_owner_vault") {
             AdminOwnerExecutiveVaultCard(

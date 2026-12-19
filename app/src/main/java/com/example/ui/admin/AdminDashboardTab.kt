@@ -391,6 +391,29 @@ fun AdminDashboardTab(
             )
         }
 
+        // Live Global Adhan Wave Map
+        item(key = "admin_live_adhan_wave") {
+            AdminLiveAdhanWaveCard(users = allUsers)
+        }
+
+        // Geo-Fence Targeted Regional Broadcast Studio
+        item(key = "admin_geofence_broadcast") {
+            AdminGeoFenceBroadcastCard(
+                users = allUsers,
+                canSendMessages = currentRole.canSendAdminMessages,
+                onSendTargetedMessage = { msg -> adminViewModel.sendAdminMessage(msg) }
+            )
+        }
+
+        // User Retention & Churn Win-Back Radar
+        item(key = "admin_churn_radar") {
+            AdminChurnRecoveryRadarCard(
+                users = allUsers,
+                canSendMessages = currentRole.canSendAdminMessages,
+                onSendWinBack = { msg -> adminViewModel.sendAdminMessage(msg) }
+            )
+        }
+
         // System Health, Verification Quality & Storage Usage Card
         item {
             AdminPanelCard(accentBorder = AdminPalette.AccentEmerald.copy(alpha = 0.4f)) {

@@ -61,6 +61,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.CalculationMethod
@@ -728,7 +735,16 @@ fun PrayerTimesScreen(
         PrayerOffsetsDialog(
             lang = lang,
             offsets = prefs.offsets,
+            schedule = dashboard.todaySchedule,
+            appTimezoneId = prefs.timezoneId,
+            is24Hour = is24Hour,
             onChangeOffset = { prayer, value -> viewModel.setPrayerOffset(prayer, value) },
+            onResetAll = { viewModel.resetAllPrayerOffsets() },
+            onFixTimezone = { viewModel.syncTimezoneToDevice() },
+            onOpenCalcMethod = {
+                showOffsetsDialog = false
+                showCalcDialog = true
+            },
             onDismiss = { showOffsetsDialog = false }
         )
     }
@@ -913,42 +929,231 @@ private fun CalculationMethodDialog(
 private fun PrayerOffsetsDialog(
     lang: AppLanguage,
     offsets: com.example.domain.model.PrayerMinuteOffsets,
+    schedule: DailyPrayerSchedule,
+    appTimezoneId: String,
+    is24Hour: Boolean,
     onChangeOffset: (PrayerName, Int) -> Unit,
+    onResetAll: () -> Unit,
+    onFixTimezone: () -> Unit,
+    onOpenCalcMethod: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val noorColors = LocalNoorColors.current
+    val deviceTz = remember { java.util.TimeZone.getDefault().id }
+    val appTz = remember(appTimezoneId) { java.util.TimeZone.getTimeZone(appTimezoneId.ifBlank { deviceTz }) }
+    val devTzObj = remember(deviceTz) { java.util.TimeZone.getTimeZone(deviceTz) }
+    val tzDiffMinutes = remember(appTimezoneId, deviceTz) {
+        val now = System.currentTimeMillis()
+        (devTzObj.getOffset(now) - appTz.getOffset(now)) / 60_000
+    }
+    val hasAnyOffset = remember(offsets) {
+        offsets.fajr != 0 || offsets.sunrise != 0 || offsets.dhuhr != 0 ||
+            offsets.asr != 0 || offsets.maghrib != 0 || offsets.isha != 0
+    }
+
     val rows = listOf(
-        PrayerName.FAJR to offsets.fajr,
-        PrayerName.SUNRISE to offsets.sunrise,
-        PrayerName.DHUHR to offsets.dhuhr,
-        PrayerName.ASR to offsets.asr,
-        PrayerName.MAGHRIB to offsets.maghrib,
-        PrayerName.ISHA to offsets.isha
+        Triple(PrayerName.FAJR, offsets.fajr, schedule.fajrMillis),
+        Triple(PrayerName.SUNRISE, offsets.sunrise, schedule.sunriseMillis),
+        Triple(PrayerName.DHUHR, offsets.dhuhr, schedule.dhuhrMillis),
+        Triple(PrayerName.ASR, offsets.asr, schedule.asrMillis),
+        Triple(PrayerName.MAGHRIB, offsets.maghrib, schedule.maghribMillis),
+        Triple(PrayerName.ISHA, offsets.isha, schedule.ishaMillis)
     )
+
+    fun openMatchTimePicker(prayer: PrayerName, currentOffset: Int, currentMillis: Long) {
+        val cal = java.util.Calendar.getInstance(appTz).apply { timeInMillis = currentMillis }
+        val baseHour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val baseMin = cal.get(java.util.Calendar.MINUTE)
+        android.app.TimePickerDialog(
+            context,
+            { _, pickedHour, pickedMin ->
+                val curTotal = baseHour * 60 + baseMin
+                val pickedTotal = pickedHour * 60 + pickedMin
+                var delta = pickedTotal - curTotal
+                if (delta > 720) delta -= 1440
+                if (delta < -720) delta += 1440
+                onChangeOffset(prayer, (currentOffset + delta).coerceIn(-120, 120))
+            },
+            baseHour,
+            baseMin,
+            is24Hour
+        ).show()
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(L10n.pick(lang, "تعديل دقائق المواقيت", "Manual Minute Offsets")) },
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = L10n.pick(lang, "تخصيص وتصليح أوقات الصلوات", "Customize & Fix Prayer Times"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rows.forEach { (prayer, value) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = L10n.pick(
+                        lang,
+                        "عدّل أي صلاة بـ ±1 / ±15 دقيقة، أو اضغط على الساعة لمطابقة وقت مسجدك بدقة (حتى ±120 دقيقة).",
+                        "Nudge any prayer by ±1 / ±15 min, or tap the time to match your mosque clock exactly (up to ±120 min)."
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Timezone mismatch diagnostic + 1-tap fix
+                if (tzDiffMinutes != 0) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x28F59E0B))
+                            .border(1.dp, Color(0x88F59E0B), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(L10n.prayerName(prayer, lang), style = MaterialTheme.typography.titleSmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { onChangeOffset(prayer, value - 1) }) {
-                                Icon(Icons.Rounded.Remove, contentDescription = "Decrease")
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Warning, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp))
                             Text(
-                                text = "${if (value > 0) "+" else ""}$value",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                text = L10n.pick(
+                                    lang,
+                                    "فرق توقيت ${tzDiffMinutes} دقيقة بين التطبيق والهاتف!",
+                                    "Timezone mismatch: ${tzDiffMinutes} min vs device!"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFBBF24)
                             )
-                            IconButton(onClick = { onChangeOffset(prayer, value + 1) }) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Increase")
+                        }
+                        Text(
+                            text = L10n.pick(lang, "التطبيق: $appTimezoneId · الجهاز: $deviceTz", "App: $appTimezoneId · Device: $deviceTz"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onFixTimezone,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(L10n.pick(lang, "إصلاح المنطقة الزمنية تلقائياً", "Auto-Fix to Device Timezone"))
+                        }
+                    }
+                }
+
+                // Per-prayer customizer rows
+                rows.forEach { (prayer, value, millis) ->
+                    val formattedTime = L10n.formatPrayerTime(millis, appTimezoneId, lang, is24Hour)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = L10n.prayerName(prayer, lang),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${if (value > 0) "+" else ""}$value ${L10n.pick(lang, "دقيقة", "min")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (value != 0) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            // Tappable live clock time to match mosque clock exactly
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(noorColors.goldAccent.copy(alpha = 0.14f))
+                                    .border(0.9.dp, noorColors.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                    .clickable { openMatchTimePicker(prayer, value, millis) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .testTag("prayer_match_time_${prayer.key}")
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Icon(Icons.Rounded.Schedule, null, tint = noorColors.goldAccent, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = formattedTime,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = noorColors.goldAccent
+                                    )
+                                }
                             }
                         }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { onChangeOffset(prayer, value - 15) }) {
+                                Text("-15", fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(onClick = { onChangeOffset(prayer, value - 1) }) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "Decrease 1 min")
+                            }
+                            if (value != 0) {
+                                TextButton(onClick = { onChangeOffset(prayer, 0) }) {
+                                    Text("0", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                            IconButton(onClick = { onChangeOffset(prayer, value + 1) }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Increase 1 min")
+                            }
+                            TextButton(onClick = { onChangeOffset(prayer, value + 15) }) {
+                                Text("+15", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // Quick actions: Calculation method + Reset All
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenCalcMethod,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(L10n.pick(lang, "طريقة الحساب", "Method"), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onResetAll,
+                        enabled = hasAnyOffset,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(L10n.pick(lang, "تصفير الكل", "Reset All"), maxLines = 1)
                     }
                 }
             }

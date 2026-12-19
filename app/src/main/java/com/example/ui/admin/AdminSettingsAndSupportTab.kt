@@ -974,6 +974,18 @@ fun AdminSettingsAndSupportTab(
                     )
                 }
 
+                // Scheduled Maintenance & Release Countdown Timer
+                item(key = "admin_scheduled_ops_countdown") {
+                    AdminScheduledOpsCountdownCard(
+                        liveConfig = liveConfig,
+                        isSuperAdmin = currentRole.canControlGlobalFeatures,
+                        onUpdateLiveConfig = { updated ->
+                            draftConfig = updated
+                            adminViewModel.saveGlobalConfig(updated)
+                        }
+                    )
+                }
+
                 // Live Feature Flags (Super Admin Exclusive — Complete App Control)
                 item {
                     AdminPanelCard {
@@ -1104,6 +1116,10 @@ fun AdminSettingsAndSupportTab(
                         adminMessages = adminMessages,
                         liveConfig = liveConfig
                     )
+                }
+                // Royal PNG Announcement & Greeting Poster Studio
+                item(key = "admin_royal_poster_studio") {
+                    AdminRoyalPosterStudioCard()
                 }
                 // Global Announcements Broadcast Manager
                 item(key = "admin_ab_broadcast_studio") {
