@@ -534,20 +534,7 @@ fun LiquidGlassCard(
         borderBrush
     }
 
-    val shimmerPhaseState = if (useGoldShimmer || useGlassRefraction) {
-        val shimmerTransition = rememberInfiniteTransition(label = "card_surface_sheen")
-        shimmerTransition.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "card_sheen_sweep"
-        )
-    } else {
-        null
-    }
+    val shimmerPhaseState: androidx.compose.runtime.State<Float>? = null
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(onClick = onClick)
@@ -574,27 +561,6 @@ fun LiquidGlassCard(
                 onDrawWithContent {
                     drawRect(brush = sheenBrush)
                     drawRect(brush = dropletBrush)
-                    val phaseVal = shimmerPhaseState?.value
-                    if (phaseVal != null && (useGoldShimmer || useGlassRefraction)) {
-                        val sweepX = size.width * phaseVal
-                        val sweepAlpha = if (goldBorder && useGoldShimmer) {
-                            (0.11f * intensity).coerceAtMost(0.18f)
-                        } else {
-                            (0.06f * intensity).coerceAtMost(0.10f)
-                        }
-                        val sweepColor = if (goldBorder && useGoldShimmer) GoldBright else Color.White
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    sweepColor.copy(alpha = sweepAlpha),
-                                    Color.Transparent
-                                ),
-                                start = Offset(sweepX - size.width * 0.35f, 0f),
-                                end = Offset(sweepX + size.width * 0.35f, size.height)
-                            )
-                        )
-                    }
                     drawContent()
                 }
             }

@@ -105,15 +105,6 @@ fun AdminRoyalHoloHeroCard(
     val cardShape = LocalAdminCardStyle.current.cardShape
 
     val infiniteTransition = rememberInfiniteTransition(label = "admin_royal_holo")
-    val shimmerX by infiniteTransition.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_sweep"
-    )
     val pulseAlpha by infiniteTransition.animateFloat(
         initialValue = 0.45f,
         targetValue = 1.0f,
@@ -161,23 +152,6 @@ fun AdminRoyalHoloHeroCard(
                     end = Offset(900f + gyro.x * 260f, 400f + gyro.y * 180f)
                 )
             )
-            .drawWithContent {
-                drawContent()
-                val beamCenter = size.width * shimmerX
-                val beamWidth = size.width * 0.28f
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            AdminPalette.GoldLuxe.copy(alpha = 0.13f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        start = Offset(beamCenter - beamWidth, 0f),
-                        end = Offset(beamCenter + beamWidth, size.height)
-                    )
-                )
-            }
             .border(
                 width = 1.2.dp,
                 brush = Brush.linearGradient(

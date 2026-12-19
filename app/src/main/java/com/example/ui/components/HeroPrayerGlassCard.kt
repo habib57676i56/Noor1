@@ -1,19 +1,11 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,9 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +53,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.model.AppLanguage
-import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.NextPrayerInfo
 import com.example.domain.model.PrayerName
 import com.example.ui.i18n.L10n
@@ -97,29 +84,16 @@ fun HeroPrayerGlassCard(
     lang: AppLanguage,
     onOpenPrayers: () -> Unit,
     onOpenTahajjudReminders: () -> Unit,
-    modifier: Modifier = Modifier,
-    todaySchedule: DailyPrayerSchedule? = null,
-    nowMillis: Long = System.currentTimeMillis()
+    modifier: Modifier = Modifier
 ) {
     val is24Hour = LocalIs24HourFormat.current
     val visualSettings = LocalNoorVisualSettings.current
     val heroShape = RoundedCornerShape(30.dp)
-    var isScheduleExpanded by remember { mutableStateOf(false) }
-    val isPreAdhanWindow = nextInfo.remainingMillis in 0L..(15L * 60_000L)
     val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
     val use3dParallax = visualSettings.effects3dHeroParallaxEnabled
-    val useShimmer = visualSettings.effectsGoldShimmerEnabled || visualSettings.effectsGlassRefractionEnabled
+    val useShimmer = false
 
     val infiniteTransition = rememberInfiniteTransition(label = "hero_3d_ambient")
-    val animatedShimmer by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "hero_shimmer_phase"
-    )
     val animatedOrbit by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
@@ -129,7 +103,7 @@ fun HeroPrayerGlassCard(
         ),
         label = "hero_orbital_angle"
     )
-    val shimmerPhase = if (useShimmer) animatedShimmer else 0.35f
+    val shimmerPhase = 0.35f
     val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
     // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
@@ -141,7 +115,7 @@ fun HeroPrayerGlassCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow))
+            .height(224.dp)
             .graphicsLayer {
                 if (use3dParallax) {
                     cameraDistance = 20f * density
@@ -158,13 +132,7 @@ fun HeroPrayerGlassCard(
                 clip = false
             )
             .clip(heroShape)
-            .clickable {
-                if (todaySchedule != null) {
-                    isScheduleExpanded = !isScheduleExpanded
-                } else {
-                    onOpenPrayers()
-                }
-            }
+            .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
         // 1. Living 3D Parallax Royal Emerald & Golden Sunbeam Geometric Background
@@ -173,7 +141,7 @@ fun HeroPrayerGlassCard(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .matchParentSize()
+                .fillMaxSize()
                 .graphicsLayer {
                     if (use3dParallax) {
                         val zoomBreath = 1.11f + (0.03f * intensity) * ((waveSlow + 1f) * 0.5f)
@@ -201,7 +169,7 @@ fun HeroPrayerGlassCard(
         val showMoonAndStars = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA || nextInfo.nextPrayer == PrayerName.SUNRISE
 
         // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & gold shimmer sweep
-        Canvas(modifier = Modifier.matchParentSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             // Atmospheric time-of-day sky wash blending harmoniously with the 3D parallax backdrop
             drawRect(
                 brush = Brush.verticalGradient(
@@ -336,45 +304,20 @@ fun HeroPrayerGlassCard(
                 }
             }
 
-            // Diagonal liquid-gold & emerald-prism caustic ribbons when enabled
-            if (useShimmer) {
-                val sweepCenter = size.width * (shimmerPhase * 1.6f - 0.3f)
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            orbGlowColor.copy(alpha = (0.12f * intensity).coerceAtMost(0.18f)),
-                            Color.White.copy(alpha = (0.065f * intensity).coerceAtMost(0.10f)),
-                            EmeraldSoft.copy(alpha = (0.055f * intensity).coerceAtMost(0.09f)),
-                            Color.Transparent
-                        ),
-                        start = Offset(sweepCenter - size.width * 0.28f, 0f),
-                        end = Offset(sweepCenter + size.width * 0.28f, size.height)
-                    )
-                )
-            }
         }
-
-        // 2B. Isolated Experimental Mihrab Arch Crest & Breathing Volumetric Light Shafts
-        MihrabVolumetricLightOverlay(
-            breathPhase = animatedOrbit,
-            isPreAdhanWindow = isPreAdhanWindow,
-            intensity = intensity,
-            modifier = Modifier.matchParentSize()
-        )
 
         // 3. Prismatic Liquid Gold & Emerald outer rim border
         Box(
             modifier = Modifier
-                .matchParentSize()
+                .fillMaxSize()
                 .border(
-                    width = if (isPreAdhanWindow) 1.9.dp else 1.4.dp,
+                    width = 1.4.dp,
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            GoldBright.copy(alpha = if (isPreAdhanWindow) 0.98f else if (useShimmer) 0.78f + (0.5f + waveX * 0.5f) * 0.2f else 0.92f),
+                            GoldBright.copy(alpha = 0.92f),
                             Color.White.copy(alpha = 0.48f),
                             EmeraldSoft.copy(alpha = 0.48f),
-                            GoldPrimary.copy(alpha = if (isPreAdhanWindow) 0.92f else 0.60f)
+                            GoldPrimary.copy(alpha = 0.60f)
                         ),
                         start = Offset(if (use3dParallax) waveX * 140f else 0f, 0f),
                         end = Offset(480f + if (use3dParallax) waveY * 140f else 0f, 320f)
@@ -386,9 +329,8 @@ fun HeroPrayerGlassCard(
         // 4. Foreground Content Layout
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = if (todaySchedule != null) 256.dp else 224.dp)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top Row: Crystal Emerald-Gold "Next Prayer" badge + Sleek Tahajjud Shortcut Pill
@@ -478,7 +420,7 @@ fun HeroPrayerGlassCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .weight(1f),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -591,47 +533,6 @@ fun HeroPrayerGlassCard(
                             }
                         }
                 )
-            }
-
-            // Isolated Experimental Pre-Adhan Calm Golden Pulse Strip (last 15 min)
-            if (isPreAdhanWindow) {
-                Spacer(modifier = Modifier.height(6.dp))
-                PreAdhanPulseStrip(
-                    remainingMillis = nextInfo.remainingMillis,
-                    lang = lang,
-                    breathPhase = animatedOrbit
-                )
-            }
-
-            // Isolated Experimental Luminous Day-Path Horizon Arc + Tap-to-Expand Schedule
-            if (todaySchedule != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                LuminousPrayerDayPathArc(
-                    schedule = todaySchedule,
-                    nowMillis = nowMillis,
-                    nextPrayer = nextInfo.nextPrayer,
-                    timezoneId = timezoneId,
-                    is24Hour = is24Hour,
-                    lang = lang,
-                    breathPhase = animatedOrbit,
-                    expanded = isScheduleExpanded,
-                    onToggleExpand = { isScheduleExpanded = !isScheduleExpanded }
-                )
-                AnimatedVisibility(
-                    visible = isScheduleExpanded,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    HeroExpandedSchedulePanel(
-                        schedule = todaySchedule,
-                        nowMillis = nowMillis,
-                        nextPrayer = nextInfo.nextPrayer,
-                        timezoneId = timezoneId,
-                        is24Hour = is24Hour,
-                        lang = lang,
-                        onOpenFullPrayers = onOpenPrayers
-                    )
-                }
             }
         }
     }

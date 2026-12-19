@@ -218,15 +218,6 @@ fun QuranScreen(
         ),
         label = "quran_hero_ambient_phase"
     )
-    val shimmerSweep by heroAnim.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "quran_hero_shimmer_sweep"
-    )
 
     val pureQuranPillars = remember(lang) {
         listOf(
@@ -344,22 +335,8 @@ fun QuranScreen(
                             }
                         }
                 ) {
-                    // Ambient golden sheen + sacred star halo drawn behind card text
+                    // Sacred star halo drawn calmly behind card text (no sweeping flash beam)
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        if (visualSettings.effectsGoldShimmerEnabled) {
-                            val beamX = size.width * shimmerSweep
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        GoldBright.copy(alpha = 0.14f),
-                                        Color.Transparent
-                                    ),
-                                    start = Offset(beamX - size.width * 0.28f, 0f),
-                                    end = Offset(beamX + size.width * 0.28f, size.height)
-                                )
-                            )
-                        }
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(

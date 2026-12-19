@@ -480,10 +480,10 @@ data class NoorVisualSettings(
     val effectsIntensity: Float = 1.0f,
     val effects3dTransitionsEnabled: Boolean = true,
     val effects3dCardsEnabled: Boolean = true,
-    val effectsGoldShimmerEnabled: Boolean = true,
+    val effectsGoldShimmerEnabled: Boolean = false,
     val effects3dHeroParallaxEnabled: Boolean = true,
     val effectsCelebrationsEnabled: Boolean = true,
-    val effectsGlassRefractionEnabled: Boolean = true,
+    val effectsGlassRefractionEnabled: Boolean = false,
     val effects3dFloatingTilesEnabled: Boolean = true,
     val effectsHolographicBordersEnabled: Boolean = true,
     val effects3dScrollRevealEnabled: Boolean = true

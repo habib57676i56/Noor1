@@ -970,9 +970,7 @@ fun HomeScreen(
                 lang = lang,
                 onOpenPrayers = onOpenPrayers,
                 onOpenTahajjudReminders = onOpenSettings,
-                modifier = Modifier.noor3dCardEntrance(delayMillis = 0),
-                todaySchedule = dashboard.todaySchedule,
-                nowMillis = dashboard.gregorianCal.timeInMillis
+                modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }
 
