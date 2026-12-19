@@ -556,7 +556,11 @@ fun AdminControlCenterScreen(
                                 else -> AdminSecuritySystemTab(
                                     adminViewModel = adminViewModel,
                                     onRequestMfaVerification = { showMfaDialog = true },
-                                    onRequireMfa = ::requireMfa
+                                    onRequireMfa = ::requireMfa,
+                                    onOpenSettings = {
+                                        settingsSubTab = 0
+                                        selectedTab = 3
+                                    }
                                 )
                             }
                         }

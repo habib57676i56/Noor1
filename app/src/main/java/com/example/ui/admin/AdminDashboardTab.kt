@@ -348,6 +348,11 @@ fun AdminDashboardTab(
             )
         }
 
+        // Spiritual Impact Monument + Shareable Royal PNG Card
+        item(key = "admin_spiritual_monument") {
+            AdminSpiritualImpactMonumentCard(kpis = kpis)
+        }
+
         // Live Operations Radar (Canvas sweep beam + real event blips)
         item(key = "admin_live_ops_radar") {
             AdminLiveOpsRadarCard(
@@ -374,6 +379,11 @@ fun AdminDashboardTab(
                 users = allUsers,
                 onOpenUsersTab = onOpenUsersTab
             )
+        }
+
+        // Interactive 3D Rotating Earth Beacon Globe linked to Makkah
+        item(key = "admin_beacon_globe") {
+            AdminInteractiveBeaconGlobeCard(users = allUsers)
         }
 
         // System Health, Verification Quality & Storage Usage Card

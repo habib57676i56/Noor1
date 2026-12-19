@@ -72,7 +72,8 @@ import kotlinx.coroutines.launch
 fun AdminSecuritySystemTab(
     adminViewModel: AdminViewModel,
     onRequestMfaVerification: () -> Unit,
-    onRequireMfa: (() -> Unit) -> Unit
+    onRequireMfa: (() -> Unit) -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,6 +157,23 @@ fun AdminSecuritySystemTab(
                 snapshotsCount = snapshots.size,
                 auditLogsCount = auditLogs.size,
                 onRequestMfa = onRequestMfaVerification
+            )
+        }
+
+        // Cockpit Pre-Flight GO / NO-GO Release Readiness Console
+        item(key = "admin_preflight_console") {
+            AdminPreFlightConsoleCard(
+                liveConfig = liveGlobalConfig,
+                errorLogs = errorLogs,
+                snapshotsCount = snapshots.size,
+                biometricEnabled = biometricSettings.requireBiometricAdmin,
+                mfaUnlocked = isUnlocked,
+                reciters = reciters,
+                adCards = adCards,
+                auditLogsCount = auditLogs.size,
+                onCreateSnapshot = { adminViewModel.createRollbackSnapshot("Pre-Flight Snapshot") },
+                onRequestMfa = onRequestMfaVerification,
+                onOpenSettings = onOpenSettings
             )
         }
 
@@ -514,6 +532,11 @@ fun AdminSecuritySystemTab(
                 errorLogs = errorLogs,
                 onClearAll = { adminViewModel.clearSystemErrorLogs() }
             )
+        }
+
+        // Cryptographic Audit Chain Block Explorer
+        item(key = "admin_audit_chain_visualizer") {
+            AdminAuditChainVisualizerCard(auditLogs = auditLogs)
         }
 
         // Immutable Administrative Audit Trail

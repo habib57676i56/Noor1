@@ -156,6 +156,11 @@ fun AdminRecitersTab(
             )
         }
 
+        // Live Audio Stream Latency & Availability Probe Tester
+        item(key = "admin_audio_latency_probe") {
+            AdminAudioLatencyProbeCard(reciters = customReciters)
+        }
+
         // Dedicated Sheikh Yasser Al-Dosari — Iraqi Maqam MP3 Upload & Direct Link Card
         item {
             AdminPanelCard(accentBorder = AdminPalette.AccentEmerald.copy(alpha = 0.75f)) {

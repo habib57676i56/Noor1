@@ -769,6 +769,20 @@ fun AdminSettingsAndSupportTab(
                     )
                 }
 
+                // Annual Islamic Season Astrolabe & 1-Tap Launch Packs
+                item(key = "admin_season_astrolabe") {
+                    AdminSeasonAstrolabeOrchestratorCard(
+                        draftConfig = draftConfig,
+                        isSuperAdmin = currentRole.canControlGlobalFeatures,
+                        onApplyBundleDraft = { draftConfig = it },
+                        onPublishBundleNow = { updated ->
+                            onRequireMfa {
+                                adminViewModel.saveGlobalConfig(updated)
+                            }
+                        }
+                    )
+                }
+
                 // Super Admin Console Own Theme & Card Geometry Studio
                 item(key = "admin_theme_contrast_inspector") {
                     AdminThemeContrastInspectorCard(draftConfig = draftConfig)
