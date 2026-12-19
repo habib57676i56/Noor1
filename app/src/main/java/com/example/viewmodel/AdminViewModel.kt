@@ -609,6 +609,23 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Immediately locks the privileged MFA session (Panic Freeze) so all sensitive operations
+     * require fresh second-factor verification.
+     */
+    fun lockPrivilegedSession() {
+        _isPrivilegedUnlocked.value = false
+        _adminFeedback.value = "تم تجميد الجلسة الحساسة وإقفال MFA فوراً"
+        viewModelScope.launch {
+            cloudRepo.recordAuditLog(
+                "PANIC_FREEZE_MFA",
+                "SECURITY",
+                "WARNING",
+                "Owner manually triggered immediate MFA session lock."
+            )
+        }
+    }
+
     fun executeEmergencyOwnerRecovery() = viewModelScope.launch {
         val user = FirebaseAuth.getInstance().currentUser
         if (!FirebaseAuthHelper.isBootstrappedOwner(user)) {

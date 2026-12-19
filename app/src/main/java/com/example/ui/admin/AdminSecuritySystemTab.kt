@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FactCheck
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.db.BackupSnapshotEntity
 import com.example.data.repository.RoomSecurityAuditReport
 import com.example.security.BiometricCapability
 import com.example.security.NoorBiometricLockManager
@@ -81,8 +83,13 @@ fun AdminSecuritySystemTab(
     val snapshots by adminViewModel.backupSnapshots.collectAsStateWithLifecycle()
     val storage by adminViewModel.storageMetrics.collectAsStateWithLifecycle()
     val errorLogs by adminViewModel.systemErrorLogs.collectAsStateWithLifecycle()
+    val liveGlobalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
+    val reciters by adminViewModel.customReciters.collectAsStateWithLifecycle()
+    val adCards by adminViewModel.allAdCards.collectAsStateWithLifecycle()
+    val cmsItems by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
 
     var snapshotLabel by remember { mutableStateOf("") }
+    var diffTargetSnapshot by remember { mutableStateOf<BackupSnapshotEntity?>(null) }
     val adminColors = LocalAdminThemeColors.current
     val securityPosture = remember(context) { NoorSecurityGuard.inspectSecurityPosture(context) }
     val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
@@ -135,6 +142,36 @@ fun AdminSecuritySystemTab(
             AdminSectionHeader(
                 title = L10n.pick(lang, "الأمان وإدارة النظام والنسخ الاحتياطي", "Security, Audit Trail & System Ops"),
                 subtitle = L10n.pick(lang, "التحقق الثنائي، سجل التدقيق غير القابل للتعديل، واستعادة النظام", "MFA confirmation, immutable audit trails, snapshots & diagnostics")
+            )
+        }
+
+        // Real-Time Security Posture Score & Readiness Checklist
+        item(key = "admin_security_posture_checklist") {
+            AdminSecurityPostureChecklistCard(
+                biometricEnabled = biometricSettings.requireBiometricAdmin,
+                mfaUnlocked = isUnlocked,
+                errorLogsCount = errorLogs.size,
+                snapshotsCount = snapshots.size,
+                auditLogsCount = auditLogs.size,
+                onRequestMfa = onRequestMfaVerification
+            )
+        }
+
+        // Visual Role & Permission Matrix + Instant Panic Freeze
+        item(key = "admin_role_matrix") {
+            AdminRolePermissionMatrixCard(
+                activeRole = currentRole,
+                mfaUnlocked = isUnlocked,
+                onPanicFreeze = { adminViewModel.lockPrivilegedSession() }
+            )
+        }
+
+        // Broken Asset, Reciter, Ad & CMS Link Health Audit
+        item(key = "admin_asset_health_audit") {
+            AdminAssetHealthAuditCard(
+                reciters = reciters,
+                adCards = adCards,
+                cmsItems = cmsItems
             )
         }
 
@@ -427,6 +464,9 @@ fun AdminSecuritySystemTab(
                                 Text(snap.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                 Text("${snap.sizeBytes / 1024} KB · #${snap.id}", style = MaterialTheme.typography.labelSmall, color = AdminPalette.TextMuted)
                             }
+                            IconButton(onClick = { diffTargetSnapshot = snap }) {
+                                Icon(Icons.Rounded.CompareArrows, contentDescription = "Compare Diff", tint = AdminPalette.AccentCyan)
+                            }
                             IconButton(onClick = { onRequireMfa { adminViewModel.restoreRollbackSnapshot(snap) } }) {
                                 Icon(Icons.Rounded.Restore, contentDescription = "Restore Snapshot", tint = AdminPalette.AccentEmerald)
                             }
@@ -503,5 +543,14 @@ fun AdminSecuritySystemTab(
                 }
             }
         }
+    }
+
+    diffTargetSnapshot?.let { targetSnap ->
+        AdminSnapshotDiffDialog(
+            snapshot = targetSnap,
+            currentConfig = liveGlobalConfig,
+            onRestore = { onRequireMfa { adminViewModel.restoreRollbackSnapshot(targetSnap) } },
+            onDismiss = { diffTargetSnapshot = null }
+        )
     }
 }

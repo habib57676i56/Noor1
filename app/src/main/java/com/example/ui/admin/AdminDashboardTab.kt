@@ -1,5 +1,6 @@
 package com.example.ui.admin
 
+import android.content.Intent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,7 @@ import com.example.data.cloud.DailyAnalyticsDoc
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
+import com.google.firebase.auth.FirebaseAuth
 
 /**
  * Part 1A — Global Dashboard with real-time statistics from live Firestore & Room records
@@ -67,13 +70,24 @@ import com.example.viewmodel.AdminViewModel
 fun AdminDashboardTab(
     adminViewModel: AdminViewModel,
     onOpenAdsManager: () -> Unit = {},
-    onOpenMessaging: () -> Unit = {}
+    onOpenMessaging: () -> Unit = {},
+    onOpenCommandPalette: () -> Unit = {},
+    onOpenThemePreview: () -> Unit = {},
+    onOpenSecurity: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
+    onRequestMfaVerification: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
+    val context = LocalContext.current
     val kpis by adminViewModel.dashboardKpis.collectAsStateWithLifecycle()
     val analytics by adminViewModel.dailyAnalytics.collectAsStateWithLifecycle()
     val storage by adminViewModel.storageMetrics.collectAsStateWithLifecycle()
     val verificationReport by adminViewModel.adhkarVerificationReport.collectAsStateWithLifecycle()
+    val auditLogs by adminViewModel.auditLogs.collectAsStateWithLifecycle()
+    val errorLogs by adminViewModel.systemErrorLogs.collectAsStateWithLifecycle()
+    val snapshots by adminViewModel.backupSnapshots.collectAsStateWithLifecycle()
+    val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
+    val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier
@@ -91,6 +105,58 @@ fun AdminDashboardTab(
                         Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = AdminPalette.AccentCyan)
                     }
                 }
+            )
+        }
+
+        item(key = "admin_royal_holo_hero") {
+            AdminRoyalHoloHeroCard(
+                ownerEmail = FirebaseAuth.getInstance().currentUser?.email.orEmpty(),
+                roleLabel = L10n.pick(lang, currentRole.labelAr, currentRole.labelEn),
+                healthScore = kpis.systemHealthScore,
+                mfaUnlocked = isUnlocked,
+                errorCount = errorLogs.size,
+                onToggleMfaAction = {
+                    if (isUnlocked) adminViewModel.lockPrivilegedSession()
+                    else onRequestMfaVerification()
+                }
+            )
+        }
+
+        item {
+            AdminQuickMacroStrip(
+                onOpenCommandPalette = onOpenCommandPalette,
+                onOpenThemePreview = onOpenThemePreview,
+                onCreateSnapshot = { adminViewModel.createRollbackSnapshot("Dashboard Quick Snapshot") },
+                onExportReport = {
+                    val report = buildString {
+                        appendLine("NOOR Super Admin Snapshot")
+                        appendLine("Users: ${kpis.totalUsers} (DAU: ${kpis.dailyActiveUsers} / MAU: ${kpis.monthlyActiveUsers})")
+                        appendLine("Verses Read: ${kpis.totalQuranVersesRead}")
+                        appendLine("Adhkar Completed: ${kpis.totalAdhkarCompleted}")
+                        appendLine("Tasbih Taps: ${kpis.totalTasbihTaps}")
+                        appendLine("Audio Plays: ${kpis.totalAudioPlays}")
+                        appendLine("Health Score: ${kpis.systemHealthScore}/100")
+                    }
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, report)
+                    }
+                    context.startActivity(Intent.createChooser(share, "NOOR Report"))
+                },
+                onOpenSecurity = onOpenSecurity
+            )
+        }
+
+        // Smart Anomaly Radar (early alerts with 1-tap remediation)
+        item(key = "admin_smart_anomaly_radar") {
+            AdminSmartAnomalyRadarCard(
+                kpis = kpis,
+                analytics = analytics,
+                errorLogs = errorLogs,
+                snapshotsCount = snapshots.size,
+                onCreateSnapshot = { adminViewModel.createRollbackSnapshot("Anomaly Safety Snapshot") },
+                onOpenSecurity = onOpenSecurity,
+                onOpenSupport = onOpenSupport
             )
         }
 
@@ -268,6 +334,23 @@ fun AdminDashboardTab(
                 Spacer(modifier = Modifier.height(12.dp))
                 SectionHitsBarChart(sectionHits = kpis.sectionHits)
             }
+        }
+
+        // Live Retention, Stickiness & Week-over-Week Growth Intelligence
+        item(key = "admin_retention_intelligence") {
+            AdminRetentionIntelligenceCard(
+                kpis = kpis,
+                analytics = analytics
+            )
+        }
+
+        // Live Operations Radar (Canvas sweep beam + real event blips)
+        item(key = "admin_live_ops_radar") {
+            AdminLiveOpsRadarCard(
+                auditLogs = auditLogs,
+                errorLogs = errorLogs,
+                onOpenSecurity = onOpenSecurity
+            )
         }
 
         // System Health, Verification Quality & Storage Usage Card

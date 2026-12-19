@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -118,7 +119,11 @@ fun AdminControlCenterScreen(
     val globalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
     val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
     val biometricSettings by NoorBiometricLockManager.state.collectAsStateWithLifecycle()
+    val paletteUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
+    val paletteCms by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
+    val paletteReciters by adminViewModel.customReciters.collectAsStateWithLifecycle()
     var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
+    var showCommandPalette by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         AdminConsoleDesignPrefs.ensureLoaded(context)
@@ -151,6 +156,7 @@ fun AdminControlCenterScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var adsMessagingSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var settingsSubTab by rememberSaveable { mutableIntStateOf(0) }
     var messageRecipient by remember { mutableStateOf<UserAccountDoc?>(null) }
     var showMfaDialog by remember { mutableStateOf(false) }
     var pendingMfaAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -346,6 +352,22 @@ fun AdminControlCenterScreen(
                                         )
                                     }
                                     IconButton(
+                                        onClick = { showCommandPalette = true },
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(AdminPalette.GoldLuxe.copy(alpha = 0.14f))
+                                            .testTag("admin_command_palette_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Search,
+                                            contentDescription = L10n.pick(lang, "بحث وأوامر سريعة", "Quick Command Palette"),
+                                            tint = AdminPalette.GoldLuxe,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    IconButton(
                                         onClick = {
                                             adsMessagingSubTab = 0
                                             selectedTab = 5
@@ -478,7 +500,18 @@ fun AdminControlCenterScreen(
                                     onOpenMessaging = {
                                         adsMessagingSubTab = 1
                                         selectedTab = 5
-                                    }
+                                    },
+                                    onOpenCommandPalette = { showCommandPalette = true },
+                                    onOpenThemePreview = {
+                                        settingsSubTab = 0
+                                        selectedTab = 3
+                                    },
+                                    onOpenSecurity = { selectedTab = 4 },
+                                    onOpenSupport = {
+                                        settingsSubTab = 2
+                                        selectedTab = 3
+                                    },
+                                    onRequestMfaVerification = { showMfaDialog = true }
                                 )
                                 1 -> AdminUsersTab(
                                     adminViewModel = adminViewModel,
@@ -502,7 +535,8 @@ fun AdminControlCenterScreen(
                                     },
                                     onOpenRecitersStudio = {
                                         selectedTab = 6
-                                    }
+                                    },
+                                    initialSubTab = settingsSubTab
                                 )
                                 5 -> AdminAdsAndMessagingTab(
                                     adminViewModel = adminViewModel,
@@ -527,6 +561,27 @@ fun AdminControlCenterScreen(
                         }
                     }
                 }
+            }
+
+            // Quick Command Palette Dialog (Jump to any tab, user, CMS, reciter, or action)
+            if (showCommandPalette) {
+                AdminCommandPaletteDialog(
+                    users = paletteUsers,
+                    cmsItems = paletteCms,
+                    reciters = paletteReciters,
+                    onNavigateTab = { selectedTab = it },
+                    onOpenAdsMessaging = { sub ->
+                        adsMessagingSubTab = sub
+                        selectedTab = 5
+                    },
+                    onCreateQuickSnapshot = {
+                        adminViewModel.createRollbackSnapshot("Quick Command Snapshot")
+                    },
+                    onRefreshMetrics = {
+                        adminViewModel.refreshStorageMetrics()
+                    },
+                    onDismiss = { showCommandPalette = false }
+                )
             }
 
             // Secondary MFA / Owner Identity Confirmation Dialog

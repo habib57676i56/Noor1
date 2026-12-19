@@ -80,7 +80,8 @@ fun AdminSettingsAndSupportTab(
     adminViewModel: AdminViewModel,
     onRequireMfa: (() -> Unit) -> Unit,
     onOpenAdsAndMessaging: (Int) -> Unit = {},
-    onOpenRecitersStudio: () -> Unit = {}
+    onOpenRecitersStudio: () -> Unit = {},
+    initialSubTab: Int = 0
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -90,7 +91,7 @@ fun AdminSettingsAndSupportTab(
     val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
     val localDesign by AdminConsoleDesignPrefs.state.collectAsStateWithLifecycle()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0 = Global Config, 1 = Announcements, 2 = Support Inbox
+    var subTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) } // 0 = Global Config, 1 = Announcements, 2 = Support Inbox
     var showNewAnnouncementDialog by remember { mutableStateOf(false) }
     var replyingTicket by remember { mutableStateOf<SupportTicketDoc?>(null) }
 
@@ -275,6 +276,20 @@ fun AdminSettingsAndSupportTab(
                             }
                         }
                     }
+                }
+
+                // Surgical Per-Section Kill-Switch Board
+                item(key = "admin_surgical_kill_switch_board") {
+                    AdminSurgicalKillSwitchCard(
+                        draftConfig = draftConfig,
+                        isSuperAdmin = currentRole.canControlGlobalFeatures,
+                        onDraftChange = { draftConfig = it },
+                        onPublishNow = { updated ->
+                            onRequireMfa {
+                                adminViewModel.saveGlobalConfig(updated)
+                            }
+                        }
+                    )
                 }
 
                 // Mandatory Telegram Force Update Gate (https://t.me/Noor_ui)
@@ -716,6 +731,29 @@ fun AdminSettingsAndSupportTab(
                     }
                 }
 
+                // Live Dual-Phone Night & Day Theme Preview Studio with 1-Tap Revert & Publish
+                item(key = "admin_dual_phone_theme_preview") {
+                    val isSuperAdmin = currentRole.canControlGlobalFeatures
+                    AdminDualPhoneThemePreviewCard(
+                        draftConfig = draftConfig,
+                        liveConfig = liveConfig,
+                        isSuperAdmin = isSuperAdmin,
+                        onRevertToLive = {
+                            draftConfig = liveConfig
+                            AdminConsoleDesignPrefs.setLocalAppVisualOverride(
+                                context = context,
+                                themeKey = liveConfig.themePreset,
+                                shapeKey = liveConfig.uiShapeStyle
+                            )
+                        },
+                        onPublishNow = {
+                            onRequireMfa {
+                                adminViewModel.saveGlobalConfig(draftConfig)
+                            }
+                        }
+                    )
+                }
+
                 // Super Admin Console Own Theme & Card Geometry Studio
                 item {
                     val isSuperAdmin = currentRole.canControlGlobalFeatures
@@ -1027,6 +1065,33 @@ fun AdminSettingsAndSupportTab(
 
             1 -> {
                 // Global Announcements Broadcast Manager
+                item(key = "admin_ab_broadcast_studio") {
+                    AdminAbBroadcastLabCard(
+                        onPublishWinnerAnnouncement = { titleAr, titleEn, bodyAr, bodyEn ->
+                            onRequireMfa {
+                                adminViewModel.publishAnnouncement(
+                                    titleAr = titleAr,
+                                    titleEn = titleEn.ifBlank { titleAr },
+                                    bodyAr = bodyAr,
+                                    bodyEn = bodyEn.ifBlank { bodyAr },
+                                    kind = "GENERAL",
+                                    active = true
+                                )
+                            }
+                        },
+                        onPushWinnerToTicker = { textAr, textEn ->
+                            onRequireMfa {
+                                val next = liveConfig.copy(
+                                    urgentTickerEnabled = true,
+                                    urgentTickerAr = textAr,
+                                    urgentTickerEn = textEn.ifBlank { textAr }
+                                )
+                                draftConfig = next
+                                adminViewModel.saveGlobalConfig(next)
+                            }
+                        }
+                    )
+                }
                 item {
                     Button(
                         onClick = { showNewAnnouncementDialog = true },

@@ -613,6 +613,79 @@ fun AdminProStudioCard(
                         .fillMaxWidth()
                         .testTag("admin_urgent_ticker_en_input")
                 )
+
+                // 1-Tap Broadcast Templates
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = L10n.pick(lang, "قوالب جاهزة بضغطة واحدة:", "1-Tap Broadcast Templates:"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AdminPalette.TextSecondary
+                )
+                Spacer(Modifier.height(5.dp))
+                val templates = listOf(
+                    Triple("جمعة مباركة", "جمعة مباركة · لا تنسَ قراءة سورة الكهف والإكثار من الصلاة على النبي ﷺ", "Jumu'ah Mubarak · Remember Surah Al-Kahf & Salawat"),
+                    Triple("أذكار الصباح", "ابدأ يومك بطمأنينة · أذكار الصباح الآن", "Start your day in peace · Morning Adhkar"),
+                    Triple("صلاة التراويح", "تذكير مبارك · أقبل وقت القيام والتراويح", "Blessed reminder · Night prayer time"),
+                    Triple("تحديث مهم", "يتوفر محتوى وصوتيات جديدة في تطبيق نور", "New content & recitations available in NOOR")
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(templates, key = { it.first }) { (label, arText, enText) ->
+                        AdminFilterPill(
+                            label = label,
+                            selected = draftConfig.urgentTickerAr == arText,
+                            onClick = {
+                                if (isSuperAdmin) {
+                                    onUpdateDraft(draftConfig.copy(urgentTickerAr = arText, urgentTickerEn = enText))
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Live Miniature Preview of the Ticker as Users Will See It
+                val previewText = L10n.pick(
+                    lang,
+                    draftConfig.urgentTickerAr.ifBlank { "معاينة نص الشريط العاجل هنا..." },
+                    draftConfig.urgentTickerEn.ifBlank { "Urgent ticker preview text..." }
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_urgent_ticker_live_preview"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = AdminPalette.GoldLuxe.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, AdminPalette.GoldLuxe.copy(alpha = 0.55f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Campaign, null, tint = AdminPalette.GoldLuxe, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = previewText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AdminPalette.TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AdminStatusBadge(label = L10n.pick(lang, "معاينة", "PREVIEW"), color = AdminPalette.GoldLuxe)
+                    }
+                }
+                if (isSuperAdmin) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = { onPublishNow(draftConfig) },
+                        colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.AccentCyan, contentColor = Color(0xFF04141A)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(L10n.pick(lang, "بث الشريط الآن لجميع المستخدمين", "Broadcast Ticker Live Now"), fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 
