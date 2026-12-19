@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.cloud.DailyAnalyticsDoc
+import com.example.data.cloud.UserAccountDoc
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.viewmodel.AdminViewModel
@@ -76,6 +77,7 @@ fun AdminDashboardTab(
     onOpenSecurity: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     onOpenUsersTab: () -> Unit = {},
+    onMessageUser: (UserAccountDoc) -> Unit = {},
     onRequestMfaVerification: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
@@ -381,9 +383,12 @@ fun AdminDashboardTab(
             )
         }
 
-        // Interactive 3D Rotating Earth Beacon Globe linked to Makkah
+        // Interactive Real Satellite Map & 3D Earth Globe linked to Makkah
         item(key = "admin_beacon_globe") {
-            AdminInteractiveBeaconGlobeCard(users = allUsers)
+            AdminInteractiveBeaconGlobeCard(
+                users = allUsers,
+                onMessageUser = if (currentRole.canSendAdminMessages) onMessageUser else null
+            )
         }
 
         // System Health, Verification Quality & Storage Usage Card

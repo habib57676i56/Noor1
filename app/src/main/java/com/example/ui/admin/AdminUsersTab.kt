@@ -1,5 +1,6 @@
 package com.example.ui.admin
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Verified
@@ -84,6 +87,7 @@ fun AdminUsersTab(
     var editingUser by remember { mutableStateOf<UserAccountDoc?>(null) }
     var deletingUser by remember { mutableStateOf<UserAccountDoc?>(null) }
     var reviewingReport by remember { mutableStateOf<UserReportDoc?>(null) }
+    var inspectingLocationUser by remember { mutableStateOf<UserAccountDoc?>(null) }
 
     val filteredUsers = remember(users, searchQuery, statusFilter) {
         val q = searchQuery.trim()
@@ -213,29 +217,58 @@ fun AdminUsersTab(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // User Live Location Pill (City + Coordinates)
+                        // Interactive User Live Location Pill (City + exact coords -> opens live Satellite Map)
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { inspectingLocationUser = user }
+                                .padding(vertical = 4.dp)
+                                .testTag("admin_user_location_pin_${user.uid.ifBlank { user.id }}"),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocationOn,
-                                contentDescription = "User Location",
-                                tint = AdminPalette.GoldLuxe,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            val cityLabel = L10n.pick(
-                                lang,
-                                user.cityNameAr.ifBlank { user.cityName.ifBlank { "مكة المكرمة" } },
-                                user.cityName.ifBlank { "Makkah" }
-                            )
-                            val coordStr = String.format(Locale.US, "%.2f°, %.2f°", user.latitude, user.longitude)
-                            Text(
-                                text = "$cityLabel · $coordStr",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AdminPalette.GoldLuxe
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOn,
+                                    contentDescription = "User Location",
+                                    tint = AdminPalette.GoldLuxe,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                val cityLabel = L10n.pick(
+                                    lang,
+                                    user.cityNameAr.ifBlank { user.cityName.ifBlank { "مكة المكرمة" } },
+                                    user.cityName.ifBlank { "Makkah" }
+                                )
+                                val coordStr = String.format(Locale.US, "%.4f°, %.4f°", user.latitude, user.longitude)
+                                Text(
+                                    text = "$cityLabel · $coordStr",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AdminPalette.GoldLuxe
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Map,
+                                    contentDescription = L10n.pick(lang, "عرض على الخريطة", "View on Map"),
+                                    tint = AdminPalette.AccentCyan,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = L10n.pick(lang, "خريطة حقيقية", "Live Map"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AdminPalette.AccentCyan
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))
@@ -590,10 +623,28 @@ fun AdminUsersTab(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { viewingUser = null }) {
-                    Text(L10n.pick(lang, "إغلاق", "Close"))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        val u = target
+                        viewingUser = null
+                        inspectingLocationUser = u
+                    }) {
+                        Text(L10n.pick(lang, "الموقع على الخريطة", "View Map"), color = AdminPalette.GoldLuxe)
+                    }
+                    TextButton(onClick = { viewingUser = null }) {
+                        Text(L10n.pick(lang, "إغلاق", "Close"))
+                    }
                 }
             }
+        )
+    }
+
+    // Per-user live Satellite/Street Map precision location inspector
+    inspectingLocationUser?.let { target ->
+        AdminUserLocationInspectorDialog(
+            user = target,
+            onMessageUser = if (currentRole.canSendAdminMessages) onMessageUser else null,
+            onDismiss = { inspectingLocationUser = null }
         )
     }
 }

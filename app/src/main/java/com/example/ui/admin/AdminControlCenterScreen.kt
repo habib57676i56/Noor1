@@ -512,6 +512,11 @@ fun AdminControlCenterScreen(
                                         selectedTab = 3
                                     },
                                     onOpenUsersTab = { selectedTab = 1 },
+                                    onMessageUser = { targetUser ->
+                                        messageRecipient = targetUser
+                                        adsMessagingSubTab = 1
+                                        selectedTab = 5
+                                    },
                                     onRequestMfaVerification = { showMfaDialog = true }
                                 )
                                 1 -> AdminUsersTab(

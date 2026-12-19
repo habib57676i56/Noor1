@@ -35,18 +35,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,21 +58,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.data.cloud.UserAccountDoc
+import com.example.domain.astronomy.CosmicEarthGlobeEngine
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.ui.components.Icon
 import com.example.ui.i18n.L10n
@@ -84,60 +84,51 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class GlobeCityCluster(
-    val nameAr: String,
-    val nameEn: String,
-    val latDeg: Double,
-    val lonDeg: Double,
-    val usersCount: Int,
-    val verifiedCount: Int,
-    val isMakkahHub: Boolean
-)
-
 /**
- * #1 — Interactive 3D Rotating Earth Beacon Globe.
- * Plots real user city coordinates from Firestore UserAccountDoc with curved golden great-circle arcs
- * connected to Makkah Al-Mukarramah. Drag to rotate freely; tap any city chip to focus and inspect.
+ * #1 — Precision Real Satellite Map & 3D Earth Beacon Globe.
+ * Switches smoothly between:
+ *  - Native keyless Satellite Hybrid / Clean Satellite / Street Map (Z2..Z18) with exact user pins
+ *  - Real 3D Rotating Earth Sphere with continent coastlines & live solar Day/Night terminator.
+ * Tapping any pin or searching a user focuses their exact coordinate, resolves the area name,
+ * and offers Street Zoom, Open in Maps, Copy Coordinates, and Direct Message actions.
  */
 @Composable
 fun AdminInteractiveBeaconGlobeCard(
     users: List<UserAccountDoc>,
+    onMessageUser: ((UserAccountDoc) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
-    var yawDeg by remember { mutableFloatStateOf(39.8f) } // Centered initially on Makkah
-    var pitchDeg by remember { mutableFloatStateOf(18f) }
+    var viewMode by remember { mutableIntStateOf(0) } // 0 = Real Satellite/Street Map, 1 = Real 3D Earth Sphere
+    var activeLayer by remember { mutableStateOf(AdminMapTileLayer.SATELLITE_HYBRID) }
+    var searchQuery by remember { mutableStateOf("") }
+    var showFullScreen by remember { mutableStateOf(false) }
 
-    val clusters = remember(users) {
-        val grouped = users.groupBy { u ->
-            val key = u.cityName.ifBlank { u.cityNameAr }.trim().lowercase(Locale.US)
-            key.ifBlank { "makkah" }
-        }
-        val list = grouped.values.map { members ->
-            val sample = members.first()
-            val lat = sample.latitude.takeIf { it in -89.0..89.0 } ?: 21.4225
-            val lon = sample.longitude.takeIf { it in -180.0..180.0 } ?: 39.8262
-            GlobeCityCluster(
-                nameAr = sample.cityNameAr.ifBlank { sample.cityName.ifBlank { "مكة المكرمة" } },
-                nameEn = sample.cityName.ifBlank { sample.cityNameAr.ifBlank { "Makkah" } },
-                latDeg = lat,
-                lonDeg = lon,
-                usersCount = members.size,
-                verifiedCount = members.count { it.verified },
-                isMakkahHub = sample.cityName.contains("makkah", true) || sample.cityNameAr.contains("مكة")
-            )
-        }.sortedByDescending { it.usersCount }.take(14)
-
-        if (list.none { it.isMakkahHub }) {
-            listOf(
-                GlobeCityCluster("مكة المكرمة", "Makkah", 21.4225, 39.8262, 0, 0, true)
-            ) + list
-        } else {
-            list
+    val allMarkers = remember(users) { buildAdminGeoMarkers(users) }
+    val filteredMarkers = remember(allMarkers, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) allMarkers
+        else allMarkers.filter { m ->
+            m.cityAr.contains(q, true) ||
+                m.cityEn.contains(q, true) ||
+                m.members.any { u ->
+                    u.displayName.contains(q, true) || u.email.contains(q, true)
+                }
         }
     }
 
-    var selectedCluster by remember(clusters) { mutableStateOf(clusters.firstOrNull()) }
+    val gpsExactUsers = remember(users) {
+        users.count { u ->
+            !(kotlin.math.abs(u.latitude - CosmicEarthGlobeEngine.KAABA_LAT) < 0.0005 &&
+                kotlin.math.abs(u.longitude - CosmicEarthGlobeEngine.KAABA_LON) < 0.0005 &&
+                u.cityName.contains("makkah", ignoreCase = true))
+        }
+    }
+
+    var selectedMarker by remember(allMarkers) { mutableStateOf(allMarkers.firstOrNull()) }
+    var centerLat by remember { mutableDoubleStateOf(CosmicEarthGlobeEngine.KAABA_LAT) }
+    var centerLon by remember { mutableDoubleStateOf(CosmicEarthGlobeEngine.KAABA_LON) }
+    var zoomLevel by remember { mutableDoubleStateOf(3.4) }
 
     AdminPanelCard(
         modifier = modifier.testTag("admin_beacon_globe_card"),
@@ -148,221 +139,178 @@ fun AdminInteractiveBeaconGlobeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Icon(Icons.Rounded.Public, null, tint = AdminPalette.GoldLuxe)
                 Column {
                     Text(
-                        text = L10n.pick(lang, "كرة الأرض المضيئة للمستخدمين", "Interactive 3D Beacon Globe"),
+                        text = L10n.pick(lang, "خريطة القمر الصناعي والكرة الأرضية ٣D", "Real Satellite Map & 3D Earth"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = AdminPalette.TextPrimary
+                        color = AdminPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = L10n.pick(lang, "اسحب الكوكب بإصبعك لتدويره · مرتبط بمكة المكرمة", "Drag to rotate · real user coordinates linked to Makkah"),
+                        text = L10n.pick(
+                            lang,
+                            "${allMarkers.size} مواقع · $gpsExactUsers مستخدم بإحداثيات مخصّصة",
+                            "${allMarkers.size} pins · $gpsExactUsers custom GPS locations"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = AdminPalette.TextSecondary
                     )
                 }
             }
-            AdminStatusBadge(
-                label = "${clusters.size} ${L10n.pick(lang, "مدن", "CITIES")}",
-                color = AdminPalette.AccentEmerald
+            IconButton(
+                onClick = { showFullScreen = true },
+                modifier = Modifier.testTag("admin_geo_fullscreen_btn")
+            ) {
+                Icon(
+                    Icons.Rounded.OpenInFull,
+                    contentDescription = L10n.pick(lang, "تكبير الخريطة", "Full Screen Map"),
+                    tint = AdminPalette.GoldLuxe,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Mode switcher: Real Satellite/Street Map vs Real 3D Rotating Earth Sphere
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AdminFilterPill(
+                label = L10n.pick(lang, "🛰️ قمر صناعي / شوارع", "🛰️ Real Satellite Map"),
+                selected = viewMode == 0,
+                onClick = { viewMode = 0 }
+            )
+            AdminFilterPill(
+                label = L10n.pick(lang, "🌍 كرة أرضية حقيقية ٣D", "🌍 Real 3D Earth"),
+                selected = viewMode == 1,
+                onClick = { viewMode = 1 }
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Interactive 3D Orthographic Globe Canvas
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(216.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(0xFF0A2A2D), Color(0xFF05131A), Color(0xFF02080E))
+        // Search any user or city to jump straight to their exact pin
+        if (allMarkers.size > 1) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = AdminPalette.GoldLuxe, modifier = Modifier.size(18.dp)) },
+                placeholder = {
+                    Text(
+                        L10n.pick(lang, "ابحث باسم مستخدم أو مدينة لتحديد مكانه...", "Find user or city pin..."),
+                        style = MaterialTheme.typography.labelMedium
                     )
-                )
-                .border(1.dp, AdminPalette.GoldLuxe.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        yawDeg = (yawDeg - dragAmount.x * 0.45f) % 360f
-                        pitchDeg = (pitchDeg + dragAmount.y * 0.35f).coerceIn(-65f, 65f)
-                    }
                 },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(modifier = Modifier.size(190.dp)) {
-                val r = size.minDimension * 0.46f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val yawRad = yawDeg * PI / 180.0
-                val pitchRad = pitchDeg * PI / 180.0
-
-                fun project(latDeg: Double, lonDeg: Double): Triple<Float, Float, Double> {
-                    val lat = latDeg * PI / 180.0
-                    val lon = lonDeg * PI / 180.0 - yawRad
-                    val x = cos(lat) * sin(lon)
-                    val y = cos(pitchRad) * sin(lat) - sin(pitchRad) * cos(lat) * cos(lon)
-                    val z = sin(pitchRad) * sin(lat) + cos(pitchRad) * cos(lat) * cos(lon)
-                    return Triple(cx + (x * r).toFloat(), cy - (y * r).toFloat(), z)
-                }
-
-                // Atmospheric rim glow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF104045), Color(0xFF07212B), Color(0xFF041017)),
-                        center = Offset(cx - r * 0.25f, cy - r * 0.28f),
-                        radius = r * 1.35f
-                    ),
-                    radius = r,
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = AdminPalette.AccentCyan.copy(alpha = 0.45f),
-                    radius = r,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.4.dp.toPx())
-                )
-
-                // Latitude parallels
-                for (lat in listOf(-60.0, -30.0, 0.0, 30.0, 60.0)) {
-                    val path = Path()
-                    var drawing = false
-                    for (lon in -180..180 step 10) {
-                        val (px, py, z) = project(lat, lon.toDouble())
-                        if (z >= 0) {
-                            if (!drawing) { path.moveTo(px, py); drawing = true } else path.lineTo(px, py)
-                        } else {
-                            drawing = false
-                        }
-                    }
-                    drawPath(path, color = AdminPalette.AccentCyan.copy(alpha = if (lat == 0.0) 0.26f else 0.13f), style = Stroke(width = 0.9.dp.toPx()))
-                }
-
-                // Longitude meridians
-                for (lon in -180 until 180 step 30) {
-                    val path = Path()
-                    var drawing = false
-                    for (lat in -80..80 step 8) {
-                        val (px, py, z) = project(lat.toDouble(), lon.toDouble())
-                        if (z >= 0) {
-                            if (!drawing) { path.moveTo(px, py); drawing = true } else path.lineTo(px, py)
-                        } else {
-                            drawing = false
-                        }
-                    }
-                    drawPath(path, color = AdminPalette.AccentEmerald.copy(alpha = 0.13f), style = Stroke(width = 0.9.dp.toPx()))
-                }
-
-                // Great-circle golden arcs to Makkah hub
-                val makkahLat = 21.4225
-                val makkahLon = 39.8262
-                val (mx, my, mz) = project(makkahLat, makkahLon)
-                clusters.forEach { city ->
-                    if (!city.isMakkahHub) {
-                        val (px, py, z) = project(city.latDeg, city.lonDeg)
-                        if (z >= -0.05 && mz >= -0.05) {
-                            val midX = (mx + px) / 2f
-                            val midY = (my + py) / 2f - 22.dp.toPx()
-                            val arc = Path().apply {
-                                moveTo(mx, my)
-                                quadraticTo(midX, midY, px, py)
-                            }
-                            drawPath(
-                                arc,
-                                color = AdminPalette.GoldLuxe.copy(alpha = if (city == selectedCluster) 0.85f else 0.36f),
-                                style = Stroke(width = if (city == selectedCluster) 1.8.dp.toPx() else 1.1.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                    }
-                }
-
-                // City beacons
-                clusters.forEach { city ->
-                    val (px, py, z) = project(city.latDeg, city.lonDeg)
-                    if (z >= 0) {
-                        val isSel = city == selectedCluster
-                        val dotColor = when {
-                            city.isMakkahHub -> AdminPalette.GoldLuxe
-                            isSel -> AdminPalette.AccentCyan
-                            else -> AdminPalette.AccentEmerald
-                        }
-                        drawCircle(
-                            color = dotColor.copy(alpha = if (isSel || city.isMakkahHub) 0.34f else 0.22f),
-                            radius = if (isSel || city.isMakkahHub) 10.dp.toPx() else 6.5.dp.toPx(),
-                            center = Offset(px, py)
-                        )
-                        drawCircle(
-                            color = dotColor,
-                            radius = if (isSel || city.isMakkahHub) 4.4.dp.toPx() else 3.dp.toPx(),
-                            center = Offset(px, py)
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Selectable city chips rotating the globe directly onto that city
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(clusters, key = { "${it.nameEn}_${it.latDeg}" }) { city ->
-                val isSel = city == selectedCluster
-                AdminFilterPill(
-                    label = "${L10n.pick(lang, city.nameAr, city.nameEn)} (${city.usersCount})",
-                    selected = isSel,
-                    onClick = {
-                        selectedCluster = city
-                        yawDeg = city.lonDeg.toFloat()
-                        pitchDeg = city.latDeg.toFloat().coerceIn(-55f, 55f)
-                    }
-                )
-            }
-        }
-
-        selectedCluster?.let { city ->
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(AdminPalette.GoldLuxe.copy(alpha = 0.10f))
-                    .border(0.9.dp, AdminPalette.GoldLuxe.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = L10n.pick(lang, city.nameAr, city.nameEn),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = AdminPalette.GoldLuxe
-                    )
-                    Text(
-                        text = String.format(Locale.US, "%.2f°, %.2f°", city.latDeg, city.lonDeg),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AdminPalette.TextSecondary
-                    )
+                    .testTag("admin_geo_search_input")
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // Dual Interactive Viewport
+        if (viewMode == 0) {
+            AdminRealSatelliteMapViewport(
+                markers = filteredMarkers,
+                selectedMarker = selectedMarker,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                zoomLevel = zoomLevel,
+                layer = activeLayer,
+                viewportHeight = 264.dp,
+                onViewportChange = { lat, lon, z ->
+                    centerLat = lat
+                    centerLon = lon
+                    zoomLevel = z
+                },
+                onCycleLayer = {
+                    val layers = AdminMapTileLayer.entries
+                    activeLayer = layers[(layers.indexOf(activeLayer) + 1) % layers.size]
+                },
+                onSelectMarker = { marker ->
+                    selectedMarker = marker
+                    centerLat = marker.latDeg
+                    centerLon = marker.lonDeg
+                    if (zoomLevel < 9.5) zoomLevel = 11.5
+                },
+                onFocusMakkah = {
+                    centerLat = CosmicEarthGlobeEngine.KAABA_LAT
+                    centerLon = CosmicEarthGlobeEngine.KAABA_LON
+                    zoomLevel = 13.0
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = L10n.pick(lang, "${city.usersCount} مستخدم", "${city.usersCount} users"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = AdminPalette.AccentEmerald
-                    )
-                    if (city.verifiedCount > 0) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(Icons.Rounded.Verified, null, tint = AdminPalette.GoldLuxe, modifier = Modifier.size(14.dp))
-                            Text("${city.verifiedCount}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AdminPalette.GoldLuxe)
+            )
+        } else {
+            AdminReal3DEarthSphereViewport(
+                markers = filteredMarkers,
+                selectedMarker = selectedMarker,
+                camLat = centerLat,
+                camLon = centerLon,
+                viewportHeight = 264.dp,
+                onCameraChange = { lat, lon ->
+                    centerLat = lat
+                    centerLon = lon
+                },
+                onSelectMarker = { marker ->
+                    selectedMarker = marker
+                    centerLat = marker.latDeg
+                    centerLon = marker.lonDeg
+                }
+            )
+        }
+
+        if (filteredMarkers.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(filteredMarkers.take(18), key = { it.id }) { marker ->
+                    AdminFilterPill(
+                        label = L10n.pick(lang, marker.displayTitleAr, marker.displayTitleEn),
+                        selected = selectedMarker?.id == marker.id,
+                        onClick = {
+                            selectedMarker = marker
+                            centerLat = marker.latDeg
+                            centerLon = marker.lonDeg
+                            if (viewMode == 0 && zoomLevel < 11.0) zoomLevel = 12.5
                         }
-                    }
+                    )
                 }
             }
         }
+
+        selectedMarker?.let { marker ->
+            Spacer(modifier = Modifier.height(8.dp))
+            AdminSelectedMarkerDetailPanel(
+                marker = marker,
+                onZoomStreet = {
+                    viewMode = 0
+                    centerLat = marker.latDeg
+                    centerLon = marker.lonDeg
+                    zoomLevel = 15.8
+                },
+                onMessageUser = onMessageUser
+            )
+        }
+    }
+
+    if (showFullScreen) {
+        AdminFullScreenGeoDialog(
+            markers = allMarkers,
+            initialMarker = selectedMarker,
+            initialMode = viewMode,
+            onMessageUser = onMessageUser,
+            onDismiss = { showFullScreen = false }
+        )
     }
 }
 
