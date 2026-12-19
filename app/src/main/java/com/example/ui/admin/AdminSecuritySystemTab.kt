@@ -87,6 +87,8 @@ fun AdminSecuritySystemTab(
     val reciters by adminViewModel.customReciters.collectAsStateWithLifecycle()
     val adCards by adminViewModel.allAdCards.collectAsStateWithLifecycle()
     val cmsItems by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
+    val kpis by adminViewModel.dashboardKpis.collectAsStateWithLifecycle()
+    val allUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
 
     var snapshotLabel by remember { mutableStateOf("") }
     var diffTargetSnapshot by remember { mutableStateOf<BackupSnapshotEntity?>(null) }
@@ -172,6 +174,20 @@ fun AdminSecuritySystemTab(
                 reciters = reciters,
                 adCards = adCards,
                 cmsItems = cmsItems
+            )
+        }
+
+        // Owner Executive Vault One-Tap Export
+        item(key = "admin_owner_vault") {
+            AdminOwnerExecutiveVaultCard(
+                kpis = kpis,
+                liveConfig = liveGlobalConfig,
+                users = allUsers,
+                cmsItems = cmsItems,
+                reciters = reciters,
+                adCards = adCards,
+                errorLogs = errorLogs,
+                auditLogs = auditLogs
             )
         }
 
@@ -492,33 +508,12 @@ fun AdminSecuritySystemTab(
             }
         }
 
-        // System Error Logs
-        item {
-            AdminPanelCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.BugReport, null, tint = AdminPalette.AccentAmber, modifier = Modifier.size(18.dp))
-                        Text(L10n.pick(lang, "سجل أخطاء النظام (${errorLogs.size})", "System Error Logs (${errorLogs.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    }
-                    if (errorLogs.isNotEmpty()) {
-                        OutlinedButton(onClick = { adminViewModel.clearSystemErrorLogs() }, shape = RoundedCornerShape(8.dp)) {
-                            Text(L10n.pick(lang, "مسح", "Clear"), style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                if (errorLogs.isEmpty()) {
-                    Text(L10n.pick(lang, "لا توجد أخطاء نظام مسجلة — الأداء مستقر.", "Zero system errors recorded — healthy runtime."), style = MaterialTheme.typography.bodySmall, color = AdminPalette.AccentEmerald)
-                } else {
-                    errorLogs.take(6).forEach { err ->
-                        Text("[${err.tag}] ${err.message}", style = MaterialTheme.typography.labelSmall, color = AdminPalette.AccentRose)
-                    }
-                }
-            }
+        // Smart Grouped System Error Digest
+        item(key = "admin_grouped_error_digest") {
+            AdminGroupedErrorDigestCard(
+                errorLogs = errorLogs,
+                onClearAll = { adminViewModel.clearSystemErrorLogs() }
+            )
         }
 
         // Immutable Administrative Audit Trail

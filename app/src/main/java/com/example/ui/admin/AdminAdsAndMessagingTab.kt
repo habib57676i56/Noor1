@@ -294,6 +294,17 @@ fun AdminAdsAndMessagingTab(
                 }
             }
 
+            item(key = "admin_messaging_lock_preview") {
+                val latest = adminMessages.firstOrNull()
+                AdminLockScreenPreviewWidget(
+                    titleAr = latest?.titleAr ?: "",
+                    titleEn = latest?.titleEn ?: "",
+                    bodyAr = latest?.bodyAr ?: "",
+                    bodyEn = latest?.bodyEn ?: "",
+                    priorityLabel = latest?.priority ?: "NORMAL"
+                )
+            }
+
             if (adminMessages.isEmpty()) {
                 item {
                     AdminPanelCard {
@@ -761,6 +772,14 @@ private fun ComposeAdminMessageDialog(
                     label = { Text("Message Body (EN)") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
+                )
+
+                AdminLockScreenPreviewWidget(
+                    titleAr = titleAr,
+                    titleEn = titleEn,
+                    bodyAr = bodyAr,
+                    bodyEn = bodyEn,
+                    priorityLabel = priority.key
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

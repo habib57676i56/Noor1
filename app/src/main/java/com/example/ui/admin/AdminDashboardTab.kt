@@ -75,6 +75,7 @@ fun AdminDashboardTab(
     onOpenThemePreview: () -> Unit = {},
     onOpenSecurity: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
+    onOpenUsersTab: () -> Unit = {},
     onRequestMfaVerification: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
@@ -88,6 +89,7 @@ fun AdminDashboardTab(
     val snapshots by adminViewModel.backupSnapshots.collectAsStateWithLifecycle()
     val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
     val announcements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
+    val allUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
 
@@ -363,6 +365,14 @@ fun AdminDashboardTab(
                 errorLogs = errorLogs,
                 tickets = tickets,
                 announcements = announcements
+            )
+        }
+
+        // Live Geo Cities & Language Intelligence
+        item(key = "admin_geo_language_intel") {
+            AdminGeoAndLanguageIntelCard(
+                users = allUsers,
+                onOpenUsersTab = onOpenUsersTab
             )
         }
 

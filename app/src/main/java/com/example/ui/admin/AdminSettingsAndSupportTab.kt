@@ -293,6 +293,20 @@ fun AdminSettingsAndSupportTab(
                     )
                 }
 
+                // Emergency Global Low-Data Lite Mode
+                item(key = "admin_low_data_lite_mode") {
+                    AdminLowDataLiteModeCard(
+                        draftConfig = draftConfig,
+                        isSuperAdmin = currentRole.canControlGlobalFeatures,
+                        onDraftChange = { draftConfig = it },
+                        onPublishNow = { updated ->
+                            onRequireMfa {
+                                adminViewModel.saveGlobalConfig(updated)
+                            }
+                        }
+                    )
+                }
+
                 // Mandatory Telegram Force Update Gate (https://t.me/Noor_ui)
                 item {
                     val isSuperAdmin = currentRole.canControlGlobalFeatures
@@ -756,6 +770,10 @@ fun AdminSettingsAndSupportTab(
                 }
 
                 // Super Admin Console Own Theme & Card Geometry Studio
+                item(key = "admin_theme_contrast_inspector") {
+                    AdminThemeContrastInspectorCard(draftConfig = draftConfig)
+                }
+
                 item {
                     val isSuperAdmin = currentRole.canControlGlobalFeatures
                     val activeAdminThemeKey = localDesign.adminThemeKey

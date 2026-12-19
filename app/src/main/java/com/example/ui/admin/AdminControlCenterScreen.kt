@@ -511,6 +511,7 @@ fun AdminControlCenterScreen(
                                         settingsSubTab = 2
                                         selectedTab = 3
                                     },
+                                    onOpenUsersTab = { selectedTab = 1 },
                                     onRequestMfaVerification = { showMfaDialog = true }
                                 )
                                 1 -> AdminUsersTab(
