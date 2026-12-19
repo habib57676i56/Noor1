@@ -2,10 +2,14 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -119,7 +123,11 @@ import com.example.domain.model.QuranVerse
 import com.example.ui.components.ChooseReciterButton
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LuxuryTafsirVerseCard
 import com.example.ui.components.ReciterSelectionDialog
+import com.example.ui.components.TafsirReadingPalette
+import com.example.ui.components.TafsirReadingToolbar
+import com.example.ui.components.TafsirTone
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -237,6 +245,7 @@ fun QuranReaderScreen(
 
     var showTafsir by remember { mutableStateOf(true) }
     var showEnglish by remember { mutableStateOf(true) }
+    var tafsirFontSizeSp by rememberSaveable { mutableIntStateOf(15) }
     var repeatPerAyah by remember { mutableIntStateOf(1) }
     var useMushafPageImages by rememberSaveable { mutableStateOf(true) }
     val effectiveMushafImageMode = useMushafPageImages && globalConfig.featureMushafImagesEnabled
@@ -483,16 +492,23 @@ fun QuranReaderScreen(
         }
     }
 
-    val (surfaceBg, primaryInk, secondaryInk) = when (prefs.quranReadingTheme) {
-        QuranReadingTheme.SEPIA -> Triple(IvorySurface, IvoryInk, Color(0xFF5D5242))
-        QuranReadingTheme.EMERALD_COMFORT -> Triple(Color(0xFFE4F1E9), Color(0xFF102A20), Color(0xFF426655))
-        QuranReadingTheme.NIGHT -> Triple(Color(0xFF040D0A), Color(0xFFEDF6F1), Color(0xFF93B3A5))
-        QuranReadingTheme.LIGHT -> Triple(Color(0xFFFAFDFB), Color(0xFF10241D), Color(0xFF4B665B))
-        QuranReadingTheme.AUTO -> Triple(
-            Color.Transparent,
-            MaterialTheme.colorScheme.onBackground,
-            MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    val isStudyMode = prefs.quranDisplayMode == QuranDisplayMode.STUDY
+    val activeTafsirTone = TafsirTone.fromReadingTheme(prefs.quranReadingTheme, isAppDark = noorColors.isDark)
+    val tafsirPalette = remember(activeTafsirTone) { TafsirReadingPalette.forTone(activeTafsirTone) }
+    val (surfaceBg, primaryInk, secondaryInk) = if (isStudyMode) {
+        Triple(tafsirPalette.pageBackground, tafsirPalette.ayahInk, tafsirPalette.mutedInk)
+    } else {
+        when (prefs.quranReadingTheme) {
+            QuranReadingTheme.SEPIA -> Triple(IvorySurface, IvoryInk, Color(0xFF5D5242))
+            QuranReadingTheme.EMERALD_COMFORT -> Triple(Color(0xFFE4F1E9), Color(0xFF102A20), Color(0xFF426655))
+            QuranReadingTheme.NIGHT -> Triple(Color(0xFF040D0A), Color(0xFFEDF6F1), Color(0xFF93B3A5))
+            QuranReadingTheme.LIGHT -> Triple(Color(0xFFFAFDFB), Color(0xFF10241D), Color(0xFF4B665B))
+            QuranReadingTheme.AUTO -> Triple(
+                Color.Transparent,
+                MaterialTheme.colorScheme.onBackground,
+                MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
     val autoMushafPageBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
 
@@ -836,7 +852,9 @@ fun QuranReaderScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(noorColors.glassSurfaceStrong.copy(alpha = 0.94f))
+                        .background(
+                            if (isStudyMode) tafsirPalette.cardTop else noorColors.glassSurfaceStrong.copy(alpha = 0.94f)
+                        )
                 ) {
                     Row(
                         modifier = Modifier
@@ -865,7 +883,7 @@ fun QuranReaderScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = L10n.pick(lang, "رجوع", "Back"),
-                                    tint = noorColors.goldAccent
+                                    tint = if (isStudyMode) tafsirPalette.accentGold else noorColors.goldAccent
                                 )
                             }
                         }
@@ -880,7 +898,7 @@ fun QuranReaderScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.FormatListBulleted,
                                     contentDescription = L10n.pick(lang, "فهرس السور والصفحات", "Surah & Page Index"),
-                                    tint = noorColors.goldAccent
+                                    tint = if (isStudyMode) tafsirPalette.accentGold else noorColors.goldAccent
                                 )
                             }
                         }
@@ -953,7 +971,7 @@ fun QuranReaderScreen(
                                 } else {
                                     L10n.pick(lang, "طي شريط التحكم", "Collapse top controls")
                                 },
-                                tint = noorColors.goldAccent
+                                tint = if (isStudyMode) tafsirPalette.accentGold else noorColors.goldAccent
                             )
                         }
                     }
@@ -1001,10 +1019,20 @@ fun QuranReaderScreen(
                                             viewModel.setQuranDisplayMode(mode)
                                         },
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) EmeraldPrimary else noorColors.glassSurface,
+                                        color = when {
+                                            isStudyMode && isSelected -> tafsirPalette.chipSelectedBg
+                                            isStudyMode -> tafsirPalette.chipUnselectedBg
+                                            isSelected -> EmeraldPrimary
+                                            else -> noorColors.glassSurface
+                                        },
                                         border = androidx.compose.foundation.BorderStroke(
                                             width = if (isSelected) 1.2.dp else 0.8.dp,
-                                            color = if (isSelected) GoldBright else noorColors.goldAccent.copy(alpha = 0.28f)
+                                            color = when {
+                                                isStudyMode && isSelected -> tafsirPalette.accentGold
+                                                isStudyMode -> tafsirPalette.cardBorder
+                                                isSelected -> GoldBright
+                                                else -> noorColors.goldAccent.copy(alpha = 0.28f)
+                                            }
                                         ),
                                         modifier = Modifier
                                             .weight(1f)
@@ -1385,13 +1413,35 @@ fun QuranReaderScreen(
                         }
                     }
 
+                    if (isStudyMode) {
+                        item(key = "tafsir_reading_toolbar_item") {
+                            TafsirReadingToolbar(
+                                activeTone = activeTafsirTone,
+                                palette = tafsirPalette,
+                                tafsirFontSizeSp = tafsirFontSizeSp,
+                                lang = lang,
+                                onSelectTone = { newTone ->
+                                    viewModel.setQuranReadingTheme(TafsirTone.toReadingTheme(newTone))
+                                },
+                                onFontSizeChange = { tafsirFontSizeSp = it },
+                                showTafsirToggle = true,
+                                showTafsir = showTafsir,
+                                onToggleTafsir = { showTafsir = !showTafsir },
+                                showEnglishToggle = true,
+                                showEnglish = showEnglish,
+                                onToggleEnglish = { showEnglish = !showEnglish },
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                    }
+
                     if (surahNumber != 1 && surahNumber != 9) {
                         item(key = "bismillah_header") {
                             Text(
                                 text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
                                 fontFamily = AmiriFontFamily,
                                 fontSize = (prefs.quranFontSizeSp + 2).sp,
-                                color = noorColors.goldAccent,
+                                color = if (isStudyMode) tafsirPalette.accentGold else noorColors.goldAccent,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1547,36 +1597,93 @@ fun QuranReaderScreen(
                             val isMemorizeMode = prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE
                             val isRevealed = !isMemorizeMode || (revealedInMemorize[verse.numberInSurah] == true) || isLiveTracked
 
-                            VerseCard(
-                                verse = verse,
-                                fontSizeSp = prefs.quranFontSizeSp,
-                                primaryInk = primaryInk,
-                                secondaryInk = secondaryInk,
-                                isBookmarked = isBookmarked,
-                                isPlaying = isPlayingVerse && audioState.isPlaying,
-                                isLiveTracked = isLiveTracked,
-                                isMemorizeMode = isMemorizeMode,
-                                isRevealed = isRevealed,
-                                showTafsir = showTafsir && !isMemorizeMode,
-                                showEnglish = showEnglish && !isMemorizeMode,
-                                onToggleReveal = {
-                                    revealedInMemorize[verse.numberInSurah] = !(revealedInMemorize[verse.numberInSurah] ?: false)
-                                },
-                                onPlay = {
-                                    if (isPlayingVerse) {
-                                        viewModel.toggleAudioPauseResume()
-                                    } else {
-                                        viewModel.playQuranVerse(verse, state.verses, repeatPerAyah)
+                            if (isStudyMode) {
+                                LuxuryTafsirVerseCard(
+                                    verse = verse,
+                                    fontSizeSp = prefs.quranFontSizeSp,
+                                    tafsirFontSizeSp = tafsirFontSizeSp,
+                                    palette = tafsirPalette,
+                                    isBookmarked = isBookmarked,
+                                    isPlaying = isPlayingVerse && audioState.isPlaying,
+                                    isLiveTracked = isLiveTracked,
+                                    isMemorizeMode = false,
+                                    isRevealed = true,
+                                    showTafsir = showTafsir,
+                                    showEnglish = showEnglish,
+                                    onToggleReveal = {},
+                                    onPlay = {
+                                        if (isPlayingVerse) {
+                                            viewModel.toggleAudioPauseResume()
+                                        } else {
+                                            viewModel.playQuranVerse(verse, state.verses, repeatPerAyah)
+                                        }
+                                    },
+                                    onBookmark = {
+                                        viewModel.toggleBookmark(verse.surahNumber, verse.numberInSurah, verse.textUthmani)
+                                    },
+                                    onCopy = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val payload = buildString {
+                                            append("﴿ ${verse.textUthmani} ﴾\n")
+                                            append("[${surahMeta.nameAr}: ${verse.numberInSurah}]")
+                                            if (showTafsir && verse.tafsirAr.isNotBlank()) {
+                                                append("\n\n${verse.tafsirAr}")
+                                            }
+                                        }
+                                        cm.setPrimaryClip(ClipData.newPlainText("NOOR Tafsir", payload))
+                                        Toast.makeText(context, L10n.pick(lang, "تم النسخ", "Copied"), Toast.LENGTH_SHORT).show()
+                                    },
+                                    onShare = {
+                                        val shareText = buildString {
+                                            append("﴿ ${verse.textUthmani} ﴾\n")
+                                            append("سورة ${surahMeta.nameAr} (${verse.numberInSurah})")
+                                            if (showTafsir && verse.tafsirAr.isNotBlank()) {
+                                                append("\n\nالتفسير الميسّر:\n${verse.tafsirAr}")
+                                            }
+                                        }
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "NOOR"))
+                                    },
+                                    onSavePosition = {
+                                        lastVisibleAyah = verse.numberInSurah
+                                        viewModel.saveLastRead(verse.surahNumber, verse.numberInSurah)
                                     }
-                                },
-                                onBookmark = {
-                                    viewModel.toggleBookmark(verse.surahNumber, verse.numberInSurah, verse.textUthmani)
-                                },
-                                onSavePosition = {
-                                    lastVisibleAyah = verse.numberInSurah
-                                    viewModel.saveLastRead(verse.surahNumber, verse.numberInSurah)
-                                }
-                            )
+                                )
+                            } else {
+                                VerseCard(
+                                    verse = verse,
+                                    fontSizeSp = prefs.quranFontSizeSp,
+                                    primaryInk = primaryInk,
+                                    secondaryInk = secondaryInk,
+                                    isBookmarked = isBookmarked,
+                                    isPlaying = isPlayingVerse && audioState.isPlaying,
+                                    isLiveTracked = isLiveTracked,
+                                    isMemorizeMode = isMemorizeMode,
+                                    isRevealed = isRevealed,
+                                    showTafsir = false,
+                                    showEnglish = false,
+                                    onToggleReveal = {
+                                        revealedInMemorize[verse.numberInSurah] = !(revealedInMemorize[verse.numberInSurah] ?: false)
+                                    },
+                                    onPlay = {
+                                        if (isPlayingVerse) {
+                                            viewModel.toggleAudioPauseResume()
+                                        } else {
+                                            viewModel.playQuranVerse(verse, state.verses, repeatPerAyah)
+                                        }
+                                    },
+                                    onBookmark = {
+                                        viewModel.toggleBookmark(verse.surahNumber, verse.numberInSurah, verse.textUthmani)
+                                    },
+                                    onSavePosition = {
+                                        lastVisibleAyah = verse.numberInSurah
+                                        viewModel.saveLastRead(verse.surahNumber, verse.numberInSurah)
+                                    }
+                                )
+                            }
                         }
                     }
                 }

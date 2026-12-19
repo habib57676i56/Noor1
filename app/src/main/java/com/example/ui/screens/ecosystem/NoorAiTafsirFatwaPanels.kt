@@ -1,9 +1,16 @@
 package com.example.ui.screens.ecosystem
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -60,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,8 +81,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.catalog.SurahCatalog
 import com.example.data.local.db.LocalAiKnowledgeEntity
 import com.example.domain.ai.AiChatSession
@@ -82,10 +93,17 @@ import com.example.domain.ai.AiTafsirUiState
 import com.example.domain.ai.NoorAiWorkspaceMode
 import com.example.domain.ai.NoorFatwaTopic
 import com.example.domain.ai.NoorFatwaTopicClassifier
+import com.example.ui.components.AyahRosetteBadge
 import com.example.ui.components.Icon
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LuxuryTafsirEditionCard
+import com.example.ui.components.TafsirReadingPalette
+import com.example.ui.components.TafsirReadingToolbar
+import com.example.ui.components.TafsirTone
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -453,170 +471,242 @@ fun NoorAiTafsirPanel(
             }
         }
 
-        // Main Ayah + Tafsir Display Card
+        // Main Ayah + Tafsir Display Card (Upgraded Day / Sepia / Night Editorial Experience)
         item(key = "tafsir_content_card") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(noorColors.glassSurface.copy(alpha = 0.94f))
-                    .border(1.dp, GoldPrimary.copy(alpha = 0.42f), RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            var readerTone by remember { mutableStateOf(if (noorColors.isDark) TafsirTone.NIGHT else TafsirTone.DAY) }
+            var tafsirFontSp by remember { mutableIntStateOf(16) }
+            val tafsirPalette = remember(readerTone) { TafsirReadingPalette.forTone(readerTone) }
+
+            val editions = remember(state.tafsirMuyassarAr, state.tafsirJalalaynAr, state.translationText, lang) {
+                buildList {
+                    if (state.tafsirMuyassarAr.isNotBlank()) {
+                        add(Triple(L10n.pick(lang, "الميسّر", "Al-Muyassar"), L10n.pick(lang, "مجمع الملك فهد", "King Fahd Complex"), state.tafsirMuyassarAr))
+                    }
+                    if (state.tafsirJalalaynAr.isNotBlank()) {
+                        add(Triple(L10n.pick(lang, "الجلالين", "Al-Jalalayn"), L10n.pick(lang, "تفسير الجلالين", "Classic Commentary"), state.tafsirJalalaynAr))
+                    }
+                    if (state.translationText.isNotBlank() && lang.code != "ar") {
+                        add(Triple(L10n.pick(lang, "الترجمة", "Translation"), L10n.pick(lang, "الترجمة المعتمدة", "Verified"), state.translationText))
+                    }
+                }
+            }
+            var selectedEditionIdx by remember(editions) { mutableIntStateOf(0) }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = tafsirPalette.pageBackground,
+                border = BorderStroke(1.dp, tafsirPalette.cardBorder),
+                shadowElevation = if (tafsirPalette.tone == TafsirTone.NIGHT) 0.dp else 3.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                if (state.isLoading) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Header with Rosette & Surah Metadata
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AyahRosetteBadge(
+                            number = state.ayahNumber,
+                            palette = tafsirPalette,
+                            useArabicIndic = lang.code == "ar"
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "سورة ${state.surahNameAr} · الآية ${state.ayahNumber}",
+                                    "Surah ${state.surahNameEn} · Ayah ${state.ayahNumber}"
+                                ),
+                                fontFamily = CairoFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = tafsirPalette.ayahInk
+                            )
+                            Text(
+                                text = state.sourceLabelAr,
+                                fontFamily = CairoFontFamily,
+                                fontSize = 11.sp,
+                                color = tafsirPalette.mutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (state.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = tafsirPalette.accentGold
+                            )
+                        }
+                    }
+
+                    // Dedicated Day / Sepia / Night Toolbar + Font Stepper
+                    TafsirReadingToolbar(
+                        activeTone = readerTone,
+                        palette = tafsirPalette,
+                        tafsirFontSizeSp = tafsirFontSp,
+                        lang = lang,
+                        onSelectTone = { readerTone = it },
+                        onFontSizeChange = { tafsirFontSp = it }
+                    )
+
+                    if (state.uthmaniText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(tafsirPalette.ayahFrameBg)
+                                .border(1.dp, tafsirPalette.ayahFrameBorder, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = "﴿ ${state.uthmaniText} ﴾",
+                                fontFamily = AmiriQuranFontFamily,
+                                fontSize = (tafsirFontSp + 6).sp,
+                                lineHeight = ((tafsirFontSp + 6) * 1.92f).sp,
+                                color = tafsirPalette.ayahInk,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    if (editions.isNotEmpty()) {
+                        val safeIdx = selectedEditionIdx.coerceIn(0, editions.lastIndex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            editions.forEachIndexed { idx, (label, _, _) ->
+                                val selected = idx == safeIdx
+                                Surface(
+                                    onClick = { selectedEditionIdx = idx },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) tafsirPalette.chipSelectedBg else tafsirPalette.chipUnselectedBg,
+                                    border = BorderStroke(
+                                        width = if (selected) 1.dp else 0.7.dp,
+                                        color = if (selected) tafsirPalette.accentGold else tafsirPalette.cardBorder
+                                    ),
+                                    modifier = Modifier.heightIn(min = 38.dp)
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontFamily = CairoFontFamily,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) tafsirPalette.chipSelectedInk else tafsirPalette.chipUnselectedInk,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedContent(
+                            targetState = safeIdx,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                            label = "ai_tafsir_edition_tab"
+                        ) { idx ->
+                            val (title, subtitle, body) = editions[idx]
+                            LuxuryTafsirEditionCard(
+                                title = title,
+                                subtitle = subtitle,
+                                body = body,
+                                palette = tafsirPalette,
+                                fontSizeSp = tafsirFontSp
+                            )
+                        }
+                    }
+
+                    if (!state.errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = state.errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SemanticWarning
+                        )
+                    }
+
+                    HorizontalDivider(color = tafsirPalette.divider, thickness = 0.75.dp)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = GoldPrimary)
-                        Text(
-                            text = L10n.pick(lang, "جارٍ جلب التفسير الميسّر والجلالين...", "Loading Al-Muyassar & Al-Jalalayn..."),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = noorColors.goldAccent
-                        )
-                    }
-                }
-
-                if (state.uthmaniText.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(EmeraldDeep.copy(alpha = 0.28f))
-                            .border(0.8.dp, GoldPrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                            .padding(14.dp)
-                    ) {
-                        Text(
-                            text = state.uthmaniText,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                if (state.tafsirMuyassarAr.isNotBlank()) {
-                    TafsirEditionBlock(
-                        title = L10n.pick(lang, "التفسير الميسّر (مجمع الملك فهد)", "Tafsir Al-Muyassar"),
-                        body = state.tafsirMuyassarAr
-                    )
-                }
-
-                if (state.tafsirJalalaynAr.isNotBlank()) {
-                    TafsirEditionBlock(
-                        title = L10n.pick(lang, "تفسير الجلالين", "Tafsir Al-Jalalayn"),
-                        body = state.tafsirJalalaynAr
-                    )
-                }
-
-                if (state.translationText.isNotBlank() && lang.code != "ar") {
-                    TafsirEditionBlock(
-                        title = L10n.pick(lang, "الترجمة المعتمدة", "Verified Translation"),
-                        body = state.translationText
-                    )
-                }
-
-                if (!state.errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = state.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SemanticWarning
-                    )
-                }
-
-                Text(
-                    text = state.sourceLabelAr,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onPinTafsir,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("tafsir_pin_btn"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldPrimary)
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = L10n.pick(lang, "تثبيت بالسجل", "Pin"),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val combined = "${state.surahNameAr} (${state.ayahNumber})\n${state.uthmaniText}\n\n${state.tafsirMuyassarAr}\n${state.tafsirJalalaynAr}".trim()
-                            onCopyTafsir(combined)
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("tafsir_copy_btn"),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = L10n.pick(lang, "نسخ", "Copy"), modifier = Modifier.size(16.dp))
-                    }
-                    Button(
-                        onClick = {
-                            onAskAiAboutAyah("ما تفسير وفوائد سورة ${state.surahNameAr} آية ${state.ayahNumber}؟")
-                        },
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .heightIn(min = 48.dp)
-                            .testTag("tafsir_ask_ai_btn"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldPrimary,
-                            contentColor = EmeraldDeep
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = L10n.pick(lang, "اسأل نور عنها", "Ask AI"),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        OutlinedButton(
+                            onClick = onPinTafsir,
+                            border = BorderStroke(1.dp, tafsirPalette.cardBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("tafsir_pin_btn"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.PushPin, contentDescription = null, modifier = Modifier.size(16.dp), tint = tafsirPalette.accentGold)
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = L10n.pick(lang, "تثبيت بالسجل", "Pin"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tafsirPalette.ayahInk,
+                                maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val combined = "${state.surahNameAr} (${state.ayahNumber})\n${state.uthmaniText}\n\n${state.tafsirMuyassarAr}\n${state.tafsirJalalaynAr}".trim()
+                                onCopyTafsir(combined)
+                            },
+                            border = BorderStroke(1.dp, tafsirPalette.cardBorder),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tafsir_copy_btn"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.ContentCopy,
+                                contentDescription = L10n.pick(lang, "نسخ", "Copy"),
+                                tint = tafsirPalette.accentPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                onAskAiAboutAyah("ما تفسير وفوائد سورة ${state.surahNameAr} آية ${state.ayahNumber}؟")
+                            },
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .heightIn(min = 48.dp)
+                                .testTag("tafsir_ask_ai_btn"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldPrimary,
+                                contentColor = EmeraldDeep
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = L10n.pick(lang, "اسأل نور عنها", "Ask AI"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TafsirEditionBlock(
-    title: String,
-    body: String
-) {
-    val noorColors = LocalNoorColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            color = noorColors.goldAccent
-        )
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }
 

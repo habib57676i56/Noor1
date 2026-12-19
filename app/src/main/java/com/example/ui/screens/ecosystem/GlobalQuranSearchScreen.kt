@@ -70,6 +70,7 @@ import com.example.data.remote.QuranSearchHit
 import com.example.domain.model.AppLanguage
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LuxuryMultiTafsirDialog
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -413,136 +414,44 @@ fun GlobalQuranSearchScreen(
     }
 
     activeTafsir?.let { bundle ->
-        AlertDialog(
-            onDismissRequest = {
+        LuxuryMultiTafsirDialog(
+            bundle = bundle,
+            lang = lang,
+            isAppDark = noorColors.isDark,
+            playingAudio = playingAudio,
+            onToggleAudio = {
+                if (playingAudio) stopAudio() else playAyahAudio(bundle.audioUrl)
+            },
+            onCopy = {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val payload = buildString {
+                    append("﴿ ${bundle.uthmaniText} ﴾\n")
+                    append("[${bundle.surahNameAr}: ${bundle.ayahNumber}]")
+                    if (bundle.tafsirMuyassarAr.isNotBlank()) append("\n\n${bundle.tafsirMuyassarAr}")
+                }
+                cm.setPrimaryClip(ClipData.newPlainText("Ayah", payload))
+                Toast.makeText(context, L10n.pick(lang, "تم النسخ", "Copied", "Nusxalandi"), Toast.LENGTH_SHORT).show()
+            },
+            onShare = {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "﴿ ${bundle.uthmaniText} ﴾\n${bundle.surahNameAr} (${bundle.ayahNumber})\n\n${bundle.tafsirMuyassarAr}"
+                    )
+                }
+                context.startActivity(Intent.createChooser(share, "NOOR"))
+            },
+            onOpenInMushaf = {
+                val target = bundle.surahNumber
                 stopAudio()
                 activeTafsir = null
+                onOpenSurah(target)
             },
-            title = {
-                Text(
-                    text = "${bundle.surahNameAr} (${bundle.surahNumber}:${bundle.ayahNumber})",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "﴿ ${bundle.uthmaniText} ﴾",
-                        fontFamily = AmiriFontFamily,
-                        fontSize = 22.sp,
-                        lineHeight = 38.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (bundle.audioUrl.isNotBlank()) {
-                        Button(
-                            onClick = {
-                                if (playingAudio) stopAudio() else playAyahAudio(bundle.audioUrl)
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = Color.White),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                        ) {
-                            Icon(
-                                if (playingAudio) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                if (playingAudio) L10n.pick(lang, "إيقاف التلاوة", "Stop Recitation", "To'xtatish")
-                                else L10n.pick(lang, "استمع للآية (مشاري العفاسي)", "Listen to Ayah (Alafasy)", "Oyatni tinglash (Alafasy)")
-                            )
-                        }
-                    }
-
-                    TafsirBlock(L10n.pick(lang, "التفسير الميسر", "Tafsir Al-Muyassar (AR)", "Tafsiri Muyassar (AR)"), bundle.tafsirMuyassarAr)
-                    TafsirBlock(L10n.pick(lang, "تفسير الجلالين", "Tafsir Al-Jalalayn (AR)", "Tafsiri Jalolayn (AR)"), bundle.tafsirJalalaynAr)
-                    if (bundle.uzbekSodik.isNotBlank()) {
-                        TafsirBlock("O'zbekcha (Shayx Muhammad Sodiq)", bundle.uzbekSodik)
-                    }
-                    if (bundle.russianKuliev.isNotBlank()) {
-                        TafsirBlock("Русский (Эльмир Кулиев)", bundle.russianKuliev)
-                    }
-                    if (bundle.englishSahih.isNotBlank()) {
-                        TafsirBlock("English (Sahih International)", bundle.englishSahih)
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("Ayah", "${bundle.uthmaniText}\n[${bundle.surahNameAr}: ${bundle.ayahNumber}]"))
-                                Toast.makeText(context, L10n.pick(lang, "تم النسخ", "Copied", "Nusxalandi"), Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(L10n.pick(lang, "نسخ", "Copy", "Nusxa"))
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "﴿ ${bundle.uthmaniText} ﴾\n${bundle.surahNameAr} (${bundle.ayahNumber})\n\n${bundle.tafsirMuyassarAr}"
-                                    )
-                                }
-                                context.startActivity(Intent.createChooser(share, "NOOR"))
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(L10n.pick(lang, "مشاركة", "Share", "Ulashish"))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val target = bundle.surahNumber
-                    stopAudio()
-                    activeTafsir = null
-                    onOpenSurah(target)
-                }) {
-                    Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(L10n.pick(lang, "فتح في المصحف", "Open in Mushaf", "Mushafda ochish"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    stopAudio()
-                    activeTafsir = null
-                }) {
-                    Text(L10n.pick(lang, "إغلاق", "Close", "Yopish"))
-                }
+            onDismiss = {
+                stopAudio()
+                activeTafsir = null
             }
         )
-    }
-}
-
-@Composable
-private fun TafsirBlock(title: String, body: String) {
-    val noorColors = LocalNoorColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(noorColors.glassSurfaceStrong)
-            .border(1.dp, GoldPrimary.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(text = title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = noorColors.goldAccent)
-        Text(text = body, style = MaterialTheme.typography.bodySmall, lineHeight = 20.sp)
     }
 }
