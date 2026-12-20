@@ -90,6 +90,8 @@ fun AdminSecuritySystemTab(
     val cmsItems by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
     val kpis by adminViewModel.dashboardKpis.collectAsStateWithLifecycle()
     val allUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
+    val tickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
+    val announcements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
 
     var snapshotLabel by remember { mutableStateOf("") }
     var diffTargetSnapshot by remember { mutableStateOf<BackupSnapshotEntity?>(null) }
@@ -198,6 +200,39 @@ fun AdminSecuritySystemTab(
         // Full Ecosystem Live Health Matrix (AlAdhan, Quran API, Overpass, Satellite & OSM Tiles)
         item(key = "admin_ecosystem_health_matrix") {
             AdminEcosystemHealthMatrixCard()
+        }
+
+        // Database Hygiene & Duplicate Profiler
+        item(key = "admin_db_hygiene_profiler") {
+            AdminDbHygieneProfilerCard(
+                users = allUsers,
+                cmsItems = cmsItems,
+                reciters = reciters,
+                adCards = adCards,
+                tickets = tickets,
+                announcements = announcements
+            )
+        }
+
+        // Emergency Broadcast Playbook with Pre-Snapshot & Instant Rollback
+        item(key = "admin_emergency_playbook") {
+            AdminEmergencyPlaybookCard(
+                liveConfig = liveGlobalConfig,
+                isSuperAdmin = currentRole.canControlGlobalFeatures,
+                onRequireMfa = onRequireMfa,
+                onCreateSafetySnapshot = { label -> adminViewModel.createRollbackSnapshot(label) },
+                onApplyLiveConfig = { updated -> adminViewModel.saveGlobalConfig(updated) },
+                onPublishEmergencyAnnouncement = { titleAr, titleEn, bodyAr, bodyEn ->
+                    adminViewModel.publishAnnouncement(
+                        titleAr = titleAr,
+                        titleEn = titleEn,
+                        bodyAr = bodyAr,
+                        bodyEn = bodyEn,
+                        kind = "EMERGENCY",
+                        active = true
+                    )
+                }
+            )
         }
 
         // Owner Executive Vault One-Tap Export

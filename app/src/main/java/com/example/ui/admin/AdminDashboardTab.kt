@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.AdminRole
 import com.example.data.cloud.DailyAnalyticsDoc
 import com.example.data.cloud.UserAccountDoc
 import com.example.ui.i18n.L10n
@@ -411,6 +412,39 @@ fun AdminDashboardTab(
                 users = allUsers,
                 canSendMessages = currentRole.canSendAdminMessages,
                 onSendWinBack = { msg -> adminViewModel.sendAdminMessage(msg) }
+            )
+        }
+
+        // NOOR Ambassadors Leaderboard & Royal Appreciation Certificates
+        item(key = "admin_ambassadors_leaderboard") {
+            AdminAmbassadorsLeaderboardCard(
+                users = allUsers,
+                canManageUsers = currentRole.canManageUsers,
+                canSendMessages = currentRole.canSendAdminMessages,
+                onGrantAmbassadorBadge = { u ->
+                    adminViewModel.updateUser(
+                        user = u,
+                        newDisplayName = u.displayName,
+                        newStatus = u.status,
+                        newVerified = true,
+                        newRole = AdminRole.fromKey(u.role),
+                        newVerifiedBadgeLabel = "سفير نور"
+                    )
+                },
+                onSendThankYou = { msg -> adminViewModel.sendAdminMessage(msg) }
+            )
+        }
+
+        // Feature Adoption Funnel
+        item(key = "admin_feature_adoption_funnel") {
+            AdminFeatureAdoptionFunnelCard(users = allUsers)
+        }
+
+        // UTF-8 BOM CSV / Excel Executive Report Exporter
+        item(key = "admin_csv_exporter") {
+            AdminCsvExporterCard(
+                users = allUsers,
+                kpis = kpis
             )
         }
 

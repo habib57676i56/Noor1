@@ -986,6 +986,11 @@ fun AdminSettingsAndSupportTab(
                     )
                 }
 
+                // Dry-Run Sandbox Live Phone Preview (Ticker, Maintenance & Season Banner)
+                item(key = "admin_dryrun_sandbox_preview") {
+                    AdminDryRunSandboxPreviewCard(draftConfig = draftConfig)
+                }
+
                 // Live Feature Flags (Super Admin Exclusive — Complete App Control)
                 item {
                     AdminPanelCard {
