@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.example.ui.components.Icon
@@ -31,6 +35,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,12 +45,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.security.NoorEncryptedPrefs
+import com.example.ui.theme.NoorTypography
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,26 +65,26 @@ import kotlin.math.sin
  * Dynamic theming inside Admin components resolves through [LocalAdminThemeColors] & [LocalAdminCardStyle].
  */
 object AdminPalette {
-    val BgCanvas = Color(0xFF040914)
-    val SurfaceCard = Color(0xA60E1B2E)
-    val SurfaceElevated = Color(0xB8142640)
-    val BorderSubtle = Color(0x4768C5F8)
-    val BorderAccent = Color(0xFF38BDF8)
+    val BgCanvas = Color(0xFF050608)
+    val SurfaceCard = Color(0xCC0D1014)
+    val SurfaceElevated = Color(0xE014181F)
+    val BorderSubtle = Color(0x3BE6C27A)
+    val BorderAccent = Color(0xFFE6C27A)
 
-    val GlassTop = Color(0xC2172C47)
-    val GlassMid = Color(0xAD0D1A2E)
-    val GlassBottom = Color(0xBD081120)
-    val GlassSpecular = Color(0x30FFFFFF)
-    val GoldLuxe = Color(0xFFF3CF7A)
+    val GlassTop = Color(0xDC13181E)
+    val GlassMid = Color(0xD20B0E12)
+    val GlassBottom = Color(0xE007090C)
+    val GlassSpecular = Color(0x1CFFE8B5)
+    val GoldLuxe = Color(0xFFE6C27A)
 
-    val TextPrimary = Color(0xFFF4F8FF)
-    val TextSecondary = Color(0xFFA7BCD6)
-    val TextMuted = Color(0xFF778FA9)
+    val TextPrimary = Color(0xFFFAF6EE)
+    val TextSecondary = Color(0xFFB8B3A8)
+    val TextMuted = Color(0xFF7B7870)
 
-    val AccentCyan = Color(0xFF38BDF8)
+    val AccentCyan = Color(0xFF5AC8FA)
     val AccentIndigo = Color(0xFFA5B4FC)
-    val AccentEmerald = Color(0xFF34D399)
-    val AccentAmber = Color(0xFFFBBF24)
+    val AccentEmerald = Color(0xFF2DD4A0)
+    val AccentAmber = Color(0xFFF5B841)
     val AccentRose = Color(0xFFFB7185)
 }
 
@@ -123,6 +130,43 @@ enum class AdminThemePreset(
     val swatchAccent: Color,
     val colors: AdminThemeColors
 ) {
+    SOVEREIGN_OBSIDIAN(
+        key = "sovereign_obsidian",
+        labelAr = "العرش السيادي",
+        labelEn = "Sovereign Obsidian",
+        swatchPrimary = Color(0xFF0B0E12),
+        swatchAccent = Color(0xFFE6C27A),
+        colors = AdminThemeColors(
+            bgCanvas = Color(0xFF050608),
+            bgGrad1 = Color(0xFF090C10),
+            bgGrad2 = Color(0xFF050608),
+            bgGrad3 = Color(0xFF071110),
+            bgGrad4 = Color(0xFF040507),
+            orb1 = Color(0x30E6C27A),
+            orb2 = Color(0x2810B981),
+            orb3 = Color(0x2438BDF8),
+            orb4 = Color(0x22C89F52),
+            surface = Color(0xFF0E1116),
+            surfaceVariant = Color(0xFF171B22),
+            glassTop = Color(0xE014181F),
+            glassMid = Color(0xD40C0F14),
+            glassBottom = Color(0xE6080A0E),
+            glassSpecular = Color(0x1CFFE9BE),
+            borderSubtle = Color(0x3BE6C27A),
+            accentPrimary = Color(0xFFE6C27A),
+            accentGold = Color(0xFFF3D89A),
+            accentSecondary = Color(0xFF2DD4A0),
+            textPrimary = Color(0xFFFAF6EE),
+            textSecondary = Color(0xFFB8B3A8),
+            textMuted = Color(0xFF7B7870),
+            headerStart = Color(0xEA12161C),
+            headerMid = Color(0xE20A0D12),
+            headerEnd = Color(0xEA0C1514),
+            dockStart = Color(0xF011141A),
+            dockMid = Color(0xEE090B0F),
+            dockEnd = Color(0xF00C1312)
+        )
+    ),
     CELESTIAL_GLASS(
         key = "celestial_glass",
         labelAr = "الزجاج السماوي",
@@ -311,7 +355,7 @@ enum class AdminThemePreset(
 
     companion object {
         fun fromKey(key: String?): AdminThemePreset =
-            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: CELESTIAL_GLASS
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SOVEREIGN_OBSIDIAN
     }
 }
 
@@ -366,7 +410,7 @@ enum class AdminCardStyle(
 }
 
 data class AdminDesignSnapshot(
-    val adminThemeKey: String = AdminThemePreset.CELESTIAL_GLASS.key,
+    val adminThemeKey: String = AdminThemePreset.SOVEREIGN_OBSIDIAN.key,
     val adminCardStyleKey: String = AdminCardStyle.GLASS_PILL.key,
     val localAppThemeKey: String = "",
     val localAppShapeKey: String = "",
@@ -394,8 +438,8 @@ object AdminConsoleDesignPrefs {
         if (loaded) return _state.value
         val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         val snap = AdminDesignSnapshot(
-            adminThemeKey = prefs.getString(KEY_ADMIN_THEME, AdminThemePreset.CELESTIAL_GLASS.key)
-                ?: AdminThemePreset.CELESTIAL_GLASS.key,
+            adminThemeKey = prefs.getString(KEY_ADMIN_THEME, AdminThemePreset.SOVEREIGN_OBSIDIAN.key)
+                ?: AdminThemePreset.SOVEREIGN_OBSIDIAN.key,
             adminCardStyleKey = prefs.getString(KEY_ADMIN_CARD_STYLE, AdminCardStyle.GLASS_PILL.key)
                 ?: AdminCardStyle.GLASS_PILL.key,
             localAppThemeKey = prefs.getString(KEY_APP_THEME_OVERRIDE, "") ?: "",
@@ -446,12 +490,12 @@ object AdminConsoleDesignPrefs {
     }
 }
 
-val LocalAdminThemeColors = staticCompositionLocalOf { AdminThemePreset.CELESTIAL_GLASS.colors }
+val LocalAdminThemeColors = staticCompositionLocalOf { AdminThemePreset.SOVEREIGN_OBSIDIAN.colors }
 val LocalAdminCardStyle = staticCompositionLocalOf { AdminCardStyle.GLASS_PILL }
 
 @Composable
 fun NoorAdminTheme(
-    themePreset: AdminThemePreset = AdminThemePreset.CELESTIAL_GLASS,
+    themePreset: AdminThemePreset = AdminThemePreset.SOVEREIGN_OBSIDIAN,
     cardStyle: AdminCardStyle = AdminCardStyle.GLASS_PILL,
     content: @Composable () -> Unit
 ) {
@@ -477,6 +521,7 @@ fun NoorAdminTheme(
     ) {
         MaterialTheme(
             colorScheme = scheme,
+            typography = NoorTypography,
             content = content
         )
     }
@@ -555,32 +600,38 @@ fun AdminLiquidGlassBackground(
                 )
             )
 
-            for (i in 0 until 18) {
+            // Architectural Precision Coordinate Micro-Grid
+            val gridStep = 44.dp.toPx()
+            val gridColor = palette.accentGold.copy(alpha = 0.032f)
+            var gx = 0f
+            while (gx < size.width) {
+                drawLine(gridColor, Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 0.7f)
+                gx += gridStep
+            }
+            var gy = 0f
+            while (gy < size.height) {
+                drawLine(gridColor, Offset(0f, gy), Offset(size.width, gy), strokeWidth = 0.7f)
+                gy += gridStep
+            }
+
+            // Subtle drifting celestial dust motes (calm, serene, zero harsh flash beams)
+            for (i in 0 until 14) {
                 val sx = ((i * 67 + 13) % 97) / 97f
                 val sy = ((i * 43 + 7) % 89) / 89f
-                val spd = 0.55f + (i % 4) * 0.2f
+                val spd = 0.4f + (i % 4) * 0.16f
                 val yNorm = ((sy - moteProgress * spd) % 1f + 1f) % 1f
-                val mx = sx * size.width + sin((phase + i).toDouble()).toFloat() * 10.dp.toPx()
+                val mx = sx * size.width + sin((phase + i).toDouble()).toFloat() * 8.dp.toPx()
                 val my = yNorm * size.height
-                val twinkle = (0.35f + 0.65f * ((sin((phase * 2.2f + i * 1.5f).toDouble()) + 1.0) / 2.0)).toFloat()
+                val twinkle = (0.3f + 0.7f * ((sin((phase * 1.8f + i * 1.5f).toDouble()) + 1.0) / 2.0)).toFloat()
                 val color = when (i % 3) {
-                    0 -> palette.accentPrimary
-                    1 -> palette.accentGold
-                    else -> palette.accentSecondary
+                    0 -> palette.accentGold
+                    1 -> palette.accentSecondary
+                    else -> palette.accentPrimary
                 }
-                val r = (1.3f + (i % 3) * 0.9f).dp.toPx()
+                val r = (1.1f + (i % 3) * 0.7f).dp.toPx()
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color.copy(alpha = 0.38f * twinkle), Color.Transparent),
-                        center = Offset(mx, my),
-                        radius = r * 3.6f
-                    ),
-                    radius = r * 3.6f,
-                    center = Offset(mx, my)
-                )
-                drawCircle(
-                    color = color.copy(alpha = 0.75f * twinkle),
-                    radius = r * 0.7f,
+                    color = color.copy(alpha = 0.42f * twinkle),
+                    radius = r,
                     center = Offset(mx, my)
                 )
             }
@@ -590,8 +641,9 @@ fun AdminLiquidGlassBackground(
 }
 
 /**
- * Translucent Liquid Glass panel card with diagonal depth tint, curved top specular
- * reflection sheen, and iridescent multi-stop border.
+ * Sovereign Architectural Glass Card:
+ * Layered deep obsidian surface, subtle top crown specular tint, double-stop metallic hairline border,
+ * and delicate champagne-gold instrument-panel corner reticle ticks (zero flashing shimmer beams).
  */
 @Composable
 fun AdminPanelCard(
@@ -604,36 +656,50 @@ fun AdminPanelCard(
 ) {
     val palette = LocalAdminThemeColors.current
     val shape = shapeOverride ?: LocalAdminCardStyle.current.cardShape
-    val fillBrush = Brush.linearGradient(
-        colors = listOf(
-            palette.glassTop,
-            palette.glassMid,
-            palette.glassBottom
+    val fillBrush = remember(palette) {
+        Brush.linearGradient(
+            colors = listOf(
+                palette.glassTop,
+                palette.glassMid,
+                palette.glassBottom
+            )
         )
-    )
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            Color.White.copy(alpha = 0.38f),
-            accentBorder.copy(alpha = 0.78f),
-            palette.accentGold.copy(alpha = 0.24f),
-            accentBorder.copy(alpha = 0.42f)
+    }
+    val borderBrush = remember(palette, accentBorder) {
+        Brush.linearGradient(
+            colors = listOf(
+                palette.accentGold.copy(alpha = 0.46f),
+                accentBorder.copy(alpha = 0.56f),
+                Color.White.copy(alpha = 0.12f),
+                accentBorder.copy(alpha = 0.34f)
+            )
         )
-    )
+    }
     val base = modifier
         .fillMaxWidth()
         .clip(shape)
         .background(fillBrush)
         .drawWithContent {
+            // Quiet top ambient dome sheen (static, zero sweeping animation)
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(palette.glassSpecular, Color.Transparent),
                     startY = 0f,
-                    endY = size.height * 0.34f
+                    endY = size.height * 0.28f
                 )
             )
             drawContent()
+            // Subtle precision corner bracket ticks (architectural instrument craft)
+            val inset = 9.dp.toPx()
+            val len = 10.dp.toPx()
+            val tickColor = accentBorder.copy(alpha = 0.52f)
+            val sw = 1.2.dp.toPx()
+            drawLine(tickColor, Offset(inset, inset), Offset(inset + len, inset), sw, StrokeCap.Round)
+            drawLine(tickColor, Offset(inset, inset), Offset(inset, inset + len), sw, StrokeCap.Round)
+            drawLine(tickColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset - len, size.height - inset), sw, StrokeCap.Round)
+            drawLine(tickColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - len), sw, StrokeCap.Round)
         }
-        .border(1.1.dp, borderBrush, shape)
+        .border(1.dp, borderBrush, shape)
     val finalMod = if (onClick != null) base.clickable(onClick = onClick) else base
     Column(
         modifier = finalMod.padding(contentPadding),
@@ -648,18 +714,25 @@ fun AdminStatusBadge(
     modifier: Modifier = Modifier
 ) {
     val shape = LocalAdminCardStyle.current.pillShape
-    Box(
+    Row(
         modifier = modifier
             .clip(shape)
             .background(
                 Brush.horizontalGradient(
-                    colors = listOf(color.copy(alpha = 0.24f), color.copy(alpha = 0.11f))
+                    colors = listOf(color.copy(alpha = 0.20f), color.copy(alpha = 0.08f))
                 )
             )
-            .border(1.dp, color.copy(alpha = 0.58f), shape)
+            .border(0.9.dp, color.copy(alpha = 0.52f), shape)
             .padding(horizontal = 9.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
         Text(
             text = label,
             color = color,
@@ -683,19 +756,37 @@ fun AdminSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.textPrimary
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Vertical champagne-gold architectural rule
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(palette.accentGold, palette.accentSecondary.copy(alpha = 0.4f))
+                        )
+                    )
             )
-            if (!subtitle.isNullOrBlank()) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
             }
         }
         trailing?.invoke()
@@ -714,7 +805,7 @@ fun AdminKpiTile(
     val palette = LocalAdminThemeColors.current
     AdminPanelCard(
         modifier = modifier,
-        accentBorder = accent.copy(alpha = 0.55f),
+        accentBorder = accent.copy(alpha = 0.50f),
         contentPadding = PaddingValues(14.dp)
     ) {
         Row(
@@ -732,28 +823,44 @@ fun AdminKpiTile(
             )
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(32.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(accent.copy(alpha = 0.16f))
-                    .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(10.dp)),
+                    .background(
+                        Brush.linearGradient(
+                            listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.08f))
+                        )
+                    )
+                    .border(0.9.dp, accent.copy(alpha = 0.48f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
             }
         }
-        Spacer(modifier = Modifier.size(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
-            color = palette.textPrimary
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontFeatureSettings = "tnum"
+            ),
+            fontWeight = FontWeight.Bold,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .width(26.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(50))
+                .background(accent.copy(alpha = 0.72f))
         )
         if (!sublabel.isNullOrBlank()) {
-            Spacer(modifier = Modifier.size(2.dp))
+            Spacer(modifier = Modifier.height(5.dp))
             Text(
                 text = sublabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = accent,
+                color = accent.copy(alpha = 0.92f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -773,27 +880,28 @@ fun AdminFilterPill(
     val bgBrush = if (selected) {
         Brush.horizontalGradient(
             colors = listOf(
-                palette.accentPrimary.copy(alpha = 0.32f),
-                palette.accentSecondary.copy(alpha = 0.20f)
+                palette.accentGold.copy(alpha = 0.26f),
+                palette.accentSecondary.copy(alpha = 0.14f)
             )
         )
     } else {
         Brush.horizontalGradient(
             colors = listOf(
-                palette.glassTop.copy(alpha = 0.72f),
-                palette.glassMid.copy(alpha = 0.60f)
+                palette.glassTop.copy(alpha = 0.78f),
+                palette.glassMid.copy(alpha = 0.65f)
             )
         )
     }
-    val borderColor = if (selected) palette.accentPrimary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f)
-    val fg = if (selected) Color.White else palette.textSecondary
+    val borderColor = if (selected) palette.accentGold.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f)
+    val fg = if (selected) palette.textPrimary else palette.textSecondary
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(bgBrush)
             .border(1.dp, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 9.dp),
+            .padding(horizontal = 15.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

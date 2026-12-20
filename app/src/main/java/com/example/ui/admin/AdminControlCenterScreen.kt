@@ -1,6 +1,11 @@
 package com.example.ui.admin
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -31,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LibraryBooks
@@ -122,8 +130,14 @@ fun AdminControlCenterScreen(
     val paletteUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
     val paletteCms by adminViewModel.allCmsContent.collectAsStateWithLifecycle()
     val paletteReciters by adminViewModel.customReciters.collectAsStateWithLifecycle()
+    val shellKpis by adminViewModel.dashboardKpis.collectAsStateWithLifecycle()
+    val shellErrors by adminViewModel.systemErrorLogs.collectAsStateWithLifecycle()
+    val shellTickets by adminViewModel.allSupportTickets.collectAsStateWithLifecycle()
+    val shellAnalytics by adminViewModel.dailyAnalytics.collectAsStateWithLifecycle()
+    val shellAnnouncements by adminViewModel.allAnnouncements.collectAsStateWithLifecycle()
     var biometricUnlocked by rememberSaveable { mutableStateOf(false) }
     var showCommandPalette by remember { mutableStateOf(false) }
+    var showWarRoom by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         AdminConsoleDesignPrefs.ensureLoaded(context)
@@ -131,10 +145,15 @@ fun AdminControlCenterScreen(
     }
 
     val activeAdminTheme = remember(localDesign.adminThemeKey, globalConfig.adminThemePreset) {
-        val key = if (localDesign.adminThemeKey != AdminThemePreset.CELESTIAL_GLASS.key) {
+        val key = if (localDesign.adminThemeKey != AdminThemePreset.SOVEREIGN_OBSIDIAN.key) {
             localDesign.adminThemeKey
         } else {
-            globalConfig.adminThemePreset.ifBlank { localDesign.adminThemeKey }
+            val remote = globalConfig.adminThemePreset
+            if (remote.isBlank() || remote == AdminThemePreset.CELESTIAL_GLASS.key) {
+                AdminThemePreset.SOVEREIGN_OBSIDIAN.key
+            } else {
+                remote
+            }
         }
         AdminThemePreset.fromKey(key)
     }
@@ -160,6 +179,8 @@ fun AdminControlCenterScreen(
     var messageRecipient by remember { mutableStateOf<UserAccountDoc?>(null) }
     var showMfaDialog by remember { mutableStateOf(false) }
     var pendingMfaAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val openTicketsCount = remember(shellTickets) { shellTickets.count { it.status != "RESOLVED" } }
+    val activeErrorsCount = shellErrors.size
 
     LaunchedEffect(resolvedRole) {
         adminViewModel.syncAuthorizedRole(resolvedRole)
@@ -265,12 +286,12 @@ fun AdminControlCenterScreen(
                         contentWindowInsets = WindowInsets.safeDrawing,
                         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                         topBar = {
-                            // Floating Liquid Glass Super Admin Header
+                            // Sovereign Obsidian Floating Header Deck
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .statusBarsPadding()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -286,119 +307,168 @@ fun AdminControlCenterScreen(
                                             )
                                         )
                                         .border(
-                                            width = 1.1.dp,
+                                            width = 1.dp,
                                             brush = Brush.linearGradient(
                                                 colors = listOf(
-                                                    Color.White.copy(alpha = 0.42f),
-                                                    adminPalette.accentPrimary.copy(alpha = 0.65f),
-                                                    adminPalette.accentGold.copy(alpha = 0.48f)
+                                                    adminPalette.accentGold.copy(alpha = 0.62f),
+                                                    adminPalette.accentSecondary.copy(alpha = 0.25f),
+                                                    Color.White.copy(alpha = 0.14f),
+                                                    adminPalette.accentGold.copy(alpha = 0.38f)
                                                 )
                                             ),
                                             shape = adminBarShape
                                         )
-                                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     IconButton(
                                         onClick = onExitToApp,
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.08f))
-                                            .testTag("admin_exit_button")
+                                        modifier = Modifier.testTag("admin_exit_button")
                                     ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = "Exit Admin",
-                                            tint = AdminPalette.TextPrimary
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .border(0.8.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "Exit Admin",
+                                                tint = adminPalette.textPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
                                             .clip(CircleShape)
                                             .background(
                                                 Brush.linearGradient(
-                                                    listOf(AdminPalette.AccentCyan.copy(alpha = 0.30f), AdminPalette.GoldLuxe.copy(alpha = 0.25f))
+                                                    listOf(
+                                                        adminPalette.accentGold.copy(alpha = 0.28f),
+                                                        adminPalette.accentSecondary.copy(alpha = 0.16f)
+                                                    )
                                                 )
                                             )
-                                            .border(1.dp, AdminPalette.GoldLuxe.copy(alpha = 0.55f), CircleShape),
+                                            .border(1.dp, adminPalette.accentGold.copy(alpha = 0.65f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Rounded.AdminPanelSettings,
                                             contentDescription = null,
-                                            tint = AdminPalette.GoldLuxe,
-                                            modifier = Modifier.size(20.dp)
+                                            tint = adminPalette.accentGold,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = L10n.pick(lang, "سوبر أدمن · نور", "NOOR Super Admin"),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = AdminPalette.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Text(
+                                                text = L10n.pick(lang, "سوبر أدمن · نور", "NOOR Sovereign"),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = adminPalette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AdminPalette.AccentEmerald)
+                                            )
+                                        }
                                         Text(
                                             text = FirebaseAuth.getInstance().currentUser?.email ?: "",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = AdminPalette.TextSecondary,
+                                            color = adminPalette.textSecondary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     IconButton(
-                                        onClick = { showCommandPalette = true },
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(AdminPalette.GoldLuxe.copy(alpha = 0.14f))
-                                            .testTag("admin_command_palette_btn")
+                                        onClick = { showWarRoom = true },
+                                        modifier = Modifier.testTag("admin_header_warroom_btn")
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.Search,
-                                            contentDescription = L10n.pick(lang, "بحث وأوامر سريعة", "Quick Command Palette"),
-                                            tint = AdminPalette.GoldLuxe,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(AdminPalette.AccentEmerald.copy(alpha = 0.14f))
+                                                .border(0.8.dp, AdminPalette.AccentEmerald.copy(alpha = 0.42f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Fullscreen,
+                                                contentDescription = L10n.pick(lang, "غرفة العمليات", "War Room"),
+                                                tint = AdminPalette.AccentEmerald,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(5.dp))
+                                    IconButton(
+                                        onClick = { showCommandPalette = true },
+                                        modifier = Modifier.testTag("admin_command_palette_btn")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(adminPalette.accentGold.copy(alpha = 0.14f))
+                                                .border(0.8.dp, adminPalette.accentGold.copy(alpha = 0.42f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Search,
+                                                contentDescription = L10n.pick(lang, "بحث وأوامر سريعة", "Quick Command Palette"),
+                                                tint = adminPalette.accentGold,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = {
                                             adsMessagingSubTab = 0
                                             selectedTab = 5
                                         },
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (selectedTab == 5) AdminPalette.AccentAmber.copy(alpha = 0.22f)
-                                                else Color.White.copy(alpha = 0.07f)
-                                            )
-                                            .testTag("admin_open_ads_messaging_button")
+                                        modifier = Modifier.testTag("admin_open_ads_messaging_button")
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.Campaign,
-                                            contentDescription = "Ads & Messaging",
-                                            tint = if (selectedTab == 5) AdminPalette.AccentAmber else AdminPalette.AccentCyan,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (selectedTab == 5) AdminPalette.AccentAmber.copy(alpha = 0.22f)
+                                                    else Color.White.copy(alpha = 0.06f)
+                                                )
+                                                .border(
+                                                    0.8.dp,
+                                                    if (selectedTab == 5) AdminPalette.AccentAmber.copy(alpha = 0.55f)
+                                                    else Color.White.copy(alpha = 0.12f),
+                                                    CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Campaign,
+                                                contentDescription = "Ads & Messaging",
+                                                tint = if (selectedTab == 5) AdminPalette.AccentAmber else adminPalette.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    AdminStatusBadge(
-                                        label = L10n.pick(lang, if (resolvedRole == AdminRole.SUPER_ADMIN) "المالك" else resolvedRole.labelAr, if (resolvedRole == AdminRole.SUPER_ADMIN) "Owner" else resolvedRole.labelEn),
-                                        color = if (resolvedRole == AdminRole.SUPER_ADMIN) AdminPalette.GoldLuxe else AdminPalette.AccentCyan
-                                    )
                                 }
                             }
                         },
                         bottomBar = {
                             if (!useRail) {
-                                // Floating Liquid Glass Capsule Bottom Dock
+                                // Floating Sovereign Obsidian Capsule Bottom Dock with Live Alert Badges
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -422,61 +492,94 @@ fun AdminControlCenterScreen(
                                                 width = 1.dp,
                                                 brush = Brush.linearGradient(
                                                     colors = listOf(
-                                                        Color.White.copy(alpha = 0.36f),
-                                                        adminPalette.accentPrimary.copy(alpha = 0.55f),
-                                                        adminPalette.accentGold.copy(alpha = 0.32f)
+                                                        adminPalette.accentGold.copy(alpha = 0.52f),
+                                                        Color.White.copy(alpha = 0.12f),
+                                                        adminPalette.accentSecondary.copy(alpha = 0.28f),
+                                                        adminPalette.accentGold.copy(alpha = 0.36f)
                                                     )
                                                 ),
                                                 shape = adminBarShape
                                             )
                                             .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                                            .padding(horizontal = 6.dp, vertical = 5.dp),
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         adminDestinations.forEach { dest ->
                                             val isSelected = selectedTab == dest.index
                                             val isContests = dest.index == 7
+                                            val badgeDotColor = when {
+                                                dest.index == 4 && activeErrorsCount > 0 -> AdminPalette.AccentRose
+                                                dest.index == 3 && openTicketsCount > 0 -> AdminPalette.AccentAmber
+                                                else -> null
+                                            }
                                             Column(
                                                 modifier = Modifier
-                                                    .width(64.dp)
+                                                    .width(66.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .clip(LocalAdminCardStyle.current.pillShape)
                                                     .background(
                                                         if (isSelected) {
                                                             Brush.verticalGradient(
                                                                 listOf(
-                                                                    (if (isContests) adminPalette.accentGold else adminPalette.accentPrimary).copy(alpha = 0.28f),
-                                                                    adminPalette.accentSecondary.copy(alpha = 0.14f)
+                                                                    (if (isContests) adminPalette.accentGold else adminPalette.accentPrimary).copy(alpha = 0.24f),
+                                                                    adminPalette.accentSecondary.copy(alpha = 0.10f)
                                                                 )
                                                             )
                                                         } else {
                                                             Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
                                                         }
                                                     )
+                                                    .border(
+                                                        width = if (isSelected) 0.9.dp else 0.dp,
+                                                        color = if (isSelected) adminPalette.accentGold.copy(alpha = 0.48f) else Color.Transparent,
+                                                        shape = LocalAdminCardStyle.current.pillShape
+                                                    )
                                                     .clickable { selectedTab = dest.index }
-                                                    .padding(vertical = 7.dp, horizontal = 3.dp)
+                                                    .padding(vertical = 6.dp, horizontal = 3.dp)
                                                     .testTag(dest.tag),
-                                                horizontalAlignment = Alignment.CenterHorizontally
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
                                             ) {
-                                                Icon(
-                                                    imageVector = dest.icon,
-                                                    contentDescription = dest.labelEn,
-                                                    tint = when {
-                                                        isSelected && isContests -> adminPalette.accentGold
-                                                        isSelected -> adminPalette.accentPrimary
-                                                        isContests -> adminPalette.accentGold.copy(alpha = 0.8f)
-                                                        else -> adminPalette.textMuted
-                                                    },
-                                                    modifier = Modifier.size(20.dp)
-                                                )
+                                                Box(contentAlignment = Alignment.TopEnd) {
+                                                    Icon(
+                                                        imageVector = dest.icon,
+                                                        contentDescription = dest.labelEn,
+                                                        tint = when {
+                                                            isSelected && isContests -> adminPalette.accentGold
+                                                            isSelected -> adminPalette.accentGold
+                                                            isContests -> adminPalette.accentGold.copy(alpha = 0.72f)
+                                                            else -> adminPalette.textMuted
+                                                        },
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    if (badgeDotColor != null) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .offset(x = 4.dp, y = (-2).dp)
+                                                                .size(7.dp)
+                                                                .clip(CircleShape)
+                                                                .background(badgeDotColor)
+                                                                .border(1.dp, adminPalette.dockMid, CircleShape)
+                                                        )
+                                                    }
+                                                }
                                                 Spacer(modifier = Modifier.height(2.dp))
                                                 Text(
                                                     text = L10n.pick(lang, dest.labelAr, dest.labelEn),
                                                     fontSize = 10.sp,
                                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) Color.White else adminPalette.textMuted,
+                                                    color = if (isSelected) adminPalette.textPrimary else adminPalette.textMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(if (isSelected) 16.dp else 0.dp)
+                                                        .height(2.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(adminPalette.accentGold)
                                                 )
                                             }
                                         }
@@ -485,12 +588,17 @@ fun AdminControlCenterScreen(
                             }
                         }
                     ) { innerPadding ->
-                        Box(
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(130))
+                            },
+                            label = "admin_tab_transition",
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(innerPadding)
-                        ) {
-                            when (selectedTab) {
+                        ) { tab ->
+                            when (tab) {
                                 0 -> AdminDashboardTab(
                                     adminViewModel = adminViewModel,
                                     onOpenAdsManager = {
@@ -512,6 +620,7 @@ fun AdminControlCenterScreen(
                                         selectedTab = 3
                                     },
                                     onOpenUsersTab = { selectedTab = 1 },
+                                    onOpenWarRoom = { showWarRoom = true },
                                     onMessageUser = { targetUser ->
                                         messageRecipient = targetUser
                                         adsMessagingSubTab = 1
@@ -571,6 +680,21 @@ fun AdminControlCenterScreen(
                         }
                     }
                 }
+            }
+
+            // Full-Screen Sovereign War Room Wallboard
+            if (showWarRoom) {
+                AdminWarRoomFullscreenDialog(
+                    kpis = shellKpis,
+                    users = paletteUsers,
+                    analytics = shellAnalytics,
+                    errorLogs = shellErrors,
+                    tickets = shellTickets,
+                    announcements = shellAnnouncements,
+                    mfaUnlocked = isUnlocked,
+                    ownerEmail = FirebaseAuth.getInstance().currentUser?.email.orEmpty(),
+                    onDismiss = { showWarRoom = false }
+                )
             }
 
             // Quick Command Palette Dialog (Jump to any tab, user, CMS, reciter, or action)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Group
@@ -41,6 +42,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -78,11 +82,13 @@ fun AdminDashboardTab(
     onOpenSecurity: () -> Unit = {},
     onOpenSupport: () -> Unit = {},
     onOpenUsersTab: () -> Unit = {},
+    onOpenWarRoom: () -> Unit = {},
     onMessageUser: (UserAccountDoc) -> Unit = {},
     onRequestMfaVerification: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val context = LocalContext.current
+    var bentoFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Command, 2=Geo, 3=Growth, 4=Ops
     val kpis by adminViewModel.dashboardKpis.collectAsStateWithLifecycle()
     val analytics by adminViewModel.dailyAnalytics.collectAsStateWithLifecycle()
     val storage by adminViewModel.storageMetrics.collectAsStateWithLifecycle()
@@ -115,20 +121,45 @@ fun AdminDashboardTab(
             )
         }
 
-        item(key = "admin_royal_holo_hero") {
-            AdminRoyalHoloHeroCard(
+        item(key = "admin_sovereign_warroom_hero") {
+            AdminSovereignWarRoomHeroCard(
                 ownerEmail = FirebaseAuth.getInstance().currentUser?.email.orEmpty(),
                 roleLabel = L10n.pick(lang, currentRole.labelAr, currentRole.labelEn),
                 healthScore = kpis.systemHealthScore,
                 mfaUnlocked = isUnlocked,
                 errorCount = errorLogs.size,
+                totalUsers = kpis.totalUsers,
                 onToggleMfaAction = {
                     if (isUnlocked) adminViewModel.lockPrivilegedSession()
                     else onRequestMfaVerification()
-                }
+                },
+                onLaunchWarRoom = onOpenWarRoom,
+                onQuickSnapshot = { adminViewModel.createRollbackSnapshot("Sovereign Hero Snapshot") }
             )
         }
 
+        item(key = "admin_bento_filter_strip") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tabs = listOf(
+                    0 to L10n.pick(lang, "الكل", "All"),
+                    1 to L10n.pick(lang, "القيادة", "Command"),
+                    2 to L10n.pick(lang, "الجغرافيا", "Geo & Globe"),
+                    3 to L10n.pick(lang, "النمو والسفراء", "Growth"),
+                    4 to L10n.pick(lang, "العمليات والتقارير", "Ops & Export")
+                )
+                tabs.forEach { (idx, label) ->
+                    item(key = "bento_tab_$idx") {
+                        AdminFilterPill(
+                            label = label,
+                            selected = bentoFilter == idx,
+                            onClick = { bentoFilter = idx }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (bentoFilter == 0 || bentoFilter == 1) {
         item {
             AdminQuickMacroStrip(
                 onOpenCommandPalette = onOpenCommandPalette,
@@ -151,6 +182,16 @@ fun AdminDashboardTab(
                     context.startActivity(Intent.createChooser(share, "NOOR Report"))
                 },
                 onOpenSecurity = onOpenSecurity
+            )
+        }
+
+        // Real-Time Executive Query Terminal
+        item(key = "admin_executive_query_terminal") {
+            AdminExecutiveQueryTerminalCard(
+                kpis = kpis,
+                users = allUsers,
+                tickets = tickets,
+                errorLogs = errorLogs
             )
         }
 
@@ -329,6 +370,11 @@ fun AdminDashboardTab(
             }
         }
 
+        // Interactive Multi-Channel Worship Pulse Seismograph
+        item(key = "admin_worship_seismograph") {
+            AdminWorshipSeismographCard(analytics = analytics)
+        }
+
         // Interactive Chart 2: Most Accessed Sections Bar Chart
         item {
             AdminPanelCard {
@@ -342,7 +388,9 @@ fun AdminDashboardTab(
                 SectionHitsBarChart(sectionHits = kpis.sectionHits)
             }
         }
+        } // end Command section
 
+        if (bentoFilter == 0 || bentoFilter == 3) {
         // Live Retention, Stickiness & Week-over-Week Growth Intelligence
         item(key = "admin_retention_intelligence") {
             AdminRetentionIntelligenceCard(
@@ -355,7 +403,9 @@ fun AdminDashboardTab(
         item(key = "admin_spiritual_monument") {
             AdminSpiritualImpactMonumentCard(kpis = kpis)
         }
+        } // end Growth top
 
+        if (bentoFilter == 0 || bentoFilter == 4) {
         // Live Operations Radar (Canvas sweep beam + real event blips)
         item(key = "admin_live_ops_radar") {
             AdminLiveOpsRadarCard(
@@ -375,7 +425,9 @@ fun AdminDashboardTab(
                 announcements = announcements
             )
         }
+        } // end Ops top
 
+        if (bentoFilter == 0 || bentoFilter == 2) {
         // Live Geo Cities & Language Intelligence
         item(key = "admin_geo_language_intel") {
             AdminGeoAndLanguageIntelCard(
@@ -405,7 +457,9 @@ fun AdminDashboardTab(
                 onSendTargetedMessage = { msg -> adminViewModel.sendAdminMessage(msg) }
             )
         }
+        } // end Geo section
 
+        if (bentoFilter == 0 || bentoFilter == 3) {
         // User Retention & Churn Win-Back Radar
         item(key = "admin_churn_radar") {
             AdminChurnRecoveryRadarCard(
@@ -439,7 +493,9 @@ fun AdminDashboardTab(
         item(key = "admin_feature_adoption_funnel") {
             AdminFeatureAdoptionFunnelCard(users = allUsers)
         }
+        } // end Growth section
 
+        if (bentoFilter == 0 || bentoFilter == 4) {
         // UTF-8 BOM CSV / Excel Executive Report Exporter
         item(key = "admin_csv_exporter") {
             AdminCsvExporterCard(
@@ -497,6 +553,7 @@ fun AdminDashboardTab(
                 }
             }
         }
+        } // end Ops section
     }
 }
 
