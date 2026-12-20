@@ -173,6 +173,14 @@ import com.example.ui.screens.ecosystem.QuranicSanadChainScreen
 import com.example.ui.screens.ecosystem.SacredTimeAndMeeqatScreen
 import com.example.ui.screens.ecosystem.LunarEclipseObservatoryScreen
 import com.example.ui.screens.ecosystem.QuranWaqfLabScreen
+import com.example.ui.screens.companions.IstikharaJournalScreen
+import com.example.ui.screens.companions.PersonalDuaVaultScreen
+import com.example.ui.screens.companions.RawatibCrownScreen
+import com.example.ui.screens.companions.SecretSadaqahScreen
+import com.example.ui.screens.companions.SilatAlRahimScreen
+import com.example.ui.screens.companions.SunnahFastPlannerScreen
+import com.example.ui.screens.companions.TravelerFiqhScreen
+import com.example.ui.screens.companions.UmrahTawafCompanionScreen
 import com.example.ui.screens.ecosystem.TajweedVoiceAnalyzerScreen
 import com.example.ui.screens.ecosystem.YasserDosariIraqiMaqamScreen
 import com.example.ui.screens.ecosystem.QuranMutashabihatScreen
@@ -285,6 +293,14 @@ object NoorRoutes {
     const val SPIRITUAL_WRAPPED = "spiritual_wrapped"
     const val LOCKSCREEN_CALLIGRAPHY = "lockscreen_calligraphy"
     const val KHUSHU_MODE = "khushu_mode"
+    const val UMRAH_COMPANION = "umrah_companion"
+    const val TRAVELER_FIQH = "traveler_fiqh"
+    const val RAWATIB_CROWN = "rawatib_crown"
+    const val PERSONAL_DUA_VAULT = "personal_dua_vault"
+    const val SILAT_AL_RAHIM = "silat_al_rahim"
+    const val ISTIKHARA_JOURNAL = "istikhara_journal"
+    const val SUNNAH_FAST_PLANNER = "sunnah_fast_planner"
+    const val SECRET_SADAQAH = "secret_sadaqah"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -1052,6 +1068,14 @@ fun NoorAppShell(
                                     onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
                                     onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
                                     onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) },
+                                    onOpenUmrahCompanion = { navController.navigate(NoorRoutes.UMRAH_COMPANION) },
+                                    onOpenTravelerFiqh = { navController.navigate(NoorRoutes.TRAVELER_FIQH) },
+                                    onOpenRawatibCrown = { navController.navigate(NoorRoutes.RAWATIB_CROWN) },
+                                    onOpenPersonalDuaVault = { navController.navigate(NoorRoutes.PERSONAL_DUA_VAULT) },
+                                    onOpenSilatAlRahim = { navController.navigate(NoorRoutes.SILAT_AL_RAHIM) },
+                                    onOpenIstikharaJournal = { navController.navigate(NoorRoutes.ISTIKHARA_JOURNAL) },
+                                    onOpenSunnahFastPlanner = { navController.navigate(NoorRoutes.SUNNAH_FAST_PLANNER) },
+                                    onOpenSecretSadaqah = { navController.navigate(NoorRoutes.SECRET_SADAQAH) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1270,6 +1294,43 @@ fun NoorAppShell(
                                 QadaTrackerScreen(
                                     onBack = { navController.popBackStack() }
                                 )
+                            }
+                            composable(NoorRoutes.UMRAH_COMPANION) {
+                                UmrahTawafCompanionScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.TRAVELER_FIQH) {
+                                TravelerFiqhScreen(prefs = prefs, onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.RAWATIB_CROWN) {
+                                RawatibCrownScreen(
+                                    prefs = prefs,
+                                    todaySchedule = prayerDash.todaySchedule,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.PERSONAL_DUA_VAULT) {
+                                PersonalDuaVaultScreen(
+                                    prefs = prefs,
+                                    todaySchedule = prayerDash.todaySchedule,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SILAT_AL_RAHIM) {
+                                SilatAlRahimScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.ISTIKHARA_JOURNAL) {
+                                IstikharaJournalScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.SUNNAH_FAST_PLANNER) {
+                                SunnahFastPlannerScreen(
+                                    prefs = prefs,
+                                    todaySchedule = prayerDash.todaySchedule,
+                                    hijriToday = prayerDash.hijriToday,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SECRET_SADAQAH) {
+                                SecretSadaqahScreen(onBack = { navController.popBackStack() })
                             }
                             composable(NoorRoutes.MIRATH) {
                                 MirathCalculatorScreen(

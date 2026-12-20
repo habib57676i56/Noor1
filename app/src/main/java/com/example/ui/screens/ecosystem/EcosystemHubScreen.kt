@@ -56,6 +56,11 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Diversity1
+import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.PsychologyAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -154,6 +159,14 @@ fun EcosystemHubScreen(
     onOpenSharedKhatm: () -> Unit = {},
     onOpenSpiritualWrapped: () -> Unit = {},
     onOpenLockScreenCalligraphy: () -> Unit = {},
+    onOpenUmrahCompanion: () -> Unit = {},
+    onOpenTravelerFiqh: () -> Unit = {},
+    onOpenRawatibCrown: () -> Unit = {},
+    onOpenPersonalDuaVault: () -> Unit = {},
+    onOpenSilatAlRahim: () -> Unit = {},
+    onOpenIstikharaJournal: () -> Unit = {},
+    onOpenSunnahFastPlanner: () -> Unit = {},
+    onOpenSecretSadaqah: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -165,6 +178,49 @@ fun EcosystemHubScreen(
     val books by viewModel.libraryBooks.collectAsStateWithLifecycle()
     val aiKb by viewModel.approvedAiKnowledge.collectAsStateWithLifecycle()
     val khatmPlans by viewModel.khatmPlans.collectAsStateWithLifecycle()
+
+    val signatureCompanions = listOf(
+        EcosystemModuleItem(
+            "رفيق الطواف والسعي", "Umrah & Tawaf Counter",
+            "عدّاد ٧ أشواط بالاهتزاز + أدعية + مهام الميقات", "Haptic 7-round counter, Duas & checklist",
+            Icons.Rounded.Mosque, GoldPrimary, "hub_umrah_companion", onOpenUmrahCompanion
+        ),
+        EcosystemModuleItem(
+            "حقيبة المسافر الشرعية", "Traveler Fiqh & Qasr",
+            "حساب القصر والجمع ومواقيت بلد الوصول", "Real distance, Qasr ruling & destination times",
+            Icons.Rounded.FlightTakeoff, EmeraldPrimary, "hub_traveler_fiqh", onOpenTravelerFiqh
+        ),
+        EcosystemModuleItem(
+            "السنن الرواتب الـ ١٢", "12 Sunnah Rawatib",
+            "تتبع يومي مربوط بمواقيتك لبناء بيت بالجنة", "Daily 12-rak'ah tracker linked to prayers",
+            Icons.Rounded.AutoAwesome, GoldBright, "hub_rawatib_crown", onOpenRawatibCrown
+        ),
+        EcosystemModuleItem(
+            "خزنة دعائي وأوقات الإجابة", "Personal Dua Vault",
+            "أدعيتك الخاصة والمواقف وأقرب وقت إجابة", "Private duas, situations & best times",
+            Icons.Rounded.Schedule, EmeraldPrimary, "hub_personal_dua_vault", onOpenPersonalDuaVault
+        ),
+        EcosystemModuleItem(
+            "رادار صلة الرحم", "Silat al-Rahim Radar",
+            "تذكير لطيف بأحبّائك ورسائل دعاء جاهزة", "Gentle family reminders & ready Dua notes",
+            Icons.Rounded.Diversity1, GoldPrimary, "hub_silat_al_rahim", onOpenSilatAlRahim
+        ),
+        EcosystemModuleItem(
+            "رفيق الاستخارة والقرار", "Istikhara Journal",
+            "دعاء الاستخارة بالتشكيل ودفتر خاص لقراراتك", "Authentic Dua & private decision journal",
+            Icons.Rounded.PsychologyAlt, EmeraldPrimary, "hub_istikhara_journal", onOpenIstikharaJournal
+        ),
+        EcosystemModuleItem(
+            "مخطط الصيام والأيام البيض", "Sunnah Fast Planner",
+            "الإثنين والخميس و١٣-١٤-١٥ + السحور والإفطار", "Mon/Thu, White Days & Suhoor/Iftar times",
+            Icons.Rounded.NightsStay, GoldBright, "hub_sunnah_fast_planner", onOpenSunnahFastPlanner
+        ),
+        EcosystemModuleItem(
+            "الصدقة السرية والجارية", "Secret Sadaqah",
+            "متتبع خير خاص مع وضع الستر لإخفاء الأرقام", "Private charity log with 1-tap privacy veil",
+            Icons.Rounded.Shield, EmeraldPrimary, "hub_secret_sadaqah", onOpenSecretSadaqah
+        )
+    )
 
     val coreLearning = listOf(
         EcosystemModuleItem(
@@ -505,6 +561,15 @@ fun EcosystemHubScreen(
                         onClick = onAdClick
                     )
                 }
+            }
+
+            item {
+                NoorSectionHeader(
+                    title = L10n.pick(lang, "الرفقاء اليوميون النادرون (العمرة، السفر، الرواتب، الرحم)", "Signature Daily Companions")
+                )
+            }
+            item {
+                ModuleGrid(items = signatureCompanions)
             }
 
             item {
