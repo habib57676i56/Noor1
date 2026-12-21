@@ -56,11 +56,16 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Diversity1
 import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PsychologyAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Timer
 import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -167,6 +172,14 @@ fun EcosystemHubScreen(
     onOpenIstikharaJournal: () -> Unit = {},
     onOpenSunnahFastPlanner: () -> Unit = {},
     onOpenSecretSadaqah: () -> Unit = {},
+    onOpenKhuffTimer: () -> Unit = {},
+    onOpenRuqyah: () -> Unit = {},
+    onOpenCrisisCalm: () -> Unit = {},
+    onOpenWasiyyahVault: () -> Unit = {},
+    onOpenJumuahMaster: () -> Unit = {},
+    onOpenKhatmCatchup: () -> Unit = {},
+    onOpenTawbahShield: () -> Unit = {},
+    onOpenBlessedHome: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -219,6 +232,49 @@ fun EcosystemHubScreen(
             "الصدقة السرية والجارية", "Secret Sadaqah",
             "متتبع خير خاص مع وضع الستر لإخفاء الأرقام", "Private charity log with 1-tap privacy veil",
             Icons.Rounded.Shield, EmeraldPrimary, "hub_secret_sadaqah", onOpenSecretSadaqah
+        )
+    )
+
+    val serenityAndHomeCompanions = listOf(
+        EcosystemModuleItem(
+            "مؤقت المسح على الخفين والوضوء", "Khuff Wiping Timer",
+            "عدّاد ٢٤/٧٢ ساعة للمقيم والمسافر + دليل التيمم", "24h/72h resident & traveler timer + Tayammum",
+            Icons.Rounded.Timer, EmeraldPrimary, "hub_khuff_timer", onOpenKhuffTimer
+        ),
+        EcosystemModuleItem(
+            "الرقية الشرعية والحصن اليومي", "Ruqyah & Protection",
+            "آيات وأذكار موثّقة بعدّاد التكرار والوضع الليلي", "Authentic verses, counters & calm night mode",
+            Icons.Rounded.Shield, GoldPrimary, "hub_ruqyah_companion", onOpenRuqyah
+        ),
+        EcosystemModuleItem(
+            "إسعاف السكينة والطمأنينة", "Crisis Calm First-Aid",
+            "تنفس موزون 4-4-6 + آيات السكينة عند الضيق والغضب", "4-4-6 breathing halo & calm verses for distress",
+            Icons.Rounded.SelfImprovement, Color(0xFF26B37E), "hub_crisis_calm", onOpenCrisisCalm
+        ),
+        EcosystemModuleItem(
+            "خزنة الديون والأمانات والوصية", "Debts & Wasiyyah Vault",
+            "سجل ما لك وما عليك والأمانات والوصية الشرعية محلياً", "Offline ledger for debts, trusts & Wasiyyah",
+            Icons.Rounded.Description, GoldBright, "hub_wasiyyah_vault", onOpenWasiyyahVault
+        ),
+        EcosystemModuleItem(
+            "رفيق يوم الجمعة المتكامل", "Jumu'ah Master Guide",
+            "قائمة السنن + سورة الكهف + عدّاد ساعة الإجابة الحي", "Sunnah checklist, Al-Kahf & live Friday hour",
+            Icons.Rounded.Mosque, EmeraldPrimary, "hub_jumuah_master", onOpenJumuahMaster
+        ),
+        EcosystemModuleItem(
+            "مُصلح الختمة الذكي", "Smart Khatm Catch-Up",
+            "إعادة حساب وردك التلقائية إذا فاتتك أيام دون إحباط", "Adaptive daily plan recalibration without guilt",
+            Icons.Rounded.AutoStories, GoldPrimary, "hub_khatm_catchup", onOpenKhatmCatchup
+        ),
+        EcosystemModuleItem(
+            "درع التوبة وكسر العادات", "Tawbah & Habit Shield",
+            "عهودك الخاصة بالستر + عدّاد الثبات + خطة الإنقاذ", "Private streak shield & 60s urge rescue guide",
+            Icons.Rounded.Favorite, Color(0xFF1A9A6F), "hub_tawbah_shield", onOpenTawbahShield
+        ),
+        EcosystemModuleItem(
+            "البيت المبارك والألفة الأسرية", "Blessed Home & Family",
+            "سنن البيت النبوية وأذكار الدخول وميثاق السكينة", "Prophetic home Sunnahs & family harmony guide",
+            Icons.Rounded.Home, GoldBright, "hub_blessed_home", onOpenBlessedHome
         )
     )
 
@@ -570,6 +626,15 @@ fun EcosystemHubScreen(
             }
             item {
                 ModuleGrid(items = signatureCompanions)
+            }
+
+            item {
+                NoorSectionHeader(
+                    title = L10n.pick(lang, "السكينة والحصن والبيت (الرقية، الخفين، الجمعة، الأسرة)", "Serenity, Shield & Blessed Home")
+                )
+            }
+            item {
+                ModuleGrid(items = serenityAndHomeCompanions)
             }
 
             item {

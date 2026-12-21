@@ -173,14 +173,22 @@ import com.example.ui.screens.ecosystem.QuranicSanadChainScreen
 import com.example.ui.screens.ecosystem.SacredTimeAndMeeqatScreen
 import com.example.ui.screens.ecosystem.LunarEclipseObservatoryScreen
 import com.example.ui.screens.ecosystem.QuranWaqfLabScreen
+import com.example.ui.screens.companions.AdaptiveKhatmCatchupScreen
+import com.example.ui.screens.companions.BlessedHomeFamilyScreen
+import com.example.ui.screens.companions.CrisisCalmKitScreen
 import com.example.ui.screens.companions.IstikharaJournalScreen
+import com.example.ui.screens.companions.JumuahMasterScreen
+import com.example.ui.screens.companions.KhuffWuduTimerScreen
 import com.example.ui.screens.companions.PersonalDuaVaultScreen
 import com.example.ui.screens.companions.RawatibCrownScreen
+import com.example.ui.screens.companions.RuqyahCompanionScreen
 import com.example.ui.screens.companions.SecretSadaqahScreen
 import com.example.ui.screens.companions.SilatAlRahimScreen
 import com.example.ui.screens.companions.SunnahFastPlannerScreen
+import com.example.ui.screens.companions.TawbahHabitShieldScreen
 import com.example.ui.screens.companions.TravelerFiqhScreen
 import com.example.ui.screens.companions.UmrahTawafCompanionScreen
+import com.example.ui.screens.companions.WasiyyahDebtsVaultScreen
 import com.example.ui.screens.ecosystem.TajweedVoiceAnalyzerScreen
 import com.example.ui.screens.ecosystem.YasserDosariIraqiMaqamScreen
 import com.example.ui.screens.ecosystem.QuranMutashabihatScreen
@@ -301,6 +309,14 @@ object NoorRoutes {
     const val ISTIKHARA_JOURNAL = "istikhara_journal"
     const val SUNNAH_FAST_PLANNER = "sunnah_fast_planner"
     const val SECRET_SADAQAH = "secret_sadaqah"
+    const val KHUFF_WUDU_TIMER = "khuff_wudu_timer"
+    const val RUQYAH_COMPANION = "ruqyah_companion"
+    const val CRISIS_CALM_KIT = "crisis_calm_kit"
+    const val WASIYYAH_DEBTS_VAULT = "wasiyyah_debts_vault"
+    const val JUMUAH_MASTER = "jumuah_master"
+    const val ADAPTIVE_KHATM_CATCHUP = "adaptive_khatm_catchup"
+    const val TAWBAH_HABIT_SHIELD = "tawbah_habit_shield"
+    const val BLESSED_HOME_FAMILY = "blessed_home_family"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -1076,6 +1092,14 @@ fun NoorAppShell(
                                     onOpenIstikharaJournal = { navController.navigate(NoorRoutes.ISTIKHARA_JOURNAL) },
                                     onOpenSunnahFastPlanner = { navController.navigate(NoorRoutes.SUNNAH_FAST_PLANNER) },
                                     onOpenSecretSadaqah = { navController.navigate(NoorRoutes.SECRET_SADAQAH) },
+                                    onOpenKhuffTimer = { navController.navigate(NoorRoutes.KHUFF_WUDU_TIMER) },
+                                    onOpenRuqyah = { navController.navigate(NoorRoutes.RUQYAH_COMPANION) },
+                                    onOpenCrisisCalm = { navController.navigate(NoorRoutes.CRISIS_CALM_KIT) },
+                                    onOpenWasiyyahVault = { navController.navigate(NoorRoutes.WASIYYAH_DEBTS_VAULT) },
+                                    onOpenJumuahMaster = { navController.navigate(NoorRoutes.JUMUAH_MASTER) },
+                                    onOpenKhatmCatchup = { navController.navigate(NoorRoutes.ADAPTIVE_KHATM_CATCHUP) },
+                                    onOpenTawbahShield = { navController.navigate(NoorRoutes.TAWBAH_HABIT_SHIELD) },
+                                    onOpenBlessedHome = { navController.navigate(NoorRoutes.BLESSED_HOME_FAMILY) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1331,6 +1355,38 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.SECRET_SADAQAH) {
                                 SecretSadaqahScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.KHUFF_WUDU_TIMER) {
+                                KhuffWuduTimerScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.RUQYAH_COMPANION) {
+                                RuqyahCompanionScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.CRISIS_CALM_KIT) {
+                                CrisisCalmKitScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.WASIYYAH_DEBTS_VAULT) {
+                                WasiyyahDebtsVaultScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.JUMUAH_MASTER) {
+                                JumuahMasterScreen(
+                                    prefs = prefs,
+                                    todaySchedule = prayerDash.todaySchedule,
+                                    onOpenKahf = { navController.navigate(NoorRoutes.quranReader(18, false)) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.ADAPTIVE_KHATM_CATCHUP) {
+                                AdaptiveKhatmCatchupScreen(
+                                    onOpenMushaf = { navController.navigate(NoorRoutes.quranReader(1, true)) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.TAWBAH_HABIT_SHIELD) {
+                                TawbahHabitShieldScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.BLESSED_HOME_FAMILY) {
+                                BlessedHomeFamilyScreen(onBack = { navController.popBackStack() })
                             }
                             composable(NoorRoutes.MIRATH) {
                                 MirathCalculatorScreen(
