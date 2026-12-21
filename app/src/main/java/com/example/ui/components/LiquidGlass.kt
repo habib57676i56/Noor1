@@ -536,14 +536,39 @@ fun LiquidGlassCard(
 
     val shimmerPhaseState: androidx.compose.runtime.State<Float>? = null
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (onClick != null && isPressed) 0.972f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = 540f
+        ),
+        label = "glass_card_press_scale"
+    )
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (onClick != null && isPressed) 0.94f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "glass_card_press_alpha"
+    )
+
     val clickMod = if (onClick != null) {
-        Modifier.clickable(onClick = onClick)
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = androidx.compose.material3.ripple(color = GoldBright.copy(alpha = 0.22f)),
+            onClick = onClick
+        )
     } else {
         Modifier
     }
 
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+                alpha = pressAlpha
+            }
             .then(elevationMod)
             .clip(shape)
             .background(fillBrush)

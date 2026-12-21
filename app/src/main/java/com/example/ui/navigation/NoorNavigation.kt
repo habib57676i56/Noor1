@@ -3,6 +3,7 @@ package com.example.ui.navigation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -183,6 +186,7 @@ import com.example.ui.screens.companions.IstikharaJournalScreen
 import com.example.ui.screens.companions.JanaizCompanionScreen
 import com.example.ui.screens.companions.JumuahMasterScreen
 import com.example.ui.screens.companions.KhuffWuduTimerScreen
+import com.example.ui.screens.companions.LiveDictationHifzScreen
 import com.example.ui.screens.companions.PersonalDuaVaultScreen
 import com.example.ui.screens.companions.RawatibCrownScreen
 import com.example.ui.screens.companions.RightsAndGrievancesScreen
@@ -197,6 +201,7 @@ import com.example.ui.screens.companions.TongueGuardScreen
 import com.example.ui.screens.companions.TravelerFiqhScreen
 import com.example.ui.screens.companions.UmrahTawafCompanionScreen
 import com.example.ui.screens.companions.WasiyyahDebtsVaultScreen
+import com.example.ui.screens.companions.WhiteDaysEvePlannerScreen
 import com.example.ui.screens.ecosystem.TajweedVoiceAnalyzerScreen
 import com.example.ui.screens.ecosystem.YasserDosariIraqiMaqamScreen
 import com.example.ui.screens.ecosystem.QuranMutashabihatScreen
@@ -333,6 +338,8 @@ object NoorRoutes {
     const val FORGOTTEN_SUNNAH = "forgotten_sunnah"
     const val SACRED_SEASONS = "sacred_seasons"
     const val TONGUE_GUARD = "tongue_guard"
+    const val LIVE_DICTATION_HIFZ = "live_dictation_hifz"
+    const val WHITE_DAYS_EVE_PLANNER = "white_days_eve_planner"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -605,59 +612,72 @@ fun NoorAppShell(
                             .clipToBounds()
                     ) {
                         val effects3dTransitions = LocalNoorVisualSettings.current.effects3dTransitionsEnabled
+                        val silkyEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+                        val tabRoutes = remember { bottomTabs.map { it.route }.toSet() }
                         NavHost(
                             navController = navController,
                             startDestination = NoorRoutes.HOME,
                             enterTransition = {
-                                if (effects3dTransitions) {
+                                val isTabSwitch = initialState.destination.route in tabRoutes &&
+                                    targetState.destination.route in tabRoutes
+                                if (isTabSwitch) {
+                                    fadeIn(animationSpec = tween(260, easing = silkyEase)) +
+                                        scaleIn(initialScale = 0.965f, animationSpec = tween(300, easing = silkyEase)) +
+                                        slideInVertically(initialOffsetY = { it / 28 }, animationSpec = tween(300, easing = silkyEase))
+                                } else if (effects3dTransitions) {
                                     slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> fullWidth / 4 },
-                                        animationSpec = tween(290, easing = FastOutSlowInEasing)
+                                        initialOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() },
+                                        animationSpec = tween(360, easing = silkyEase)
                                     ) + scaleIn(
-                                        initialScale = 0.89f,
-                                        animationSpec = tween(290, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(240, easing = FastOutSlowInEasing))
+                                        initialScale = 0.92f,
+                                        animationSpec = tween(360, easing = silkyEase)
+                                    ) + fadeIn(animationSpec = tween(280, easing = silkyEase))
                                 } else {
-                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(180, easing = silkyEase))
                                 }
                             },
                             exitTransition = {
-                                if (effects3dTransitions) {
+                                val isTabSwitch = initialState.destination.route in tabRoutes &&
+                                    targetState.destination.route in tabRoutes
+                                if (isTabSwitch) {
+                                    fadeOut(animationSpec = tween(180, easing = silkyEase)) +
+                                        scaleOut(targetScale = 0.975f, animationSpec = tween(200, easing = silkyEase))
+                                } else if (effects3dTransitions) {
                                     slideOutHorizontally(
-                                        targetOffsetX = { fullWidth -> -fullWidth / 6 },
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.14f).toInt() },
+                                        animationSpec = tween(320, easing = silkyEase)
                                     ) + scaleOut(
-                                        targetScale = 0.92f,
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(190))
+                                        targetScale = 0.94f,
+                                        animationSpec = tween(320, easing = silkyEase)
+                                    ) + fadeOut(animationSpec = tween(220, easing = silkyEase))
                                 } else {
-                                    fadeOut(animationSpec = tween(110))
+                                    fadeOut(animationSpec = tween(140))
                                 }
                             },
                             popEnterTransition = {
                                 if (effects3dTransitions) {
                                     slideInHorizontally(
-                                        initialOffsetX = { fullWidth -> -fullWidth / 6 },
-                                        animationSpec = tween(270, easing = FastOutSlowInEasing)
+                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.14f).toInt() },
+                                        animationSpec = tween(340, easing = silkyEase)
                                     ) + scaleIn(
-                                        initialScale = 0.90f,
-                                        animationSpec = tween(270, easing = FastOutSlowInEasing)
-                                    ) + fadeIn(animationSpec = tween(220, easing = FastOutSlowInEasing))
+                                        initialScale = 0.94f,
+                                        animationSpec = tween(340, easing = silkyEase)
+                                    ) + fadeIn(animationSpec = tween(260, easing = silkyEase))
                                 } else {
-                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(180, easing = silkyEase))
                                 }
                             },
                             popExitTransition = {
                                 if (effects3dTransitions) {
                                     slideOutHorizontally(
-                                        targetOffsetX = { fullWidth -> fullWidth / 4 },
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
+                                        targetOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() },
+                                        animationSpec = tween(300, easing = silkyEase)
                                     ) + scaleOut(
-                                        targetScale = 0.90f,
-                                        animationSpec = tween(240, easing = FastOutSlowInEasing)
-                                    ) + fadeOut(animationSpec = tween(190))
+                                        targetScale = 0.92f,
+                                        animationSpec = tween(300, easing = silkyEase)
+                                    ) + fadeOut(animationSpec = tween(210, easing = silkyEase))
                                 } else {
-                                    fadeOut(animationSpec = tween(110))
+                                    fadeOut(animationSpec = tween(140))
                                 }
                             }
                         ) {
@@ -920,7 +940,8 @@ fun NoorAppShell(
                                     onOpenRuqyah = { navController.navigate(NoorRoutes.RUQYAH_COMPANION) },
                                     onOpenCrisisCalm = { navController.navigate(NoorRoutes.CRISIS_CALM_KIT) },
                                     onOpenForgottenSunnah = { navController.navigate(NoorRoutes.FORGOTTEN_SUNNAH) },
-                                    onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) }
+                                    onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) },
+                                    onOpenWhiteDaysEve = { navController.navigate(NoorRoutes.WHITE_DAYS_EVE_PLANNER) }
                                 )
                             }
                             composable(NoorRoutes.MORNING_ADHKAR) {
@@ -1129,6 +1150,8 @@ fun NoorAppShell(
                                     onOpenForgottenSunnah = { navController.navigate(NoorRoutes.FORGOTTEN_SUNNAH) },
                                     onOpenSacredSeasons = { navController.navigate(NoorRoutes.SACRED_SEASONS) },
                                     onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) },
+                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) },
+                                    onOpenWhiteDaysEve = { navController.navigate(NoorRoutes.WHITE_DAYS_EVE_PLANNER) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1162,7 +1185,8 @@ fun NoorAppShell(
                                     coordinateRepository = viewModel.mushafCoordinateRepository,
                                     loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
                                     readingTheme = prefs.quranReadingTheme,
-                                    onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) }
+                                    onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) },
+                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) }
                                 )
                             }
                             composable(
@@ -1197,7 +1221,8 @@ fun NoorAppShell(
                                     coordinateRepository = viewModel.mushafCoordinateRepository,
                                     loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
                                     readingTheme = prefs.quranReadingTheme,
-                                    onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) }
+                                    onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) },
+                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) }
                                 )
                             }
                             composable(NoorRoutes.LOCAL_AI) {
@@ -1446,6 +1471,20 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.TONGUE_GUARD) {
                                 TongueGuardScreen(onBack = { navController.popBackStack() })
+                            }
+                            composable(NoorRoutes.LIVE_DICTATION_HIFZ) {
+                                LiveDictationHifzScreen(
+                                    viewModel = ecosystemViewModel,
+                                    onOpenMushaf = { s -> navController.navigate(NoorRoutes.quranReader(s.coerceIn(1, 114))) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.WHITE_DAYS_EVE_PLANNER) {
+                                WhiteDaysEvePlannerScreen(
+                                    prefs = prefs,
+                                    todaySchedule = prayerDash.todaySchedule,
+                                    onBack = { navController.popBackStack() }
+                                )
                             }
                             composable(NoorRoutes.MIRATH) {
                                 MirathCalculatorScreen(

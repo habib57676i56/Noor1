@@ -149,7 +149,8 @@ fun AdhkarScreen(
     onOpenRuqyah: () -> Unit = {},
     onOpenCrisisCalm: () -> Unit = {},
     onOpenForgottenSunnah: () -> Unit = {},
-    onOpenTongueGuard: () -> Unit = {}
+    onOpenTongueGuard: () -> Unit = {},
+    onOpenWhiteDaysEve: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -323,6 +324,14 @@ fun AdhkarScreen(
                             selected = true,
                             icon = Icons.Rounded.NightsStay,
                             onClick = onOpenSunnahFast
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "ليلة ١٢ هجري", "Eve of 12th"),
+                            selected = false,
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onOpenWhiteDaysEve
                         )
                     }
                     item {

@@ -173,7 +173,8 @@ fun HifzAiScreen(
     coordinateRepository: MushafCoordinateRepository? = null,
     loadPageVerses: (suspend (Int) -> List<QuranVerse>)? = null,
     readingTheme: QuranReadingTheme = QuranReadingTheme.LIGHT,
-    onSelectReadingTheme: (QuranReadingTheme) -> Unit = {}
+    onSelectReadingTheme: (QuranReadingTheme) -> Unit = {},
+    onOpenLiveDictation: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -391,6 +392,51 @@ fun HifzAiScreen(
                 )
             }
             return
+        }
+
+        // Ultra-rare Live Voice-Dictation ("يكتب من وراك") quick launch card
+        LiquidGlassCard(
+            strong = true,
+            goldBorder = true,
+            onClick = { onOpenLiveDictation(selectedSurah) },
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .testTag("hifz_open_live_dictation_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(GoldPrimary.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = L10n.pick(lang, "التسميع الإملائي الحر (يكتب من وراك) ✨", "Live Voice-Dictation Studio ✨"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = noorColors.goldAccent
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "لوحة فارغة تكتب كل كلمة خلف صوتك فوراً دون عرض الآية!",
+                            "Blank canvas writes every word live behind your voice!"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = noorColors.goldAccent)
+            }
         }
 
         // Scope Mode Switcher: By Mushaf Page (1-604) vs By Surah (1-114)

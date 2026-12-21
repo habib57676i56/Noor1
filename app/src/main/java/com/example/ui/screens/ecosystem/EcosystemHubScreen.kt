@@ -194,6 +194,8 @@ fun EcosystemHubScreen(
     onOpenForgottenSunnah: () -> Unit = {},
     onOpenSacredSeasons: () -> Unit = {},
     onOpenTongueGuard: () -> Unit = {},
+    onOpenLiveDictation: () -> Unit = {},
+    onOpenWhiteDaysEve: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -332,6 +334,16 @@ fun EcosystemHubScreen(
             "ميزان حفظ اللسان وكفارة المجلس", "Tongue Guard & Kaffarah",
             "مقياس صفاء اليوم + منحنى ٧ أيام + كفارة المجلس الفورية", "Animated purity gauge, 7-day trend & instant Kaffarah",
             Icons.Rounded.Spa, GoldBright, "hub_tongue_guard", onOpenTongueGuard
+        ),
+        EcosystemModuleItem(
+            "التسميع الإملائي (يكتب من وراك)", "Live Voice Dictation Hifz",
+            "لوحة فارغة تكتب كل كلمة خلف صوتك مباشرة وتصحّح حفظك", "Blank sheet writes words live behind your voice",
+            Icons.Rounded.Mic, GoldPrimary, "hub_live_dictation_hifz", onOpenLiveDictation
+        ),
+        EcosystemModuleItem(
+            "خطة ومنبّه ليلة ١٢ هجري", "White Days Eve Planner",
+            "تذكير تلقائي قبل ١٣-١٤-١٥ + السحور وأدعية الإفطار", "Auto 12th-eve alarm, prep list & fasting duas",
+            Icons.Rounded.NightsStay, EmeraldPrimary, "hub_white_days_eve", onOpenWhiteDaysEve
         )
     )
 
