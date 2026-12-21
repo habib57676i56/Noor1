@@ -56,15 +56,21 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Balance
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Diversity1
 import androidx.compose.material.icons.rounded.FlightTakeoff
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PsychologyAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
@@ -180,6 +186,14 @@ fun EcosystemHubScreen(
     onOpenKhatmCatchup: () -> Unit = {},
     onOpenTawbahShield: () -> Unit = {},
     onOpenBlessedHome: () -> Unit = {},
+    onOpenJanaiz: () -> Unit = {},
+    onOpenRightsLedger: () -> Unit = {},
+    onOpenHalalCompass: () -> Unit = {},
+    onOpenTadabburLab: () -> Unit = {},
+    onOpenElderlyCare: () -> Unit = {},
+    onOpenForgottenSunnah: () -> Unit = {},
+    onOpenSacredSeasons: () -> Unit = {},
+    onOpenTongueGuard: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -275,6 +289,49 @@ fun EcosystemHubScreen(
             "البيت المبارك والألفة الأسرية", "Blessed Home & Family",
             "سنن البيت النبوية وأذكار الدخول وميثاق السكينة", "Prophetic home Sunnahs & family harmony guide",
             Icons.Rounded.Home, GoldBright, "hub_blessed_home", onOpenBlessedHome
+        )
+    )
+
+    val advancedSanctuaryCompanions = listOf(
+        EcosystemModuleItem(
+            "رفيق الجنائز وزيارة القبور", "Jana'iz & Grave Guide",
+            "حلقة التكبيرات الأربع التفاعلية + دعاء الأحباب + الآداب", "4-Takbeer radial ring, Male/Female/Child & Dua list",
+            Icons.Rounded.Favorite, GoldPrimary, "hub_janaiz_companion", onOpenJanaiz
+        ),
+        EcosystemModuleItem(
+            "حقوق العباد وردّ المظالم", "Rights & Grievances",
+            "دفتر خاص بوضع الستر + حلقة إبراء الذمة + رسالة استسماح", "Private veil ledger, resolution arc & reconciliation",
+            Icons.Rounded.Handshake, EmeraldPrimary, "hub_rights_ledger", onOpenRightsLedger
+        ),
+        EcosystemModuleItem(
+            "بوصلة الرزق الحلال والورع", "Halal Sustenance Compass",
+            "فحص ٥ أسئلة للشبهات المالية وسجل تطهير الكسب", "5-question fiqh clarity check & purification log",
+            Icons.Rounded.Balance, GoldBright, "hub_halal_compass", onOpenHalalCompass
+        ),
+        EcosystemModuleItem(
+            "مختبر تدبر آية اليوم", "4-Step Tadabbur Lab",
+            "السياق، الكلمة المفتاحية، سؤال لقلبك، وتطبيق عملي", "4 interactive stages, Mushaf link & reflection archive",
+            Icons.Rounded.AutoStories, EmeraldPrimary, "hub_tadabbur_lab", onOpenTadabburLab
+        ),
+        EcosystemModuleItem(
+            "رفيق المرضى وكبار السن", "Elderly & Sick Care",
+            "خطوط كبيرة قابلة للتكبير وأدعية الشفاء وصلاة المريض", "Resizable large type, healing counters & prayer ease",
+            Icons.Rounded.AccessibilityNew, Color(0xFF26B37E), "hub_elderly_care", onOpenElderlyCare
+        ),
+        EcosystemModuleItem(
+            "خزنة السنن المهجورة", "Forgotten Sunnah Vault",
+            "حلقة إتقان حية لإحياء ١٢ سنّة وذكراً نبوياً نادراً", "Live mastery ring & 12 rare prophetic daily Sunnahs",
+            Icons.Rounded.Star, GoldPrimary, "hub_forgotten_sunnah", onOpenForgottenSunnah
+        ),
+        EcosystemModuleItem(
+            "مخطط مواسم الخير والطاعات", "Sacred Seasons Planner",
+            "عدّاد هجري حي لرمضان وليلة القدر وعشر ذي الحجة", "Live Hijri countdown arc & odd-nights tracker",
+            Icons.Rounded.CalendarMonth, EmeraldPrimary, "hub_sacred_seasons", onOpenSacredSeasons
+        ),
+        EcosystemModuleItem(
+            "ميزان حفظ اللسان وكفارة المجلس", "Tongue Guard & Kaffarah",
+            "مقياس صفاء اليوم + منحنى ٧ أيام + كفارة المجلس الفورية", "Animated purity gauge, 7-day trend & instant Kaffarah",
+            Icons.Rounded.Spa, GoldBright, "hub_tongue_guard", onOpenTongueGuard
         )
     )
 
@@ -635,6 +692,15 @@ fun EcosystemHubScreen(
             }
             item {
                 ModuleGrid(items = serenityAndHomeCompanions)
+            }
+
+            item {
+                NoorSectionHeader(
+                    title = L10n.pick(lang, "المتقدمون: الإبراء والتدبر والمواسم والسنن", "Advanced: Accountability, Tadabbur & Seasons")
+                )
+            }
+            item {
+                ModuleGrid(items = advancedSanctuaryCompanions)
             }
 
             item {
