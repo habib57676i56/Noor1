@@ -150,7 +150,8 @@ fun AdhkarScreen(
     onOpenCrisisCalm: () -> Unit = {},
     onOpenForgottenSunnah: () -> Unit = {},
     onOpenTongueGuard: () -> Unit = {},
-    onOpenWhiteDaysEve: () -> Unit = {}
+    onOpenWhiteDaysEve: () -> Unit = {},
+    onOpenAdhkarFlow: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -320,8 +321,16 @@ fun AdhkarScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         LiquidGlassChip(
-                            label = L10n.pick(lang, "الأيام البيض والصيام", "White Days & Fast"),
+                            label = L10n.pick(lang, "وضع القراءة المتواصلة", "Flow Mode"),
                             selected = true,
+                            icon = Icons.Rounded.AutoAwesome,
+                            onClick = onOpenAdhkarFlow
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "الأيام البيض والصيام", "White Days & Fast"),
+                            selected = false,
                             icon = Icons.Rounded.NightsStay,
                             onClick = onOpenSunnahFast
                         )

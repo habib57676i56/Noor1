@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,8 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -58,8 +61,10 @@ import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -174,7 +179,12 @@ fun HifzAiScreen(
     loadPageVerses: (suspend (Int) -> List<QuranVerse>)? = null,
     readingTheme: QuranReadingTheme = QuranReadingTheme.LIGHT,
     onSelectReadingTheme: (QuranReadingTheme) -> Unit = {},
-    onOpenLiveDictation: (Int) -> Unit = {}
+    onOpenLiveDictation: (Int) -> Unit = {},
+    onOpenContinueAyahExam: () -> Unit = {},
+    onOpenShadowing: () -> Unit = {},
+    onOpenMutashabihatRadar: () -> Unit = {},
+    onOpenHuffazChallenge: () -> Unit = {},
+    onOpenHifzHeatmap: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -436,6 +446,53 @@ fun HifzAiScreen(
                     )
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = noorColors.goldAccent)
+            }
+        }
+
+        // Ultra-rare Hifz Studio shortcuts
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "الإكمال الصوتي", "Voice Exam"),
+                    selected = false,
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    onClick = onOpenContinueAyahExam
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "Shadowing", "Shadowing"),
+                    selected = false,
+                    icon = Icons.Rounded.Headphones,
+                    onClick = onOpenShadowing
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "رادار المتشابهات", "Mutashabihat"),
+                    selected = false,
+                    icon = Icons.Rounded.Radar,
+                    onClick = onOpenMutashabihatRadar
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "تحدي الحفّاظ", "Random Exam"),
+                    selected = false,
+                    icon = Icons.Rounded.Shuffle,
+                    onClick = onOpenHuffazChallenge
+                )
+            }
+            item {
+                LiquidGlassChip(
+                    label = L10n.pick(lang, "خريطة الـ١١٤", "114 Heatmap"),
+                    selected = false,
+                    icon = Icons.Rounded.GridView,
+                    onClick = onOpenHifzHeatmap
+                )
             }
         }
 

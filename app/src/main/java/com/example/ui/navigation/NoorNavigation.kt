@@ -186,8 +186,14 @@ import com.example.ui.screens.companions.IstikharaJournalScreen
 import com.example.ui.screens.companions.JanaizCompanionScreen
 import com.example.ui.screens.companions.JumuahMasterScreen
 import com.example.ui.screens.companions.KhuffWuduTimerScreen
+import com.example.ui.screens.companions.AdhkarFlowModeScreen
+import com.example.ui.screens.companions.ContinueAyahVoiceExamScreen
+import com.example.ui.screens.companions.HifzHeatmapScreen
+import com.example.ui.screens.companions.HuffazRandomChallengeScreen
 import com.example.ui.screens.companions.LiveDictationHifzScreen
+import com.example.ui.screens.companions.MutashabihatRadarScreen
 import com.example.ui.screens.companions.PersonalDuaVaultScreen
+import com.example.ui.screens.companions.QuranShadowingStudioScreen
 import com.example.ui.screens.companions.RawatibCrownScreen
 import com.example.ui.screens.companions.RightsAndGrievancesScreen
 import com.example.ui.screens.companions.RuqyahCompanionScreen
@@ -340,6 +346,12 @@ object NoorRoutes {
     const val TONGUE_GUARD = "tongue_guard"
     const val LIVE_DICTATION_HIFZ = "live_dictation_hifz"
     const val WHITE_DAYS_EVE_PLANNER = "white_days_eve_planner"
+    const val CONTINUE_AYAH_EXAM = "continue_ayah_exam"
+    const val QURAN_SHADOWING = "quran_shadowing"
+    const val MUTASHABIHAT_RADAR = "mutashabihat_radar"
+    const val HUFFAZ_CHALLENGE = "huffaz_challenge"
+    const val HIFZ_HEATMAP = "hifz_heatmap"
+    const val ADHKAR_FLOW = "adhkar_flow"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -941,7 +953,8 @@ fun NoorAppShell(
                                     onOpenCrisisCalm = { navController.navigate(NoorRoutes.CRISIS_CALM_KIT) },
                                     onOpenForgottenSunnah = { navController.navigate(NoorRoutes.FORGOTTEN_SUNNAH) },
                                     onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) },
-                                    onOpenWhiteDaysEve = { navController.navigate(NoorRoutes.WHITE_DAYS_EVE_PLANNER) }
+                                    onOpenWhiteDaysEve = { navController.navigate(NoorRoutes.WHITE_DAYS_EVE_PLANNER) },
+                                    onOpenAdhkarFlow = { navController.navigate(NoorRoutes.ADHKAR_FLOW) }
                                 )
                             }
                             composable(NoorRoutes.MORNING_ADHKAR) {
@@ -1152,6 +1165,12 @@ fun NoorAppShell(
                                     onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) },
                                     onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) },
                                     onOpenWhiteDaysEve = { navController.navigate(NoorRoutes.WHITE_DAYS_EVE_PLANNER) },
+                                    onOpenContinueAyahExam = { navController.navigate(NoorRoutes.CONTINUE_AYAH_EXAM) },
+                                    onOpenShadowing = { navController.navigate(NoorRoutes.QURAN_SHADOWING) },
+                                    onOpenMutashabihatRadar = { navController.navigate(NoorRoutes.MUTASHABIHAT_RADAR) },
+                                    onOpenHuffazChallenge = { navController.navigate(NoorRoutes.HUFFAZ_CHALLENGE) },
+                                    onOpenHifzHeatmap = { navController.navigate(NoorRoutes.HIFZ_HEATMAP) },
+                                    onOpenAdhkarFlow = { navController.navigate(NoorRoutes.ADHKAR_FLOW) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1186,7 +1205,12 @@ fun NoorAppShell(
                                     loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
                                     readingTheme = prefs.quranReadingTheme,
                                     onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) },
-                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) }
+                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) },
+                                    onOpenContinueAyahExam = { navController.navigate(NoorRoutes.CONTINUE_AYAH_EXAM) },
+                                    onOpenShadowing = { navController.navigate(NoorRoutes.QURAN_SHADOWING) },
+                                    onOpenMutashabihatRadar = { navController.navigate(NoorRoutes.MUTASHABIHAT_RADAR) },
+                                    onOpenHuffazChallenge = { navController.navigate(NoorRoutes.HUFFAZ_CHALLENGE) },
+                                    onOpenHifzHeatmap = { navController.navigate(NoorRoutes.HIFZ_HEATMAP) }
                                 )
                             }
                             composable(
@@ -1222,7 +1246,12 @@ fun NoorAppShell(
                                     loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
                                     readingTheme = prefs.quranReadingTheme,
                                     onSelectReadingTheme = { chosen -> viewModel.setQuranReadingTheme(chosen) },
-                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) }
+                                    onOpenLiveDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) },
+                                    onOpenContinueAyahExam = { navController.navigate(NoorRoutes.CONTINUE_AYAH_EXAM) },
+                                    onOpenShadowing = { navController.navigate(NoorRoutes.QURAN_SHADOWING) },
+                                    onOpenMutashabihatRadar = { navController.navigate(NoorRoutes.MUTASHABIHAT_RADAR) },
+                                    onOpenHuffazChallenge = { navController.navigate(NoorRoutes.HUFFAZ_CHALLENGE) },
+                                    onOpenHifzHeatmap = { navController.navigate(NoorRoutes.HIFZ_HEATMAP) }
                                 )
                             }
                             composable(NoorRoutes.LOCAL_AI) {
@@ -1483,6 +1512,42 @@ fun NoorAppShell(
                                 WhiteDaysEvePlannerScreen(
                                     prefs = prefs,
                                     todaySchedule = prayerDash.todaySchedule,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.CONTINUE_AYAH_EXAM) {
+                                ContinueAyahVoiceExamScreen(
+                                    viewModel = ecosystemViewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.QURAN_SHADOWING) {
+                                QuranShadowingStudioScreen(
+                                    viewModel = ecosystemViewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.MUTASHABIHAT_RADAR) {
+                                MutashabihatRadarScreen(
+                                    onOpenSurah = { s -> navController.navigate(NoorRoutes.quranReader(s.coerceIn(1, 114))) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.HUFFAZ_CHALLENGE) {
+                                HuffazRandomChallengeScreen(
+                                    viewModel = ecosystemViewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.HIFZ_HEATMAP) {
+                                HifzHeatmapScreen(
+                                    onOpenDictation = { navController.navigate(NoorRoutes.LIVE_DICTATION_HIFZ) },
+                                    onOpenMushaf = { s -> navController.navigate(NoorRoutes.quranReader(s.coerceIn(1, 114))) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.ADHKAR_FLOW) {
+                                AdhkarFlowModeScreen(
                                     onBack = { navController.popBackStack() }
                                 )
                             }

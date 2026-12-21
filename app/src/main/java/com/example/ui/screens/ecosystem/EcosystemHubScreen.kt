@@ -33,7 +33,9 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Language
@@ -48,9 +50,11 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Quiz
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -196,6 +200,12 @@ fun EcosystemHubScreen(
     onOpenTongueGuard: () -> Unit = {},
     onOpenLiveDictation: () -> Unit = {},
     onOpenWhiteDaysEve: () -> Unit = {},
+    onOpenContinueAyahExam: () -> Unit = {},
+    onOpenShadowing: () -> Unit = {},
+    onOpenMutashabihatRadar: () -> Unit = {},
+    onOpenHuffazChallenge: () -> Unit = {},
+    onOpenHifzHeatmap: () -> Unit = {},
+    onOpenAdhkarFlow: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -344,6 +354,36 @@ fun EcosystemHubScreen(
             "خطة ومنبّه ليلة ١٢ هجري", "White Days Eve Planner",
             "تذكير تلقائي قبل ١٣-١٤-١٥ + السحور وأدعية الإفطار", "Auto 12th-eve alarm, prep list & fasting duas",
             Icons.Rounded.NightsStay, EmeraldPrimary, "hub_white_days_eve", onOpenWhiteDaysEve
+        ),
+        EcosystemModuleItem(
+            "امتحان الإكمال الغيبي بالصوت", "Voice Continuation Exam",
+            "يعرض لك أول كلمتين فقط وتكمل الآية بصوتك مع التصحيح", "Shows first 2 words only; complete by voice",
+            Icons.Rounded.RecordVoiceOver, GoldPrimary, "hub_continue_ayah_exam", onOpenContinueAyahExam
+        ),
+        EcosystemModuleItem(
+            "المعلّم الصوتي (Shadowing)", "Quran Shadowing Studio",
+            "استمع لمقطع القارئ بسرعة مخصصة وكرّر وراءه بالتقييم", "Listen at 0.75x–1.25x & echo with grading",
+            Icons.Rounded.Headphones, EmeraldPrimary, "hub_quran_shadowing", onOpenShadowing
+        ),
+        EcosystemModuleItem(
+            "رادار المتشابهات الصوتية", "Mutashabihat Radar",
+            "الفروق الدقيقة بين الآيات المتشابهة + اختبار التمييز", "Subtle ayah differences, rules & quiz",
+            Icons.Rounded.Radar, GoldBright, "hub_mutashabihat_radar", onOpenMutashabihatRadar
+        ),
+        EcosystemModuleItem(
+            "تحدي الحفّاظ العشوائي", "Huffaz Random Challenge",
+            "امتحان ٥ بدايات عشوائية من سورك المحفوظة مع سجل النتائج", "5-question random start exam & score log",
+            Icons.Rounded.Shuffle, EmeraldPrimary, "hub_huffaz_challenge", onOpenHuffazChallenge
+        ),
+        EcosystemModuleItem(
+            "خريطة الحفظ الحرارية (١١٤ سورة)", "114-Surah Hifz Heatmap",
+            "خريطة لونية لإتقانك وحلقة نسبة حفظ ٦٢٣٦ آية", "Color-coded 114-surah mastery & 6,236 ring",
+            Icons.Rounded.GridView, GoldPrimary, "hub_hifz_heatmap", onOpenHifzHeatmap
+        ),
+        EcosystemModuleItem(
+            "الأذكار المتواصلة بشاشة كاملة", "Adhkar Flow Mode",
+            "وضع خشوع خالٍ من التشتت مع انتقال تلقائي بعد كل ذكر", "Fullscreen serene reader with auto-advance",
+            Icons.Rounded.AutoAwesome, Color(0xFF26B37E), "hub_adhkar_flow", onOpenAdhkarFlow
         )
     )
 
