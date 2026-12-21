@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.prefs.UserPreferences
+import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.HijriDateModel
 import com.example.ui.components.Icon
@@ -68,6 +69,10 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.theme.LocalNoorColors
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -105,22 +110,48 @@ fun SunnahFastPlannerScreen(
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
+    val haptics = LocalHapticFeedback.current
+    val colors = LocalNoorColors.current
     var fastedDays by remember { mutableStateOf(FastLogStore.loadDays(context)) }
+    var filterMode by remember { mutableIntStateOf(0) } // 0=All, 1=White Days, 2=Mon/Thu
     val suhoorEnd = todaySchedule.fajrMillis - 10 * 60_000L
 
-    val upcoming = remember(hijriToday) {
+    val whiteDays = remember(prefs.hijriAdjustmentDays) {
+        HijriCalendarEngine.getCurrentOrNextWhiteDays(prefs.hijriAdjustmentDays)
+    }
+    val isSacredNow = HijriCalendarEngine.isSacredMonth(hijriToday.month)
+    val whiteMonthNameAr = whiteDays.firstOrNull()?.hijri?.monthNameAr ?: hijriToday.monthNameAr
+    val whiteMonthNameEn = whiteDays.firstOrNull()?.hijri?.monthNameEn ?: hijriToday.monthNameEn
+    val whiteMonthIsSacred = whiteDays.firstOrNull()?.let { HijriCalendarEngine.isSacredMonth(it.hijri.month) } ?: isSacredNow
+
+    val upcoming = remember(prefs.hijriAdjustmentDays) {
         val cal = Calendar.getInstance()
         val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val lblFmt = SimpleDateFormat("EEE, dd MMM", Locale.getDefault())
-        (0 until 14).map { offset ->
+        (0 until 30).map { offset ->
             val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, offset) }
             val dow = c.get(Calendar.DAY_OF_WEEK)
-            val estHijriDay = ((hijriToday.day - 1 + offset) % 30) + 1
+            val realHijri = HijriCalendarEngine.gregorianToHijri(
+                year = c.get(Calendar.YEAR),
+                month = c.get(Calendar.MONTH) + 1,
+                day = c.get(Calendar.DAY_OF_MONTH),
+                dayAdjustment = prefs.hijriAdjustmentDays
+            )
             val isMonThu = dow == Calendar.MONDAY || dow == Calendar.THURSDAY
-            val isWhite = estHijriDay in 13..15
-            Triple(keyFmt.format(c.time), lblFmt.format(c.time), Triple(isMonThu, isWhite, estHijriDay))
+            val isWhite = realHijri.day in 13..15 && !(realHijri.month == 12 && realHijri.day == 13)
+            Triple(keyFmt.format(c.time), lblFmt.format(c.time), Triple(isMonThu, isWhite, realHijri))
         }
     }
+
+    val filteredUpcoming = remember(upcoming, filterMode) {
+        when (filterMode) {
+            1 -> upcoming.filter { it.third.second }
+            2 -> upcoming.filter { it.third.first }
+            else -> upcoming
+        }
+    }
+
+    val shortGregFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
 
     Column(
         modifier = Modifier
@@ -131,7 +162,7 @@ fun SunnahFastPlannerScreen(
     ) {
         NoorScreenHeader(
             title = L10n.pick(lang, "مخطط الصيام النبوي والأيام البيض", "Sunnah Fast & White Days"),
-            subtitle = L10n.pick(lang, "الإثنين والخميس + ١٣-١٤-١٥ هجري + السحور والإفطار", "Mon/Thu · 13-14-15 Hijri · Real Suhoor & Iftar"),
+            subtitle = L10n.pick(lang, "الإثنين والخميس + ١٣-١٤-١٥ ($whiteMonthNameAr) + السحور والإفطار", "Mon/Thu · 13-14-15 $whiteMonthNameEn · Suhoor & Iftar"),
             onBack = onBack
         )
         LazyColumn(
@@ -139,6 +170,111 @@ fun SunnahFastPlannerScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Dedicated White Days (13, 14, 15) Spotlight Card — prominently surfaces Rajab & Sacred Months
+            if (whiteDays.isNotEmpty()) {
+                item(key = "white_days_spotlight") {
+                    val firstOffset = whiteDays.first().daysFromToday
+                    val countdownText = when (firstOffset) {
+                        0 -> L10n.pick(lang, "تبدأ اليوم!", "Starts Today!")
+                        1 -> L10n.pick(lang, "تبدأ غداً بإذن الله", "Starts Tomorrow!")
+                        else -> L10n.pick(lang, "بعد $firstOffset أيام", "In $firstOffset days")
+                    }
+                    LiquidGlassCard(strong = true, goldBorder = true) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "الأيام البيض — ١٣، ١٤، ١٥ $whiteMonthNameAr",
+                                        "White Days — 13, 14, 15 $whiteMonthNameEn"
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldBright
+                                )
+                                if (whiteMonthIsSacred) {
+                                    Text(
+                                        text = L10n.pick(lang, "في شهر حرام (الأشهر الحرم) ✨", "During a Sacred Month ✨"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = GoldPrimary.copy(alpha = 0.22f)
+                            ) {
+                                Text(
+                                    text = countdownText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = GoldBright
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            whiteDays.forEach { wd ->
+                                val logged = wd.key in fastedDays
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        val next = if (logged) fastedDays - wd.key else fastedDays + wd.key
+                                        fastedDays = next; FastLogStore.saveDays(context, next)
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (logged) EmeraldPrimary.copy(alpha = 0.26f) else GoldPrimary.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, if (logged) EmeraldPrimary else GoldBright.copy(alpha = 0.55f)),
+                                    modifier = Modifier.weight(1f).heightIn(min = 66.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Text(
+                                            text = "${wd.hijri.day} ${wd.hijri.monthNameAr}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (logged) EmeraldPrimary else GoldBright,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = shortGregFmt.format(wd.gregorian.time),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1
+                                        )
+                                        if (logged) {
+                                            Icon(Icons.Rounded.CheckCircle, null, tint = EmeraldPrimary, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تنبيه فقهي موثّق: صيام الأيام البيض (١٣، ١٤، ١٥) سُنّة نبوية ثابتة في كل شهر هجري ومنها شهر رجب الحرام. أما تخصيص أيام أخرى في رجب بأجر مخصوص فلم يثبت فيه حديث صحيح.",
+                                "Authentic note: Fasting the 3 White Days (13, 14, 15) is a verified Sunnah every Hijri month including Sacred Rajab, while singling out other days of Rajab with special rewards is not established in authentic hadith."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             item {
                 LiquidGlassCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -150,7 +286,11 @@ fun SunnahFastPlannerScreen(
                                 color = GoldPrimary
                             )
                             Text(
-                                text = L10n.pick(lang, "اليوم الهجري: ${hijriToday.day} ${hijriToday.monthNameAr} · مجموع ما صُمتَ: ${fastedDays.size}", "Hijri day ${hijriToday.day} ${hijriToday.monthNameEn} · Total logged: ${fastedDays.size}"),
+                                text = L10n.pick(
+                                    lang,
+                                    "اليوم الهجري: ${hijriToday.day} ${hijriToday.monthNameAr} ${hijriToday.year} هـ · مجموع ما صُمتَ: ${fastedDays.size}",
+                                    "Hijri: ${hijriToday.day} ${hijriToday.monthNameEn} ${hijriToday.year} AH · Logged: ${fastedDays.size}"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -180,8 +320,31 @@ fun SunnahFastPlannerScreen(
                 }
             }
 
-            items(upcoming, key = { it.first }) { (key, label, meta) ->
-                val (isMonThu, isWhite, hDay) = meta
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        0 to L10n.pick(lang, "٣٠ يوماً القادمة", "Next 30 Days"),
+                        1 to L10n.pick(lang, "الأيام البيض", "White Days"),
+                        2 to L10n.pick(lang, "إثنين / خميس", "Mon / Thu")
+                    ).forEach { (code, label) ->
+                        val selected = filterMode == code
+                        Surface(
+                            onClick = { filterMode = code },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) GoldPrimary.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(1.dp, if (selected) GoldPrimary else Color.Transparent),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(filteredUpcoming, key = { it.first }) { (key, label, meta) ->
+                val (isMonThu, isWhite, realHijri) = meta
                 val isLogged = key in fastedDays
                 val badgeColor = when {
                     isWhite -> GoldBright
@@ -190,6 +353,7 @@ fun SunnahFastPlannerScreen(
                 }
                 Surface(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val next = if (isLogged) fastedDays - key else fastedDays + key
                         fastedDays = next; FastLogStore.saveDays(context, next)
                     },
@@ -210,7 +374,11 @@ fun SunnahFastPlannerScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(label, fontWeight = FontWeight.Bold)
-                            Text(L10n.pick(lang, "تقدير هجري: يوم $hDay", "Est. Hijri day $hDay"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                L10n.pick(lang, "${realHijri.day} ${realHijri.monthNameAr} ${realHijri.year} هـ", "${realHijri.day} ${realHijri.monthNameEn} ${realHijri.year} AH"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isWhite) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         if (isWhite || isMonThu) {
                             Box(
@@ -220,8 +388,11 @@ fun SunnahFastPlannerScreen(
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
                                 Text(
-                                    text = if (isWhite) L10n.pick(lang, "الأيام البيض", "White Day")
-                                    else L10n.pick(lang, "سُنّة", "Sunnah"),
+                                    text = when {
+                                        isWhite && isMonThu -> L10n.pick(lang, "أبيض + سنة", "White + Mon/Thu")
+                                        isWhite -> L10n.pick(lang, "الأيام البيض", "White Day")
+                                        else -> L10n.pick(lang, "سُنّة", "Sunnah")
+                                    },
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = badgeColor

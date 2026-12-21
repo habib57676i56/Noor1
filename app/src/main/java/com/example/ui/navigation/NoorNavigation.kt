@@ -915,7 +915,12 @@ fun NoorAppShell(
                                             "evening" -> navController.navigate(NoorRoutes.EVENING_ADHKAR)
                                             else -> navController.navigate(NoorRoutes.adhkarDetail(catId))
                                         }
-                                    }
+                                    },
+                                    onOpenSunnahFast = { navController.navigate(NoorRoutes.SUNNAH_FAST_PLANNER) },
+                                    onOpenRuqyah = { navController.navigate(NoorRoutes.RUQYAH_COMPANION) },
+                                    onOpenCrisisCalm = { navController.navigate(NoorRoutes.CRISIS_CALM_KIT) },
+                                    onOpenForgottenSunnah = { navController.navigate(NoorRoutes.FORGOTTEN_SUNNAH) },
+                                    onOpenTongueGuard = { navController.navigate(NoorRoutes.TONGUE_GUARD) }
                                 )
                             }
                             composable(NoorRoutes.MORNING_ADHKAR) {

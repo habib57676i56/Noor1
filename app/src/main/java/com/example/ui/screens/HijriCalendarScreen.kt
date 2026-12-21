@@ -158,6 +158,97 @@ fun HijriCalendarScreen(
             )
         }
 
+        // Exact This-Month White Days (13, 14, 15) Banner — prominently surfaces Rajab & Sacred Months
+        item(key = "hijri_white_days_banner") {
+            val whiteDays = remember(prefs.hijriAdjustmentDays) {
+                HijriCalendarEngine.getCurrentOrNextWhiteDays(prefs.hijriAdjustmentDays)
+            }
+            if (whiteDays.isNotEmpty()) {
+                val first = whiteDays.first()
+                val sacred = HijriCalendarEngine.isSacredMonth(first.hijri.month)
+                val shortFmt = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()) }
+                LiquidGlassCard(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    goldBorder = true,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "الأيام البيض القادمة: ١٣، ١٤، ١٥ ${first.hijri.monthNameAr}",
+                                    "Upcoming White Days: 13, 14, 15 ${first.hijri.monthNameEn}"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    if (sacred) "صيام سُنّة مؤكدة في شهر حرام (الأشهر الحرم)"
+                                    else "صيام ثلاثة أيام من كل شهر هجري (كصيام الدهر)",
+                                    if (sacred) "Verified Sunnah fast during a Sacred Month"
+                                    else "Verified monthly Sunnah fast (3 White Days)"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = when (first.daysFromToday) {
+                                0 -> L10n.pick(lang, "اليوم", "Today")
+                                1 -> L10n.pick(lang, "غداً", "Tomorrow")
+                                else -> L10n.pick(lang, "بعد ${first.daysFromToday} ي", "In ${first.daysFromToday}d")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldBright
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        whiteDays.forEach { wd ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(noorColors.goldAccent.copy(alpha = 0.14f))
+                                    .border(0.8.dp, noorColors.goldAccent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                                    .clickable {
+                                        displayYear = wd.gregorian.get(Calendar.YEAR)
+                                        displayMonth = wd.gregorian.get(Calendar.MONTH) + 1
+                                        selectedGregDay = wd.gregorian.get(Calendar.DAY_OF_MONTH)
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "${wd.hijri.day} ${wd.hijri.monthNameAr}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = noorColors.goldAccent
+                                )
+                                Text(
+                                    text = shortFmt.format(wd.gregorian.time),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Manual Hijri Date Adjustment (-2 .. +2 days) & Astronomical vs Announced Crescent Note
         item {
             LiquidGlassCard(

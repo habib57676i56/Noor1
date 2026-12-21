@@ -92,6 +92,10 @@ object HijriCalendarEngine {
         OccasionDef("tasua", 1, 9, "يوم تاسوعاء", "Day of Tasu'a", "يُستحب صيامه مع عاشوراء اتباعاً للسنة النبوية.", "Recommended fasting day paired with Ashura."),
         OccasionDef("ashura", 1, 10, "يوم عاشوراء", "Day of Ashura", "يُستحب صيامه؛ يكفّر السنة التي قبله (صحيح مسلم).", "Recommended fasting day expiating the previous year (Sahih Muslim)."),
         OccasionDef("mawlid", 3, 12, "ذكرى المولد النبوي", "12 Rabi' al-Awwal", "ذكرى مولد النبي محمد ﷺ في شهر ربيع الأول.", "Historical date of the birth of Prophet Muhammad (PBUH)."),
+        OccasionDef("rajab_start", 7, 1, "دخول شهر رجب (الأشهر الحرم)", "Start of Rajab (Sacred Month)", "أحد الأشهر الحرم الأربعة؛ تُعظَّم فيه الطاعة وتُجتنب المظالم.", "One of the four Sacred Months; a blessed time for worship and avoiding harm."),
+        OccasionDef("rajab_white_13", 7, 13, "الأيام البيض في رجب (١٣ رجب)", "White Day — 13 Rajab", "من الأيام البيض المستحب صيامها كل شهر (١٣، ١٤، ١٥) وهي في شهر حرام.", "1st White Day (13–15) — an authentic monthly Sunnah fast during Sacred Rajab."),
+        OccasionDef("rajab_white_14", 7, 14, "الأيام البيض في رجب (١٤ رجب)", "White Day — 14 Rajab", "ثاني الأيام البيض من شهر رجب الحرام — صيامها كصيام الدهر.", "2nd White Day of Sacred Rajab — monthly Sunnah fast."),
+        OccasionDef("rajab_white_15", 7, 15, "الأيام البيض في رجب (١٥ رجب)", "White Day — 15 Rajab", "ثالث الأيام البيض من شهر رجب الحرام — تقبّل الله طاعتكم.", "3rd White Day of Sacred Rajab — monthly Sunnah fast."),
         OccasionDef("isra_miraj", 7, 27, "الإسراء والمعراج", "Isra and Mi'raj", "ذكرى رحلة الإسراء والمعراج وفرض الصلوات الخمس.", "Night Journey and Ascension when five daily prayers were prescribed."),
         OccasionDef("shaban_mid", 8, 15, "النصف من شعبان", "Mid-Sha'ban", "من الأيام البيض في شعبان، شهر تُرفع فيه الأعمال.", "Middle White Day of Sha'ban, a month of abundant Sunnah fasting."),
         OccasionDef("ramadan_start", 9, 1, "بداية شهر رمضان", "Start of Ramadan", "أول أيام شهر الصيام والقرآن والرحمة والمغفرة.", "First day of the blessed month of fasting and Quran."),
@@ -304,6 +308,50 @@ object HijriCalendarEngine {
                 daysUntil = diff
             )
         }.sortedBy { it.daysUntil }
+    }
+
+    /** Returns true for the four Sacred Months (Muharram, Rajab, Dhu al-Qi'dah, Dhu al-Hijjah). */
+    fun isSacredMonth(hijriMonth: Int): Boolean = hijriMonth == 1 || hijriMonth == 7 || hijriMonth == 11 || hijriMonth == 12
+
+    data class WhiteDayEntry(
+        val key: String,
+        val gregorian: Calendar,
+        val hijri: HijriDateModel,
+        val daysFromToday: Int
+    )
+
+    /**
+     * Scans forward from today to return the exact Gregorian & Hijri dates for the
+     * current (or next upcoming, if today is past the 15th) White Days (13, 14, 15).
+     */
+    fun getCurrentOrNextWhiteDays(dayAdjustment: Int = 0): List<WhiteDayEntry> {
+        val base = Calendar.getInstance()
+        val keyFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val result = mutableListOf<WhiteDayEntry>()
+        var targetMonth: Int? = null
+        var targetYear: Int? = null
+
+        for (offset in 0..45) {
+            val c = (base.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, offset) }
+            val h = gregorianToHijri(
+                year = c.get(Calendar.YEAR),
+                month = c.get(Calendar.MONTH) + 1,
+                day = c.get(Calendar.DAY_OF_MONTH),
+                dayAdjustment = dayAdjustment
+            )
+            // Note: 13 Dhu al-Hijjah is a Day of Tashreeq (fasting prohibited), still displayed only if needed
+            if (h.day in 13..15 && !(h.month == 12 && h.day == 13)) {
+                if (targetMonth == null) {
+                    targetMonth = h.month
+                    targetYear = h.year
+                }
+                if (h.month == targetMonth && h.year == targetYear) {
+                    result.add(WhiteDayEntry(keyFmt.format(c.time), c, h, offset))
+                    if (result.size >= 3) break
+                }
+            }
+        }
+        return result
     }
 
     fun hijriMonthName(month: Int, lang: AppLanguage): String {

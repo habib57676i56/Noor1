@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,14 +17,36 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AmiriQuranFontFamily
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldPrimary
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
@@ -92,13 +116,44 @@ import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
 
+private object DailyQuickDhikrStore {
+    private const val PREF = "noor_adhkar_quick_daily"
+    private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun loadCount(ctx: Context, id: String): Int =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("${todayKey()}_$id", 0)
+    fun saveCount(ctx: Context, id: String, count: Int) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("${todayKey()}_$id", count).apply()
+    }
+}
+
+private data class QuickAnchorDhikr(
+    val id: String,
+    val titleAr: String,
+    val titleEn: String,
+    val phraseAr: String,
+    val target: Int
+)
+
+private val quickAnchorItems = listOf(
+    QuickAnchorDhikr("q_baqiyat", "الباقيات الصالحات", "Enduring Good", "سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَلَا إِلَهَ إِلَّا اللَّهُ، وَاللَّهُ أَكْبَرُ", 33),
+    QuickAnchorDhikr("q_istighfar", "الاستغفار اليومي", "Daily Istighfar", "أَسْتَغْفِرُ اللَّهَ الْعَظِيمَ وَأَتُوبُ إِلَيْهِ", 100),
+    QuickAnchorDhikr("q_salawat", "الصلاة على النبي ﷺ", "Salawat", "اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ", 10),
+    QuickAnchorDhikr("q_tahlil", "كلمة التوحيد", "Tahlil", "لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ", 33)
+)
+
 @Composable
 fun AdhkarScreen(
     viewModel: NoorViewModel,
-    onOpenCategory: (String) -> Unit
+    onOpenCategory: (String) -> Unit,
+    onOpenSunnahFast: () -> Unit = {},
+    onOpenRuqyah: () -> Unit = {},
+    onOpenCrisisCalm: () -> Unit = {},
+    onOpenForgottenSunnah: () -> Unit = {},
+    onOpenTongueGuard: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
+    val haptics = LocalHapticFeedback.current
     val noorColors = LocalNoorColors.current
     val favoriteIds by viewModel.favoriteDhikrIds.collectAsStateWithLifecycle()
     val progressMap by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
@@ -106,7 +161,27 @@ fun AdhkarScreen(
     var query by remember { mutableStateOf("") }
     var showFavoritesOnly by remember { mutableStateOf(false) }
     var showPrivateDuaVault by remember { mutableStateOf(false) }
+    var showFastingDuaDialog by remember { mutableStateOf(false) }
+    var quickCounts by remember {
+        mutableStateOf(quickAnchorItems.associate { it.id to DailyQuickDhikrStore.loadCount(context, it.id) })
+    }
     val savedVaultCount = remember(showPrivateDuaVault) { PrivateDuaVault.loadAll(context).size }
+
+    val spotlightCategory = remember {
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        when {
+            dow == Calendar.FRIDAY && hour in 9..17 -> AdhkarCategory.FRIDAY
+            hour in 4..11 -> AdhkarCategory.MORNING
+            hour in 12..14 -> AdhkarCategory.AFTER_PRAYER
+            hour in 15..19 -> AdhkarCategory.EVENING
+            else -> AdhkarCategory.SLEEP
+        }
+    }
+    val spotlightItems = remember(spotlightCategory) { AdhkarCatalog.byCategory(spotlightCategory) }
+    val spotlightDone = spotlightItems.count { progressMap[it.id]?.isCompleted == true }
+    val spotlightProg = if (spotlightItems.isEmpty()) 0f else spotlightDone.toFloat() / spotlightItems.size
 
     val allItems = remember { AdhkarCatalog.allAdhkar }
     val matchingItems = remember(query, showFavoritesOnly, favoriteIds) {
@@ -186,6 +261,186 @@ fun AdhkarScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Smart Time-of-Day Spotlight Banner
+            item(key = "adhkar_time_spotlight") {
+                LiquidGlassCard(
+                    strong = true,
+                    goldBorder = true,
+                    onClick = { onOpenCategory(spotlightCategory.id) },
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier.testTag("adhkar_time_spotlight_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(GoldPrimary.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(categoryIcon(spotlightCategory), contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(26.dp))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(lang, "المناسب لهذا الوقت الآن ✨", "Recommended Right Now ✨"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = noorColors.emeraldAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = L10n.pick(lang, spotlightCategory.nameAr, spotlightCategory.nameEn),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { spotlightProg },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                color = noorColors.goldAccent,
+                                trackColor = noorColors.goldAccent.copy(alpha = 0.16f)
+                            )
+                        }
+                        Text(
+                            text = "$spotlightDone/${spotlightItems.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                    }
+                }
+            }
+
+            // Instant Mood, Situation & Spiritual Companion Bar
+            item(key = "adhkar_situation_chips") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "الأيام البيض والصيام", "White Days & Fast"),
+                            selected = true,
+                            icon = Icons.Rounded.NightsStay,
+                            onClick = onOpenSunnahFast
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "دعاء الإفطار والسحور", "Iftar & Suhoor Dua"),
+                            selected = false,
+                            icon = Icons.Rounded.Restaurant,
+                            onClick = { showFastingDuaDialog = true }
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "الرقية الشرعية", "Ruqyah Shield"),
+                            selected = false,
+                            icon = Icons.Rounded.Shield,
+                            onClick = onOpenRuqyah
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "إسعاف السكينة", "Calm Kit"),
+                            selected = false,
+                            icon = Icons.Rounded.Spa,
+                            onClick = onOpenCrisisCalm
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "السنن المهجورة", "Forgotten Sunnahs"),
+                            selected = false,
+                            icon = Icons.Rounded.Star,
+                            onClick = onOpenForgottenSunnah
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "كفارة المجلس", "Tongue Guard"),
+                            selected = false,
+                            icon = Icons.Rounded.Healing,
+                            onClick = onOpenTongueGuard
+                        )
+                    }
+                    item {
+                        LiquidGlassChip(
+                            label = L10n.pick(lang, "الهمّ والكرب", "Anxiety Dua"),
+                            selected = false,
+                            icon = Icons.Rounded.Favorite,
+                            onClick = { onOpenCategory(AdhkarCategory.ANXIETY.id) }
+                        )
+                    }
+                }
+            }
+
+            // Quick-Tap Daily Anchor Dhikr Strip (persisted daily with haptics)
+            item(key = "adhkar_quick_anchors") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = L10n.pick(lang, "أذكارك السريعة اليوم (اضغط للتسبيح)", "Quick Daily Anchors (Tap to Count)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = noorColors.goldAccent
+                    )
+                    quickAnchorItems.chunked(2).forEach { pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEach { anchor ->
+                                val c = quickCounts[anchor.id] ?: 0
+                                val done = c >= anchor.target
+                                Surface(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        val next = c + 1
+                                        quickCounts = quickCounts + (anchor.id to next)
+                                        DailyQuickDhikrStore.saveCount(context, anchor.id, next)
+                                    },
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (done) EmeraldPrimary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (done) EmeraldPrimary else noorColors.goldAccent.copy(alpha = 0.3f)
+                                    ),
+                                    modifier = Modifier.weight(1f).heightIn(min = 78.dp).testTag("quick_dhikr_${anchor.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = L10n.pick(lang, anchor.titleAr, anchor.titleEn),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (done) {
+                                                Icon(Icons.Rounded.CheckCircle, null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "$c / ${anchor.target}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (done) EmeraldPrimary else noorColors.goldAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 OutlinedTextField(
                     value = query,
@@ -471,6 +726,61 @@ fun AdhkarScreen(
 
     if (showPrivateDuaVault) {
         PrivateDuaVaultDialog(onDismiss = { showPrivateDuaVault = false })
+    }
+
+    if (showFastingDuaDialog) {
+        AlertDialog(
+            onDismissRequest = { showFastingDuaDialog = false },
+            title = { Text(L10n.pick(lang, "أدعية الصيام والإفطار", "Fasting & Iftar Duas")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = L10n.pick(lang, "عند الإفطار:", "Upon Breaking Fast:"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = noorColors.goldAccent
+                    )
+                    Text(
+                        text = "ذَهَبَ الظَّمَأُ، وَابْتَلَّتِ الْعُرُوقُ، وَثَبَتَ الْأَجْرُ إِنْ شَاءَ اللَّهُ.",
+                        fontFamily = AmiriQuranFontFamily,
+                        fontSize = 22.sp,
+                        lineHeight = 36.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = L10n.pick(lang, "تذكير بصيام الأيام البيض:", "White Days Note:"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "النيّة محلّها القلب قبل الفجر لصيام النفل أو الفرض، ومن السنة السحور ولو بجرعة ماء.",
+                            "Intention is in the heart, and Suhoor carries great blessing even with a sip of water."
+                        ),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFastingDuaDialog = false
+                        onOpenSunnahFast()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Text(L10n.pick(lang, "فتح مخطط الأيام البيض", "Open White Days"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFastingDuaDialog = false }) {
+                    Text(L10n.pick(lang, "إغلاق", "Close"))
+                }
+            }
+        )
     }
 }
 
