@@ -234,7 +234,6 @@ import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
-import com.example.ui.components.NoorTouchLightOverlay
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.SemanticError
 import com.example.ui.theme.SemanticSuccess
@@ -426,11 +425,8 @@ fun NoorAppShell(
     val pendingShortcut by viewModel.pendingShortcutRoute.collectAsStateWithLifecycle()
     val prayerDash by viewModel.prayerDashboard.collectAsStateWithLifecycle()
 
-    LaunchedEffect(prayerDash.todaySchedule, prayerDash.gregorianCal.timeInMillis) {
-        com.example.ui.components.NoorSkyHarmonyStore.updatePhaseFromSchedule(
-            schedule = prayerDash.todaySchedule,
-            nowMillis = prayerDash.gregorianCal.timeInMillis
-        )
+    LaunchedEffect(prayerDash.todaySchedule, prayerDash.gregorianCal.timeInMillis, prayerDash.nextPrayerInfo.nextPrayer) {
+        com.example.ui.components.NoorSkyHarmonyStore.updateFromNextPrayer(prayerDash.nextPrayerInfo.nextPrayer)
     }
 
     LaunchedEffect(resolvedRole) {
@@ -550,7 +546,6 @@ fun NoorAppShell(
     }
 
     IslamicGeometricBackground(pauseAnimation = isReaderFullScreen || isReaderRoute) {
-        NoorTouchLightOverlay(enabled = !isReaderFullScreen && !isReaderRoute) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
 
@@ -1913,7 +1908,6 @@ fun NoorAppShell(
                     }
                 }
             )
-        }
         }
     }
 }

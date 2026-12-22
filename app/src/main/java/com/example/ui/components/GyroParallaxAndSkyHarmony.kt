@@ -135,6 +135,20 @@ object NoorSkyHarmonyStore {
         }
     }
 
+    fun updateFromNextPrayer(nextPrayer: com.example.domain.model.PrayerName) {
+        val nextPhase = when (nextPrayer) {
+            com.example.domain.model.PrayerName.FAJR,
+            com.example.domain.model.PrayerName.ISHA -> NoorSkyPhase.NIGHT
+            com.example.domain.model.PrayerName.SUNRISE,
+            com.example.domain.model.PrayerName.MAGHRIB -> NoorSkyPhase.DAWN
+            com.example.domain.model.PrayerName.DHUHR -> NoorSkyPhase.MORNING
+            com.example.domain.model.PrayerName.ASR -> NoorSkyPhase.GOLDEN_HOUR
+        }
+        if (_phase.value != nextPhase) {
+            _phase.value = nextPhase
+        }
+    }
+
     fun updatePhaseFromSchedule(schedule: DailyPrayerSchedule, nowMillis: Long = System.currentTimeMillis()) {
         val nextPhase = computeSkyPhase(schedule, nowMillis)
         if (_phase.value != nextPhase) {
@@ -145,9 +159,9 @@ object NoorSkyHarmonyStore {
     fun computeSkyPhase(schedule: DailyPrayerSchedule, nowMillis: Long): NoorSkyPhase {
         val sunriseBuffer = schedule.sunriseMillis + 30L * 60_000L
         val goldenStart = schedule.asrMillis
-        val nightStart = schedule.maghribMillis + 40L * 60_000L
+        val nightStart = schedule.maghribMillis
         return when {
-            nowMillis in schedule.fajrMillis until sunriseBuffer -> NoorSkyPhase.DAWN
+            nowMillis in schedule.fajrMillis until sunriseBuffer -> NoorSkyPhase.NIGHT
             nowMillis in sunriseBuffer until goldenStart -> NoorSkyPhase.MORNING
             nowMillis in goldenStart until nightStart -> NoorSkyPhase.GOLDEN_HOUR
             else -> NoorSkyPhase.NIGHT
@@ -156,8 +170,13 @@ object NoorSkyHarmonyStore {
 }
 
 /**
- * Subtle ambient solar-cycle atmospheric veil rendered softly over the app backdrop.
- * Zero touch interception, zero legibility loss, smooth 1.4s transitions between phases.
+ * Keeps deep Royal Emerald green as the pure base across the entire app,
+ * while gently tinting ONLY the top edge according to the active prayer phase
+ * and fading cleanly down to [Color.Transparent]:
+ * - Dhuhr (MORNING): pure untouched Emerald green.
+ * - Asr (GOLDEN_HOUR): Emerald base rising into a warm golden top glow.
+ * - Sunrise / Maghrib (DAWN): Emerald base rising into a soft twilight gold-amber top glow.
+ * - Fajr / Isha (NIGHT): Emerald base rising into a clean deep midnight-blue top glow.
  */
 @Composable
 fun SkyHarmonyAtmosphereOverlay(modifier: Modifier = Modifier) {
@@ -166,30 +185,34 @@ fun SkyHarmonyAtmosphereOverlay(modifier: Modifier = Modifier) {
     val enabled by NoorSkyHarmonyStore.enabled.collectAsState()
     val phase by NoorSkyHarmonyStore.phase.collectAsState()
 
-    if (!enabled) return
+    val isDark = com.example.ui.theme.LocalNoorColors.current.isDark
+    if (!enabled || !isDark) return
 
     val targetTop = when (phase) {
-        NoorSkyPhase.DAWN -> Color(0xFF1E3A5F).copy(alpha = 0.24f)
-        NoorSkyPhase.MORNING -> Color(0xFF0E6B50).copy(alpha = 0.14f)
-        NoorSkyPhase.GOLDEN_HOUR -> Color(0xFF9A5B13).copy(alpha = 0.22f)
-        NoorSkyPhase.NIGHT -> Color(0xFF0A192F).copy(alpha = 0.20f)
+        NoorSkyPhase.MORNING -> Color.Transparent                     // الظهر: زمردي أخضر صافي 100%
+        NoorSkyPhase.GOLDEN_HOUR -> Color(0xFFD4A23A).copy(alpha = 0.28f) // العصر: يطلع لفوق ويصير ذهبي على أساس الزمرد
+        NoorSkyPhase.DAWN -> Color(0xFFC98A42).copy(alpha = 0.24f)    // الشروق/المغرب: ذهبي غروب هادئ من الأعلى فقط
+        NoorSkyPhase.NIGHT -> Color(0xFF0E2954).copy(alpha = 0.42f)   // الفجر/العشاء: أزرق غامق هادئ من الأعلى فقط
     }
-    val targetGlow = when (phase) {
-        NoorSkyPhase.DAWN -> Color(0xFFE0A4B4).copy(alpha = 0.10f)
-        NoorSkyPhase.MORNING -> Color(0xFF4ADE80).copy(alpha = 0.08f)
-        NoorSkyPhase.GOLDEN_HOUR -> Color(0xFFF59E0B).copy(alpha = 0.14f)
-        NoorSkyPhase.NIGHT -> Color(0xFF38BDF8).copy(alpha = 0.06f)
+    val targetMid = when (phase) {
+        NoorSkyPhase.MORNING -> Color.Transparent
+        NoorSkyPhase.GOLDEN_HOUR -> Color(0xFF9C7824).copy(alpha = 0.08f)
+        NoorSkyPhase.DAWN -> Color(0xFF6B4C26).copy(alpha = 0.06f)
+        NoorSkyPhase.NIGHT -> Color(0xFF0B2242).copy(alpha = 0.14f)
     }
 
-    val topColor by animateColorAsState(targetTop, tween(1400), label = "sky_harmony_top")
-    val glowColor by animateColorAsState(targetGlow, tween(1400), label = "sky_harmony_glow")
+    val topColor by animateColorAsState(targetTop, tween(1200), label = "sky_harmony_top")
+    val midColor by animateColorAsState(targetMid, tween(1200), label = "sky_harmony_mid")
 
     Spacer(
         modifier = modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(topColor, glowColor, Color.Transparent)
+                    0.0f to topColor,
+                    0.34f to midColor,
+                    0.62f to Color.Transparent,
+                    1.0f to Color.Transparent
                 )
             )
     )

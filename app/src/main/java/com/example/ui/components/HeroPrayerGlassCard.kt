@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,10 +106,8 @@ fun HeroPrayerGlassCard(
     val shimmerPhase = 0.35f
     val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
-    val contextForFoil = androidx.compose.ui.platform.LocalContext.current
-    androidx.compose.runtime.LaunchedEffect(contextForFoil) { NoorCelestialStore.ensureLoaded(contextForFoil) }
-    val celestialFx = NoorCelestialStore.state.collectAsState().value
-    val gyroTilt = rememberGyroParallaxState(enabled = use3dParallax || celestialFx.gyroFoilEnabled)
+    // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
+    val gyroTilt = rememberGyroParallaxState(enabled = use3dParallax)
     val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
     val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
     val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
@@ -135,31 +132,6 @@ fun HeroPrayerGlassCard(
                 clip = false
             )
             .clip(heroShape)
-            .then(
-                if (celestialFx.gyroFoilEnabled && celestialFx.preset != NoorCelestialPreset.PURE_SILENCE) {
-                    Modifier.border(
-                        width = 1.4.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                GoldBright.copy(alpha = (0.32f + (gyroTilt.x + 1f) * 0.28f).coerceIn(0.22f, 0.92f)),
-                                Color.White.copy(alpha = (0.18f + (1f - kotlin.math.abs(gyroTilt.x)) * 0.36f).coerceIn(0.14f, 0.62f)),
-                                GoldPrimary.copy(alpha = (0.32f + (1f - gyroTilt.x) * 0.26f).coerceIn(0.22f, 0.88f))
-                            ),
-                            start = Offset(
-                                x = (0.5f - gyroTilt.x * 0.45f) * 900f,
-                                y = (0.15f - gyroTilt.y * 0.25f) * 400f
-                            ),
-                            end = Offset(
-                                x = (0.5f + gyroTilt.x * 0.45f) * 900f,
-                                y = (0.85f + gyroTilt.y * 0.25f) * 400f
-                            )
-                        ),
-                        shape = heroShape
-                    )
-                } else {
-                    Modifier
-                }
-            )
             .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
