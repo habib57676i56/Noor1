@@ -109,7 +109,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.LiveRecitationStatus
+import com.example.audio.MistakeAlertConfig
+import com.example.audio.MistakeAlertMode
 import com.example.audio.RecitationRecordingStatus
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.Switch
 import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
@@ -197,6 +201,9 @@ fun HifzAiScreen(
     val versesLoadError by viewModel.hifzLoadError.collectAsStateWithLifecycle()
     val progressiveState by viewModel.progressiveState.collectAsStateWithLifecycle()
     val mistakeSoundEnabled by viewModel.mistakeSoundEnabled.collectAsStateWithLifecycle()
+    val mistakeAlertConfig by viewModel.mistakeAlertConfig.collectAsStateWithLifecycle()
+    val lastMistakeKind by viewModel.lastMistakeKind.collectAsStateWithLifecycle()
+    val consecutiveMistakes by viewModel.consecutiveMistakesOnSpot.collectAsStateWithLifecycle()
     val liveState by viewModel.hifzLiveState.collectAsStateWithLifecycle()
     val recState by viewModel.recordingState.collectAsStateWithLifecycle()
     val playbackState by viewModel.recordingPlaybackState.collectAsStateWithLifecycle()
@@ -236,6 +243,7 @@ fun HifzAiScreen(
     var showSurahPicker by remember { mutableStateOf(false) }
     var showPagePicker by remember { mutableStateOf(false) }
     var showMoreToolsDialog by remember { mutableStateOf(false) }
+    var showAlertStudioDialog by remember { mutableStateOf(false) }
     var showTestModeDialog by remember { mutableStateOf(false) }
     var selectedTestMode by remember { mutableStateOf(HifzTestMode.HIDDEN_TEXT) }
     var pendingMicAction by remember { mutableStateOf("STT") } // "STT" or "RECORD"
@@ -918,7 +926,21 @@ fun HifzAiScreen(
                                     ghostPreviewEnabled = ghostPreviewEnabled,
                                     onToggleGhostPreview = { ghostPreviewEnabled = !ghostPreviewEnabled },
                                     paperTheme = readingTheme,
-                                    elapsedSeconds = elapsedSeconds
+                                    elapsedSeconds = elapsedSeconds,
+                                    lastMistakeKind = lastMistakeKind,
+                                    consecutiveMistakes = consecutiveMistakes,
+                                    onSpeakCorrection = {
+                                        progressiveState.currentExpectedWord?.displayUthmani?.let {
+                                            viewModel.speakExpectedWordNow(it)
+                                        }
+                                    },
+                                    onPlayAyahCorrection = {
+                                        viewModel.playReferenceAyah(
+                                            progressiveState.currentSurahNumber,
+                                            progressiveState.currentAyahNumber
+                                        )
+                                    },
+                                    onOpenAlertStudio = { showAlertStudioDialog = true }
                                 )
                             } else if (activeVerse != null) {
                                 // Header row: Ayah position + Show/Hide text toggle
@@ -2298,6 +2320,17 @@ fun HifzAiScreen(
                             OutlinedButton(
                                 onClick = {
                                     showMoreToolsDialog = false
+                                    showAlertStudioDialog = true
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_open_alert_studio_btn")
+                            ) {
+                                Icon(Icons.Rounded.NotificationsActive, null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "إعدادات التنبيه الصوتي عند الخطأ", "Voice Mistake Alert Studio"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showMoreToolsDialog = false
                                     runCatching { systemSpeechFallbackLauncher.launch(viewModel.buildSystemSpeechIntent()) }
                                 },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_system_stt_fallback_btn")
@@ -2380,6 +2413,188 @@ fun HifzAiScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showMoreToolsDialog = false }) { Text(L10n.pick(lang, "تم", "Done")) } }
+        )
+    }
+
+    // Smart Voice & Acoustic Mistake Alert Coach Studio
+    if (showAlertStudioDialog) {
+        AlertDialog(
+            onDismissRequest = { showAlertStudioDialog = false },
+            modifier = Modifier.testTag("hifz_alert_studio_dialog"),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.NotificationsActive, null, tint = noorColors.goldAccent)
+                    Text(
+                        L10n.pick(lang, "المعلّم والتنبيه الصوتي للأخطاء", "Voice Mistake Coach"),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                L10n.pick(lang, "تفعيل التنبيه عند الخطأ", "Enable Error Alerts"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Switch(
+                                checked = mistakeSoundEnabled,
+                                onCheckedChange = { viewModel.toggleMistakeSoundEnabled() }
+                            )
+                        }
+                    }
+
+                    item {
+                        Text(
+                            L10n.pick(lang, "اختر نمط التنبيه (مع تجربة فورية)", "Choose Alert Style (live preview)"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    items(MistakeAlertMode.entries) { mode ->
+                        val selected = mistakeAlertConfig.mode == mode
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) GoldPrimary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            border = BorderStroke(if (selected) 1.4.dp else 0.8.dp, if (selected) GoldPrimary else Color.Transparent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.updateMistakeAlertConfig(mistakeAlertConfig.copy(mode = mode))
+                                    viewModel.previewMistakeAlertMode(mode)
+                                }
+                                .testTag("alert_mode_${mode.key}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        L10n.pick(lang, mode.labelAr, mode.labelEn),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) noorColors.goldAccent else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        L10n.pick(lang, mode.descAr, mode.descEn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.previewMistakeAlertMode(mode) },
+                                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.VolumeUp, contentDescription = "Preview", tint = if (selected) GoldBright else noorColors.goldAccent)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(L10n.pick(lang, "نطق الكلمة الصحيحة عند التكرار", "Whisper Word on Repeat"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(L10n.pick(lang, "بعد خطأين متتاليين على نفس الكلمة", "After 2 stumbles on same word"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = mistakeAlertConfig.autoSpeakWordOnRepeat,
+                                onCheckedChange = {
+                                    viewModel.updateMistakeAlertConfig(mistakeAlertConfig.copy(autoSpeakWordOnRepeat = it))
+                                }
+                            )
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(L10n.pick(lang, "نغمة إتمام الآية", "Ayah Complete Chime"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Text(L10n.pick(lang, "وتر هادئ عند إنهاء الآية بدقة", "Serene triad chord on ayah finish"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = mistakeAlertConfig.ayahCompleteChime,
+                                onCheckedChange = {
+                                    viewModel.updateMistakeAlertConfig(mistakeAlertConfig.copy(ayahCompleteChime = it))
+                                }
+                            )
+                        }
+                    }
+
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(L10n.pick(lang, "الاهتزاز التفاعلي المرافق", "Haptic Pulse Feedback"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Switch(
+                                checked = mistakeAlertConfig.hapticsEnabled,
+                                onCheckedChange = {
+                                    viewModel.updateMistakeAlertConfig(mistakeAlertConfig.copy(hapticsEnabled = it))
+                                }
+                            )
+                        }
+                    }
+
+                    item {
+                        Text(
+                            L10n.pick(lang, "سرعة الصوت العربي", "Arabic Voice Speed"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                0.78f to L10n.pick(lang, "بطيء", "Slow"),
+                                0.92f to L10n.pick(lang, "هادئ", "Calm"),
+                                1.08f to L10n.pick(lang, "سريع", "Crisp")
+                            ).forEach { (rate, lbl) ->
+                                val active = kotlin.math.abs(mistakeAlertConfig.speechRate - rate) < 0.05f
+                                LiquidGlassChip(
+                                    label = lbl,
+                                    selected = active,
+                                    onClick = {
+                                        viewModel.updateMistakeAlertConfig(mistakeAlertConfig.copy(speechRate = rate))
+                                        viewModel.previewMistakeAlertMode(mistakeAlertConfig.mode)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAlertStudioDialog = false }) {
+                    Text(L10n.pick(lang, "حفظ وإغلاق", "Save & Close"), fontWeight = FontWeight.Bold)
+                }
+            }
         )
     }
 

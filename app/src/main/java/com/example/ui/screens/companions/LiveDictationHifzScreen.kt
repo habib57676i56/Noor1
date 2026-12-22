@@ -100,6 +100,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.MistakeAlertKind
+import com.example.audio.RecitationMistakeSoundPlayer
 import com.example.data.local.catalog.SurahCatalog
 import com.example.ui.components.Icon
 import com.example.ui.components.LiquidGlassCard
@@ -257,6 +259,12 @@ fun LiveDictationHifzScreen(
     var bestStreak by remember { mutableIntStateOf(DictationVaultStore.loadBestStreak(context)) }
     var currentStreak by remember { mutableIntStateOf(0) }
     var tappedWrongToken by remember { mutableStateOf<DictationToken?>(null) }
+    val coachPlayer = remember { RecitationMistakeSoundPlayer() }
+    var lastAlertedWrongCount by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        coachPlayer.attachContext(context)
+        onDispose { coachPlayer.release() }
+    }
 
     LaunchedEffect(selectedSurah) {
         viewModel.loadHifzSurah(selectedSurah)
@@ -295,10 +303,24 @@ fun LiveDictationHifzScreen(
         label = "dict_prog"
     )
 
+    val wrongNowCount = evaluatedTokens.count { it.status == DictWordStatus.WRONG }
+    LaunchedEffect(wrongNowCount, currentAyahIdx, selectedSurah) {
+        if (wrongNowCount > lastAlertedWrongCount) {
+            val wrongTok = evaluatedTokens.lastOrNull { it.status == DictWordStatus.WRONG }
+            coachPlayer.playMistakeAlert(
+                kind = MistakeAlertKind.SUBSTITUTED,
+                expectedWord = wrongTok?.expectedWord,
+                isArabicUi = lang.code == "ar"
+            )
+        }
+        lastAlertedWrongCount = wrongNowCount
+    }
+
     // Record streak / stumbled words when ayah finishes
     LaunchedEffect(ayahCompleted, currentAyahIdx, selectedSurah) {
         if (ayahCompleted && currentVerse != null) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            coachPlayer.playAyahCompleteChime()
             currentStreak += 1
             if (currentStreak > bestStreak) {
                 bestStreak = currentStreak

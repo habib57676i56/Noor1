@@ -39,14 +39,17 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +90,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.MistakeAlertKind
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.model.QuranReadingTheme
@@ -232,7 +236,12 @@ fun ProgressiveMushafDictationSection(
     ghostPreviewEnabled: Boolean = false,
     onToggleGhostPreview: (() -> Unit)? = null,
     paperTheme: QuranReadingTheme = QuranReadingTheme.LIGHT,
-    elapsedSeconds: Int = 0
+    elapsedSeconds: Int = 0,
+    lastMistakeKind: MistakeAlertKind = MistakeAlertKind.SUBSTITUTED,
+    consecutiveMistakes: Int = 0,
+    onSpeakCorrection: (() -> Unit)? = null,
+    onPlayAyahCorrection: (() -> Unit)? = null,
+    onOpenAlertStudio: (() -> Unit)? = null
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -354,7 +363,7 @@ fun ProgressiveMushafDictationSection(
                         }
                     }
                     IconButton(
-                        onClick = onToggleMistakeSound,
+                        onClick = { onOpenAlertStudio?.invoke() ?: onToggleMistakeSound() },
                         modifier = Modifier.testTag("hifz_mistake_sound_toggle_btn")
                     ) {
                         Icon(
@@ -429,37 +438,121 @@ fun ProgressiveMushafDictationSection(
             }
         }
 
-        // Mistake warning banner (when spoken word did not match)
+        // Smart Voice Error-Coach Card (appears ONLY when a mistake occurs — zero clutter while reciting!)
         AnimatedVisibility(visible = state.isMistakeActive) {
+            val badgeLabel = when (lastMistakeKind) {
+                MistakeAlertKind.SKIPPED -> L10n.pick(lang, "تجاوزتَ كلمة", "Skipped Word")
+                MistakeAlertKind.REPEAT_STUMBLE -> L10n.pick(lang, "تعتّر متكرر ×$consecutiveMistakes", "Repeat ×$consecutiveMistakes")
+                MistakeAlertKind.SUBSTITUTED -> L10n.pick(lang, "تبديل كلمة", "Word Mistake")
+            }
+            val badgeColor = when (lastMistakeKind) {
+                MistakeAlertKind.SKIPPED -> GoldPrimary
+                MistakeAlertKind.REPEAT_STUMBLE -> SemanticError
+                MistakeAlertKind.SUBSTITUTED -> SemanticError
+            }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("hifz_mistake_banner"),
-                shape = RoundedCornerShape(12.dp),
-                color = SemanticError.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, SemanticError.copy(alpha = 0.65f))
+                shape = RoundedCornerShape(14.dp),
+                color = badgeColor.copy(alpha = 0.13f),
+                border = BorderStroke(1.2.dp, badgeColor.copy(alpha = 0.65f))
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = SemanticError,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = L10n.pick(
-                            lang,
-                            "لم تُكتب الكلمة — خطأ في الآية ${state.lastMistakeAyah} (${state.lastMistakeSpoken}). صحّح التلاوة للمتابعة",
-                            "Word not written — mistake in Ayah ${state.lastMistakeAyah} (${state.lastMistakeSpoken}). Re-recite accurately"
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SemanticError,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = badgeColor.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = badgeColor
+                            )
+                        }
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "آية ${state.lastMistakeAyah} · سمعتُ: «${state.lastMistakeSpoken}»",
+                                "Ayah ${state.lastMistakeAyah} · Heard: \"${state.lastMistakeSpoken}\""
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (onSpeakCorrection != null) {
+                            Surface(
+                                onClick = onSpeakCorrection,
+                                shape = RoundedCornerShape(12.dp),
+                                color = GoldPrimary.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("hifz_coach_speak_word_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Rounded.VolumeUp, null, tint = GoldBright, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(L10n.pick(lang, "انطق الكلمة", "Speak"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (onPlayAyahCorrection != null) {
+                            Surface(
+                                onClick = onPlayAyahCorrection,
+                                shape = RoundedCornerShape(12.dp),
+                                color = EmeraldPrimary.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("hifz_coach_play_qari_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = EmeraldPrimary, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(L10n.pick(lang, "صوت القارئ", "Qari"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                        Surface(
+                            onClick = onNudgeWord,
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.weight(0.85f).heightIn(min = 42.dp).testTag("hifz_coach_nudge_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Rounded.Lightbulb, null, tint = noorColors.goldAccent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(L10n.pick(lang, "تلميح", "Hint"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

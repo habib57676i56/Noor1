@@ -12,6 +12,9 @@ import com.example.audio.LiveRecitationState
 import com.example.audio.QuranAudioService
 import com.example.audio.QuranLiveRecitationListener
 import com.example.audio.QuranRecitationRecorder
+import com.example.audio.MistakeAlertConfig
+import com.example.audio.MistakeAlertKind
+import com.example.audio.MistakeAlertMode
 import com.example.audio.RecitationMistakeSoundPlayer
 import com.example.audio.RecitationRecordingState
 import com.example.audio.RecordingPlaybackState
@@ -247,6 +250,10 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         .map { it.quranReciter }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), QuranReciter.YASSER_AL_DOSARI)
 
+    private val currentAppLanguageCode: StateFlow<String> = mainRepo.prefs.preferencesFlow
+        .map { it.language.code }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "ar")
+
     private val _hifzVerses = MutableStateFlow<List<QuranVerse>>(emptyList())
     val hifzVerses: StateFlow<List<QuranVerse>> = _hifzVerses.asStateFlow()
 
@@ -267,6 +274,17 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _mistakeSoundEnabled = MutableStateFlow(true)
     val mistakeSoundEnabled: StateFlow<Boolean> = _mistakeSoundEnabled.asStateFlow()
+
+    private val _mistakeAlertConfig = MutableStateFlow(MistakeAlertConfig())
+    val mistakeAlertConfig: StateFlow<MistakeAlertConfig> = _mistakeAlertConfig.asStateFlow()
+
+    private val _lastMistakeKind = MutableStateFlow(MistakeAlertKind.SUBSTITUTED)
+    val lastMistakeKind: StateFlow<MistakeAlertKind> = _lastMistakeKind.asStateFlow()
+
+    private val _consecutiveMistakesOnSpot = MutableStateFlow(0)
+    val consecutiveMistakesOnSpot: StateFlow<Int> = _consecutiveMistakesOnSpot.asStateFlow()
+
+    private var lastStumbledWordIndex = -1
 
     private val _hifzComparison = MutableStateFlow<HifzComparisonResult?>(null)
     val hifzComparison: StateFlow<HifzComparisonResult?> = _hifzComparison.asStateFlow()
@@ -389,6 +407,8 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     val audioState: StateFlow<AudioPlaybackState> = audioPlayer.state
 
     init {
+        mistakeSoundPlayer.attachContext(application.applicationContext)
+        _mistakeAlertConfig.value = mistakeSoundPlayer.getConfig()
         videoRepository.getUserVideos()
         viewModelScope.launch {
             runCatching { repo.ensureSeeded() }
@@ -417,7 +437,8 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
                     (live.latestHypotheses.isNotEmpty() || live.effectiveTranscript.isNotBlank())
                 ) {
                     lastRevisionSeen = live.transcriptRevision
-                    val prevMistakeId = _progressiveState.value.mistakeEventId
+                    val prevState = _progressiveState.value
+                    val prevMistakeId = prevState.mistakeEventId
                     val nextState = if (live.latestHypotheses.isNotEmpty()) {
                         progressiveTracker.processLiveRecognition(
                             committedTranscript = live.committedTranscript,
@@ -431,9 +452,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     }
                     _progressiveState.value = nextState
-                    if (nextState.mistakeEventId > prevMistakeId && _mistakeSoundEnabled.value) {
-                        mistakeSoundPlayer.playMistakeAlert()
-                    }
+                    handleProgressiveCoachFeedback(prevState, nextState, prevMistakeId)
                     if (nextState.isCompleted && _progressiveSessionReport.value == null) {
                         buildAndSaveProgressiveReport(live.effectiveTranscript)
                     }
@@ -784,6 +803,70 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun handleProgressiveCoachFeedback(
+        prevState: ProgressiveRecitationState,
+        nextState: ProgressiveRecitationState,
+        prevMistakeId: Int
+    ) {
+        if (nextState.mistakeEventId > prevMistakeId) {
+            val targetIdx = nextState.revealedCount
+            val nextCount = if (targetIdx == lastStumbledWordIndex) {
+                _consecutiveMistakesOnSpot.value + 1
+            } else {
+                lastStumbledWordIndex = targetIdx
+                1
+            }
+            _consecutiveMistakesOnSpot.value = nextCount
+
+            val kind = when {
+                nextState.skippedCount > prevState.skippedCount -> MistakeAlertKind.SKIPPED
+                nextCount >= 2 -> MistakeAlertKind.REPEAT_STUMBLE
+                else -> MistakeAlertKind.SUBSTITUTED
+            }
+            _lastMistakeKind.value = kind
+
+            if (_mistakeSoundEnabled.value) {
+                val expectedWord = nextState.currentExpectedWord?.displayUthmani
+                mistakeSoundPlayer.playMistakeAlert(
+                    kind = kind,
+                    expectedWord = expectedWord,
+                    isArabicUi = currentAppLanguageCode.value == "ar"
+                )
+            }
+        } else if (nextState.revealedCount > prevState.revealedCount) {
+            _consecutiveMistakesOnSpot.value = 0
+            lastStumbledWordIndex = -1
+            // Fire serene ascending triad when an ayah finishes cleanly
+            if ((nextState.currentAyahNumber != prevState.currentAyahNumber ||
+                    nextState.currentSurahNumber != prevState.currentSurahNumber ||
+                    nextState.isCompleted) &&
+                _mistakeSoundEnabled.value
+            ) {
+                mistakeSoundPlayer.playAyahCompleteChime()
+            }
+        }
+    }
+
+    fun updateMistakeAlertConfig(newConfig: MistakeAlertConfig) {
+        _mistakeAlertConfig.value = newConfig
+        mistakeSoundPlayer.updateConfig(newConfig)
+        if (!_mistakeSoundEnabled.value) {
+            _mistakeSoundEnabled.value = true
+            mistakeSoundPlayer.setMuted(false)
+        }
+    }
+
+    fun previewMistakeAlertMode(mode: MistakeAlertMode) {
+        mistakeSoundPlayer.previewMode(
+            mode = mode,
+            isArabicUi = currentAppLanguageCode.value == "ar"
+        )
+    }
+
+    fun speakExpectedWordNow(word: String) {
+        mistakeSoundPlayer.speakWordNow(word)
+    }
+
     fun toggleMistakeSoundEnabled() {
         val next = !_mistakeSoundEnabled.value
         _mistakeSoundEnabled.value = next
@@ -792,12 +875,11 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun submitProgressiveDictation(spokenText: String) {
         if (spokenText.isBlank()) return
-        val prevMistakeId = _progressiveState.value.mistakeEventId
+        val prevState = _progressiveState.value
+        val prevMistakeId = prevState.mistakeEventId
         val next = progressiveTracker.processTranscript(spokenText, isPartialStreaming = false)
         _progressiveState.value = next
-        if (next.mistakeEventId > prevMistakeId && _mistakeSoundEnabled.value) {
-            mistakeSoundPlayer.playMistakeAlert()
-        }
+        handleProgressiveCoachFeedback(prevState, next, prevMistakeId)
     }
 
     fun getMistakeAlertPlayCountForTest(): Int = mistakeSoundPlayer.playedCountForTest
