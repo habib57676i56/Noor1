@@ -426,9 +426,9 @@ fun LiquidGlassCard(
         noorColors.cardBottomBase
     ) {
         if (noorColors.isDark) {
-            val topA = ((if (strong) 0.87f else 0.74f) * opacityScale).coerceIn(0.28f, 0.96f)
-            val midA = ((if (strong) 0.83f else 0.68f) * opacityScale).coerceIn(0.24f, 0.94f)
-            val botA = ((if (strong) 0.86f else 0.72f) * opacityScale).coerceIn(0.26f, 0.96f)
+            val topA = ((if (strong) 0.90f else 0.79f) * opacityScale).coerceIn(0.32f, 0.97f)
+            val midA = ((if (strong) 0.86f else 0.74f) * opacityScale).coerceIn(0.28f, 0.95f)
+            val botA = ((if (strong) 0.89f else 0.77f) * opacityScale).coerceIn(0.30f, 0.97f)
             Brush.linearGradient(
                 colors = listOf(
                     noorColors.cardTopBase.copy(alpha = topA),

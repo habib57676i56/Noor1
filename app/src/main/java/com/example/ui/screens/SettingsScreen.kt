@@ -637,6 +637,7 @@ fun SettingsScreen(
                 val skyCtx = androidx.compose.ui.platform.LocalContext.current
                 com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(skyCtx)
                 val skyHarmonyOn by com.example.ui.components.NoorSkyHarmonyStore.enabled.collectAsStateWithLifecycle()
+                val skyHarmonyCardOn by com.example.ui.components.NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -644,15 +645,15 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "تناغم ألوان التطبيق مع الشمس", "Solar Sky Harmony"),
+                            text = L10n.pick(lang, "تدرج ألوان الخلفية مع مواقيت الصلاة", "Backdrop Solar Sky Harmony"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تغيّر تدريجي هادئ لإضاءة الخلفية بين الفجر والنهار والغروب والليل",
-                                "Gentle ambient backdrop shift from dawn to daylight, sunset, and night"
+                                "تغيّر تدريجي هادئ لخلفية التطبيق فقط دون التأثير على بطاقة مواقيت الصلاة",
+                                "Gentle ambient backdrop shift only, leaving the Prayer card independent"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -662,6 +663,34 @@ fun SettingsScreen(
                         checked = skyHarmonyOn,
                         onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setEnabled(skyCtx, it) },
                         modifier = Modifier.testTag("settings_toggle_sky_harmony")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة والقمر الحيّ", "Prayer Card Sky & Live Moon"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "تغيّر ألوان سماء البطاقة مع كل صلاة وإضاءة القمر الفلكي الحيّ بشكل مستقل عن الخلفية",
+                                "Prayer-phase sky colors and live lunar-phase moon independent of backdrop"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = skyHarmonyCardOn,
+                        onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setCardGradientEnabled(skyCtx, it) },
+                        modifier = Modifier.testTag("settings_toggle_sky_harmony_card")
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))

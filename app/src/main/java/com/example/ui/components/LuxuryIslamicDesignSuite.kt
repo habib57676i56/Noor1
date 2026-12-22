@@ -430,18 +430,27 @@ fun LuxuryDesignSuiteStudioSection(modifier: Modifier = Modifier) {
     }
     val state by NoorLuxuryDesignStore.state.collectAsState()
     val prayerGradientEnabled by NoorSkyHarmonyStore.enabled.collectAsState()
+    val prayerCardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("luxury_design_suite_studio"),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Explicit Prayer-Time Color Gradient Toggle (when OFF -> pure Emerald green everywhere & on the Prayer card!)
+        // 1. Background-only Prayer-Time Color Gradient Toggle (OFF -> pure Emerald app backdrop, Hero card unaffected)
         LuxuryToggleItem(
-            title = L10n.pick(lang, "تدرج الألوان حسب مواقيت الصلاة (عند الإطفاء يبقى الزمرد الأخضر)", "Prayer-Time Color Gradient (Off = Pure Emerald)"),
+            title = L10n.pick(lang, "تدرج ألوان الخلفية حسب مواقيت الصلاة (عند الإطفاء يبقى الزمرد)", "Backdrop Prayer-Time Gradient (Off = Pure Emerald)"),
             checked = prayerGradientEnabled,
             testTag = "sky_harmony_prayer_gradient_toggle"
         ) {
             NoorSkyHarmonyStore.setEnabled(context, it)
+        }
+        // 2. Prayer Hero Card-only Sky Gradient & Live Moon Toggle (independent from background!)
+        LuxuryToggleItem(
+            title = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة والقمر الحيّ", "Prayer Card Sky Colors & Live Moon"),
+            checked = prayerCardGradientEnabled,
+            testTag = "sky_harmony_prayer_card_toggle"
+        ) {
+            NoorSkyHarmonyStore.setCardGradientEnabled(context, it)
         }
 
         Spacer(Modifier.height(4.dp))
