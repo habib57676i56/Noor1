@@ -165,18 +165,18 @@ enum class NoorCelestialPreset(
 
 @Immutable
 data class NoorCelestialState(
-    val preset: NoorCelestialPreset = NoorCelestialPreset.EMERALD_ASTROLABE,
-    val astrolabeEnabled: Boolean = true,
-    val particlesEnabled: Boolean = true,
-    val touchLightEnabled: Boolean = true,
-    val gyroFoilEnabled: Boolean = true
+    val preset: NoorCelestialPreset = NoorCelestialPreset.PURE_SILENCE,
+    val astrolabeEnabled: Boolean = false,
+    val particlesEnabled: Boolean = false,
+    val touchLightEnabled: Boolean = false,
+    val gyroFoilEnabled: Boolean = false
 )
 
 /**
  * Encrypted persistent store for the Living Celestial Noor visual effects system.
  */
 object NoorCelestialStore {
-    private const val PREFS_NAME = "noor_celestial_fx_prefs"
+    private const val PREFS_NAME = "noor_celestial_fx_prefs_v2"
     private const val KEY_PRESET = "celestial_preset"
     private const val KEY_ASTROLABE = "celestial_astrolabe"
     private const val KEY_PARTICLES = "celestial_particles"
@@ -195,11 +195,11 @@ object NoorCelestialStore {
         runCatching {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
             _state.value = NoorCelestialState(
-                preset = NoorCelestialPreset.fromKey(sp.getString(KEY_PRESET, NoorCelestialPreset.EMERALD_ASTROLABE.key)),
-                astrolabeEnabled = sp.getBoolean(KEY_ASTROLABE, true),
-                particlesEnabled = sp.getBoolean(KEY_PARTICLES, true),
-                touchLightEnabled = sp.getBoolean(KEY_TOUCH, true),
-                gyroFoilEnabled = sp.getBoolean(KEY_GYRO_FOIL, true)
+                preset = NoorCelestialPreset.fromKey(sp.getString(KEY_PRESET, NoorCelestialPreset.PURE_SILENCE.key)),
+                astrolabeEnabled = sp.getBoolean(KEY_ASTROLABE, false),
+                particlesEnabled = sp.getBoolean(KEY_PARTICLES, false),
+                touchLightEnabled = sp.getBoolean(KEY_TOUCH, false),
+                gyroFoilEnabled = sp.getBoolean(KEY_GYRO_FOIL, false)
             )
         }
     }
@@ -218,11 +218,51 @@ object NoorCelestialStore {
         }
     }
 
-    fun setPreset(context: Context, preset: NoorCelestialPreset) = save(context) { it.copy(preset = preset) }
-    fun setAstrolabeEnabled(context: Context, enabled: Boolean) = save(context) { it.copy(astrolabeEnabled = enabled) }
-    fun setParticlesEnabled(context: Context, enabled: Boolean) = save(context) { it.copy(particlesEnabled = enabled) }
-    fun setTouchLightEnabled(context: Context, enabled: Boolean) = save(context) { it.copy(touchLightEnabled = enabled) }
-    fun setGyroFoilEnabled(context: Context, enabled: Boolean) = save(context) { it.copy(gyroFoilEnabled = enabled) }
+    fun setPreset(context: Context, preset: NoorCelestialPreset) = save(context) { current ->
+        if (preset == NoorCelestialPreset.PURE_SILENCE) {
+            current.copy(
+                preset = preset,
+                astrolabeEnabled = false,
+                particlesEnabled = false,
+                touchLightEnabled = false,
+                gyroFoilEnabled = false
+            )
+        } else if (current.preset == NoorCelestialPreset.PURE_SILENCE) {
+            current.copy(
+                preset = preset,
+                astrolabeEnabled = true,
+                particlesEnabled = true,
+                touchLightEnabled = true,
+                gyroFoilEnabled = true
+            )
+        } else {
+            current.copy(preset = preset)
+        }
+    }
+    fun setAstrolabeEnabled(context: Context, enabled: Boolean) = save(context) { cur ->
+        cur.copy(
+            preset = if (enabled && cur.preset == NoorCelestialPreset.PURE_SILENCE) NoorCelestialPreset.EMERALD_ASTROLABE else cur.preset,
+            astrolabeEnabled = enabled
+        )
+    }
+    fun setParticlesEnabled(context: Context, enabled: Boolean) = save(context) { cur ->
+        cur.copy(
+            preset = if (enabled && cur.preset == NoorCelestialPreset.PURE_SILENCE) NoorCelestialPreset.EMERALD_ASTROLABE else cur.preset,
+            particlesEnabled = enabled
+        )
+    }
+    fun setTouchLightEnabled(context: Context, enabled: Boolean) = save(context) { cur ->
+        cur.copy(
+            preset = if (enabled && cur.preset == NoorCelestialPreset.PURE_SILENCE) NoorCelestialPreset.EMERALD_ASTROLABE else cur.preset,
+            touchLightEnabled = enabled
+        )
+    }
+    fun setGyroFoilEnabled(context: Context, enabled: Boolean) = save(context) { cur ->
+        cur.copy(
+            preset = if (enabled && cur.preset == NoorCelestialPreset.PURE_SILENCE) NoorCelestialPreset.EMERALD_ASTROLABE else cur.preset,
+            gyroFoilEnabled = enabled
+        )
+    }
 }
 
 private data class NoorMoteSeed(
