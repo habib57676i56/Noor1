@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -23,6 +24,79 @@ import com.example.domain.quran.QuranVerseTrackerEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Safely suppresses Android's system mic start/stop earcon beep during silent
+ * continuous SpeechRecognizer restart cycles.
+ *
+ * Safety guarantees:
+ * - Only mutes STREAM_NOTIFICATION and STREAM_SYSTEM (never STREAM_MUSIC, so chimes/TTS keep working).
+ * - Checks `isStreamMute()` first so streams already muted by the user are never unmuted.
+ * - Wraps every call in `runCatching` (OEMs/DND can throw SecurityException without policy access).
+ * - Schedules an automatic fallback restore runnable so the user's phone is never left muted.
+ */
+class RestartBeepSuppressor(
+    context: Context,
+    private val mainHandler: Handler = Handler(Looper.getMainLooper())
+) {
+    private val audioManager: AudioManager? =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mutedStreams = mutableSetOf<Int>()
+    private val autoRestoreRunnable = Runnable { restoreNow() }
+    private var delayedRestoreRunnable: Runnable? = null
+
+    fun muteTemporarily(safetyRestoreMs: Long = 1100L) {
+        val am = audioManager ?: return
+        mainHandler.removeCallbacks(autoRestoreRunnable)
+        delayedRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedRestoreRunnable = null
+
+        val targetStreams = intArrayOf(
+            AudioManager.STREAM_NOTIFICATION,
+            AudioManager.STREAM_SYSTEM
+        )
+        for (stream in targetStreams) {
+            if (mutedStreams.contains(stream)) continue
+            val alreadyMuted = runCatching { am.isStreamMute(stream) }.getOrDefault(false)
+            if (alreadyMuted) continue
+            val ok = runCatching {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                mutedStreams.add(stream)
+            }
+        }
+        if (mutedStreams.isNotEmpty()) {
+            mainHandler.postDelayed(autoRestoreRunnable, safetyRestoreMs.coerceIn(400L, 1800L))
+        }
+    }
+
+    fun restoreAfter(delayMs: Long) {
+        if (mutedStreams.isEmpty()) return
+        delayedRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { restoreNow() }
+        delayedRestoreRunnable = r
+        mainHandler.postDelayed(r, delayMs.coerceIn(0L, 600L))
+    }
+
+    fun restoreNow() {
+        mainHandler.removeCallbacks(autoRestoreRunnable)
+        delayedRestoreRunnable?.let { mainHandler.removeCallbacks(it) }
+        delayedRestoreRunnable = null
+        val am = audioManager ?: run {
+            mutedStreams.clear()
+            return
+        }
+        val toRestore = mutedStreams.toList()
+        mutedStreams.clear()
+        for (stream in toRestore) {
+            runCatching {
+                am.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+            }
+        }
+    }
+}
 
 enum class LiveRecitationStatus {
     IDLE,
@@ -152,7 +226,7 @@ object SpeechErrorRecoveryPolicy {
     const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
     const val ERROR_LANGUAGE_UNAVAILABLE = 13
     const val MIN_SESSION_SPACING_MS = 1200L
-    const val CONTINUOUS_FAST_RESTART_MS = 120L
+    const val CONTINUOUS_FAST_RESTART_MS = 15L
     const val MAX_CONSECUTIVE_SILENCE_TIMEOUTS = 3
     const val MAX_RATE_LIMIT_RETRIES = 2
 
@@ -184,15 +258,16 @@ object SpeechErrorRecoveryPolicy {
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                 if (continuousKeepAlive) {
-                    // User wants continuous mic that NEVER turns off until they explicitly stop it.
-                    // Keep delay minimal when speech was recent and slightly gentler during long pauses.
-                    val restartDelay = if (consecutiveSilence < 2) CONTINUOUS_FAST_RESTART_MS else 300L
+                    // User wants continuous mic that NEVER cuts off until they explicitly stop it.
+                    // Keep restart delay near-zero so no syllables are missed; only recycle after 6+ consecutive silent errors.
+                    val restartDelay = CONTINUOUS_FAST_RESTART_MS
+                    val recreate = consecutiveSilence >= 6
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NONE,
                         delayMs = restartDelay,
-                        destroyRecognizerFirst = false,
-                        statusNoteAr = "الميكروفون يعمل باستمرار — واصل التلاوة متى شئت...",
+                        destroyRecognizerFirst = recreate,
+                        statusNoteAr = "الميكروفون يعمل باستمرار دون انقطاع — واصل التلاوة متى شئت...",
                         statusNoteEn = "Microphone continuously active — keep reciting whenever ready..."
                     )
                 } else if (consecutiveSilence >= MAX_CONSECUTIVE_SILENCE_TIMEOUTS) {
@@ -278,15 +353,27 @@ object SpeechErrorRecoveryPolicy {
             }
 
             SpeechRecognizer.ERROR_AUDIO -> {
-                SpeechErrorDecision(
-                    action = SpeechErrorAction.PAUSE_CLEANLY,
-                    reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
-                    destroyRecognizerFirst = true,
-                    statusNoteAr = "الميكروفون مشغول أو تعذّر التقاط الصوت. أغلق أي تسجيل آخر ثم اضغط استئناف.",
-                    statusNoteEn = "Microphone busy or audio capture error. Stop any other recording then tap Resume.",
-                    errorMessageAr = "تعذّر فتح الميكروفون (خطأ صوتي).",
-                    errorMessageEn = "Audio capture error."
-                )
+                if (continuousKeepAlive) {
+                    val backoff = if (consecutiveOtherErrors < 3) 350L else 900L
+                    SpeechErrorDecision(
+                        action = SpeechErrorAction.RESTART_AFTER_DELAY,
+                        reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
+                        delayMs = backoff,
+                        destroyRecognizerFirst = true,
+                        statusNoteAr = "إعادة ربط فورية للميكروفون...",
+                        statusNoteEn = "Reconnecting microphone seamlessly..."
+                    )
+                } else {
+                    SpeechErrorDecision(
+                        action = SpeechErrorAction.PAUSE_CLEANLY,
+                        reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
+                        destroyRecognizerFirst = true,
+                        statusNoteAr = "الميكروفون مشغول أو تعذّر التقاط الصوت. أغلق أي تسجيل آخر ثم اضغط استئناف.",
+                        statusNoteEn = "Microphone busy or audio capture error. Stop any other recording then tap Resume.",
+                        errorMessageAr = "تعذّر فتح الميكروفون (خطأ صوتي).",
+                        errorMessageEn = "Audio capture error."
+                    )
+                }
             }
 
             // CRITICAL FIX FOR ERROR 12 (ERROR_LANGUAGE_NOT_SUPPORTED) & ERROR 13 (ERROR_LANGUAGE_UNAVAILABLE):
@@ -393,21 +480,21 @@ object SpeechErrorRecoveryPolicy {
                         errorMessageAr = "خطأ شبكة أو خادم في مزوّد الصوت (رمز $errorCode).",
                         errorMessageEn = "Network or provider failure (SpeechRecognizer code $errorCode)."
                     )
-                } else if (continuousKeepAlive && consecutiveOtherErrors >= 5) {
+                } else if (continuousKeepAlive) {
+                    val backoff = (450L + (consecutiveOtherErrors.coerceAtMost(5) * 200L)).coerceAtMost(1500L)
                     SpeechErrorDecision(
-                        action = SpeechErrorAction.STOP_WITH_ERROR,
+                        action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
+                        delayMs = backoff,
                         destroyRecognizerFirst = true,
-                        statusNoteAr = "تعذّر الاتصال بمزوّد التعرف الصوتي بعد عدة محاولات ($providerTag). تحقق من الشبكة ثم أعد التشغيل.",
-                        statusNoteEn = "Unable to reach speech provider ($providerTag) after multiple retries. Check network and restart.",
-                        errorMessageAr = "خطأ شبكة أو خادم في مزوّد الصوت (رمز $errorCode).",
-                        errorMessageEn = "Network or provider failure (SpeechRecognizer code $errorCode)."
+                        statusNoteAr = "الميكروفون مستمر — جارٍ تثبيت الاتصال بمزوّد الصوت...",
+                        statusNoteEn = "Reconnecting continuously to speech provider..."
                     )
                 } else {
                     SpeechErrorDecision(
                         action = SpeechErrorAction.RESTART_AFTER_DELAY,
                         reason = SpeechErrorReason.NETWORK_OR_PROVIDER_FAILURE,
-                        delayMs = if (continuousKeepAlive) 900L else 2000L,
+                        delayMs = 2000L,
                         destroyRecognizerFirst = true,
                         statusNoteAr = "إعادة الاتصال السريع بمزوّد التعرّف الصوتي العربي...",
                         statusNoteEn = "Reconnecting to online Arabic speech provider..."
@@ -458,6 +545,7 @@ object SpeechErrorRecoveryPolicy {
 class QuranLiveRecitationListener(private val appContext: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val beepSuppressor = RestartBeepSuppressor(appContext, mainHandler)
     private val trackerEngine = QuranVerseTrackerEngine()
     private var speechRecognizer: SpeechRecognizer? = null
     private var shouldKeepListening = false
@@ -465,19 +553,76 @@ class QuranLiveRecitationListener(private val appContext: Context) {
     private var segmentedSessionUnsupported = false
     private var isPaused = false
     private var isSessionRunning = false
+    private var hasReceivedReadyForSpeech = false
+    private var activeSessionUsesSegmented = false
     private var preferOfflineMode = false
     private var sessionOfflineFlag = false
     private var consecutiveErrors = 0
     private var consecutiveSilenceTimeouts = 0
     private var consecutiveRateLimits = 0
+    private var sessionCountOnInstance = 0
     private var lastSessionStartMs = 0L
+    private var lastCallbackHeartbeatMs = 0L
     private var lastSpeechEndMs = 0L
+    private var sessionEndOfSpeechMs = 0L
     private var transcriptRevisionCounter = 0L
+    private var pendingRestart = false
+    private var pendingRestartBypassSpacing = false
+    private var lastPartialHypotheses: List<String> = emptyList()
+    @Volatile
+    private var suppressRecognitionUntilMs = 0L
+    @Volatile
+    private var echoCueFilterUntilMs = 0L
+    @Volatile
+    private var activeEchoCueWords: Set<String> = emptySet()
 
     private var candidateProviders: List<RecognitionProviderInfo> = emptyList()
     private var activeProviderIndex: Int = 0
     private var candidateLocales: List<String> = SpeechErrorRecoveryPolicy.ARABIC_LOCALE_CANDIDATES
     private var activeLocaleIndex: Int = 0
+
+    // Dedicated Runnables so restarting never cancels the watchdog or beep restore
+    private val restartRunnable = Runnable {
+        pendingRestart = false
+        if (shouldKeepListening && !isPaused && !isSessionRunning) {
+            startRecognizerSession(bypassMinSpacing = pendingRestartBypassSpacing)
+        }
+    }
+
+    private val watchdogRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!shouldKeepListening || isPaused) return
+            val now = System.currentTimeMillis()
+            if (isSessionRunning) {
+                val sinceStart = now - lastSessionStartMs
+                val sinceHeartbeat = now - lastCallbackHeartbeatMs
+                val stalledStartup = !hasReceivedReadyForSpeech && sinceStart >= WATCHDOG_READY_TIMEOUT_MS
+                // Never kill a healthy Android 13+ segmented mic just because the reciter paused after onEndOfSpeech
+                val stalledFinalize = !activeSessionUsesSegmented &&
+                    sessionEndOfSpeechMs > 0L &&
+                    (now - sessionEndOfSpeechMs) >= WATCHDOG_FINALIZE_TIMEOUT_MS
+                val deadBinder = hasReceivedReadyForSpeech && sinceHeartbeat >= WATCHDOG_HEARTBEAT_TIMEOUT_MS
+                if (stalledStartup || stalledFinalize || deadBinder) {
+                    // Preserve any spoken partial words before silently recycling the zombie recognizer
+                    flushPendingPartials()
+                    beepSuppressor.muteTemporarily()
+                    destroyRecognizer(restoreBeep = false)
+                    _state.value = _state.value.copy(
+                        status = if (_state.value.status == LiveRecitationStatus.MATCHED) LiveRecitationStatus.MATCHED
+                        else LiveRecitationStatus.LISTENING,
+                        isContinuousSessionActive = true,
+                        statusNoteAr = "الميكروفون يعمل باستمرار — تم إنعاش الجلسة بسلاسة...",
+                        statusNoteEn = "Continuous mic active — seamlessly refreshed session..."
+                    )
+                    scheduleRestart(delayMs = SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS, bypassMinSpacing = true)
+                }
+            } else if (!pendingRestart && consecutiveRateLimits == 0 && (now - lastSessionStartMs) >= 1800L) {
+                // Recovery safety net if neither onResults nor onError scheduled a restart
+                scheduleRestart(delayMs = SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS, bypassMinSpacing = true)
+            }
+            mainHandler.postDelayed(this, WATCHDOG_INTERVAL_MS)
+        }
+    }
 
     // Optional deterministic hooks used strictly by JVM/Robolectric unit tests
     private var testNetworkOverride: (() -> Boolean)? = null
@@ -495,6 +640,95 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
     fun setContinuousKeepAlive(enabled: Boolean) {
         continuousKeepAliveMode = enabled
+    }
+
+    /**
+     * Temporarily ignores recognized speech callbacks while the app's own mistake chime
+     * or Arabic TTS coach is speaking out loud, preventing self-echo loops.
+     */
+    fun suppressInputTemporarily(durationMs: Long) {
+        if (durationMs <= 0L) return
+        val until = System.currentTimeMillis() + durationMs.coerceAtMost(2000L)
+        if (until > suppressRecognitionUntilMs) {
+            suppressRecognitionUntilMs = until
+        }
+        lastPartialHypotheses = emptyList()
+    }
+
+    /**
+     * Smart echo filter: strips ONLY the spoken Arabic coaching cue words (e.g. "انتبه", "تجاوزت")
+     * during the brief TTS window so the reciter's own Quranic words are NEVER dropped.
+     */
+    fun suppressEchoCues(cueWords: List<String>, durationMs: Long = 1400L) {
+        if (durationMs <= 0L || cueWords.isEmpty()) return
+        val normalized = cueWords.map { normalizeCueWord(it) }.filter { it.isNotEmpty() }.toSet()
+        if (normalized.isEmpty()) return
+        activeEchoCueWords = activeEchoCueWords + normalized
+        val until = System.currentTimeMillis() + durationMs.coerceAtMost(2200L)
+        if (until > echoCueFilterUntilMs) {
+            echoCueFilterUntilMs = until
+        }
+    }
+
+    private fun normalizeCueWord(word: String): String = buildString {
+        for (ch in word.trim()) {
+            val code = ch.code
+            if (code in 0x064B..0x065F || code == 0x0670 || code in 0x06D6..0x06ED || ch == 'ـ') continue
+            when (ch) {
+                'أ', 'إ', 'آ', 'ٱ' -> append('ا')
+                'ة' -> append('ه')
+                'ى' -> append('ي')
+                else -> if (ch.isLetter()) append(ch)
+            }
+        }
+    }
+
+    private fun filterEchoCueWords(matches: List<String>): List<String> {
+        val now = System.currentTimeMillis()
+        if (now >= echoCueFilterUntilMs || activeEchoCueWords.isEmpty()) {
+            if (now >= echoCueFilterUntilMs && activeEchoCueWords.isNotEmpty()) {
+                activeEchoCueWords = emptySet()
+            }
+            return matches
+        }
+        val cues = activeEchoCueWords
+        return matches.mapNotNull { line ->
+            val filtered = line.split(Regex("\\s+"))
+                .filter { tok ->
+                    val norm = normalizeCueWord(tok)
+                    norm.isNotEmpty() && !cues.contains(norm)
+                }
+                .joinToString(" ")
+                .trim()
+            filtered.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    private fun startWatchdog() {
+        mainHandler.removeCallbacks(watchdogRunnable)
+        mainHandler.postDelayed(watchdogRunnable, WATCHDOG_INTERVAL_MS)
+    }
+
+    private fun stopWatchdog() {
+        mainHandler.removeCallbacks(watchdogRunnable)
+    }
+
+    private fun cancelScheduledRestart() {
+        pendingRestart = false
+        mainHandler.removeCallbacks(restartRunnable)
+    }
+
+    private fun flushPendingPartials() {
+        if (lastPartialHypotheses.isEmpty()) return
+        if (System.currentTimeMillis() < suppressRecognitionUntilMs) {
+            lastPartialHypotheses = emptyList()
+            return
+        }
+        val toCommit = filterEchoCueWords(lastPartialHypotheses)
+        lastPartialHypotheses = emptyList()
+        if (toCommit.isNotEmpty()) {
+            handleHypotheses(toCommit, isFinal = true)
+        }
     }
 
     fun hasMicrophonePermission(): Boolean {
@@ -606,10 +840,10 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            // Generous silence & minimum window lengths prevent the mic from cycling off between verses/breaths
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 60_000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 30_000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 20_000L)
+            // Maximum continuous silence & minimum window lengths so pauses/breaths/tajweed NEVER cut off the mic
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600_000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600_000L)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 putExtra(RecognizerIntent.EXTRA_MASK_OFFENSIVE_WORDS, false)
                 if (continuousKeepAliveMode && !segmentedSessionUnsupported) {
@@ -666,7 +900,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
     fun clearTranscript() {
         accumulatedSegments.clear()
+        lastPartialHypotheses = emptyList()
         lastSpeechEndMs = 0L
+        sessionEndOfSpeechMs = 0L
         _state.value = _state.value.copy(
             heardText = "",
             committedTranscript = "",
@@ -757,10 +993,13 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
         if (resetTranscript) {
             accumulatedSegments.clear()
+            lastPartialHypotheses = emptyList()
             lastSpeechEndMs = 0L
+            sessionEndOfSpeechMs = 0L
         }
 
-        mainHandler.removeCallbacksAndMessages(null)
+        cancelScheduledRestart()
+        stopWatchdog()
         candidateProviders = providers
         activeProviderIndex = 0
         candidateLocales = buildOrderedLocaleCandidates()
@@ -771,6 +1010,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         consecutiveErrors = 0
         consecutiveSilenceTimeouts = 0
         consecutiveRateLimits = 0
+        sessionCountOnInstance = 0
+        startWatchdog()
         // Prefer online when internet is available unless user explicitly requested offline AND offline pack isn't known missing
         sessionOfflineFlag = when {
             !internetAvailable -> true
@@ -825,21 +1066,30 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
         val cooldownNeeded = (minSpacing - elapsedSinceLastStart).coerceAtLeast(initialDelayMs)
         if (cooldownNeeded > 0L) {
-            mainHandler.postDelayed({ startRecognizerSession(bypassMinSpacing = continuousKeepAliveMode) }, cooldownNeeded)
+            pendingRestart = true
+            pendingRestartBypassSpacing = continuousKeepAliveMode
+            mainHandler.postDelayed(restartRunnable, cooldownNeeded)
         } else {
-            mainHandler.post { startRecognizerSession(bypassMinSpacing = continuousKeepAliveMode) }
+            pendingRestart = true
+            pendingRestartBypassSpacing = continuousKeepAliveMode
+            mainHandler.post(restartRunnable)
         }
     }
 
     fun pauseListening() {
         isPaused = true
         isSessionRunning = false
-        mainHandler.removeCallbacksAndMessages(null)
+        hasReceivedReadyForSpeech = false
+        sessionEndOfSpeechMs = 0L
+        cancelScheduledRestart()
+        stopWatchdog()
+        beepSuppressor.restoreNow()
         mainHandler.post {
             try {
                 speechRecognizer?.cancel()
             } catch (_: Exception) {
             }
+            beepSuppressor.restoreNow()
         }
         _state.value = _state.value.copy(
             status = LiveRecitationStatus.PAUSED,
@@ -871,11 +1121,14 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         )
         val elapsed = System.currentTimeMillis() - lastSessionStartMs
         val waitMs = (SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS - elapsed).coerceAtLeast(0L)
-        mainHandler.removeCallbacksAndMessages(null)
+        cancelScheduledRestart()
+        startWatchdog()
+        pendingRestart = true
+        pendingRestartBypassSpacing = true
         if (waitMs > 0L) {
-            mainHandler.postDelayed({ startRecognizerSession(bypassMinSpacing = true) }, waitMs)
+            mainHandler.postDelayed(restartRunnable, waitMs)
         } else {
-            mainHandler.post { startRecognizerSession(bypassMinSpacing = true) }
+            mainHandler.post(restartRunnable)
         }
     }
 
@@ -887,10 +1140,15 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         shouldKeepListening = false
         isPaused = false
         isSessionRunning = false
-        mainHandler.removeCallbacksAndMessages(null)
-        mainHandler.post { destroyRecognizer() }
+        hasReceivedReadyForSpeech = false
+        sessionEndOfSpeechMs = 0L
+        cancelScheduledRestart()
+        stopWatchdog()
+        beepSuppressor.restoreNow()
+        mainHandler.post { destroyRecognizer(restoreBeep = true) }
         if (clearTranscript) {
             accumulatedSegments.clear()
+            lastPartialHypotheses = emptyList()
             lastSpeechEndMs = 0L
         }
         _state.value = _state.value.copy(
@@ -956,6 +1214,8 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 return
             }
 
+            // Never forcibly destroy a healthy continuous SpeechRecognizer instance — doing so creates a dead gap!
+
             if (speechRecognizer == null) {
                 val chosenProvider = activeProvider()
                 val created = if (chosenProvider != null) {
@@ -968,6 +1228,7 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 speechRecognizer = created.apply {
                     setRecognitionListener(listener)
                 }
+                sessionCountOnInstance = 0
                 probeRecognitionSupportOnApi33(created)
             }
 
@@ -980,12 +1241,25 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 usingOnlineMode = !sessionOfflineFlag,
                 isContinuousSessionActive = true
             )
+            // Suppress Android's start/stop chime on seamless restart cycles
+            if (continuousKeepAliveMode) {
+                beepSuppressor.muteTemporarily(safetyRestoreMs = 1150L)
+            }
             isSessionRunning = true
+            hasReceivedReadyForSpeech = false
+            activeSessionUsesSegmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                continuousKeepAliveMode && !segmentedSessionUnsupported
+            sessionEndOfSpeechMs = 0L
             lastSessionStartMs = System.currentTimeMillis()
+            lastCallbackHeartbeatMs = lastSessionStartMs
+            sessionCountOnInstance += 1
             speechRecognizer?.startListening(intent)
         } catch (e: Exception) {
             isSessionRunning = false
+            hasReceivedReadyForSpeech = false
+            beepSuppressor.restoreNow()
             shouldKeepListening = false
+            stopWatchdog()
             _state.value = _state.value.copy(
                 status = LiveRecitationStatus.ERROR,
                 isContinuousSessionActive = false,
@@ -1055,12 +1329,10 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             SpeechErrorRecoveryPolicy.MIN_SESSION_SPACING_MS
         }
         val safeDelay = delayMs.coerceAtLeast(floor)
-        mainHandler.removeCallbacksAndMessages(null)
-        mainHandler.postDelayed({
-            if (shouldKeepListening && !isPaused && !isSessionRunning) {
-                startRecognizerSession(bypassMinSpacing = bypassMinSpacing)
-            }
-        }, safeDelay)
+        cancelScheduledRestart()
+        pendingRestart = true
+        pendingRestartBypassSpacing = bypassMinSpacing
+        mainHandler.postDelayed(restartRunnable, safeDelay)
     }
 
     private fun handleEmptyRecognitionResult() {
@@ -1088,6 +1360,28 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         if (last != null && trimmed.startsWith(last) && trimmed.length > last.length) {
             accumulatedSegments[accumulatedSegments.lastIndex] = trimmed
             return
+        }
+        // Trim 1..3-word exact overlap across quick restart boundaries
+        if (last != null) {
+            val prevWords = last.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val newWords = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val maxOverlap = minOf(3, prevWords.size, newWords.size)
+            var overlapLen = 0
+            for (k in maxOverlap downTo 1) {
+                val tail = prevWords.subList(prevWords.size - k, prevWords.size)
+                val head = newWords.subList(0, k)
+                if (tail == head) {
+                    overlapLen = k
+                    break
+                }
+            }
+            if (overlapLen > 0) {
+                val deduped = newWords.drop(overlapLen).joinToString(" ")
+                if (deduped.isNotBlank()) {
+                    accumulatedSegments.add(deduped)
+                }
+                return
+            }
         }
         accumulatedSegments.add(trimmed)
     }
@@ -1208,6 +1502,12 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
     private fun handleRecognitionError(error: Int) {
         isSessionRunning = false
+        hasReceivedReadyForSpeech = false
+        sessionEndOfSpeechMs = 0L
+        // Keep lastPartialHypotheses from being lost when a session aborts mid-ayah
+        if (error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && lastPartialHypotheses.isNotEmpty()) {
+            flushPendingPartials()
+        }
         val sessionDurationMs = if (lastSessionStartMs > 0L) System.currentTimeMillis() - lastSessionStartMs else Long.MAX_VALUE
         // If a provider immediately rejects EXTRA_SEGMENTED_SESSION on API 33+, disable it cleanly and keep going
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -1255,7 +1555,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
 
         if (decision.destroyRecognizerFirst) {
-            destroyRecognizer()
+            val keepMuted = continuousKeepAliveMode && decision.action == SpeechErrorAction.RESTART_AFTER_DELAY
+            if (keepMuted) beepSuppressor.muteTemporarily()
+            destroyRecognizer(restoreBeep = !keepMuted)
         }
 
         when (decision.action) {
@@ -1274,7 +1576,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
                 } else {
                     shouldKeepListening = false
                     isPaused = false
-                    mainHandler.removeCallbacksAndMessages(null)
+                    cancelScheduledRestart()
+                    stopWatchdog()
+                    beepSuppressor.restoreNow()
                     _state.value = _state.value.copy(
                         status = LiveRecitationStatus.ERROR,
                         isContinuousSessionActive = false,
@@ -1290,6 +1594,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             SpeechErrorAction.RESTART_AFTER_DELAY -> {
                 val isSeamlessKeepAlive = continuousKeepAliveMode &&
                     (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                if (isSeamlessKeepAlive && shouldKeepListening && !isPaused) {
+                    beepSuppressor.muteTemporarily(1150L)
+                }
                 _state.value = _state.value.copy(
                     status = if (shouldKeepListening && !isPaused) {
                         if (_state.value.status == LiveRecitationStatus.MATCHED) LiveRecitationStatus.MATCHED
@@ -1324,7 +1631,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
             SpeechErrorAction.PAUSE_CLEANLY -> {
                 isPaused = true
-                mainHandler.removeCallbacksAndMessages(null)
+                cancelScheduledRestart()
+                stopWatchdog()
+                beepSuppressor.restoreNow()
                 _state.value = _state.value.copy(
                     status = LiveRecitationStatus.PAUSED,
                     isContinuousSessionActive = false,
@@ -1340,7 +1649,9 @@ class QuranLiveRecitationListener(private val appContext: Context) {
             SpeechErrorAction.STOP_WITH_ERROR -> {
                 shouldKeepListening = false
                 isPaused = false
-                mainHandler.removeCallbacksAndMessages(null)
+                cancelScheduledRestart()
+                stopWatchdog()
+                beepSuppressor.restoreNow()
                 _state.value = _state.value.copy(
                     status = LiveRecitationStatus.ERROR,
                     isContinuousSessionActive = false,
@@ -1355,8 +1666,35 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
     }
 
+    private fun extractLivePartials(partialResults: Bundle?): List<String> {
+        if (partialResults == null) return emptyList()
+        val stable = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            .orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val unstable = partialResults.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
+            .orEmpty()
+            .joinToString(" ")
+            .trim()
+        if (unstable.isEmpty()) return stable
+        if (stable.isEmpty()) return listOf(unstable)
+        val first = stable.first()
+        val merged = if (first.endsWith(unstable) || unstable.startsWith(first)) {
+            if (unstable.length >= first.length) unstable else first
+        } else {
+            "$first $unstable"
+        }
+        return (listOf(merged) + stable).distinct()
+    }
+
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            val now = System.currentTimeMillis()
+            hasReceivedReadyForSpeech = true
+            sessionEndOfSpeechMs = 0L
+            lastCallbackHeartbeatMs = now
+            // Unmute shortly after Android's start earcon has finished silently
+            beepSuppressor.restoreAfter(220L)
             if (!isPaused && shouldKeepListening) {
                 _state.value = _state.value.copy(
                     status = if (_state.value.status == LiveRecitationStatus.MATCHED) {
@@ -1370,8 +1708,12 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
 
         override fun onBeginningOfSpeech() {
-            consecutiveSilenceTimeouts = 0
             val now = System.currentTimeMillis()
+            hasReceivedReadyForSpeech = true
+            lastCallbackHeartbeatMs = now
+            sessionEndOfSpeechMs = 0L
+            consecutiveSilenceTimeouts = 0
+            beepSuppressor.restoreNow()
             if (lastSpeechEndMs > 0L) {
                 val pauseMs = now - lastSpeechEndMs
                 if (pauseMs >= 2500L) {
@@ -1384,14 +1726,20 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
 
         override fun onRmsChanged(rmsdB: Float) {
+            lastCallbackHeartbeatMs = System.currentTimeMillis()
             val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
             _state.value = _state.value.copy(rmsLevel = normalized)
         }
 
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
+        override fun onBufferReceived(buffer: ByteArray?) {
+            lastCallbackHeartbeatMs = System.currentTimeMillis()
+        }
 
         override fun onEndOfSpeech() {
-            lastSpeechEndMs = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            lastCallbackHeartbeatMs = now
+            lastSpeechEndMs = now
+            sessionEndOfSpeechMs = now
             if (!continuousKeepAliveMode) {
                 _state.value = _state.value.copy(rmsLevel = 0f)
             }
@@ -1403,8 +1751,13 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
         override fun onSegmentResults(segmentResults: Bundle) {
             // Android 13+ continuous segmented session: mic STAYS OPEN continuously!
+            val now = System.currentTimeMillis()
+            lastCallbackHeartbeatMs = now
+            sessionEndOfSpeechMs = 0L
+            lastPartialHypotheses = emptyList()
+            if (now < suppressRecognitionUntilMs) return
             val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            val nonBlank = matches.filter { it.isNotBlank() }
+            val nonBlank = filterEchoCueWords(matches.filter { it.isNotBlank() })
             if (nonBlank.isNotEmpty()) {
                 handleHypotheses(nonBlank, isFinal = true)
             }
@@ -1412,7 +1765,14 @@ class QuranLiveRecitationListener(private val appContext: Context) {
 
         override fun onEndOfSegmentedSession() {
             isSessionRunning = false
+            hasReceivedReadyForSpeech = false
+            activeSessionUsesSegmented = false
+            sessionEndOfSpeechMs = 0L
+            if (lastPartialHypotheses.isNotEmpty()) {
+                flushPendingPartials()
+            }
             if (shouldKeepListening && !isPaused) {
+                beepSuppressor.muteTemporarily(1150L)
                 scheduleRestart(
                     delayMs = SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS,
                     bypassMinSpacing = true
@@ -1421,15 +1781,28 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
 
         override fun onResults(results: Bundle?) {
+            val now = System.currentTimeMillis()
             isSessionRunning = false
-            val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            val nonBlank = matches.filter { it.isNotBlank() }
-            if (nonBlank.isNotEmpty()) {
-                handleHypotheses(nonBlank, isFinal = true)
-            } else {
-                handleEmptyRecognitionResult()
+            hasReceivedReadyForSpeech = false
+            activeSessionUsesSegmented = false
+            sessionEndOfSpeechMs = 0L
+            lastCallbackHeartbeatMs = now
+            val fallbackPartials = lastPartialHypotheses
+            lastPartialHypotheses = emptyList()
+            if (now >= suppressRecognitionUntilMs) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                val rawNonBlank = matches.filter { it.isNotBlank() }.ifEmpty { fallbackPartials }
+                val nonBlank = filterEchoCueWords(rawNonBlank)
+                if (nonBlank.isNotEmpty()) {
+                    handleHypotheses(nonBlank, isFinal = true)
+                } else if (rawNonBlank.isEmpty()) {
+                    handleEmptyRecognitionResult()
+                }
             }
-            // Fast seamless continuation keeps the mic alive without a 1.2s dead gap
+            // Instant zero-gap continuation keeps the mic continuously hot without losing syllables
+            if (continuousKeepAliveMode && shouldKeepListening && !isPaused) {
+                beepSuppressor.muteTemporarily(1150L)
+            }
             scheduleRestart(
                 delayMs = if (continuousKeepAliveMode) {
                     SpeechErrorRecoveryPolicy.CONTINUOUS_FAST_RESTART_MS
@@ -1441,9 +1814,12 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
-            val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-            val nonBlank = matches.filter { it.isNotBlank() }
+            val now = System.currentTimeMillis()
+            lastCallbackHeartbeatMs = now
+            if (now < suppressRecognitionUntilMs) return
+            val nonBlank = filterEchoCueWords(extractLivePartials(partialResults))
             if (nonBlank.isNotEmpty()) {
+                lastPartialHypotheses = nonBlank
                 handleHypotheses(nonBlank, isFinal = false)
             }
         }
@@ -1451,14 +1827,20 @@ class QuranLiveRecitationListener(private val appContext: Context) {
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
-    private fun destroyRecognizer() {
+    private fun destroyRecognizer(restoreBeep: Boolean = true) {
         isSessionRunning = false
+        hasReceivedReadyForSpeech = false
+        sessionEndOfSpeechMs = 0L
+        sessionCountOnInstance = 0
         try {
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
         } catch (_: Exception) {
         } finally {
             speechRecognizer = null
+            if (restoreBeep) {
+                beepSuppressor.restoreNow()
+            }
         }
     }
 
@@ -1497,6 +1879,11 @@ class QuranLiveRecitationListener(private val appContext: Context) {
     }
 
     companion object {
+        private const val WATCHDOG_INTERVAL_MS = 1500L
+        private const val WATCHDOG_READY_TIMEOUT_MS = 4500L
+        private const val WATCHDOG_HEARTBEAT_TIMEOUT_MS = 11_000L
+        private const val WATCHDOG_FINALIZE_TIMEOUT_MS = 6500L
+
         private val PREFERRED_ONLINE_PACKAGES = listOf(
             "com.google.android.tts",
             "com.google.android.googlequicksearchbox",

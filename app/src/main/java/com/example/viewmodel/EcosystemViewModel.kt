@@ -826,7 +826,23 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
             _lastMistakeKind.value = kind
 
             if (_mistakeSoundEnabled.value) {
+                val cfg = _mistakeAlertConfig.value
                 val expectedWord = nextState.currentExpectedWord?.displayUthmani
+                when (cfg.mode) {
+                    MistakeAlertMode.HAPTIC_SILENT,
+                    MistakeAlertMode.SOFT_OUD_CHIME,
+                    MistakeAlertMode.STRICT_TEACHER_TAP -> {
+                        // Pure tonal chimes produce zero Arabic words — NEVER mute the reciter's microphone!
+                    }
+                    MistakeAlertMode.CHIME_AND_VOICE,
+                    MistakeAlertMode.VOICE_ONLY -> {
+                        // Strip ONLY the coach's cue words so the reciter's self-correction is heard instantly
+                        hifzMicListener.suppressEchoCues(
+                            cueWords = listOf("انتبه", "انتبهي", "تجاوزت", "تجاوز", "كلمة", "كلمه"),
+                            durationMs = 1350L
+                        )
+                    }
+                }
                 mistakeSoundPlayer.playMistakeAlert(
                     kind = kind,
                     expectedWord = expectedWord,
@@ -836,7 +852,7 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
         } else if (nextState.revealedCount > prevState.revealedCount) {
             _consecutiveMistakesOnSpot.value = 0
             lastStumbledWordIndex = -1
-            // Fire serene ascending triad when an ayah finishes cleanly
+            // Fire serene ascending triad when an ayah finishes cleanly (no mic cutoff!)
             if ((nextState.currentAyahNumber != prevState.currentAyahNumber ||
                     nextState.currentSurahNumber != prevState.currentSurahNumber ||
                     nextState.isCompleted) &&
@@ -857,6 +873,12 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun previewMistakeAlertMode(mode: MistakeAlertMode) {
+        if (mode == MistakeAlertMode.CHIME_AND_VOICE || mode == MistakeAlertMode.VOICE_ONLY) {
+            hifzMicListener.suppressEchoCues(
+                cueWords = listOf("انتبه", "انتبهي", "تجاوزت", "كلمة"),
+                durationMs = 1350L
+            )
+        }
         mistakeSoundPlayer.previewMode(
             mode = mode,
             isArabicUi = currentAppLanguageCode.value == "ar"
@@ -864,6 +886,8 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun speakExpectedWordNow(word: String) {
+        // Brief window only when the user manually tapped the hint speaker button
+        hifzMicListener.suppressInputTemporarily(900L)
         mistakeSoundPlayer.speakWordNow(word)
     }
 

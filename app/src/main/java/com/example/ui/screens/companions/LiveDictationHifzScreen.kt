@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -76,8 +79,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +97,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -102,6 +108,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.audio.MistakeAlertKind
 import com.example.audio.RecitationMistakeSoundPlayer
+import com.example.audio.RestartBeepSuppressor
 import com.example.data.local.catalog.SurahCatalog
 import com.example.ui.components.Icon
 import com.example.ui.components.LiquidGlassCard
@@ -224,6 +231,64 @@ private fun evaluateWord(expected: String, spoken: String): DictWordStatus {
     else DictWordStatus.WRONG
 }
 
+/**
+ * Picks the best matching hypothesis from Android's n-best SpeechRecognizer candidates
+ * against the upcoming expected Quranic words window.
+ */
+private fun pickBestDictationHypothesis(
+    candidates: List<String>,
+    expectedWords: List<String>,
+    startIndex: Int
+): String {
+    val nonBlank = candidates.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (nonBlank.isEmpty()) return ""
+    if (nonBlank.size == 1 || expectedWords.isEmpty() || startIndex >= expectedWords.size) {
+        return nonBlank.first()
+    }
+    var bestText = nonBlank.first()
+    var bestScore = Int.MIN_VALUE
+    nonBlank.forEachIndexed { rank, candidate ->
+        val words = splitWords(candidate)
+        var score = (nonBlank.size - rank) // subtle tie-breaker favoring ASR top rank
+        words.forEachIndexed { offset, spoken ->
+            val targetIdx = startIndex + offset
+            if (targetIdx < expectedWords.size) {
+                when (evaluateWord(expectedWords[targetIdx], spoken)) {
+                    DictWordStatus.CORRECT -> score += 12
+                    DictWordStatus.CLOSE -> score += 6
+                    DictWordStatus.WRONG -> score -= 2
+                }
+            }
+        }
+        if (score > bestScore) {
+            bestScore = score
+            bestText = candidate
+        }
+    }
+    return bestText
+}
+
+private fun extractDictationPartials(bundle: Bundle?): List<String> {
+    if (bundle == null) return emptyList()
+    val stable = bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        .orEmpty()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    val unstable = bundle.getStringArrayList("android.speech.extra.UNSTABLE_TEXT")
+        .orEmpty()
+        .joinToString(" ")
+        .trim()
+    if (unstable.isEmpty()) return stable
+    if (stable.isEmpty()) return listOf(unstable)
+    val first = stable.first()
+    val merged = if (first.endsWith(unstable) || unstable.startsWith(first)) {
+        if (unstable.length >= first.length) unstable else first
+    } else {
+        "$first $unstable"
+    }
+    return (listOf(merged) + stable).distinct()
+}
+
 private val quickDictSurahs = listOf(1, 112, 113, 114, 108, 103, 97, 67, 36, 18)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -235,6 +300,7 @@ fun LiveDictationHifzScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val lang = LocalAppLanguage.current
     val haptics = LocalHapticFeedback.current
     val colors = LocalNoorColors.current
@@ -261,9 +327,14 @@ fun LiveDictationHifzScreen(
     var tappedWrongToken by remember { mutableStateOf<DictationToken?>(null) }
     val coachPlayer = remember { RecitationMistakeSoundPlayer() }
     var lastAlertedWrongCount by remember { mutableIntStateOf(0) }
+    var echoFilterUntilMs by remember { mutableLongStateOf(0L) }
     DisposableEffect(context) {
         coachPlayer.attachContext(context)
         onDispose { coachPlayer.release() }
+    }
+    DisposableEffect(isListening, userWantsListening) {
+        view.keepScreenOn = isListening || userWantsListening
+        onDispose { view.keepScreenOn = false }
     }
 
     LaunchedEffect(selectedSurah) {
@@ -307,6 +378,8 @@ fun LiveDictationHifzScreen(
     LaunchedEffect(wrongNowCount, currentAyahIdx, selectedSurah) {
         if (wrongNowCount > lastAlertedWrongCount) {
             val wrongTok = evaluatedTokens.lastOrNull { it.status == DictWordStatus.WRONG }
+            // Smart cue-word filter only (NEVER deafens the mic while the reciter corrects themselves!)
+            echoFilterUntilMs = maxOf(echoFilterUntilMs, System.currentTimeMillis() + 1350L)
             coachPlayer.playMistakeAlert(
                 kind = MistakeAlertKind.SUBSTITUTED,
                 expectedWord = wrongTok?.expectedWord,
@@ -320,6 +393,7 @@ fun LiveDictationHifzScreen(
     LaunchedEffect(ayahCompleted, currentAyahIdx, selectedSurah) {
         if (ayahCompleted && currentVerse != null) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            // Musical chime creates zero Arabic words — no need to mute mic
             coachPlayer.playAyahCompleteChime()
             currentStreak += 1
             if (currentStreak > bestStreak) {
@@ -335,78 +409,377 @@ fun LiveDictationHifzScreen(
         }
     }
 
-    // SpeechRecognizer setup with graceful continuous loop
-    val recognizer = remember {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    // Self-healing, beep-suppressed, zero-cutoff continuous SpeechRecognizer engine
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val beepSuppressor = remember(context) { RestartBeepSuppressor(context, mainHandler) }
+    val latestExpectedWords by rememberUpdatedState(expectedWords)
+    val latestAyahCompleted by rememberUpdatedState(ayahCompleted)
+    val latestUserWantsListening by rememberUpdatedState(userWantsListening)
+    val latestCommittedWords by rememberUpdatedState(committedVoiceWords)
+    val latestPartialWords by rememberUpdatedState(partialVoiceWords)
+    val latestEchoFilterUntil by rememberUpdatedState(echoFilterUntilMs)
+    val cueWordsNormalized = remember { setOf("انتبه", "انتبهي", "تجاوزت", "تجاوز", "كلمه") }
+
+    fun stripCoachCueWords(text: String): String {
+        if (System.currentTimeMillis() >= latestEchoFilterUntil) return text
+        return text.split(Regex("\\s+"))
+            .filter { tok -> !cueWordsNormalized.contains(normalizeArabicForHifz(tok)) }
+            .joinToString(" ")
+            .trim()
     }
 
-    fun startListeningCycle() {
-        if (recognizer == null) {
-            micStatusNote = L10n.pick(lang, "التعرّف الصوتي غير متاح على هذا الجهاز — استخدم الكتابة الغيبية.", "Speech recognition unavailable — switch to Blind Typing.")
-            userWantsListening = false
-            return
+    val engineHolder = remember {
+        object {
+            var recognizer: SpeechRecognizer? = null
+            var isSessionRunning = false
+            var hasReady = false
+            var activeUsesSegmented = false
+            var sessionStartMs = 0L
+            var lastHeartbeatMs = 0L
+            var endOfSpeechMs = 0L
+            var consecutiveErrors = 0
+            var consecutiveSilence = 0
+            var segmentedUnsupported = false
+            var pendingRestart = false
+            var restartRunnable: Runnable? = null
+            var watchdogRunnable: Runnable? = null
+            var startListeningCycle: ((Boolean) -> Unit)? = null
         }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
+    }
+
+    fun destroyDictationRecognizer(restoreBeep: Boolean = true) {
+        engineHolder.isSessionRunning = false
+        engineHolder.hasReady = false
+        engineHolder.activeUsesSegmented = false
+        engineHolder.endOfSpeechMs = 0L
         runCatching {
-            recognizer.startListening(intent)
-            isListening = true
-            micStatusNote = L10n.pick(lang, "أستمع الآن… اتلُ من حفظك وسأكتب خلف صوتك مباشرة", "Listening… recite from memory and watch words write live")
-        }.onFailure {
-            isListening = false
-            micStatusNote = L10n.pick(lang, "تعذر تشغيل الميكروفون حالياً — حاول مجدداً", "Could not start microphone — try again")
+            engineHolder.recognizer?.cancel()
+            engineHolder.recognizer?.destroy()
+        }
+        engineHolder.recognizer = null
+        if (restoreBeep) beepSuppressor.restoreNow()
+    }
+
+    fun cancelDictationRestart() {
+        engineHolder.pendingRestart = false
+        engineHolder.restartRunnable?.let { mainHandler.removeCallbacks(it) }
+        engineHolder.restartRunnable = null
+    }
+
+    fun stopDictationWatchdog() {
+        engineHolder.watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        engineHolder.watchdogRunnable = null
+    }
+
+    fun flushDictationPartials() {
+        val partials = latestPartialWords
+        if (partials.isNotEmpty()) {
+            committedVoiceWords = latestCommittedWords + partials
+            partialVoiceWords = emptyList()
         }
     }
 
-    DisposableEffect(recognizer) {
-        recognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { isListening = true }
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onError(error: Int) {
-                isListening = false
-                if (userWantsListening && error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                    partialVoiceWords = emptyList()
-                    startListeningCycle()
-                }
+    fun scheduleDictationRestart(delayMs: Long, recreate: Boolean = false) {
+        if (!latestUserWantsListening || latestAyahCompleted) return
+        cancelDictationRestart()
+        if (recreate) {
+            beepSuppressor.muteTemporarily(1150L)
+            destroyDictationRecognizer(restoreBeep = false)
+        }
+        engineHolder.pendingRestart = true
+        val r = Runnable {
+            engineHolder.pendingRestart = false
+            if (latestUserWantsListening && !latestAyahCompleted && !engineHolder.isSessionRunning) {
+                engineHolder.startListeningCycle?.invoke(true)
             }
-            override fun onResults(results: Bundle?) {
-                val best = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+        }
+        engineHolder.restartRunnable = r
+        mainHandler.postDelayed(r, delayMs.coerceAtLeast(15L))
+    }
+
+    fun ensureDictationWatchdog() {
+        stopDictationWatchdog()
+        val w = object : Runnable {
+            override fun run() {
+                if (!latestUserWantsListening || latestAyahCompleted) return
+                val now = System.currentTimeMillis()
+                if (engineHolder.isSessionRunning) {
+                    val readyTimedOut = !engineHolder.hasReady && (now - engineHolder.sessionStartMs) >= 4500L
+                    // Never kill a healthy Android 13+ segmented session just because the reciter paused
+                    val finalizeTimedOut = !engineHolder.activeUsesSegmented &&
+                        engineHolder.endOfSpeechMs > 0L &&
+                        (now - engineHolder.endOfSpeechMs) >= 6500L
+                    val deadBinder = engineHolder.hasReady && (now - engineHolder.lastHeartbeatMs) >= 11_000L
+                    if (readyTimedOut || finalizeTimedOut || deadBinder) {
+                        flushDictationPartials()
+                        scheduleDictationRestart(delayMs = 15L, recreate = true)
+                    }
+                } else if (!engineHolder.pendingRestart && (now - engineHolder.sessionStartMs) >= 1800L) {
+                    scheduleDictationRestart(delayMs = 15L, recreate = false)
+                }
+                mainHandler.postDelayed(this, 1500L)
+            }
+        }
+        engineHolder.watchdogRunnable = w
+        mainHandler.postDelayed(w, 1500L)
+    }
+
+    val recognitionListener = remember {
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                val now = System.currentTimeMillis()
+                engineHolder.hasReady = true
+                engineHolder.endOfSpeechMs = 0L
+                engineHolder.lastHeartbeatMs = now
+                isListening = true
+                beepSuppressor.restoreAfter(220L)
+            }
+
+            override fun onBeginningOfSpeech() {
+                val now = System.currentTimeMillis()
+                engineHolder.hasReady = true
+                engineHolder.endOfSpeechMs = 0L
+                engineHolder.lastHeartbeatMs = now
+                engineHolder.consecutiveSilence = 0
+                beepSuppressor.restoreNow()
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {
+                engineHolder.lastHeartbeatMs = System.currentTimeMillis()
+            }
+
+            override fun onBufferReceived(buffer: ByteArray?) {
+                engineHolder.lastHeartbeatMs = System.currentTimeMillis()
+            }
+
+            override fun onEndOfSpeech() {
+                val now = System.currentTimeMillis()
+                engineHolder.lastHeartbeatMs = now
+                engineHolder.endOfSpeechMs = now
+            }
+
+            override fun onError(error: Int) {
+                val duration = if (engineHolder.sessionStartMs > 0L) System.currentTimeMillis() - engineHolder.sessionStartMs else Long.MAX_VALUE
+                engineHolder.isSessionRunning = false
+                engineHolder.hasReady = false
+                engineHolder.endOfSpeechMs = 0L
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    isListening = false
+                    userWantsListening = false
+                    stopDictationWatchdog()
+                    beepSuppressor.restoreNow()
+                    micStatusNote = L10n.pick(lang, "يرجى السماح بصلاحية الميكروفون من الإعدادات.", "Please allow microphone permission in settings.")
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !engineHolder.segmentedUnsupported &&
+                    (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_SERVER) &&
+                    duration < 600L
+                ) {
+                    engineHolder.segmentedUnsupported = true
+                }
+                // Preserve any spoken partial words before silently restarting
+                if (latestPartialWords.isNotEmpty()) {
+                    flushDictationPartials()
+                }
+                if (!latestUserWantsListening || latestAyahCompleted) {
+                    isListening = false
+                    beepSuppressor.restoreNow()
+                    return
+                }
+                val isSilence = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (isSilence) engineHolder.consecutiveSilence += 1 else engineHolder.consecutiveErrors += 1
+                val mustRecreate = when (error) {
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    SpeechRecognizer.ERROR_AUDIO,
+                    SpeechRecognizer.ERROR_SERVER,
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> true
+                    else -> engineHolder.consecutiveSilence >= 6
+                }
+                val delayMs = when {
+                    error == 10 /* ERROR_TOO_MANY_REQUESTS */ -> 1500L
+                    isSilence -> 15L
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 350L
+                    error == SpeechRecognizer.ERROR_AUDIO -> 350L
+                    else -> 320L
+                }
+                // Keep mic visually continuous during seamless zero-gap restarts
+                if (latestUserWantsListening) {
+                    isListening = true
+                    beepSuppressor.muteTemporarily(1150L)
+                }
+                scheduleDictationRestart(delayMs = delayMs, recreate = mustRecreate)
+            }
+
+            override fun onSegmentResults(segmentResults: Bundle) {
+                val now = System.currentTimeMillis()
+                engineHolder.lastHeartbeatMs = now
+                engineHolder.endOfSpeechMs = 0L
+                val matches = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    .map { stripCoachCueWords(it) }
+                    .filter { it.isNotBlank() }
+                val best = pickBestDictationHypothesis(matches, latestExpectedWords, latestCommittedWords.size)
                 val newWords = splitWords(best)
                 if (newWords.isNotEmpty()) {
-                    committedVoiceWords = committedVoiceWords + newWords
+                    engineHolder.consecutiveErrors = 0
+                    engineHolder.consecutiveSilence = 0
+                    committedVoiceWords = latestCommittedWords + newWords
                 }
                 partialVoiceWords = emptyList()
-                isListening = false
-                if (userWantsListening && (expectedWords.isEmpty() || committedVoiceWords.size < expectedWords.size)) {
-                    startListeningCycle()
+            }
+
+            override fun onEndOfSegmentedSession() {
+                engineHolder.isSessionRunning = false
+                engineHolder.hasReady = false
+                engineHolder.activeUsesSegmented = false
+                engineHolder.endOfSpeechMs = 0L
+                if (latestPartialWords.isNotEmpty()) flushDictationPartials()
+                if (latestUserWantsListening && !latestAyahCompleted) {
+                    beepSuppressor.muteTemporarily(1150L)
+                    scheduleDictationRestart(delayMs = 15L, recreate = false)
                 } else {
-                    userWantsListening = false
+                    isListening = false
+                    stopDictationWatchdog()
+                    beepSuppressor.restoreNow()
                 }
             }
-            override fun onPartialResults(partialResults: Bundle?) {
-                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                partialVoiceWords = splitWords(partial)
+
+            override fun onResults(results: Bundle?) {
+                val now = System.currentTimeMillis()
+                engineHolder.isSessionRunning = false
+                engineHolder.hasReady = false
+                engineHolder.activeUsesSegmented = false
+                engineHolder.endOfSpeechMs = 0L
+                engineHolder.lastHeartbeatMs = now
+                val fallback = latestPartialWords
+                partialVoiceWords = emptyList()
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    .map { stripCoachCueWords(it) }
+                    .filter { it.isNotBlank() }
+                val best = pickBestDictationHypothesis(matches, latestExpectedWords, latestCommittedWords.size)
+                val newWords = splitWords(best).ifEmpty { fallback }
+                if (newWords.isNotEmpty()) {
+                    engineHolder.consecutiveErrors = 0
+                    engineHolder.consecutiveSilence = 0
+                    committedVoiceWords = latestCommittedWords + newWords
+                }
+                if (latestUserWantsListening && !latestAyahCompleted) {
+                    beepSuppressor.muteTemporarily(1150L)
+                    scheduleDictationRestart(delayMs = 15L, recreate = false)
+                } else {
+                    isListening = false
+                    userWantsListening = false
+                    stopDictationWatchdog()
+                    beepSuppressor.restoreNow()
+                }
             }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val now = System.currentTimeMillis()
+                engineHolder.lastHeartbeatMs = now
+                val candidates = extractDictationPartials(partialResults)
+                    .map { stripCoachCueWords(it) }
+                    .filter { it.isNotBlank() }
+                if (candidates.isNotEmpty()) {
+                    val best = pickBestDictationHypothesis(candidates, latestExpectedWords, latestCommittedWords.size)
+                    val words = splitWords(best)
+                    if (words.isNotEmpty()) {
+                        partialVoiceWords = words
+                    }
+                }
+            }
+
             override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
+        }
+    }
+
+    val startListeningCycle: (Boolean) -> Unit = { isAutoRestart ->
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            micStatusNote = L10n.pick(lang, "التعرّف الصوتي غير متاح على هذا الجهاز — استخدم الكتابة الغيبية.", "Speech recognition unavailable — switch to Blind Typing.")
+            userWantsListening = false
+            isListening = false
+        } else {
+            // Keep healthy recognizer alive continuously without forced 10-session dead gaps
+            if (engineHolder.recognizer == null) {
+                engineHolder.recognizer = runCatching {
+                    SpeechRecognizer.createSpeechRecognizer(context).apply {
+                        setRecognitionListener(recognitionListener)
+                    }
+                }.getOrNull()
+            }
+            val rec = engineHolder.recognizer
+            if (rec == null) {
+                isListening = false
+                userWantsListening = false
+                beepSuppressor.restoreNow()
+                micStatusNote = L10n.pick(lang, "تعذر تهيئة الميكروفون — استخدم الكتابة الغيبية.", "Could not initialize microphone — use Blind Typing.")
+            } else {
+                val usesSegmented = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !engineHolder.segmentedUnsupported
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-SA")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-SA")
+                    putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                    // 10-minute continuous silence windows so pauses/breaths NEVER cut off the mic
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 600_000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600_000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 600_000L)
+                    if (usesSegmented) {
+                        putExtra(
+                            RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS
+                        )
+                    }
+                }
+                if (isAutoRestart) {
+                    beepSuppressor.muteTemporarily(1150L)
+                }
+                engineHolder.isSessionRunning = true
+                engineHolder.hasReady = false
+                engineHolder.activeUsesSegmented = usesSegmented
+                engineHolder.endOfSpeechMs = 0L
+                engineHolder.sessionStartMs = System.currentTimeMillis()
+                engineHolder.lastHeartbeatMs = engineHolder.sessionStartMs
+                runCatching {
+                    rec.startListening(intent)
+                    isListening = true
+                    ensureDictationWatchdog()
+                    micStatusNote = L10n.pick(lang, "أستمع الآن باستمرار… اتلُ من حفظك وسأكتب خلف صوتك مباشرة", "Listening continuously… recite from memory")
+                }.onFailure {
+                    engineHolder.isSessionRunning = false
+                    beepSuppressor.restoreNow()
+                    if (latestUserWantsListening && engineHolder.consecutiveErrors < 2) {
+                        engineHolder.consecutiveErrors += 1
+                        scheduleDictationRestart(delayMs = 450L, recreate = true)
+                    } else {
+                        isListening = false
+                        userWantsListening = false
+                        stopDictationWatchdog()
+                        micStatusNote = L10n.pick(lang, "تعذر تشغيل الميكروفون حالياً — حاول مجدداً", "Could not start microphone — try again")
+                    }
+                }
+            }
+        }
+    }
+    engineHolder.startListeningCycle = startListeningCycle
+
+    DisposableEffect(Unit) {
         onDispose {
             userWantsListening = false
-            runCatching { recognizer?.cancel(); recognizer?.destroy() }
+            cancelDictationRestart()
+            stopDictationWatchdog()
+            destroyDictationRecognizer(restoreBeep = true)
         }
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             userWantsListening = true
-            startListeningCycle()
+            startListeningCycle(false)
         } else {
             micStatusNote = L10n.pick(lang, "يرجى السماح بالميكروفون للتسميع الصوتي المباشر، أو استخدم وضع الكتابة الغيبية.", "Allow microphone for live voice dictation, or use Blind Typing.")
         }
@@ -512,9 +885,13 @@ fun LiveDictationHifzScreen(
                         val active = inputMode == idx
                         Surface(
                             onClick = {
-                                if (idx == 1 && isListening) {
+                                if (idx == 1 && (isListening || userWantsListening)) {
                                     userWantsListening = false
-                                    runCatching { recognizer?.stopListening() }
+                                    cancelDictationRestart()
+                                    stopDictationWatchdog()
+                                    beepSuppressor.restoreNow()
+                                    runCatching { engineHolder.recognizer?.cancel() }
+                                    engineHolder.isSessionRunning = false
                                     isListening = false
                                 }
                                 inputMode = idx
@@ -836,14 +1213,20 @@ fun LiveDictationHifzScreen(
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             if (isListening || userWantsListening) {
                                                 userWantsListening = false
-                                                runCatching { recognizer?.stopListening() }
+                                                cancelDictationRestart()
+                                                stopDictationWatchdog()
+                                                beepSuppressor.restoreNow()
+                                                runCatching { engineHolder.recognizer?.cancel() }
+                                                engineHolder.isSessionRunning = false
                                                 isListening = false
                                                 micStatusNote = L10n.pick(lang, "توقّف التسجيل المؤقت", "Paused")
                                             } else {
                                                 val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                                                 if (hasPerm) {
                                                     userWantsListening = true
-                                                    startListeningCycle()
+                                                    engineHolder.consecutiveErrors = 0
+                                                    engineHolder.consecutiveSilence = 0
+                                                    startListeningCycle(false)
                                                 } else {
                                                     micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                                 }
