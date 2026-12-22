@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -50,11 +51,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,6 +107,7 @@ fun HeroPrayerGlassCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val is24Hour = LocalIs24HourFormat.current
     val visualSettings = LocalNoorVisualSettings.current
     val heroShape = RoundedCornerShape(30.dp)
@@ -140,6 +148,35 @@ fun HeroPrayerGlassCard(
     val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
     val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
 
+    val isNightPhase = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA
+    val moonTargetVisible = prayerGradientEnabled && isNightPhase
+    val moonVisibility by animateFloatAsState(
+        targetValue = if (moonTargetVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 1200),
+        label = "night_moon_visibility"
+    )
+    val currentMinuteBucket = System.currentTimeMillis() / 60_000L
+    val lunarPhase = remember(currentMinuteBucket) {
+        LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
+    }
+    val moonIllumination = (lunarPhase.illuminationPercent / 100.0).toFloat().coerceIn(0f, 1f)
+    val heroAccessibilityDesc = buildString {
+        append(L10n.pick(lang, "الصلاة القادمة: ", "Next prayer: "))
+        append(L10n.prayerName(nextInfo.nextPrayer, lang))
+        append(" — ")
+        append(L10n.formatCountdown(nextInfo.remainingMillis, lang))
+        if (moonTargetVisible) {
+            append(". ")
+            append(
+                L10n.pick(
+                    lang,
+                    "القمر الآن: ${lunarPhase.phaseNameAr} (${lunarPhase.illuminationPercent.roundToInt()}%)",
+                    "Moon phase: ${lunarPhase.phaseNameEn} (${lunarPhase.illuminationPercent.roundToInt()}%)"
+                )
+            )
+        }
+    }
+
     AcousticSerenityAuraBox(
         active = serenityActive,
         cornerRadius = 30.dp,
@@ -166,7 +203,14 @@ fun HeroPrayerGlassCard(
             )
             .clip(heroShape)
             .liquidGoldEngraving(enabled = luxuryFx.liquidGoldEngravingEnabled)
-            .clickable(onClick = onOpenPrayers)
+            .semantics {
+                role = Role.Button
+                contentDescription = heroAccessibilityDesc
+            }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenPrayers()
+            }
             .testTag("hero_next_prayer_card")
     ) {
         // 1. Living 3D Parallax Royal Emerald & Golden Sunbeam Geometric Background
@@ -204,14 +248,8 @@ fun HeroPrayerGlassCard(
                 PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
             }
         }
-        val showMoonAndStars = prayerGradientEnabled &&
-            (nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA || nextInfo.nextPrayer == PrayerName.SUNRISE)
+        val showMoonAndStars = moonVisibility > 0.01f
         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val currentMinuteBucket = System.currentTimeMillis() / 60_000L
-        val lunarPhase = remember(currentMinuteBucket) {
-            LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
-        }
-        val moonIllumination = (lunarPhase.illuminationPercent / 100.0).toFloat().coerceIn(0f, 1f)
 
         // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & gold shimmer sweep
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -219,9 +257,9 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        skyAtmosphere.first.copy(alpha = if (showMoonAndStars) 0.56f else 0.34f),
-                        skyAtmosphere.second.copy(alpha = if (showMoonAndStars) 0.42f else 0.24f),
-                        skyAtmosphere.third.copy(alpha = if (showMoonAndStars) 0.52f else 0.30f)
+                        skyAtmosphere.first.copy(alpha = if (moonTargetVisible) 0.58f else 0.34f),
+                        skyAtmosphere.second.copy(alpha = if (moonTargetVisible) 0.44f else 0.24f),
+                        skyAtmosphere.third.copy(alpha = if (moonTargetVisible) 0.54f else 0.30f)
                     )
                 )
             )
@@ -251,21 +289,37 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // Living Astronomical Moon (real phase + illumination-driven moonlight glow) & twinkling starfield
+            // Soft golden-rose horizon glow during dawn/sunrise (when night moon has disappeared)
+            if (prayerGradientEnabled && nextInfo.nextPrayer == PrayerName.SUNRISE) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(0xFFFFAE7A).copy(alpha = 0.12f),
+                            Color(0xFFFFD7A0).copy(alpha = 0.18f)
+                        ),
+                        startY = size.height * 0.42f,
+                        endY = size.height
+                    )
+                )
+            }
+
+            // Living Astronomical Moon (STRICTLY night-only — hidden in daytime!) & twinkling starfield
             if (showMoonAndStars) {
+                val mv = moonVisibility.coerceIn(0f, 1f)
                 val moonCx = size.width * (if (isRtl) 0.175f else 0.825f) - waveX * 2.5.dp.toPx()
                 val moonCy = size.height * 0.295f - waveY * 1.5.dp.toPx()
-                val moonR = 12.5.dp.toPx()
-                val breathPulse = 1f + 0.06f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
+                val moonR = 12.8.dp.toPx()
+                val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
 
                 // Ambient night-sky wash brightening progressively from Hilal (Crescent) to Badr (Full Moon)
-                val skyMoonRadius = size.width * (0.42f + moonIllumination * 0.56f) * breathPulse
-                val skyMoonAlpha = (0.03f + moonIllumination * 0.21f).coerceIn(0.03f, 0.26f)
+                val skyMoonRadius = size.width * (0.44f + moonIllumination * 0.58f) * breathPulse
+                val skyMoonAlpha = ((0.03f + moonIllumination * 0.22f) * mv).coerceIn(0f, 0.27f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             Color(0xFFFFF6DC).copy(alpha = skyMoonAlpha),
-                            Color(0xFFDCE7FF).copy(alpha = skyMoonAlpha * 0.36f),
+                            Color(0xFFD6E4FF).copy(alpha = skyMoonAlpha * 0.38f),
                             Color.Transparent
                         ),
                         center = Offset(moonCx, moonCy),
@@ -279,11 +333,11 @@ fun HeroPrayerGlassCard(
                     0.34f to 0.72f, 0.56f to 0.79f, 0.74f to 0.66f, 0.88f to 0.74f
                 )
                 // Faint stars soften slightly near a bright Full Moon just like the real night sky
-                val starContrast = (1f - moonIllumination * 0.32f).coerceIn(0.65f, 1f)
+                val starContrast = (1f - moonIllumination * 0.32f).coerceIn(0.65f, 1f) * mv
                 nightStars.forEachIndexed { idx, (sx, sy) ->
                     val tw = 0.35f + 0.65f * ((sin((ambientOrbit * 1.8f + idx * 1.15f).toDouble()).toFloat() + 1f) * 0.5f)
                     val isBrightStar = idx == 0 || idx == 3 || idx == 6
-                    val starAlpha = (tw * (if (isBrightStar) 0.92f else 0.76f) * starContrast).coerceIn(0.16f, 0.94f)
+                    val starAlpha = (tw * (if (isBrightStar) 0.94f else 0.76f) * starContrast).coerceIn(0f, 0.94f)
                     val sr = (if (isBrightStar) 2.0.dp else if (idx % 3 == 0) 1.6.dp else 1.15.dp).toPx()
                     val starCenter = Offset(size.width * sx, size.height * sy)
                     drawCircle(
@@ -292,9 +346,9 @@ fun HeroPrayerGlassCard(
                         center = starCenter
                     )
                     if (isBrightStar) {
-                        val flareLen = sr * (2.6f + tw * 1.5f)
-                        val flareStroke = 0.8.dp.toPx()
-                        val flareColor = Color(0xFFFFF8DF).copy(alpha = starAlpha * 0.58f)
+                        val flareLen = sr * (2.8f + tw * 1.6f)
+                        val flareStroke = 0.78.dp.toPx()
+                        val flareColor = Color(0xFFFFF8DF).copy(alpha = starAlpha * 0.60f)
                         drawLine(
                             color = flareColor,
                             start = Offset(starCenter.x - flareLen, starCenter.y),
@@ -312,6 +366,33 @@ fun HeroPrayerGlassCard(
                     }
                 }
 
+                // Delicate occasional shooting star gliding softly across the upper night sky
+                val cycleNorm = (ambientOrbit / (2.0 * PI)).toFloat()
+                if (use3dParallax && cycleNorm in 0.14f..0.28f) {
+                    val u = ((cycleNorm - 0.14f) / 0.14f).coerceIn(0f, 1f)
+                    val meteorAlpha = (sin(u * PI.toDouble()).toFloat() * 0.62f * mv).coerceIn(0f, 0.62f)
+                    val headX = size.width * (0.78f - u * 0.42f)
+                    val headY = size.height * (0.10f + u * 0.24f)
+                    val tailX = headX + 34.dp.toPx()
+                    val tailY = headY - 19.dp.toPx()
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color(0xFFFFFBF0).copy(alpha = meteorAlpha), Color.Transparent),
+                            start = Offset(headX, headY),
+                            end = Offset(tailX, tailY)
+                        ),
+                        start = Offset(headX, headY),
+                        end = Offset(tailX, tailY),
+                        strokeWidth = 1.4.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = meteorAlpha),
+                        radius = 1.7.dp.toPx(),
+                        center = Offset(headX, headY)
+                    )
+                }
+
                 drawLivingAstronomicalMoon(
                     center = Offset(moonCx, moonCy),
                     radius = moonR,
@@ -319,7 +400,7 @@ fun HeroPrayerGlassCard(
                     illumination = moonIllumination,
                     isWaxing = lunarPhase.isWaxing,
                     breathPulse = breathPulse,
-                    isDawnTint = nextInfo.nextPrayer == PrayerName.SUNRISE
+                    visibility = mv
                 )
             }
 
@@ -484,7 +565,10 @@ fun HeroPrayerGlassCard(
                             ),
                             RoundedCornerShape(50)
                         )
-                        .clickable(onClick = onOpenTahajjudReminders)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenTahajjudReminders()
+                        }
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                         .testTag("home_tahajjud_reminders_shortcut")
                 ) {
@@ -860,23 +944,25 @@ private fun DrawScope.drawLivingAstronomicalMoon(
     illumination: Float,
     isWaxing: Boolean,
     breathPulse: Float,
-    isDawnTint: Boolean = false
+    visibility: Float = 1f
 ) {
+    val vis = visibility.coerceIn(0f, 1f)
+    if (vis <= 0.01f) return
     val safeIllum = illumination.coerceIn(0f, 1f)
-    val haloTint = if (isDawnTint) Color(0xFFFFDFC4) else Color(0xFFFFF8DF)
-    val coronaOuterTint = if (isDawnTint) Color(0xFFFFBFA0) else Color(0xFFE0ECFF)
-    val surfacePeak = if (isDawnTint) Color(0xFFFFF2E6) else Color(0xFFFFFEF7)
-    val surfaceMid = if (isDawnTint) Color(0xFFF6D5BE) else Color(0xFFF6ECCE)
-    val surfaceEdge = if (isDawnTint) Color(0xFFD6AE92) else Color(0xFFD7C8A3)
+    val haloTint = Color(0xFFFFF8DF)
+    val coronaOuterTint = Color(0xFFDCEBFF)
+    val surfacePeak = Color(0xFFFFFEF8)
+    val surfaceMid = Color(0xFFF6ECCF)
+    val surfaceEdge = Color(0xFFD4C59F)
 
-    // 1. Multi-layer illumination-driven moonlight halo (faint at New/Crescent, radiant at Full Moon)
-    val outerHaloR = radius * (1.80f + safeIllum * 2.40f) * breathPulse
-    val outerHaloAlpha = (0.06f + safeIllum * 0.36f).coerceIn(0.05f, 0.46f)
+    // 1. Multi-stage Rayleigh atmospheric moonlight halo (subtle at Crescent, radiant at Full Moon)
+    val outerHaloR = radius * (2.05f + safeIllum * 2.85f) * breathPulse
+    val outerHaloAlpha = ((0.06f + safeIllum * 0.36f) * vis).coerceIn(0f, 0.48f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 haloTint.copy(alpha = outerHaloAlpha),
-                coronaOuterTint.copy(alpha = outerHaloAlpha * 0.44f),
+                coronaOuterTint.copy(alpha = outerHaloAlpha * 0.42f),
                 Color.Transparent
             ),
             center = center,
@@ -886,13 +972,24 @@ private fun DrawScope.drawLivingAstronomicalMoon(
         center = center
     )
 
-    val innerCoronaR = radius * (1.24f + safeIllum * 0.78f) * breathPulse
-    val innerCoronaAlpha = (0.11f + safeIllum * 0.44f).coerceIn(0.09f, 0.56f)
+    // Ultra-delicate 22-degree ice-crystal moonlight ring on Gibbous / Full Moon nights
+    if (safeIllum > 0.55f) {
+        val haloRingAlpha = (((safeIllum - 0.55f) / 0.45f) * 0.14f * vis).coerceIn(0f, 0.15f)
+        drawCircle(
+            color = Color(0xFFEAF2FF).copy(alpha = haloRingAlpha),
+            radius = radius * (2.35f + safeIllum * 0.25f) * breathPulse,
+            center = center,
+            style = Stroke(width = 1.6.dp.toPx())
+        )
+    }
+
+    val innerCoronaR = radius * (1.28f + safeIllum * 0.85f) * breathPulse
+    val innerCoronaAlpha = ((0.11f + safeIllum * 0.46f) * vis).coerceIn(0f, 0.58f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 surfacePeak.copy(alpha = innerCoronaAlpha),
-                surfaceMid.copy(alpha = innerCoronaAlpha * 0.38f),
+                surfaceMid.copy(alpha = innerCoronaAlpha * 0.40f),
                 Color.Transparent
             ),
             center = center,
@@ -906,25 +1003,55 @@ private fun DrawScope.drawLivingAstronomicalMoon(
         addOval(Rect(center.x - radius, center.y - radius, center.x + radius, center.y + radius))
     }
 
+    // Real near-side Lunar Maria coordinates (normalized to moon radius)
+    val mariaSpecs = listOf(
+        Triple(-0.36f, -0.06f, 0.26f) to 0.22f, // Oceanus Procellarum
+        Triple(-0.22f, -0.32f, 0.23f) to 0.26f, // Mare Imbrium
+        Triple(0.08f, -0.32f, 0.16f) to 0.22f,  // Mare Serenitatis
+        Triple(0.24f, -0.04f, 0.19f) to 0.24f,  // Mare Tranquillitatis
+        Triple(0.42f, 0.14f, 0.14f) to 0.20f,   // Mare Fecunditatis
+        Triple(0.26f, 0.26f, 0.11f) to 0.18f,   // Mare Nectaris
+        Triple(0.50f, -0.22f, 0.11f) to 0.25f,  // Mare Crisium
+        Triple(-0.18f, 0.22f, 0.19f) to 0.18f,  // Mare Nubium
+        Triple(-0.42f, 0.28f, 0.13f) to 0.18f,  // Mare Humorum
+        Triple(0.00f, -0.04f, 0.12f) to 0.16f,  // Mare Vaporum
+        Triple(-0.04f, -0.60f, 0.18f) to 0.16f  // Mare Frigoris
+    )
+
     clipPath(moonClipPath) {
-        // 2. Dark hemisphere with soft slate-blue Earthshine (so New Moon remains gently visible)
+        // 2. Dark hemisphere with authentic Da Vinci Earthshine + ghostly shadowed maria
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    (if (isDawnTint) Color(0xFF42304C) else Color(0xFF283A5E)).copy(alpha = 0.78f),
-                    (if (isDawnTint) Color(0xFF20182B) else Color(0xFF101B33)).copy(alpha = 0.92f)
+                    Color(0xFF2F446E).copy(alpha = 0.80f * vis),
+                    Color(0xFF101C34).copy(alpha = 0.94f * vis)
                 ),
                 center = Offset(center.x - radius * 0.18f, center.y - radius * 0.18f),
-                radius = radius * 1.45f
+                radius = radius * 1.48f
             ),
             radius = radius,
             center = center
         )
+        mariaSpecs.forEach { (geom, alpha) ->
+            val (mx, my, mr) = geom
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF0A1222).copy(alpha = alpha * 0.55f * vis),
+                        Color.Transparent
+                    ),
+                    center = Offset(center.x + mx * radius, center.y + my * radius),
+                    radius = mr * radius
+                ),
+                radius = mr * radius,
+                center = Offset(center.x + mx * radius, center.y + my * radius)
+            )
+        }
 
-        // 3. Exact spherical terminator path for the sunlit lunar hemisphere
+        // 3. High-resolution (72-segment) exact spherical terminator path for the sunlit hemisphere
         if (safeIllum > 0.004f) {
             val cosPhase = cos(2.0 * PI * phaseFraction).toFloat()
-            val steps = 36
+            val steps = 72
             val litPath = Path()
             if (isWaxing) {
                 for (i in 0..steps) {
@@ -958,18 +1085,18 @@ private fun DrawScope.drawLivingAstronomicalMoon(
             litPath.close()
 
             clipPath(litPath) {
-                // Warm pearly-ivory (or dawn champagne) sunlit surface brightening towards Full Moon
-                val litHighlightAlpha = (0.88f + safeIllum * 0.12f).coerceIn(0.88f, 1f)
+                // Luminous sunlit lunar highlands brightening progressively towards Full Moon
+                val litHighlightAlpha = ((0.88f + safeIllum * 0.12f) * vis).coerceIn(0f, 1f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             surfacePeak.copy(alpha = litHighlightAlpha),
                             surfaceMid.copy(alpha = litHighlightAlpha),
-                            surfaceEdge.copy(alpha = 0.96f)
+                            surfaceEdge.copy(alpha = 0.96f * vis)
                         ),
                         center = Offset(
-                            center.x + (if (isWaxing) 0.28f else -0.28f) * radius,
-                            center.y - 0.18f * radius
+                            center.x + (if (isWaxing) 0.30f else -0.30f) * radius,
+                            center.y - 0.16f * radius
                         ),
                         radius = radius * 1.48f
                     ),
@@ -977,22 +1104,15 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                     center = center
                 )
 
-                // Realistic subtle lunar maria (Mare Imbrium, Serenitatis, Tranquillitatis, Crisium, Procellarum)
-                val mariaColor = if (isDawnTint) Color(0xFF9E7F72) else Color(0xFF9C9178)
-                val mariaSpecs = listOf(
-                    Triple(-0.22f, -0.28f, 0.24f) to 0.25f,
-                    Triple(0.14f, -0.24f, 0.18f) to 0.21f,
-                    Triple(0.28f, 0.04f, 0.20f) to 0.23f,
-                    Triple(-0.34f, 0.10f, 0.22f) to 0.20f,
-                    Triple(0.46f, -0.18f, 0.11f) to 0.22f,
-                    Triple(-0.08f, 0.26f, 0.16f) to 0.17f
-                )
+                // Detailed layered Lunar Maria basaltic plains
+                val mariaColor = Color(0xFF91876E)
                 mariaSpecs.forEach { (geom, alpha) ->
                     val (mx, my, mr) = geom
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                mariaColor.copy(alpha = alpha),
+                                mariaColor.copy(alpha = alpha * vis),
+                                mariaColor.copy(alpha = alpha * 0.42f * vis),
                                 Color.Transparent
                             ),
                             center = Offset(center.x + mx * radius, center.y + my * radius),
@@ -1003,30 +1123,73 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                     )
                 }
 
-                // Bright Tycho-inspired sunlit crater ray glint on the lower lunar hemisphere
-                val tychoCenter = Offset(center.x - 0.08f * radius, center.y + 0.56f * radius)
+                // Realistic impact craters with subtle shadow-rim relief (Copernicus, Kepler, Plato, Aristarchus, Clavius, Grimaldi)
+                val craters = listOf(
+                    Triple(-0.28f, 0.04f, 0.055f),  // Copernicus
+                    Triple(-0.44f, 0.02f, 0.036f),  // Kepler
+                    Triple(-0.10f, -0.52f, 0.048f), // Plato
+                    Triple(-0.56f, -0.24f, 0.032f), // Aristarchus
+                    Triple(-0.14f, 0.72f, 0.070f),  // Clavius
+                    Triple(-0.72f, 0.04f, 0.045f)   // Grimaldi
+                )
+                craters.forEach { (cxOff, cyOff, crFrac) ->
+                    val cPos = Offset(center.x + cxOff * radius, center.y + cyOff * radius)
+                    val cr = crFrac * radius
+                    drawCircle(
+                        color = Color(0xFF7B725D).copy(alpha = 0.28f * vis),
+                        radius = cr,
+                        center = cPos
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.34f * vis),
+                        radius = cr * 0.92f,
+                        center = Offset(cPos.x + cr * 0.16f, cPos.y - cr * 0.12f),
+                        style = Stroke(width = 0.5.dp.toPx())
+                    )
+                }
+
+                // Iconic Tycho crater + delicate radiating ejecta rays across the southern highlands
+                val tycho = Offset(center.x - 0.10f * radius, center.y + 0.56f * radius)
+                val rayAngles = listOf(-120.0, -78.0, -32.0, 22.0, 148.0, -155.0)
+                val rayAlpha = (0.28f * safeIllum * vis).coerceIn(0f, 0.30f)
+                rayAngles.forEachIndexed { idx, deg ->
+                    val rad = deg * PI / 180.0
+                    val rLen = radius * (if (idx % 2 == 0) 0.42f else 0.28f)
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.White.copy(alpha = rayAlpha), Color.Transparent),
+                            start = tycho,
+                            end = Offset(tycho.x + (cos(rad) * rLen).toFloat(), tycho.y + (sin(rad) * rLen).toFloat())
+                        ),
+                        start = tycho,
+                        end = Offset(tycho.x + (cos(rad) * rLen).toFloat(), tycho.y + (sin(rad) * rLen).toFloat()),
+                        strokeWidth = 0.65.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.52f * safeIllum),
+                            Color.White.copy(alpha = 0.68f * safeIllum * vis),
                             Color.Transparent
                         ),
-                        center = tychoCenter,
-                        radius = radius * 0.22f
+                        center = tycho,
+                        radius = radius * 0.18f
                     ),
-                    radius = radius * 0.22f,
-                    center = tychoCenter
+                    radius = radius * 0.18f,
+                    center = tycho
                 )
             }
 
-            // Soft spherical penumbra shadow glaze along the non-lit side for authentic 3D depth
+            // Soft feathered spherical penumbra falloff across the shadow terminator for genuine 3D volume
             if (safeIllum < 0.96f) {
+                val penumbraAlpha = (0.30f * (1f - safeIllum) * vis).coerceIn(0f, 0.32f)
                 drawCircle(
                     brush = Brush.horizontalGradient(
                         colors = if (isWaxing) {
-                            listOf(Color(0xFF0A1426).copy(alpha = 0.26f * (1f - safeIllum)), Color.Transparent)
+                            listOf(Color(0xFF0A1426).copy(alpha = penumbraAlpha), Color.Transparent)
                         } else {
-                            listOf(Color.Transparent, Color(0xFF0A1426).copy(alpha = 0.26f * (1f - safeIllum)))
+                            listOf(Color.Transparent, Color(0xFF0A1426).copy(alpha = penumbraAlpha))
                         },
                         startX = center.x - radius,
                         endX = center.x + radius
@@ -1038,11 +1201,11 @@ private fun DrawScope.drawLivingAstronomicalMoon(
         }
     }
 
-    // 4. Delicate silver-gold limb outline brightening with lunar age
+    // 4. Delicate silver-gold limb aureole brightening cleanly with lunar age
     drawCircle(
-        color = haloTint.copy(alpha = (0.14f + safeIllum * 0.38f).coerceIn(0.12f, 0.52f)),
+        color = haloTint.copy(alpha = ((0.14f + safeIllum * 0.42f) * vis).coerceIn(0f, 0.56f)),
         radius = radius,
         center = center,
-        style = Stroke(width = 0.75.dp.toPx())
+        style = Stroke(width = 0.78.dp.toPx())
     )
 }

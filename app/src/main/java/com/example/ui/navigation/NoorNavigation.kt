@@ -2020,20 +2020,21 @@ private fun FloatingAudioMiniPlayer(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = "Play/Pause",
-                tint = GoldBright
+                tint = GoldBright,
+                modifier = Modifier.size(22.dp)
             )
         }
         if (audioState.hasNext) {
-            IconButton(onClick = onNext, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+            IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
             }
         }
-        IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+        IconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(18.dp))
         }
     }
     }

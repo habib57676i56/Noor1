@@ -1039,7 +1039,11 @@ fun HomeScreen(
                                     )
                                     .let { mod ->
                                         if (hasEntered) {
-                                            mod.clickable { viewModel.togglePrayerLogged(prayer, nowMillis) }
+                                            val chipHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+                                            mod.clickable {
+                                                chipHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                viewModel.togglePrayerLogged(prayer, nowMillis)
+                                            }
                                         } else {
                                             mod
                                         }
