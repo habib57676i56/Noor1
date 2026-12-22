@@ -2531,6 +2531,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleAudioPauseResume() = quranAudioPlayer.togglePauseResume()
+    fun pauseAudioPlayback() = quranAudioPlayer.pause()
     fun playNextAudio() = quranAudioPlayer.playNext()
     fun playPreviousAudio() = quranAudioPlayer.playPrevious()
     fun seekAudioTo(ms: Long) = quranAudioPlayer.seekTo(ms)

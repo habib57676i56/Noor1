@@ -74,8 +74,12 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WbTwilight
 import com.example.ui.components.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -206,6 +210,14 @@ fun EcosystemHubScreen(
     onOpenHuffazChallenge: () -> Unit = {},
     onOpenHifzHeatmap: () -> Unit = {},
     onOpenAdhkarFlow: () -> Unit = {},
+    onOpenAstronomicalObservatory: () -> Unit = {},
+    onOpenFajrWakeLadder: () -> Unit = {},
+    onOpenBlindQiblaSonar: () -> Unit = {},
+    onOpenEyesClosedTasbih: () -> Unit = {},
+    onOpenSanctuaryMixer: () -> Unit = {},
+    onOpenGharibQuran: () -> Unit = {},
+    onOpenBalanceRadar: () -> Unit = {},
+    onOpenDailyMicroQuiz: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -219,6 +231,46 @@ fun EcosystemHubScreen(
     val khatmPlans by viewModel.khatmPlans.collectAsStateWithLifecycle()
 
     val signatureCompanions = listOf(
+        EcosystemModuleItem(
+            "مرصد الأوقات الفلكية الدقيقة", "Astronomical Sky Observatory",
+            "قرص سماوي حي للضحى والزوال وأوقات الكراهة وثلث الليل", "Live radial dial: Duha, Zawal, Makruh & Last Third",
+            Icons.Rounded.WbTwilight, GoldBright, "hub_astronomical_observatory", onOpenAstronomicalObservatory
+        ),
+        EcosystemModuleItem(
+            "سُلّم الاستيقاظ الذكي للفجر", "Smart Fajr Wake Ladder",
+            "٣ مراحل تنبيه متدرجة مع وقت النوم المثالي وتحدي الذكر", "3-stage gentle wake planner, bedtime & dhikr check",
+            Icons.Rounded.Alarm, EmeraldPrimary, "hub_fajr_wake_ladder", onOpenFajrWakeLadder
+        ),
+        EcosystemModuleItem(
+            "مُوجِّه القبلة الأعمى (سونار)", "Blind Qibla Sonar",
+            "نبضات صوتية واهتزازية وكشف التشويش المغناطيسي (µT)", "Acoustic pulses, haptics & magnetic interference",
+            Icons.Rounded.Radar, Color(0xFF2DD4BF), "hub_blind_qibla_sonar", onOpenBlindQiblaSonar
+        ),
+        EcosystemModuleItem(
+            "سبحة العينين المغلقتين", "Eyes-Closed Breathing Tasbih",
+            "شاشة كاملة بلا وهج مع إيقاع تنفّس واهتزاز ٣٣/١٠٠", "Zero-glare full touch canvas, breath pacer & pearls",
+            Icons.Rounded.VisibilityOff, EmeraldPrimary, "hub_eyes_closed_tasbih", onOpenEyesClosedTasbih
+        ),
+        EcosystemModuleItem(
+            "خلاط التلاوة والسكينة", "Recitation Sanctuary Mixer",
+            "ادمج تلاوة ٢٢ قارئاً مع المطر أو البحر ومؤقت نوم تدريجي", "Mix 22 reciters with offline rain/ocean & fade-out",
+            Icons.Rounded.Spa, GoldPrimary, "hub_sanctuary_mixer", onOpenSanctuaryMixer
+        ),
+        EcosystemModuleItem(
+            "مُفكِّك غريب القرآن", "Gharib al-Quran Decoder",
+            "كلمات قرآنية نادرة مع الجذر والسياق وبطاقة العمل بالآية", "Rare Quranic words, roots, context & action card",
+            Icons.Rounded.Translate, GoldBright, "hub_gharib_quran", onOpenGharibQuran
+        ),
+        EcosystemModuleItem(
+            "رادار التوازن الإيماني الأسبوعي", "Spiritual Balance Radar",
+            "مخطط خماسي للصلاة والقرآن والأذكار والصدقة والسنن", "5-axis radar chart with gentle weekly focus tip",
+            Icons.Rounded.Insights, EmeraldPrimary, "hub_balance_radar", onOpenBalanceRadar
+        ),
+        EcosystemModuleItem(
+            "تحدّي دقيقة واحدة يومياً", "Daily 1-Minute Micro-Quiz",
+            "بطاقات متكررة للسيرة والفقه والتجويد مع إعادة الأسئلة الفائتة", "Spaced-repetition deck, re-queue & daily streak",
+            Icons.Rounded.Quiz, GoldPrimary, "hub_daily_micro_quiz", onOpenDailyMicroQuiz
+        ),
         EcosystemModuleItem(
             "رفيق الطواف والسعي", "Umrah & Tawaf Counter",
             "عدّاد ٧ أشواط بالاهتزاز + أدعية + مهام الميقات", "Haptic 7-round counter, Duas & checklist",

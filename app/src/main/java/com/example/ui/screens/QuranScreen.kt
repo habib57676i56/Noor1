@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -153,7 +154,8 @@ fun QuranScreen(
     onOpenYasserIraqiMaqam: () -> Unit = {},
     onOpenCalligraphyStudio: () -> Unit = {},
     onOpenTopics: () -> Unit = {},
-    onOpenCarNightMode: () -> Unit = {}
+    onOpenCarNightMode: () -> Unit = {},
+    onOpenGharibQuran: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -257,6 +259,13 @@ fun QuranScreen(
                 icon = Icons.Rounded.TravelExplore,
                 tint = GoldPrimary,
                 onClick = onOpenGlobalQuranSearch
+            ),
+            QuranQuickPillarSpec(
+                tag = "gharib_quran",
+                title = L10n.pick(lang, "غريب القرآن", "Gharib"),
+                icon = Icons.Rounded.Translate,
+                tint = Color(0xFF4DD0E1),
+                onClick = onOpenGharibQuran
             ),
             QuranQuickPillarSpec(
                 tag = "topics",

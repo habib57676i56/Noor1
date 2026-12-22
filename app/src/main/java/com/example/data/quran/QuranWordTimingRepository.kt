@@ -540,7 +540,16 @@ class QuranWordTimingRepository(private val appContext: Context) {
             QuranReciter.HUDHAIFY,
             QuranReciter.AJMY,
             QuranReciter.ALI_JABER,
-            QuranReciter.NASSER_AL_QATAMI -> null
+            QuranReciter.NASSER_AL_QATAMI,
+            QuranReciter.ABDULLAH_JUHANY,
+            QuranReciter.ABU_BAKR_ASH_SHAATREE,
+            QuranReciter.FARES_ABBAD,
+            QuranReciter.HANI_RIFAI,
+            QuranReciter.SALAH_BUKHATIR,
+            QuranReciter.ABDULLAH_BASFAR,
+            QuranReciter.IBRAHIM_AKHDAR,
+            QuranReciter.MUHAMMAD_JIBREEL,
+            QuranReciter.KHALID_QAHTANI -> null
         }
 
         internal fun normalizeHttpsUrl(rawUrl: String): String {
@@ -597,6 +606,15 @@ class QuranWordTimingRepository(private val appContext: Context) {
                 QuranReciter.AJMY -> listOf("العجمي", "ajmy", "ajamy")
                 QuranReciter.ALI_JABER -> listOf("علي جابر", "ali jaber", "jaber")
                 QuranReciter.NASSER_AL_QATAMI -> listOf("القطامي", "qatami")
+                QuranReciter.ABDULLAH_JUHANY -> listOf("الجهني", "juhany", "juhani")
+                QuranReciter.ABU_BAKR_ASH_SHAATREE -> listOf("الشاطري", "shatri", "shaatree")
+                QuranReciter.FARES_ABBAD -> listOf("فارس عباد", "fares", "abbad")
+                QuranReciter.HANI_RIFAI -> listOf("هاني الرفاعي", "rifai")
+                QuranReciter.SALAH_BUKHATIR -> listOf("بوخاطر", "bukhatir")
+                QuranReciter.ABDULLAH_BASFAR -> listOf("بصفر", "basfar")
+                QuranReciter.IBRAHIM_AKHDAR -> listOf("الأخضر", "akhdar")
+                QuranReciter.MUHAMMAD_JIBREEL -> listOf("جبريل", "jibreel", "jibril")
+                QuranReciter.KHALID_QAHTANI -> listOf("القحطاني", "qahtani")
             }
             for (kw in strictKeywords) {
                 val lowerKw = kw.lowercase()
@@ -635,6 +653,15 @@ class QuranWordTimingRepository(private val appContext: Context) {
                 QuranReciter.AJMY -> listOf("ajmy", "ajamy")
                 QuranReciter.ALI_JABER -> listOf("ali jaber", "jaber")
                 QuranReciter.NASSER_AL_QATAMI -> listOf("qatami")
+                QuranReciter.ABDULLAH_JUHANY -> listOf("juhany", "juhani")
+                QuranReciter.ABU_BAKR_ASH_SHAATREE -> listOf("shatri", "shaatree")
+                QuranReciter.FARES_ABBAD -> listOf("fares", "abbad")
+                QuranReciter.HANI_RIFAI -> listOf("rifai")
+                QuranReciter.SALAH_BUKHATIR -> listOf("bukhatir")
+                QuranReciter.ABDULLAH_BASFAR -> listOf("basfar")
+                QuranReciter.IBRAHIM_AKHDAR -> listOf("akhdar")
+                QuranReciter.MUHAMMAD_JIBREEL -> listOf("jibreel", "jibril")
+                QuranReciter.KHALID_QAHTANI -> listOf("qahtani")
             }
             for (kw in strictKeywords) {
                 val matchedEntry = catalog.entries.firstOrNull { (nameLower, _) ->

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.AlertDialog
@@ -107,7 +108,8 @@ import java.util.Locale
 @Composable
 fun AudioLibraryScreen(
     viewModel: NoorViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenSanctuaryMixer: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
@@ -248,6 +250,52 @@ fun AudioLibraryScreen(
                             selected = prefs.audioQualityLabel == q,
                             onClick = { viewModel.setAudioQualityLabel(q) }
                         )
+                    }
+                }
+            }
+
+            // Recitation Sanctuary Mixer & Smooth Sleep Fade Shortcut Card
+            item {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("audio_open_sanctuary_mixer_card"),
+                    strong = true,
+                    goldBorder = true,
+                    onClick = onOpenSanctuaryMixer,
+                    contentPadding = PaddingValues(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(noorColors.emeraldAccent.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Spa, contentDescription = null, tint = noorColors.emeraldAccent)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = L10n.pick(lang, "خلاط التلاوة والسكينة + نوم تدريجي", "Recitation Sanctuary Mixer"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "ادمج تلاوة ٢٢ قارئاً مع المطر أو البحر أو النسيم بدون إنترنت",
+                                    "Mix 22 reciters with offline rain, ocean or breeze & fade-out"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

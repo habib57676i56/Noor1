@@ -478,6 +478,99 @@ enum class QuranReciter(
         everyAyahFolder = "Nasser_Alqatami_128kbps",
         mp3QuranBaseUrl = "https://server6.mp3quran.net/qtm",
         isFeatured = true
+    ),
+    ABDULLAH_JUHANY(
+        id = "juhany",
+        nameAr = "عبد الله عواد الجهني",
+        nameEn = "Abdullah Awad Al-Juhany",
+        styleAr = "إمام المسجد الحرام · مرتل",
+        styleEn = "Imam of Masjid al-Haram · Murattal",
+        cdnSlug = "ar.abdullahjuhany",
+        everyAyahFolder = "Abdullaah_3awwaad_Al-Juhaynee_128kbps",
+        mp3QuranBaseUrl = "https://server13.mp3quran.net/jhn",
+        isFeatured = true
+    ),
+    ABU_BAKR_ASH_SHAATREE(
+        id = "shatri",
+        nameAr = "أبو بكر الشاطري",
+        nameEn = "Abu Bakr Ash-Shaatree",
+        styleAr = "تلاوة ندية خاشعة · السعودية",
+        styleEn = "Warm Emotional Murattal · Jeddah",
+        cdnSlug = "ar.shaatree",
+        everyAyahFolder = "Abu_Bakr_Ash-Shaatree_128kbps",
+        mp3QuranBaseUrl = "https://server11.mp3quran.net/shatri",
+        isFeatured = true
+    ),
+    FARES_ABBAD(
+        id = "fares_abbad",
+        nameAr = "فارس عباد",
+        nameEn = "Fares Abbad",
+        styleAr = "تلاوة عذبة مؤثرة · اليمن",
+        styleEn = "Expressive Murattal · Yemen",
+        cdnSlug = "ar.faresabbad",
+        everyAyahFolder = "Fares_Abbad_64kbps",
+        mp3QuranBaseUrl = "https://server8.mp3quran.net/frs_a",
+        isFeatured = true
+    ),
+    HANI_RIFAI(
+        id = "hani_rifai",
+        nameAr = "هاني الرفاعي",
+        nameEn = "Hani Ar-Rifai",
+        styleAr = "صوت خاشع ومبكٍ · جدة",
+        styleEn = "Soulful Reverent Murattal · Jeddah",
+        cdnSlug = "ar.hanirifai",
+        everyAyahFolder = "Hani_Rifai_192kbps",
+        mp3QuranBaseUrl = "https://server8.mp3quran.net/hani"
+    ),
+    SALAH_BUKHATIR(
+        id = "bukhatir",
+        nameAr = "صلاح بو خاطر",
+        nameEn = "Salah Bukhatir",
+        styleAr = "تلاوة هادئة ومطمئنة · الإمارات",
+        styleEn = "Calm Serene Murattal · UAE",
+        cdnSlug = "ar.salahbukhatir",
+        everyAyahFolder = "Salaah_AbdulRahman_Bukhatir_128kbps",
+        mp3QuranBaseUrl = "https://server8.mp3quran.net/bu_khtr"
+    ),
+    ABDULLAH_BASFAR(
+        id = "basfar",
+        nameAr = "عبد الله بصفر",
+        nameEn = "Abdullah Basfar",
+        styleAr = "تلاوة متقنة مرتلة · السعودية",
+        styleEn = "Clear Measured Murattal · Saudi Arabia",
+        cdnSlug = "ar.abdullahbasfar",
+        everyAyahFolder = "Abdullah_Basfar_192kbps",
+        mp3QuranBaseUrl = "https://server6.mp3quran.net/bsfr"
+    ),
+    IBRAHIM_AKHDAR(
+        id = "akhdar",
+        nameAr = "إبراهيم الأخضر",
+        nameEn = "Ibrahim Al-Akhdar",
+        styleAr = "شيخ القراء · المدينة المنورة",
+        styleEn = "Master Reciter · Madinah",
+        cdnSlug = "ar.ibrahimakhdar",
+        everyAyahFolder = "Ibrahim_Akhdar_64kbps",
+        mp3QuranBaseUrl = "https://server6.mp3quran.net/akdr"
+    ),
+    MUHAMMAD_JIBREEL(
+        id = "jibreel",
+        nameAr = "محمد جبريل",
+        nameEn = "Muhammad Jibreel",
+        styleAr = "تلاوات روحانية · مصر",
+        styleEn = "Spiritual Murattal · Egypt",
+        cdnSlug = "ar.muhammadjibreel",
+        everyAyahFolder = "Muhammad_Jibreel_128kbps",
+        mp3QuranBaseUrl = "https://server8.mp3quran.net/jbrl"
+    ),
+    KHALID_QAHTANI(
+        id = "qahtani",
+        nameAr = "خالد القحطاني",
+        nameEn = "Khalid Al-Qahtani",
+        styleAr = "نبرة دافئة ومؤثرة · السعودية",
+        styleEn = "Warm Reverent Recitation · Saudi Arabia",
+        cdnSlug = "ar.khalidqahtani",
+        everyAyahFolder = "Khaalid_Abdullaah_al-Qahtaanee_192kbps",
+        mp3QuranBaseUrl = "https://server10.mp3quran.net/qht"
     );
 
     fun fullSurahUrl(surahNumber: Int): String {

@@ -208,6 +208,14 @@ import com.example.ui.screens.companions.TravelerFiqhScreen
 import com.example.ui.screens.companions.UmrahTawafCompanionScreen
 import com.example.ui.screens.companions.WasiyyahDebtsVaultScreen
 import com.example.ui.screens.companions.WhiteDaysEvePlannerScreen
+import com.example.ui.screens.companions.AstronomicalTimesObservatoryScreen
+import com.example.ui.screens.companions.BlindQiblaSonarScreen
+import com.example.ui.screens.companions.DailyMicroQuizScreen
+import com.example.ui.screens.companions.EyesClosedTasbihScreen
+import com.example.ui.screens.companions.FajrWakeLadderScreen
+import com.example.ui.screens.companions.GharibQuranDecoderScreen
+import com.example.ui.screens.companions.RecitationSanctuaryMixerScreen
+import com.example.ui.screens.companions.SpiritualBalanceRadarScreen
 import com.example.ui.screens.ecosystem.TajweedVoiceAnalyzerScreen
 import com.example.ui.screens.ecosystem.YasserDosariIraqiMaqamScreen
 import com.example.ui.screens.ecosystem.QuranMutashabihatScreen
@@ -352,6 +360,14 @@ object NoorRoutes {
     const val HUFFAZ_CHALLENGE = "huffaz_challenge"
     const val HIFZ_HEATMAP = "hifz_heatmap"
     const val ADHKAR_FLOW = "adhkar_flow"
+    const val ASTRONOMICAL_OBSERVATORY = "astronomical_observatory"
+    const val FAJR_WAKE_LADDER = "fajr_wake_ladder"
+    const val BLIND_QIBLA_SONAR = "blind_qibla_sonar"
+    const val EYES_CLOSED_TASBIH = "eyes_closed_tasbih"
+    const val SANCTUARY_MIXER = "sanctuary_mixer"
+    const val GHARIB_QURAN = "gharib_quran"
+    const val SPIRITUAL_BALANCE_RADAR = "spiritual_balance_radar"
+    const val DAILY_MICRO_QUIZ = "daily_micro_quiz"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -780,7 +796,9 @@ fun NoorAppShell(
                                 PrayerTimesScreen(
                                     viewModel = viewModel,
                                     onOpenQibla = { navController.navigate(NoorRoutes.QIBLA) },
-                                    onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) }
+                                    onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) },
+                                    onOpenAstronomicalObservatory = { navController.navigate(NoorRoutes.ASTRONOMICAL_OBSERVATORY) },
+                                    onOpenFajrWakeLadder = { navController.navigate(NoorRoutes.FAJR_WAKE_LADDER) }
                                 )
                             }
                             composable(NoorRoutes.QURAN) {
@@ -826,7 +844,8 @@ fun NoorAppShell(
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) },
                                     onOpenTopics = { navController.navigate(NoorRoutes.QURAN_TOPICS) { launchSingleTop = true } },
-                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } }
+                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } },
+                                    onOpenGharibQuran = { navController.navigate(NoorRoutes.GHARIB_QURAN) }
                                 )
                             }
                             composable(NoorRoutes.QURAN_INDEX) {
@@ -872,7 +891,8 @@ fun NoorAppShell(
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenCalligraphyStudio = { navController.navigate(NoorRoutes.QURAN_CALLIGRAPHY_STUDIO) },
                                     onOpenTopics = { navController.navigate(NoorRoutes.QURAN_TOPICS) { launchSingleTop = true } },
-                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } }
+                                    onOpenCarNightMode = { navController.navigate(NoorRoutes.CAR_NIGHT_LISTENING) { launchSingleTop = true } },
+                                    onOpenGharibQuran = { navController.navigate(NoorRoutes.GHARIB_QURAN) }
                                 )
                             }
                             composable(
@@ -991,13 +1011,17 @@ fun NoorAppShell(
                                 }
                             }
                             composable(NoorRoutes.TASBIH) {
-                                TasbihScreen(viewModel = viewModel)
+                                TasbihScreen(
+                                    viewModel = viewModel,
+                                    onOpenEyesClosedTasbih = { navController.navigate(NoorRoutes.EYES_CLOSED_TASBIH) }
+                                )
                             }
                             composable(NoorRoutes.QIBLA) {
                                 QiblaScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() },
-                                    onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) }
+                                    onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) },
+                                    onOpenBlindQiblaSonar = { navController.navigate(NoorRoutes.BLIND_QIBLA_SONAR) }
                                 )
                             }
                             composable(NoorRoutes.MOSQUES) {
@@ -1009,7 +1033,8 @@ fun NoorAppShell(
                             composable(NoorRoutes.AUDIO_LIBRARY) {
                                 AudioLibraryScreen(
                                     viewModel = viewModel,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onOpenSanctuaryMixer = { navController.navigate(NoorRoutes.SANCTUARY_MIXER) }
                                 )
                             }
                             composable(NoorRoutes.CALENDAR) {
@@ -1022,7 +1047,8 @@ fun NoorAppShell(
                                 StatsScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() },
-                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) }
+                                    onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
+                                    onOpenBalanceRadar = { navController.navigate(NoorRoutes.SPIRITUAL_BALANCE_RADAR) }
                                 )
                             }
                             composable(NoorRoutes.FOUNDER_PROFILE) {
@@ -1171,6 +1197,14 @@ fun NoorAppShell(
                                     onOpenHuffazChallenge = { navController.navigate(NoorRoutes.HUFFAZ_CHALLENGE) },
                                     onOpenHifzHeatmap = { navController.navigate(NoorRoutes.HIFZ_HEATMAP) },
                                     onOpenAdhkarFlow = { navController.navigate(NoorRoutes.ADHKAR_FLOW) },
+                                    onOpenAstronomicalObservatory = { navController.navigate(NoorRoutes.ASTRONOMICAL_OBSERVATORY) },
+                                    onOpenFajrWakeLadder = { navController.navigate(NoorRoutes.FAJR_WAKE_LADDER) },
+                                    onOpenBlindQiblaSonar = { navController.navigate(NoorRoutes.BLIND_QIBLA_SONAR) },
+                                    onOpenEyesClosedTasbih = { navController.navigate(NoorRoutes.EYES_CLOSED_TASBIH) },
+                                    onOpenSanctuaryMixer = { navController.navigate(NoorRoutes.SANCTUARY_MIXER) },
+                                    onOpenGharibQuran = { navController.navigate(NoorRoutes.GHARIB_QURAN) },
+                                    onOpenBalanceRadar = { navController.navigate(NoorRoutes.SPIRITUAL_BALANCE_RADAR) },
+                                    onOpenDailyMicroQuiz = { navController.navigate(NoorRoutes.DAILY_MICRO_QUIZ) },
                                     activeAdCards = activeAdCards,
                                     onAdImpression = { viewModel.recordAdImpression(it) },
                                     onAdClick = { viewModel.recordAdClick(it) }
@@ -1548,6 +1582,53 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.ADHKAR_FLOW) {
                                 AdhkarFlowModeScreen(
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.ASTRONOMICAL_OBSERVATORY) {
+                                AstronomicalTimesObservatoryScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.FAJR_WAKE_LADDER) {
+                                FajrWakeLadderScreen(
+                                    viewModel = viewModel,
+                                    onOpenMorningAdhkar = { navController.navigate(NoorRoutes.MORNING_ADHKAR) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.BLIND_QIBLA_SONAR) {
+                                BlindQiblaSonarScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.EYES_CLOSED_TASBIH) {
+                                EyesClosedTasbihScreen(
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SANCTUARY_MIXER) {
+                                RecitationSanctuaryMixerScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.GHARIB_QURAN) {
+                                GharibQuranDecoderScreen(
+                                    onOpenSurah = { s -> navController.navigate(NoorRoutes.quranReader(s.coerceIn(1, 114), openLastRead = false)) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SPIRITUAL_BALANCE_RADAR) {
+                                SpiritualBalanceRadarScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.DAILY_MICRO_QUIZ) {
+                                DailyMicroQuizScreen(
                                     onBack = { navController.popBackStack() }
                                 )
                             }

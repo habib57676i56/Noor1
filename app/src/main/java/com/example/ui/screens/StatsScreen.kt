@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TouchApp
@@ -79,7 +80,8 @@ import com.example.viewmodel.NoorViewModel
 fun StatsScreen(
     viewModel: NoorViewModel,
     onBack: () -> Unit,
-    onOpenSpiritualWrapped: () -> Unit = {}
+    onOpenSpiritualWrapped: () -> Unit = {},
+    onOpenBalanceRadar: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
@@ -115,6 +117,51 @@ fun StatsScreen(
                 subtitle = L10n.pick(lang, "أهدافك اليومية، روتينك، وإنجازاتك بخصوصية تامة", "Daily worship goals, custom routines & private milestones"),
                 onBack = onBack
             )
+        }
+
+        // Weekly Spiritual Balance Radar Shortcut Card
+        item {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_open_balance_radar_card"),
+                strong = true,
+                onClick = onOpenBalanceRadar,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(noorColors.emeraldAccent.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Radar, contentDescription = null, tint = noorColors.emeraldAccent)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = L10n.pick(lang, "رادار التوازن الإيماني الأسبوعي", "Spiritual Balance Radar"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.emeraldAccent
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "خريطة خماسية للصلاة والقرآن والأذكار والصدقة والسنن",
+                                "5-axis radar across prayer, Quran, adhkar, charity & Sunnah"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
         // 1-Tap Weekly & Monthly Shareable Spiritual Wrapped Card

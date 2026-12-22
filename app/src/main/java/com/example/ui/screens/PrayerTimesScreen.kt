@@ -25,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.Mosque
@@ -96,7 +98,9 @@ import kotlin.math.roundToInt
 fun PrayerTimesScreen(
     viewModel: NoorViewModel,
     onOpenQibla: () -> Unit,
-    onOpenMosques: () -> Unit = {}
+    onOpenMosques: () -> Unit = {},
+    onOpenAstronomicalObservatory: () -> Unit = {},
+    onOpenFajrWakeLadder: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -220,6 +224,59 @@ fun PrayerTimesScreen(
                             Text(
                                 text = L10n.pick(lang, "اختيار المدينة", "Pick City", "Shaharni tanlash", "Выбрать город"),
                                 style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
+
+                // Rare Companion Shortcuts: Astronomical Sky Observatory & Smart Fajr Wake Ladder
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LiquidGlassCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("prayer_open_observatory_button"),
+                        goldBorder = true,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        onClick = onOpenAstronomicalObservatory
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.WbTwilight, null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = L10n.pick(lang, "المرصد الفلكي", "Sky Observatory"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    LiquidGlassCard(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("prayer_open_fajr_ladder_button"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        onClick = onOpenFajrWakeLadder
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.Alarm, null, tint = noorColors.emeraldAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = L10n.pick(lang, "سُلّم الفجر", "Fajr Ladder"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }

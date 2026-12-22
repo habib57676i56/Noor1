@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CompassCalibration
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import com.example.ui.components.Icon
@@ -98,7 +99,8 @@ import kotlin.math.sin
 fun QiblaScreen(
     viewModel: NoorViewModel,
     onBack: () -> Unit,
-    onOpenMosques: () -> Unit = {}
+    onOpenMosques: () -> Unit = {},
+    onOpenBlindQiblaSonar: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -647,6 +649,47 @@ fun QiblaScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // Blind Qibla Sonar & Magnetic Radar Shortcut Card
+        item {
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("qibla_open_blind_sonar_card"),
+                strong = true,
+                goldBorder = true,
+                onClick = onOpenBlindQiblaSonar
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Radar, null, tint = noorColors.emeraldAccent)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = L10n.pick(lang, "مُوجِّه القبلة الأعمى (سونار)", "Blind Qibla Sonar"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = L10n.pick(lang, "نبضات صوتية واهتزازية وكشف التشويش المغناطيسي", "Acoustic pulses, haptics & magnetic interference"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        text = L10n.pick(lang, "تشغيل", "Open"),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = noorColors.emeraldAccent
+                    )
                 }
             }
         }

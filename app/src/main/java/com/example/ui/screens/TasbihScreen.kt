@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
@@ -135,7 +136,10 @@ private val TasbihEmeraldAccent = Color(0xFF28C76F)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TasbihScreen(viewModel: NoorViewModel) {
+fun TasbihScreen(
+    viewModel: NoorViewModel,
+    onOpenEyesClosedTasbih: () -> Unit = {}
+) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val scope = rememberCoroutineScope()
@@ -258,6 +262,18 @@ fun TasbihScreen(viewModel: NoorViewModel) {
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenEyesClosedTasbih,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("tasbih_eyes_closed_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.VisibilityOff,
+                            contentDescription = L10n.pick(lang, "سبحة العينين المغلقتين", "Eyes-Closed Tasbih"),
+                            tint = noorColors.emeraldAccent
+                        )
+                    }
                     IconButton(
                         onClick = { showSerenityBreathDialog = true },
                         modifier = Modifier
