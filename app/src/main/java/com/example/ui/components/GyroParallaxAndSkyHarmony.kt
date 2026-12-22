@@ -108,12 +108,16 @@ object NoorSkyHarmonyStore {
     private const val PREFS_NAME = "noor_sky_harmony_prefs"
     private const val KEY_ENABLED = "sky_harmony_enabled"
     private const val KEY_CARD_ENABLED = "sky_harmony_card_enabled"
+    private const val KEY_MOON_ENABLED = "sky_harmony_moon_enabled"
 
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
     private val _cardGradientEnabled = MutableStateFlow(true)
     val cardGradientEnabled: StateFlow<Boolean> = _cardGradientEnabled.asStateFlow()
+
+    private val _moonEnabled = MutableStateFlow(true)
+    val moonEnabled: StateFlow<Boolean> = _moonEnabled.asStateFlow()
 
     private val _phase = MutableStateFlow(NoorSkyPhase.NIGHT)
     val phase: StateFlow<NoorSkyPhase> = _phase.asStateFlow()
@@ -128,6 +132,7 @@ object NoorSkyHarmonyStore {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
             _enabled.value = sp.getBoolean(KEY_ENABLED, true)
             _cardGradientEnabled.value = sp.getBoolean(KEY_CARD_ENABLED, true)
+            _moonEnabled.value = sp.getBoolean(KEY_MOON_ENABLED, true)
         }
     }
 
@@ -146,6 +151,15 @@ object NoorSkyHarmonyStore {
         runCatching {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
             sp.putBoolean(KEY_CARD_ENABLED, isEnabled)
+        }
+    }
+
+    fun setMoonEnabled(context: Context, isEnabled: Boolean) {
+        loaded = true
+        _moonEnabled.value = isEnabled
+        runCatching {
+            val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
+            sp.putBoolean(KEY_MOON_ENABLED, isEnabled)
         }
     }
 

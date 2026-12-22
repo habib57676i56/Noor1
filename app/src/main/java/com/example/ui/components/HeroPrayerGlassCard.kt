@@ -123,6 +123,7 @@ fun HeroPrayerGlassCard(
     val celestialFx by NoorCelestialStore.state.collectAsState()
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsState()
     val prayerGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
+    val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
     val useGyroFoilRim = celestialFx.gyroFoilEnabled && celestialFx.preset != NoorCelestialPreset.PURE_SILENCE
     val serenityActive = luxuryFx.serenityAudioAuraEnabled &&
         (isAudioPlaying || nextInfo.remainingMillis in 0..(15L * 60_000L))
@@ -149,7 +150,7 @@ fun HeroPrayerGlassCard(
     val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
 
     val isNightPhase = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA
-    val moonTargetVisible = prayerGradientEnabled && isNightPhase
+    val moonTargetVisible = liveMoonEnabled && isNightPhase
     val moonVisibility by animateFloatAsState(
         targetValue = if (moonTargetVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 1200),
@@ -312,14 +313,14 @@ fun HeroPrayerGlassCard(
                 val moonR = 12.8.dp.toPx()
                 val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
 
-                // Ambient night-sky wash brightening progressively from Hilal (Crescent) to Badr (Full Moon)
-                val skyMoonRadius = size.width * (0.44f + moonIllumination * 0.58f) * breathPulse
-                val skyMoonAlpha = ((0.03f + moonIllumination * 0.22f) * mv).coerceIn(0f, 0.27f)
+                // Gentle ambient night-sky glow brightening subtly from Hilal to Badr without washing out the card backdrop
+                val skyMoonRadius = size.width * (0.30f + moonIllumination * 0.34f) * breathPulse
+                val skyMoonAlpha = ((0.01f + moonIllumination * 0.085f) * mv).coerceIn(0f, 0.10f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             Color(0xFFFFF6DC).copy(alpha = skyMoonAlpha),
-                            Color(0xFFD6E4FF).copy(alpha = skyMoonAlpha * 0.38f),
+                            Color(0xFFD6E4FF).copy(alpha = skyMoonAlpha * 0.30f),
                             Color.Transparent
                         ),
                         center = Offset(moonCx, moonCy),
@@ -955,14 +956,14 @@ private fun DrawScope.drawLivingAstronomicalMoon(
     val surfaceMid = Color(0xFFF6ECCF)
     val surfaceEdge = Color(0xFFD4C59F)
 
-    // 1. Multi-stage Rayleigh atmospheric moonlight halo (subtle at Crescent, radiant at Full Moon)
-    val outerHaloR = radius * (2.05f + safeIllum * 2.85f) * breathPulse
-    val outerHaloAlpha = ((0.06f + safeIllum * 0.36f) * vis).coerceIn(0f, 0.48f)
+    // 1. Subtle multi-stage atmospheric moonlight halo (keeps the hero backdrop & color clearly visible)
+    val outerHaloR = radius * (1.65f + safeIllum * 1.55f) * breathPulse
+    val outerHaloAlpha = ((0.03f + safeIllum * 0.19f) * vis).coerceIn(0f, 0.23f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 haloTint.copy(alpha = outerHaloAlpha),
-                coronaOuterTint.copy(alpha = outerHaloAlpha * 0.42f),
+                coronaOuterTint.copy(alpha = outerHaloAlpha * 0.35f),
                 Color.Transparent
             ),
             center = center,
@@ -974,22 +975,22 @@ private fun DrawScope.drawLivingAstronomicalMoon(
 
     // Ultra-delicate 22-degree ice-crystal moonlight ring on Gibbous / Full Moon nights
     if (safeIllum > 0.55f) {
-        val haloRingAlpha = (((safeIllum - 0.55f) / 0.45f) * 0.14f * vis).coerceIn(0f, 0.15f)
+        val haloRingAlpha = (((safeIllum - 0.55f) / 0.45f) * 0.08f * vis).coerceIn(0f, 0.085f)
         drawCircle(
             color = Color(0xFFEAF2FF).copy(alpha = haloRingAlpha),
-            radius = radius * (2.35f + safeIllum * 0.25f) * breathPulse,
+            radius = radius * (2.05f + safeIllum * 0.22f) * breathPulse,
             center = center,
-            style = Stroke(width = 1.6.dp.toPx())
+            style = Stroke(width = 1.2.dp.toPx())
         )
     }
 
-    val innerCoronaR = radius * (1.28f + safeIllum * 0.85f) * breathPulse
-    val innerCoronaAlpha = ((0.11f + safeIllum * 0.46f) * vis).coerceIn(0f, 0.58f)
+    val innerCoronaR = radius * (1.18f + safeIllum * 0.48f) * breathPulse
+    val innerCoronaAlpha = ((0.06f + safeIllum * 0.26f) * vis).coerceIn(0f, 0.33f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
                 surfacePeak.copy(alpha = innerCoronaAlpha),
-                surfaceMid.copy(alpha = innerCoronaAlpha * 0.40f),
+                surfaceMid.copy(alpha = innerCoronaAlpha * 0.32f),
                 Color.Transparent
             ),
             center = center,

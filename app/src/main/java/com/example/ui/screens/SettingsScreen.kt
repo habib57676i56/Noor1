@@ -638,6 +638,7 @@ fun SettingsScreen(
                 com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(skyCtx)
                 val skyHarmonyOn by com.example.ui.components.NoorSkyHarmonyStore.enabled.collectAsStateWithLifecycle()
                 val skyHarmonyCardOn by com.example.ui.components.NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+                val skyHarmonyMoonOn by com.example.ui.components.NoorSkyHarmonyStore.moonEnabled.collectAsStateWithLifecycle()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -673,15 +674,15 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة والقمر الحيّ", "Prayer Card Sky & Live Moon"),
+                            text = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة", "Prayer Card Sky Colors"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تغيّر ألوان سماء البطاقة مع كل صلاة وإضاءة القمر الفلكي الحيّ بشكل مستقل عن الخلفية",
-                                "Prayer-phase sky colors and live lunar-phase moon independent of backdrop"
+                                "تغيّر ألوان سماء البطاقة مع كل صلاة بشكل مستقل عن الخلفية والقمر",
+                                "Prayer-phase sky colors independent of backdrop and moon"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -691,6 +692,34 @@ fun SettingsScreen(
                         checked = skyHarmonyCardOn,
                         onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setCardGradientEnabled(skyCtx, it) },
                         modifier = Modifier.testTag("settings_toggle_sky_harmony_card")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "القمر الفلكي الحيّ والنجوم ليلاً", "Live Astronomical Moon & Stars"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "إظهار القمر الحيّ بعمره الحقيقي والنجوم في ساعات الليل فقط مع إمكانية إطفائه منفرداً",
+                                "Show real-phase living moon and night stars independently during night hours"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = skyHarmonyMoonOn,
+                        onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setMoonEnabled(skyCtx, it) },
+                        modifier = Modifier.testTag("settings_toggle_sky_harmony_moon")
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))

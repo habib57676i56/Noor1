@@ -431,6 +431,7 @@ fun LuxuryDesignSuiteStudioSection(modifier: Modifier = Modifier) {
     val state by NoorLuxuryDesignStore.state.collectAsState()
     val prayerGradientEnabled by NoorSkyHarmonyStore.enabled.collectAsState()
     val prayerCardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
+    val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("luxury_design_suite_studio"),
@@ -444,13 +445,21 @@ fun LuxuryDesignSuiteStudioSection(modifier: Modifier = Modifier) {
         ) {
             NoorSkyHarmonyStore.setEnabled(context, it)
         }
-        // 2. Prayer Hero Card-only Sky Gradient & Live Moon Toggle (independent from background!)
+        // 2. Prayer Hero Card-only Sky Gradient Toggle (independent from background & moon!)
         LuxuryToggleItem(
-            title = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة والقمر الحيّ", "Prayer Card Sky Colors & Live Moon"),
+            title = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة", "Prayer Card Sky Colors"),
             checked = prayerCardGradientEnabled,
             testTag = "sky_harmony_prayer_card_toggle"
         ) {
             NoorSkyHarmonyStore.setCardGradientEnabled(context, it)
+        }
+        // 3. Independent Live Astronomical Moon & Night Stars Toggle
+        LuxuryToggleItem(
+            title = L10n.pick(lang, "القمر الفلكي الحيّ والنجوم ليلاً", "Live Astronomical Moon & Stars"),
+            checked = liveMoonEnabled,
+            testTag = "sky_harmony_live_moon_toggle"
+        ) {
+            NoorSkyHarmonyStore.setMoonEnabled(context, it)
         }
 
         Spacer(Modifier.height(4.dp))
