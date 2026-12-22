@@ -1656,8 +1656,13 @@ fun HomeScreen(
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    com.example.ui.components.CelestialNoorStudioSection()
+                    androidx.compose.material3.HorizontalDivider(
+                        color = noorColors.glassBorderBottom.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
                     ToggleRow(
                         L10n.pick(lang, "تفعيل كل المؤثرات 3D", "Enable All 3D Effects"),
                         allEffectsActive

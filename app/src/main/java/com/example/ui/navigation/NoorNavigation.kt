@@ -234,6 +234,7 @@ import com.example.data.local.catalog.IslamicVideoCategory
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
+import com.example.ui.components.NoorTouchLightOverlay
 import com.example.ui.theme.LocalNoorColors
 import com.example.ui.theme.SemanticError
 import com.example.ui.theme.SemanticSuccess
@@ -549,6 +550,7 @@ fun NoorAppShell(
     }
 
     IslamicGeometricBackground(pauseAnimation = isReaderFullScreen || isReaderRoute) {
+        NoorTouchLightOverlay(enabled = !isReaderFullScreen && !isReaderRoute) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
 
@@ -1911,6 +1913,7 @@ fun NoorAppShell(
                     }
                 }
             )
+        }
         }
     }
 }
