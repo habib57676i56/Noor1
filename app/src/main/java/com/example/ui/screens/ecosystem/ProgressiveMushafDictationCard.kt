@@ -248,27 +248,27 @@ fun ProgressiveMushafDictationSection(
     val activeSurahMeta = remember(state.currentSurahNumber) { SurahCatalog.findSurah(state.currentSurahNumber) }
     val progressPct = (state.progressFraction * 100f).toInt().coerceIn(0, 100)
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // 1) Shatibiyyah Top Stats Strip: Circular % Ring + Ayah & Correct Pill + Live Timer
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Ultra-compact Single-Line Telemetry + Action Strip (keeps ~85% height for the full Quran writing canvas!)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("hifz_shatibiyyah_stats_strip"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, noorColors.goldAccent.copy(alpha = 0.25f))
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(0.9.dp, noorColors.goldAccent.copy(alpha = 0.28f))
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Circular % Progress Ring
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     ShatibiyyahCircularProgressRing(
                         progress = state.progressFraction,
@@ -276,174 +276,117 @@ fun ProgressiveMushafDictationSection(
                         accentColor = if (state.isCompleted) SemanticSuccess else Color(0xFF0E4A64),
                         trackColor = noorColors.goldAccent.copy(alpha = 0.16f)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                "الآية ${state.currentAyahNumber}",
-                                "Ayah ${state.currentAyahNumber}",
-                                "${state.currentAyahNumber}-oyat"
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        val mm = elapsedSeconds / 60
+                        val ss = elapsedSeconds % 60
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = L10n.pick(lang, "آية ${state.currentAyahNumber}", "A${state.currentAyahNumber}"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "· %02d:%02d".format(mm, ss),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("hifz_shatibiyyah_timer_text")
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = SemanticSuccess.copy(alpha = 0.14f),
-                                border = BorderStroke(0.8.dp, SemanticSuccess.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Text(
-                                        text = "${state.correctCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SemanticSuccess
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = SemanticSuccess,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                            }
+                            Text(
+                                text = L10n.pick(lang, "${state.revealedCount}/${state.totalWords}", "${state.revealedCount}/${state.totalWords}"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = noorColors.goldAccent,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("hifz_progressive_stats_text")
+                            )
+                            Text(
+                                text = "✓${state.correctCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SemanticSuccess
+                            )
                             if (state.mistakeCount > 0) {
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = SemanticError.copy(alpha = 0.13f)
-                                ) {
-                                    Text(
-                                        text = "✕ ${state.mistakeCount}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SemanticError,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
+                                Text(
+                                    text = "✕${state.mistakeCount}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SemanticError
+                                )
                             }
                         }
                     }
                 }
 
-                // Live Session MM:SS Timer + Compact Accessible Counter Tag
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val mm = elapsedSeconds / 60
-                        val ss = elapsedSeconds % 60
-                        Text(
-                            text = "%02d:%02d".format(mm, ss),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("hifz_shatibiyyah_timer_text")
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Schedule,
-                            contentDescription = L10n.pick(lang, "مدة الجلسة", "Session Duration"),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
-                        )
+                // Compact quick icons right inside the single telemetry strip
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleGhostPreview != null) {
+                        IconButton(
+                            onClick = onToggleGhostPreview,
+                            modifier = Modifier.testTag("hifz_ghost_eye_inline_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (ghostPreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                contentDescription = L10n.pick(lang, "إظهار تلميح باهت للكلمات", "Ghost Word Peek"),
+                                tint = if (ghostPreviewEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
-                    Text(
-                        text = L10n.pick(
-                            lang,
-                            "${state.revealedCount}/${state.totalWords} كلمة",
-                            "${state.revealedCount}/${state.totalWords} words"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = noorColors.goldAccent,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.testTag("hifz_progressive_stats_text")
-                    )
-                }
-            }
-        }
-
-        // 2) Clean Canvas Quick Toolbar (Tajweed dots, Ghost Eye preview, Sound Alert, Nudge Hint, Reset)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = L10n.pick(lang, state.scopeTitleAr, state.scopeTitleEn),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = noorColors.goldAccent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onToggleGhostPreview != null) {
+                    if (showTajweedToggle) {
+                        IconButton(
+                            onClick = onToggleTajweedColorMode,
+                            modifier = Modifier.testTag("hifz_tajweed_color_toggle_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Palette,
+                                contentDescription = L10n.pick(lang, "تلوين أحكام التجويد", "Tajweed Color Mode"),
+                                tint = if (tajweedColorModeEnabled) Color(0xFF0D9488) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     IconButton(
-                        onClick = onToggleGhostPreview,
-                        modifier = Modifier.testTag("hifz_ghost_eye_inline_btn")
+                        onClick = onToggleMistakeSound,
+                        modifier = Modifier.testTag("hifz_mistake_sound_toggle_btn")
                     ) {
                         Icon(
-                            imageVector = if (ghostPreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = L10n.pick(lang, "إظهار تلميح باهت للكلمات", "Ghost Word Peek"),
-                            tint = if (ghostPreviewEnabled) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = if (mistakeSoundEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
+                            contentDescription = L10n.pick(lang, "صوت تنبيه الخطأ", "Mistake Alert Sound"),
+                            tint = if (mistakeSoundEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                }
-                if (showTajweedToggle) {
                     IconButton(
-                        onClick = onToggleTajweedColorMode,
-                        modifier = Modifier.testTag("hifz_tajweed_color_toggle_btn")
+                        onClick = onNudgeWord,
+                        enabled = state.revealedCount < state.totalWords,
+                        modifier = Modifier.testTag("hifz_progressive_hint_btn")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Palette,
-                            contentDescription = L10n.pick(lang, "تلوين أحكام التجويد", "Tajweed Color Mode"),
-                            tint = if (tajweedColorModeEnabled) Color(0xFF0D9488) else MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = Icons.Rounded.AutoFixHigh,
+                            contentDescription = L10n.pick(lang, "إظهار كلمة واحدة", "Hint Next Word"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                }
-                IconButton(
-                    onClick = onToggleMistakeSound,
-                    modifier = Modifier.testTag("hifz_mistake_sound_toggle_btn")
-                ) {
-                    Icon(
-                        imageVector = if (mistakeSoundEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                        contentDescription = L10n.pick(lang, "صوت تنبيه الخطأ", "Mistake Alert Sound"),
-                        tint = if (mistakeSoundEnabled) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onNudgeWord,
-                    enabled = state.revealedCount < state.totalWords,
-                    modifier = Modifier.testTag("hifz_progressive_hint_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoFixHigh,
-                        contentDescription = L10n.pick(lang, "إظهار كلمة واحدة", "Hint Next Word"),
-                        tint = noorColors.goldAccent
-                    )
-                }
-                IconButton(
-                    onClick = onReset,
-                    modifier = Modifier.testTag("hifz_progressive_reset_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = L10n.pick(lang, "إعادة التسميع", "Reset Page"),
-                        tint = noorColors.goldAccent
-                    )
+                    IconButton(
+                        onClick = onReset,
+                        modifier = Modifier.testTag("hifz_progressive_reset_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = L10n.pick(lang, "إعادة التسميع", "Reset Page"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }

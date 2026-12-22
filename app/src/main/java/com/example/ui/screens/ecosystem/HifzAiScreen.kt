@@ -215,11 +215,8 @@ fun HifzAiScreen(
     val clampedInitialSurah = initialSurah.coerceIn(1, 114)
     var selectedSurah by remember(clampedInitialSurah) { mutableIntStateOf(clampedInitialSurah) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var reciteDisplayTab by remember(hasMadaniImageCanvas) {
-        mutableStateOf(
-            if (hasMadaniImageCanvas) HifzReciteDisplayTab.MADANI_MUSHAF
-            else HifzReciteDisplayTab.PROGRESSIVE_TEXT
-        )
+    var reciteDisplayTab by remember {
+        mutableStateOf(HifzReciteDisplayTab.PROGRESSIVE_TEXT)
     }
     val useProgressiveWriteMode = reciteDisplayTab != HifzReciteDisplayTab.SINGLE_AYAH
     var ghostPreviewEnabled by remember { mutableStateOf(false) }
@@ -228,7 +225,7 @@ fun HifzAiScreen(
     var madaniMaskMode by remember { mutableStateOf(MushafBlankMaskMode.OPEN_BLANKS) }
     val madaniPeekedWords = remember { mutableStateMapOf<Int, Boolean>() }
     var showMadaniNoteDialog by remember { mutableStateOf(false) }
-    var tajweedColorModeEnabled by remember { mutableStateOf(true) }
+    var tajweedColorModeEnabled by remember { mutableStateOf(false) }
     var activeAyahIdx by remember(clampedInitialSurah, initialAyah) { mutableIntStateOf((initialAyah - 1).coerceAtLeast(0)) }
     var pendingInitialAyah by remember(clampedInitialSurah, initialAyah) { mutableStateOf<Int?>(initialAyah.coerceAtLeast(1)) }
     var hideVerseText by remember { mutableStateOf(true) }
@@ -336,56 +333,113 @@ fun HifzAiScreen(
     }
 
     val tabs = listOf(
-        L10n.pick(lang, "التسميع", "Recite"),
-        L10n.pick(lang, "الاختبار", "Test"),
+        L10n.pick(lang, "يكتب", "Write"),
+        L10n.pick(lang, "اختبار", "Test"),
         L10n.pick(lang, "التقدم", "Progress")
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        NoorScreenHeader(
-            title = L10n.pick(lang, "تسميع ${currentSurahMeta.nameAr}", "Tasmee · ${currentSurahMeta.nameEn}"),
-            subtitle = L10n.pick(lang, "القرآن الكريم · حفظ وتسميع مشفّر", "Holy Quran · Encrypted Hifz Vault"),
-            onBack = onBack,
-            trailing = {
+        // Ultra-minimal single-line header: Back | Clickable Surah/Page Pill | History | Tune Settings
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = L10n.pick(lang, "رجوع", "Back"),
+                    tint = noorColors.goldAccent
+                )
+            }
+
+            Surface(
+                onClick = { if (isPageMode) showPagePicker = true else showSurahPicker = true },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.38f)),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .testTag(if (isPageMode) "hifz_page_picker_btn" else "hifz_surah_picker_btn")
+            ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    IconButton(
-                        onClick = { ghostPreviewEnabled = !ghostPreviewEnabled },
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("hifz_ghost_eye_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (ghostPreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                            contentDescription = L10n.pick(lang, "إظهار تلميح باهت للكلمات", "Toggle Ghost Peek"),
-                            tint = if (ghostPreviewEnabled) SemanticSuccess else noorColors.goldAccent
-                        )
-                    }
-                    IconButton(
-                        onClick = { showSessionHistoryDialog = true },
-                        modifier = Modifier
-                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .testTag("hifz_history_vault_btn")
-                    ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = L10n.pick(lang, "سجل التسميع المشفّر", "Encrypted History"),
-                                tint = noorColors.goldAccent
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isPageMode) {
+                            L10n.pick(
+                                lang,
+                                "${currentPageMeta.primarySurahNameAr} · ص $selectedPage",
+                                "${currentPageMeta.primarySurahNameEn} · p.$selectedPage"
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (vaultSecuritySummary.allVerified) SemanticSuccess else SemanticError)
-                            )
-                        }
-                    }
+                        } else {
+                            "${currentSurahMeta.number}. ${L10n.pick(lang, currentSurahMeta.nameAr, currentSurahMeta.nameEn)}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
-        )
+
+            IconButton(
+                onClick = { showSessionHistoryDialog = true },
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("hifz_history_vault_btn")
+            ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = L10n.pick(lang, "سجل التسميع المشفّر", "Encrypted History"),
+                        tint = noorColors.goldAccent
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (vaultSecuritySummary.allVerified) SemanticSuccess else SemanticError)
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = { showMoreToolsDialog = true },
+                modifier = Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .testTag("hifz_more_options_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = L10n.pick(lang, "الإعدادات والاستوديوهات", "Settings & Studios"),
+                    tint = noorColors.goldAccent
+                )
+            }
+        }
 
         if (!globalConfig.featureMemorizationEnabled) {
             LiquidGlassCard(
@@ -404,236 +458,11 @@ fun HifzAiScreen(
             return
         }
 
-        // Ultra-rare Live Voice-Dictation ("يكتب من وراك") quick launch card
-        LiquidGlassCard(
-            strong = true,
-            goldBorder = true,
-            onClick = { onOpenLiveDictation(selectedSurah) },
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .testTag("hifz_open_live_dictation_card")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(GoldPrimary.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Mic, contentDescription = null, tint = noorColors.goldAccent, modifier = Modifier.size(22.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = L10n.pick(lang, "التسميع الإملائي الحر (يكتب من وراك) ✨", "Live Voice-Dictation Studio ✨"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = noorColors.goldAccent
-                    )
-                    Text(
-                        text = L10n.pick(
-                            lang,
-                            "لوحة فارغة تكتب كل كلمة خلف صوتك فوراً دون عرض الآية!",
-                            "Blank canvas writes every word live behind your voice!"
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = noorColors.goldAccent)
-            }
-        }
-
-        // Ultra-rare Hifz Studio shortcuts
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item {
-                LiquidGlassChip(
-                    label = L10n.pick(lang, "الإكمال الصوتي", "Voice Exam"),
-                    selected = false,
-                    icon = Icons.Rounded.RecordVoiceOver,
-                    onClick = onOpenContinueAyahExam
-                )
-            }
-            item {
-                LiquidGlassChip(
-                    label = L10n.pick(lang, "Shadowing", "Shadowing"),
-                    selected = false,
-                    icon = Icons.Rounded.Headphones,
-                    onClick = onOpenShadowing
-                )
-            }
-            item {
-                LiquidGlassChip(
-                    label = L10n.pick(lang, "رادار المتشابهات", "Mutashabihat"),
-                    selected = false,
-                    icon = Icons.Rounded.Radar,
-                    onClick = onOpenMutashabihatRadar
-                )
-            }
-            item {
-                LiquidGlassChip(
-                    label = L10n.pick(lang, "تحدي الحفّاظ", "Random Exam"),
-                    selected = false,
-                    icon = Icons.Rounded.Shuffle,
-                    onClick = onOpenHuffazChallenge
-                )
-            }
-            item {
-                LiquidGlassChip(
-                    label = L10n.pick(lang, "خريطة الـ١١٤", "114 Heatmap"),
-                    selected = false,
-                    icon = Icons.Rounded.GridView,
-                    onClick = onOpenHifzHeatmap
-                )
-            }
-        }
-
-        // Scope Mode Switcher: By Mushaf Page (1-604) vs By Surah (1-114)
+        // Slim 3-Mode Segmented Pill Row — leaves ~80%+ of screen for the live writing page!
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            LiquidGlassChip(
-                label = L10n.pick(lang, "حسب الصفحة (١–٦٠٤)", "By Page (1–604)", "Sahifa bo'yicha (1–604)"),
-                selected = isPageMode,
-                onClick = { viewModel.toggleHifzScopeMode(pageMode = true, currentSurah = selectedSurah) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("hifz_scope_page_btn")
-            )
-            LiquidGlassChip(
-                label = L10n.pick(lang, "حسب السورة (١–١١٤)", "By Surah (1–114)", "Sura (1–114)"),
-                selected = !isPageMode,
-                onClick = { viewModel.toggleHifzScopeMode(pageMode = false, currentSurah = selectedSurah) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("hifz_scope_surah_btn")
-            )
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Compact Top Controls: Page/Surah Picker + ONE unified "Choose Reciter" button
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isPageMode) {
-                OutlinedButton(
-                    onClick = { showPagePicker = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("hifz_page_picker_btn"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MenuBook,
-                        contentDescription = L10n.pick(lang, "اختر صفحة المصحف", "Choose Page"),
-                        tint = noorColors.goldAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = L10n.pick(lang, "المصحف · جزء ${currentPageMeta.juzNumber}", "Mushaf · Juz ${currentPageMeta.juzNumber}"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = L10n.pick(
-                                lang,
-                                "ص $selectedPage · ${currentPageMeta.primarySurahNameAr}",
-                                "P.$selectedPage · ${currentPageMeta.primarySurahNameEn}"
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = noorColors.goldAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            } else {
-                OutlinedButton(
-                    onClick = { showSurahPicker = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("hifz_surah_picker_btn"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MenuBook,
-                        contentDescription = L10n.pick(lang, "اختر السورة", "Choose Surah"),
-                        tint = noorColors.goldAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = L10n.pick(lang, "السورة", "Surah"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "${currentSurahMeta.number}. ${L10n.pick(lang, currentSurahMeta.nameAr, currentSurahMeta.nameEn)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = noorColors.goldAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            ChooseReciterButton(
-                selectedReciter = selectedReciter,
-                onSelectReciter = { viewModel.selectReciter(it) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Clean 3-Section Switcher + Organized "More" Tools Menu
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -647,35 +476,24 @@ fun HifzAiScreen(
                         .testTag("hifz_tab_$idx")
                 )
             }
-            OutlinedButton(
-                onClick = { showMoreToolsDialog = true },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("hifz_more_options_btn"),
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = L10n.pick(lang, "المزيد من الأدوات", "More Tools"),
-                    tint = noorColors.goldAccent,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             when (selectedTab) {
-                // 0: Clean Recitation & Memorization Primary View
+                // 0: Clean Full-Page Live-Writing Primary View
                 0 -> {
                     item {
-                        LiquidGlassCard(strong = true, goldBorder = true) {
+                        LiquidGlassCard(
+                            strong = true,
+                            goldBorder = true,
+                            contentPadding = PaddingValues(8.dp)
+                        ) {
                             val activeMadaniPage = if (isPageMode) {
                                 selectedPage.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
                             } else {
@@ -690,39 +508,8 @@ fun HifzAiScreen(
                                 madaniPeekedWords.clear()
                             }
 
-                            // Display Mode Switcher inside Tab 0: Madani Mushaf (Primary) | Write-As-Recite | Ayah Card
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (hasMadaniImageCanvas) {
-                                    LiquidGlassChip(
-                                        label = L10n.pick(lang, "المصحف المدني", "Madani Page", "Madina sahifa"),
-                                        selected = reciteDisplayTab == HifzReciteDisplayTab.MADANI_MUSHAF,
-                                        onClick = { reciteDisplayTab = HifzReciteDisplayTab.MADANI_MUSHAF },
-                                        modifier = Modifier
-                                            .weight(1.1f)
-                                            .testTag("hifz_mode_madani_mushaf_chip")
-                                    )
-                                }
-                                LiquidGlassChip(
-                                    label = L10n.pick(lang, "يكتب النصوص", "Write-As-Recite", "Aytganda yozish"),
-                                    selected = reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT,
-                                    onClick = { reciteDisplayTab = HifzReciteDisplayTab.PROGRESSIVE_TEXT },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("hifz_mode_progressive_chip")
-                                )
-                                LiquidGlassChip(
-                                    label = L10n.pick(lang, "آية بآية", "Ayah Card", "Oyatma-oyat"),
-                                    selected = reciteDisplayTab == HifzReciteDisplayTab.SINGLE_AYAH,
-                                    onClick = { reciteDisplayTab = HifzReciteDisplayTab.SINGLE_AYAH },
-                                    modifier = Modifier
-                                        .weight(0.9f)
-                                        .testTag("hifz_mode_single_ayah_chip")
-                                )
-                            }
-                            Spacer(Modifier.height(10.dp))
+                            // Inner mode chips removed — screen opens straight onto the full-page live-writing canvas.
+                            // Optional alternate modes live neatly inside the Tune Settings sheet.
 
                             val imgMgr = imageManager
                             val coordRepo = coordinateRepository
@@ -1093,31 +880,7 @@ fun HifzAiScreen(
                                     )
                                 }
                             } else if (reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT) {
-                                // Paper comfort swatches cleanly available above the Shatibiyyah page canvas
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val themeChips = listOf(
-                                        QuranReadingTheme.LIGHT to L10n.pick(lang, "ورقي شاطبي", "Parchment"),
-                                        QuranReadingTheme.SEPIA to L10n.pick(lang, "أثري دافئ", "Antique"),
-                                        QuranReadingTheme.EMERALD_COMFORT to L10n.pick(lang, "زمردي", "Emerald"),
-                                        QuranReadingTheme.NIGHT to L10n.pick(lang, "ليلي", "Night")
-                                    )
-                                    themeChips.forEach { (t, lbl) ->
-                                        val active = readingTheme == t ||
-                                            (readingTheme == QuranReadingTheme.AUTO && t == QuranReadingTheme.LIGHT)
-                                        LiquidGlassChip(
-                                            label = lbl,
-                                            selected = active,
-                                            onClick = { onSelectReadingTheme(t) },
-                                            modifier = Modifier.testTag("hifz_shatibiyyah_theme_${t.key}")
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
+                                // Clean full-page canvas: paper theme swatches moved into Settings sheet so page fills the screen!
 
                                 ProgressiveMushafDictationSection(
                                     state = progressiveState,
@@ -1157,43 +920,6 @@ fun HifzAiScreen(
                                     paperTheme = readingTheme,
                                     elapsedSeconds = elapsedSeconds
                                 )
-
-                                Spacer(Modifier.height(8.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        val targetPage = if (isPageMode) {
-                                            selectedPage.coerceIn(1, MadinahMushafPageCatalog.TOTAL_PAGES)
-                                        } else {
-                                            SurahCatalog.findSurah(selectedSurah).startPage
-                                        }
-                                        val meta = MadinahMushafPageCatalog.pageMeta(targetPage)
-                                        onOpenVisualMadinahHifz(targetPage, meta.primarySurahNumber)
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 48.dp)
-                                        .testTag("hifz_open_madinah_visual_btn"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.2.dp, GoldPrimary.copy(alpha = 0.72f))
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoStories,
-                                        contentDescription = null,
-                                        tint = GoldPrimary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = L10n.pick(
-                                            lang,
-                                            "التسميع بالفراغات على المصحف المدني المصوّر (ص ${if (isPageMode) selectedPage else SurahCatalog.findSurah(selectedSurah).startPage})",
-                                            "Practice with Blanks on Pictured Madani Mushaf (p.${if (isPageMode) selectedPage else SurahCatalog.findSurah(selectedSurah).startPage})"
-                                        ),
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                             } else if (activeVerse != null) {
                                 // Header row: Ayah position + Show/Hide text toggle
                                 Row(
@@ -2376,71 +2102,284 @@ fun HifzAiScreen(
         )
     }
 
-    // Organized Secondary Tools Menu (Mushaf View, Tafsir, System Voice Dictation, Manual Input)
+    // Unified Clean Settings & Ultra-Rare Studios Sheet (keeps the main writing page 100% uncluttered!)
     if (showMoreToolsDialog) {
         AlertDialog(
             onDismissRequest = { showMoreToolsDialog = false },
             modifier = Modifier.testTag("hifz_more_options_dialog"),
-            title = { Text(L10n.pick(lang, "أدوات الحفظ الإضافية", "More Memorization Tools"), fontWeight = FontWeight.Bold) },
+            title = { Text(L10n.pick(lang, "الإعدادات واستوديوهات الحفظ", "Hifz Settings & Studios"), fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            showMoreToolsDialog = false
-                            onOpenMushaf(selectedSurah)
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_open_mushaf_btn")
-                    ) {
-                        Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(L10n.pick(lang, "فتح السورة في المصحف", "Open Surah in Mushaf"), modifier = Modifier.weight(1f))
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showTafsirCard = !showTafsirCard
-                            selectedTab = 0
-                            showMoreToolsDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_toggle_tafsir_btn")
-                    ) {
-                        Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Scope: By Page / By Surah
+                    item {
                         Text(
-                            if (showTafsirCard) L10n.pick(lang, "إخفاء التفسير", "Hide Tafsir")
-                            else L10n.pick(lang, "عرض تفسير الآية", "Show Verse Tafsir"),
-                            modifier = Modifier.weight(1f)
+                            text = L10n.pick(lang, "نطاق التسميع", "Scope"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiquidGlassChip(
+                                label = L10n.pick(lang, "بالصفحة (١–٦٠٤)", "By Page"),
+                                selected = isPageMode,
+                                onClick = {
+                                    viewModel.toggleHifzScopeMode(pageMode = true, currentSurah = selectedSurah)
+                                },
+                                modifier = Modifier.weight(1f).testTag("hifz_scope_page_btn")
+                            )
+                            LiquidGlassChip(
+                                label = L10n.pick(lang, "بالسورة (١–١١٤)", "By Surah"),
+                                selected = !isPageMode,
+                                onClick = {
+                                    viewModel.toggleHifzScopeMode(pageMode = false, currentSurah = selectedSurah)
+                                },
+                                modifier = Modifier.weight(1f).testTag("hifz_scope_surah_btn")
+                            )
+                        }
+                    }
+
+                    // Reciter
+                    item {
+                        Text(
+                            text = L10n.pick(lang, "القارئ", "Reciter"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        ChooseReciterButton(
+                            selectedReciter = selectedReciter,
+                            onSelectReciter = { viewModel.selectReciter(it) },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            showMoreToolsDialog = false
-                            runCatching { systemSpeechFallbackLauncher.launch(viewModel.buildSystemSpeechIntent()) }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_system_stt_fallback_btn")
-                    ) {
-                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(L10n.pick(lang, "إملاء صوتي عبر النظام (بديل)", "System Voice Dictation"), modifier = Modifier.weight(1f))
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            showManualInput = !showManualInput
-                            selectedTab = 0
-                            showMoreToolsDialog = false
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_toggle_manual_input_btn")
-                    ) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
+
+                    // Paper Theme
+                    item {
                         Text(
-                            if (showManualInput) L10n.pick(lang, "إخفاء التصحيح اليدوي", "Hide Manual Check")
-                            else L10n.pick(lang, "كتابة / تعديل النص للتصحيح", "Manual Text Evaluation"),
-                            modifier = Modifier.weight(1f)
+                            text = L10n.pick(lang, "مظهر الورقة", "Paper Theme"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
                         )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                QuranReadingTheme.LIGHT to L10n.pick(lang, "ورقي شاطبي", "Parchment"),
+                                QuranReadingTheme.SEPIA to L10n.pick(lang, "أثري دافئ", "Antique"),
+                                QuranReadingTheme.EMERALD_COMFORT to L10n.pick(lang, "زمردي", "Emerald"),
+                                QuranReadingTheme.NIGHT to L10n.pick(lang, "ليلي", "Night")
+                            ).forEach { (t, lbl) ->
+                                val active = readingTheme == t ||
+                                    (readingTheme == QuranReadingTheme.AUTO && t == QuranReadingTheme.LIGHT)
+                                LiquidGlassChip(
+                                    label = lbl,
+                                    selected = active,
+                                    onClick = { onSelectReadingTheme(t) },
+                                    modifier = Modifier.testTag("hifz_shatibiyyah_theme_${t.key}")
+                                )
+                            }
+                        }
+                    }
+
+                    // Display Style Mode
+                    item {
+                        Text(
+                            text = L10n.pick(lang, "نمط العرض", "Display Mode"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LiquidGlassChip(
+                                label = L10n.pick(lang, "يكتب من وراك", "Write-As-Recite"),
+                                selected = reciteDisplayTab == HifzReciteDisplayTab.PROGRESSIVE_TEXT,
+                                onClick = {
+                                    reciteDisplayTab = HifzReciteDisplayTab.PROGRESSIVE_TEXT
+                                    selectedTab = 0
+                                    showMoreToolsDialog = false
+                                }
+                            )
+                            LiquidGlassChip(
+                                label = L10n.pick(lang, "آية بآية", "Ayah Card"),
+                                selected = reciteDisplayTab == HifzReciteDisplayTab.SINGLE_AYAH,
+                                onClick = {
+                                    reciteDisplayTab = HifzReciteDisplayTab.SINGLE_AYAH
+                                    selectedTab = 0
+                                    showMoreToolsDialog = false
+                                }
+                            )
+                        }
+                    }
+
+                    // Quick Toggles
+                    item {
+                        Text(
+                            text = L10n.pick(lang, "خيارات القراءة", "Reading Helpers"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    ghostPreviewEnabled = !ghostPreviewEnabled
+                                    showMoreToolsDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(if (ghostPreviewEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (ghostPreviewEnabled) L10n.pick(lang, "إخفاء التلميح الباهت", "Hide Ghost Peek")
+                                    else L10n.pick(lang, "إظهار تلميح باهت للكلمات", "Enable Ghost Peek"),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    tajweedColorModeEnabled = !tajweedColorModeEnabled
+                                    showMoreToolsDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Tune, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (tajweedColorModeEnabled) L10n.pick(lang, "إخفاء دليل التجويد", "Hide Tajweed Legend")
+                                    else L10n.pick(lang, "إظهار تلوين ودليل التجويد", "Show Tajweed Colors"),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showTafsirCard = !showTafsirCard
+                                    selectedTab = 0
+                                    showMoreToolsDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_toggle_tafsir_btn")
+                            ) {
+                                Icon(Icons.Rounded.AutoStories, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (showTafsirCard) L10n.pick(lang, "إخفاء التفسير", "Hide Tafsir")
+                                    else L10n.pick(lang, "عرض تفسير الآية", "Show Verse Tafsir"),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showManualInput = !showManualInput
+                                    selectedTab = 0
+                                    showMoreToolsDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_toggle_manual_input_btn")
+                            ) {
+                                Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (showManualInput) L10n.pick(lang, "إخفاء التصحيح اليدوي", "Hide Manual Check")
+                                    else L10n.pick(lang, "كتابة / تعديل النص للتصحيح", "Manual Text Evaluation"),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showMoreToolsDialog = false
+                                    runCatching { systemSpeechFallbackLauncher.launch(viewModel.buildSystemSpeechIntent()) }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_system_stt_fallback_btn")
+                            ) {
+                                Icon(Icons.Rounded.RecordVoiceOver, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "إملاء صوتي عبر النظام (بديل)", "System Voice Dictation"), modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    // Ultra-Rare Hifz Studios
+                    item {
+                        Text(
+                            text = L10n.pick(lang, "استوديوهات الحفظ المتقدمة", "Advanced Hifz Studios"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = noorColors.goldAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenLiveDictation(selectedSurah) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_open_live_dictation_card")
+                            ) {
+                                Icon(Icons.Rounded.Mic, null, tint = noorColors.goldAccent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "اللوحة الإملائية الحرة المستقلة", "Standalone Dictation Studio"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenContinueAyahExam() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.RecordVoiceOver, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "امتحان الإكمال الغيبي بالصوت", "Voice Continuation Exam"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenShadowing() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Headphones, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "المعلّم الصوتي (Shadowing)", "Quran Shadowing"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenMutashabihatRadar() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Radar, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "رادار المتشابهات الصوتية", "Mutashabihat Radar"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenHuffazChallenge() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "تحدي الحفّاظ العشوائي", "Huffaz Random Challenge"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenHifzHeatmap() },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Rounded.GridView, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "خريطة الحفظ (١١٤ سورة)", "114-Surah Heatmap"), modifier = Modifier.weight(1f))
+                            }
+                            OutlinedButton(
+                                onClick = { showMoreToolsDialog = false; onOpenMushaf(selectedSurah) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("hifz_open_mushaf_btn")
+                            ) {
+                                Icon(Icons.Rounded.MenuBook, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L10n.pick(lang, "فتح السورة في المصحف", "Open Surah in Mushaf"), modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showMoreToolsDialog = false }) { Text(L10n.pick(lang, "إغلاق", "Close")) } }
+            confirmButton = { TextButton(onClick = { showMoreToolsDialog = false }) { Text(L10n.pick(lang, "تم", "Done")) } }
         )
     }
 

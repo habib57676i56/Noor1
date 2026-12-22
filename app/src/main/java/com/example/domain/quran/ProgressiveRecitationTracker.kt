@@ -1102,15 +1102,28 @@ class ProgressiveRecitationTracker {
         if (spokenNorm == expectedNorm) return true
         if (spokenNorm.isBlank() || expectedNorm.isBlank()) return false
 
-        // High-frequency Quranic STT equivalences
+        // High-frequency Quranic STT equivalences (Uthmani spelling, tanween-alif, and common ASR splits)
         if ((spokenNorm == "الله" && expectedNorm == "لله") ||
+            (spokenNorm == "لله" && expectedNorm == "الله") ||
             (spokenNorm == "ملك" && expectedNorm == "مالك") ||
             (spokenNorm == "مالك" && expectedNorm == "ملك") ||
             (spokenNorm == "هدن" && expectedNorm == "هدي") ||
             (spokenNorm == "هدي" && expectedNorm == "هدن") ||
             (spokenNorm == "شي" && expectedNorm == "شيء") ||
             (spokenNorm == "شيء" && expectedNorm == "شي") ||
-            (spokenNorm == "شيا" && expectedNorm == "شيء")
+            (spokenNorm == "شيا" && expectedNorm == "شيء") ||
+            (spokenNorm == "ان" && expectedNorm == "إن") ||
+            (spokenNorm == "ياايها" && expectedNorm == "يايها") ||
+            (spokenNorm == "يايها" && expectedNorm == "ياايها") ||
+            (spokenNorm == "صراط" && expectedNorm == "سراط") ||
+            (spokenNorm == "الصراط" && expectedNorm == "السراط")
+        ) {
+            return true
+        }
+
+        // Tanween-fath trailing alef tolerance (e.g., "غفور" vs "غفورا" or "حكيم" vs "حكيما" on waqf/wasl)
+        if (spokenNorm.length >= 4 && expectedNorm.length >= 4 &&
+            (spokenNorm.removeSuffix("ا") == expectedNorm.removeSuffix("ا"))
         ) {
             return true
         }
@@ -1118,18 +1131,18 @@ class ProgressiveRecitationTracker {
         val sim = QuranRecitationAssessmentEngine.wordSimilarity(spokenNorm, expectedNorm)
         val threshold = when {
             expectedNorm.length <= 2 -> 0.99f
-            expectedNorm.length <= 4 -> 0.78f
-            else -> 0.76f
+            expectedNorm.length <= 4 -> 0.76f
+            else -> 0.74f
         }
         if (sim >= threshold) return true
 
-        // Quranic phonetic consonant closeness (e.g. ص/س in الصراط, ض/ظ in الضالين, ذ/ز, ث/س, ت/ط)
-        // Guarded by raw similarity >= 0.65 so genuinely wrong words like الكافرين vs العالمين are NEVER accepted!
-        if (expectedNorm.length >= 4 && spokenNorm.length >= 4 && sim >= 0.65f) {
+        // Quranic phonetic consonant closeness (ص/س/ث, ض/ظ, ذ/ز/د, ط/ت, ق/ك)
+        // Guarded by raw similarity >= 0.64 so genuinely wrong words like الكافرين vs العالمين are NEVER accepted!
+        if (expectedNorm.length >= 4 && spokenNorm.length >= 4 && sim >= 0.64f) {
             val spokenSkel = phoneticSkeleton(spokenNorm)
             val expectedSkel = phoneticSkeleton(expectedNorm)
             if (spokenSkel == expectedSkel ||
-                QuranRecitationAssessmentEngine.wordSimilarity(spokenSkel, expectedSkel) >= 0.90f
+                QuranRecitationAssessmentEngine.wordSimilarity(spokenSkel, expectedSkel) >= 0.89f
             ) {
                 return true
             }
@@ -1141,7 +1154,14 @@ class ProgressiveRecitationTracker {
         if (spokenNorm.firstOrNull() == expectedNorm.firstOrNull() &&
             trimmedSpoken.isNotEmpty() &&
             trimmedExpected.isNotEmpty() &&
-            QuranRecitationAssessmentEngine.wordSimilarity(trimmedSpoken, trimmedExpected) >= 0.85f
+            QuranRecitationAssessmentEngine.wordSimilarity(trimmedSpoken, trimmedExpected) >= 0.83f
+        ) {
+            return true
+        }
+
+        // Single-character missing 'ال' normalization only for long words >= 6 chars (ASR drops short al- occasionally)
+        if (expectedNorm.startsWith("ال") && expectedNorm.length >= 6 &&
+            spokenNorm == expectedNorm.removePrefix("ال")
         ) {
             return true
         }
@@ -1157,6 +1177,7 @@ class ProgressiveRecitationTracker {
                     'ظ' -> 'ض'
                     'ذ', 'ز' -> 'د'
                     'ط' -> 'ت'
+                    'ق' -> 'ك'
                     else -> ch
                 }
             )
