@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -84,14 +87,28 @@ fun HeroPrayerGlassCard(
     lang: AppLanguage,
     onOpenPrayers: () -> Unit,
     onOpenTahajjudReminders: () -> Unit,
+    isAudioPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val is24Hour = LocalIs24HourFormat.current
     val visualSettings = LocalNoorVisualSettings.current
     val heroShape = RoundedCornerShape(30.dp)
     val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
     val use3dParallax = visualSettings.effects3dHeroParallaxEnabled
     val useShimmer = false
+
+    LaunchedEffect(context) {
+        NoorCelestialStore.ensureLoaded(context)
+        NoorLuxuryDesignStore.ensureLoaded(context)
+        NoorSkyHarmonyStore.ensureLoaded(context)
+    }
+    val celestialFx by NoorCelestialStore.state.collectAsState()
+    val luxuryFx by NoorLuxuryDesignStore.state.collectAsState()
+    val prayerGradientEnabled by NoorSkyHarmonyStore.enabled.collectAsState()
+    val useGyroFoilRim = celestialFx.gyroFoilEnabled && celestialFx.preset != NoorCelestialPreset.PURE_SILENCE
+    val serenityActive = luxuryFx.serenityAudioAuraEnabled &&
+        (isAudioPlaying || nextInfo.remainingMillis in 0..(15L * 60_000L))
 
     val infiniteTransition = rememberInfiniteTransition(label = "hero_3d_ambient")
     val animatedOrbit by infiniteTransition.animateFloat(
@@ -107,13 +124,20 @@ fun HeroPrayerGlassCard(
     val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
 
     // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
-    val gyroTilt = rememberGyroParallaxState(enabled = use3dParallax)
+    val gyroTilt = rememberGyroParallaxState(
+        enabled = use3dParallax || useGyroFoilRim || luxuryFx.liquidGoldEngravingEnabled
+    )
     val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
     val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
     val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
 
+    AcousticSerenityAuraBox(
+        active = serenityActive,
+        cornerRadius = 30.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .height(224.dp)
             .graphicsLayer {
@@ -132,6 +156,7 @@ fun HeroPrayerGlassCard(
                 clip = false
             )
             .clip(heroShape)
+            .liquidGoldEngraving(enabled = luxuryFx.liquidGoldEngravingEnabled)
             .clickable(onClick = onOpenPrayers)
             .testTag("hero_next_prayer_card")
     ) {
@@ -157,16 +182,21 @@ fun HeroPrayerGlassCard(
                 }
         )
 
-        // 1B. Living Sky Atmosphere synced automatically to the active prayer phase
-        val skyAtmosphere = when (nextInfo.nextPrayer) {
-            PrayerName.FAJR -> Triple(Color(0xFF0A1432), Color(0xFF132C4A), Color(0xFF0B221E)) // Deep starry night before Fajr
-            PrayerName.SUNRISE -> Triple(Color(0xFF3E2247), Color(0xFF9C4D65), Color(0xFFD68D61)) // Rose-amber Fajr dawn
-            PrayerName.DHUHR -> Triple(Color(0xFF0D4D5E), Color(0xFF0E6856), Color(0xFF287D6A)) // Bright radiant sky-emerald morning
-            PrayerName.ASR -> Triple(Color(0xFF1B4A41), Color(0xFF6B5326), Color(0xFF9E6B24)) // Warm golden-honey afternoon
-            PrayerName.MAGHRIB -> Triple(Color(0xFF3D1D3B), Color(0xFF8C362D), Color(0xFFD47A2A)) // Vivid sunset crimson-gold
-            PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
+        // 1B. Living Sky Atmosphere synced automatically to the active prayer phase (pure emerald when OFF)
+        val skyAtmosphere = if (!prayerGradientEnabled) {
+            Triple(Color(0xFF06261E), Color(0xFF0A3A2C), Color(0xFF051C16))
+        } else {
+            when (nextInfo.nextPrayer) {
+                PrayerName.FAJR -> Triple(Color(0xFF0A1432), Color(0xFF132C4A), Color(0xFF0B221E)) // Deep starry night before Fajr
+                PrayerName.SUNRISE -> Triple(Color(0xFF3E2247), Color(0xFF9C4D65), Color(0xFFD68D61)) // Rose-amber Fajr dawn
+                PrayerName.DHUHR -> Triple(Color(0xFF0D4D5E), Color(0xFF0E6856), Color(0xFF287D6A)) // Bright radiant sky-emerald morning
+                PrayerName.ASR -> Triple(Color(0xFF1B4A41), Color(0xFF6B5326), Color(0xFF9E6B24)) // Warm golden-honey afternoon
+                PrayerName.MAGHRIB -> Triple(Color(0xFF3D1D3B), Color(0xFF8C362D), Color(0xFFD47A2A)) // Vivid sunset crimson-gold
+                PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
+            }
         }
-        val showMoonAndStars = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA || nextInfo.nextPrayer == PrayerName.SUNRISE
+        val showMoonAndStars = prayerGradientEnabled &&
+            (nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA || nextInfo.nextPrayer == PrayerName.SUNRISE)
 
         // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & gold shimmer sweep
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -180,13 +210,17 @@ fun HeroPrayerGlassCard(
                     )
                 )
             )
-            // Soft drifting sun/sunset/moon glow matching the current sky phase
-            val orbGlowColor = when (nextInfo.nextPrayer) {
-                PrayerName.SUNRISE -> Color(0xFFFFB28A)
-                PrayerName.MAGHRIB -> Color(0xFFFF9843)
-                PrayerName.ASR -> Color(0xFFFFD166)
-                PrayerName.DHUHR -> Color(0xFFFFF3B0)
-                else -> GoldBright
+            // Soft drifting sun/sunset/moon glow matching the current sky phase (emerald-mint when gradient OFF)
+            val orbGlowColor = if (!prayerGradientEnabled) {
+                Color(0xFF1F9D75)
+            } else {
+                when (nextInfo.nextPrayer) {
+                    PrayerName.SUNRISE -> Color(0xFFFFB28A)
+                    PrayerName.MAGHRIB -> Color(0xFFFF9843)
+                    PrayerName.ASR -> Color(0xFFFFD166)
+                    PrayerName.DHUHR -> Color(0xFFFFF3B0)
+                    else -> GoldBright
+                }
             }
             val rayX = size.width * (0.86f + waveX * 0.05f)
             val rayY = size.height * (0.14f + waveY * 0.04f)
@@ -306,21 +340,37 @@ fun HeroPrayerGlassCard(
 
         }
 
-        // 3. Prismatic Liquid Gold & Emerald outer rim border
+        // 3. Prismatic Liquid Gold & Emerald outer rim border (tilt-reactive foil when enabled)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .border(
-                    width = 1.4.dp,
+                    width = if (useGyroFoilRim) 1.75.dp else 1.4.dp,
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            GoldBright.copy(alpha = 0.92f),
-                            Color.White.copy(alpha = 0.48f),
-                            EmeraldSoft.copy(alpha = 0.48f),
-                            GoldPrimary.copy(alpha = 0.60f)
+                        colors = if (useGyroFoilRim) {
+                            listOf(
+                                GoldBright,
+                                Color.White.copy(alpha = 0.85f),
+                                celestialFx.preset.ringColor.takeIf { it != Color.Transparent } ?: GoldBright,
+                                EmeraldSoft.copy(alpha = 0.55f),
+                                GoldBright.copy(alpha = 0.90f)
+                            )
+                        } else {
+                            listOf(
+                                GoldBright.copy(alpha = 0.92f),
+                                Color.White.copy(alpha = 0.48f),
+                                EmeraldSoft.copy(alpha = 0.48f),
+                                GoldPrimary.copy(alpha = 0.60f)
+                            )
+                        },
+                        start = Offset(
+                            if (useGyroFoilRim) gyroTilt.x * 260f else if (use3dParallax) waveX * 140f else 0f,
+                            if (useGyroFoilRim) gyroTilt.y * 180f else 0f
                         ),
-                        start = Offset(if (use3dParallax) waveX * 140f else 0f, 0f),
-                        end = Offset(480f + if (use3dParallax) waveY * 140f else 0f, 320f)
+                        end = Offset(
+                            480f + if (useGyroFoilRim) -gyroTilt.x * 260f else if (use3dParallax) waveY * 140f else 0f,
+                            320f
+                        )
                     ),
                     shape = heroShape
                 )
@@ -535,6 +585,7 @@ fun HeroPrayerGlassCard(
                 )
             }
         }
+    }
     }
 }
 

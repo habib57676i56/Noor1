@@ -266,5 +266,10 @@ fun UserThemeStudioSection(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        CelestialNoorStudioSection()
+        Spacer(modifier = Modifier.height(6.dp))
+        LuxuryDesignSuiteStudioSection()
     }
 }

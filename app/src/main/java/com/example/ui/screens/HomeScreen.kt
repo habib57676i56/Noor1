@@ -118,13 +118,18 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.HomeDashboardConfig
 import com.example.domain.model.PrayerName
 import com.example.domain.prayer.PrayerTimeGate
+import com.example.ui.components.CelestialNoorStudioSection
 import com.example.ui.components.HeroPrayerGlassCard
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LuxuryDesignSuiteStudioSection
+import com.example.ui.components.MihrabQuranHeroCard
 import com.example.ui.components.NoorAdCardBannerSection
+import com.example.ui.components.NoorLuxuryDesignStore
 import com.example.ui.components.NoorSectionHeader
 import com.example.ui.components.NoorUserAvatar
+import com.example.ui.components.PropheticDomeDailyCard
 import com.example.ui.components.SunnahDailyTrackerCard
 import com.example.ui.components.noor3dCardEntrance
 import com.example.ui.components.prayerIcon
@@ -234,6 +239,12 @@ fun HomeScreen(
     val morningItems by viewModel.morningAdhkarItems.collectAsStateWithLifecycle()
     val eveningItems by viewModel.eveningAdhkarItems.collectAsStateWithLifecycle()
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
+    val audioState by viewModel.audioState.collectAsStateWithLifecycle()
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(homeContext) {
+        NoorLuxuryDesignStore.ensureLoaded(homeContext)
+    }
+    val luxuryFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
@@ -970,8 +981,23 @@ fun HomeScreen(
                 lang = lang,
                 onOpenPrayers = onOpenPrayers,
                 onOpenTahajjudReminders = onOpenSettings,
+                isAudioPlaying = audioState.isPlaying,
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
+        }
+
+        // 3B. Optional Illuminated Mihrab Quran Hero Card (off by default)
+        if (luxuryFx.mihrabQuranCardEnabled) {
+            item(key = "home_mihrab_quran_card") {
+                MihrabQuranHeroCard(
+                    surahNameAr = lastReadSurah.nameAr,
+                    surahNameEn = lastReadSurah.nameEn,
+                    surahNumber = lastReadSurah.number,
+                    lastReadPage = prefs.lastReadPage,
+                    goldEngravingEnabled = luxuryFx.liquidGoldEngravingEnabled,
+                    onContinueReading = { onOpenSurah(lastReadSurah.number) }
+                )
+            }
         }
 
         // 4. Daily 6-Prayer Horizontal Strip
@@ -1076,6 +1102,18 @@ fun HomeScreen(
                     AppLanguage.RUSSIAN -> ayah.meaningRu.ifBlank { ayah.meaningEn }
                     AppLanguage.ENGLISH -> ayah.meaningEn
                 }
+                if (luxuryFx.propheticDomeDailyEnabled) {
+                    PropheticDomeDailyCard(
+                        textAr = ayah.textAr,
+                        referenceLabel = L10n.pick(lang, ayah.referenceAr, ayah.referenceEn),
+                        subline = localizedSubline,
+                        badgeLabel = L10n.pick(lang, "آية متجددة", "Endless Ayah"),
+                        isRefreshing = isRefreshingAyah,
+                        goldEngravingEnabled = luxuryFx.liquidGoldEngravingEnabled,
+                        onOpenSurah = { onOpenSurah(ayah.surahNumber) },
+                        onNextAyah = { viewModel.refreshNextInfiniteAyah() }
+                    )
+                } else {
                 LiquidGlassCard(
                     goldBorder = true,
                     onClick = { onOpenSurah(ayah.surahNumber) },
@@ -1181,6 +1219,7 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                }
                 }
             }
         }
@@ -1658,6 +1697,10 @@ fun HomeScreen(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    CelestialNoorStudioSection()
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    LuxuryDesignSuiteStudioSection()
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     ToggleRow(
                         L10n.pick(lang, "تفعيل كل المؤثرات 3D", "Enable All 3D Effects"),
                         allEffectsActive

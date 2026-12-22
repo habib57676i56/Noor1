@@ -106,9 +106,12 @@ import androidx.navigation.navArgument
 import com.example.audio.AudioPlaybackState
 import com.example.shortcuts.NoorShortcutManager
 import com.example.ui.admin.AdminControlCenterScreen
+import com.example.ui.components.AcousticSerenityAuraBox
 import com.example.ui.components.Ios27DockTabItem
 import com.example.ui.components.Ios27LiquidGlassBottomDock
 import com.example.ui.components.IslamicGeometricBackground
+import com.example.ui.components.NoorLuxuryDesignStore
+import com.example.ui.components.NoorTouchLightOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.LocalNoorVisualSettings
@@ -546,6 +549,7 @@ fun NoorAppShell(
     }
 
     IslamicGeometricBackground(pauseAnimation = isReaderFullScreen || isReaderRoute) {
+        NoorTouchLightOverlay(enabled = !isReaderFullScreen && !isReaderRoute) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
 
@@ -637,6 +641,9 @@ fun NoorAppShell(
                             .clipToBounds()
                     ) {
                         val effects3dTransitions = LocalNoorVisualSettings.current.effects3dTransitionsEnabled
+                        LaunchedEffect(context) { NoorLuxuryDesignStore.ensureLoaded(context) }
+                        val luxuryNavFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
+                        val silkMushafFx = luxuryNavFx.silkMushafTransitionEnabled
                         val silkyEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                         val tabRoutes = remember { bottomTabs.map { it.route }.toSet() }
                         NavHost(
@@ -645,7 +652,15 @@ fun NoorAppShell(
                             enterTransition = {
                                 val isTabSwitch = initialState.destination.route in tabRoutes &&
                                     targetState.destination.route in tabRoutes
-                                if (isTabSwitch) {
+                                if (silkMushafFx) {
+                                    slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> (fullWidth * 0.42f).toInt() },
+                                        animationSpec = tween(420, easing = silkyEase)
+                                    ) + scaleIn(
+                                        initialScale = 0.88f,
+                                        animationSpec = tween(420, easing = silkyEase)
+                                    ) + fadeIn(animationSpec = tween(320, easing = silkyEase))
+                                } else if (isTabSwitch) {
                                     fadeIn(animationSpec = tween(260, easing = silkyEase)) +
                                         scaleIn(initialScale = 0.965f, animationSpec = tween(300, easing = silkyEase)) +
                                         slideInVertically(initialOffsetY = { it / 28 }, animationSpec = tween(300, easing = silkyEase))
@@ -664,7 +679,15 @@ fun NoorAppShell(
                             exitTransition = {
                                 val isTabSwitch = initialState.destination.route in tabRoutes &&
                                     targetState.destination.route in tabRoutes
-                                if (isTabSwitch) {
+                                if (silkMushafFx) {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> -(fullWidth * 0.26f).toInt() },
+                                        animationSpec = tween(380, easing = silkyEase)
+                                    ) + scaleOut(
+                                        targetScale = 0.90f,
+                                        animationSpec = tween(380, easing = silkyEase)
+                                    ) + fadeOut(animationSpec = tween(260, easing = silkyEase))
+                                } else if (isTabSwitch) {
                                     fadeOut(animationSpec = tween(180, easing = silkyEase)) +
                                         scaleOut(targetScale = 0.975f, animationSpec = tween(200, easing = silkyEase))
                                 } else if (effects3dTransitions) {
@@ -680,7 +703,15 @@ fun NoorAppShell(
                                 }
                             },
                             popEnterTransition = {
-                                if (effects3dTransitions) {
+                                if (silkMushafFx) {
+                                    slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> -(fullWidth * 0.26f).toInt() },
+                                        animationSpec = tween(400, easing = silkyEase)
+                                    ) + scaleIn(
+                                        initialScale = 0.90f,
+                                        animationSpec = tween(400, easing = silkyEase)
+                                    ) + fadeIn(animationSpec = tween(300, easing = silkyEase))
+                                } else if (effects3dTransitions) {
                                     slideInHorizontally(
                                         initialOffsetX = { fullWidth -> -(fullWidth * 0.14f).toInt() },
                                         animationSpec = tween(340, easing = silkyEase)
@@ -693,7 +724,15 @@ fun NoorAppShell(
                                 }
                             },
                             popExitTransition = {
-                                if (effects3dTransitions) {
+                                if (silkMushafFx) {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> (fullWidth * 0.42f).toInt() },
+                                        animationSpec = tween(360, easing = silkyEase)
+                                    ) + scaleOut(
+                                        targetScale = 0.88f,
+                                        animationSpec = tween(360, easing = silkyEase)
+                                    ) + fadeOut(animationSpec = tween(240, easing = silkyEase))
+                                } else if (effects3dTransitions) {
                                     slideOutHorizontally(
                                         targetOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() },
                                         animationSpec = tween(300, easing = silkyEase)
@@ -1909,6 +1948,7 @@ fun NoorAppShell(
                 }
             )
         }
+        }
     }
 }
 
@@ -1920,13 +1960,22 @@ private fun FloatingAudioMiniPlayer(
     onNext: () -> Unit,
     onStop: () -> Unit
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(context) { NoorLuxuryDesignStore.ensureLoaded(context) }
+    val miniLuxury by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
     val pillShape = RoundedCornerShape(26.dp)
-    Row(
+    AcousticSerenityAuraBox(
+        active = miniLuxury.serenityAudioAuraEnabled && audioState.isPlaying,
+        cornerRadius = 26.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
             .clip(pillShape)
             .background(
                 Brush.linearGradient(
@@ -1986,6 +2035,7 @@ private fun FloatingAudioMiniPlayer(
         IconButton(onClick = onStop, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
         }
+    }
     }
 }
 
