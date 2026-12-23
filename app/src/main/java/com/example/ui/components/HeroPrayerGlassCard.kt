@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -32,8 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,7 +116,6 @@ fun HeroPrayerGlassCard(
     val heroShape = RoundedCornerShape(30.dp)
     val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
     val use3dParallax = visualSettings.effects3dHeroParallaxEnabled
-    val useShimmer = false
 
     LaunchedEffect(context) {
         NoorCelestialStore.ensureLoaded(context)
@@ -122,36 +124,37 @@ fun HeroPrayerGlassCard(
     }
     val celestialFx by NoorCelestialStore.state.collectAsState()
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsState()
-    val prayerGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
+    val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
     val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
     val useGyroFoilRim = celestialFx.gyroFoilEnabled && celestialFx.preset != NoorCelestialPreset.PURE_SILENCE
     val serenityActive = luxuryFx.serenityAudioAuraEnabled &&
         (isAudioPlaying || nextInfo.remainingMillis in 0..(15L * 60_000L))
 
+    // Hold animated angle as State<Float> so ONLY graphicsLayer/Canvas draw phase updates (ZERO recompositions while scrolling!)
     val infiniteTransition = rememberInfiniteTransition(label = "hero_3d_ambient")
-    val animatedOrbit by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "hero_orbital_angle"
-    )
-    val shimmerPhase = 0.35f
-    val ambientOrbit = if (use3dParallax) animatedOrbit else 0f
+    val staticZeroOrbit = remember { mutableFloatStateOf(0f) }
+    val ambientOrbitState: State<Float> = if (use3dParallax) {
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "hero_orbital_angle"
+        )
+    } else {
+        staticZeroOrbit
+    }
 
     // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
     val gyroTilt = rememberGyroParallaxState(
         enabled = use3dParallax || useGyroFoilRim || luxuryFx.liquidGoldEngravingEnabled
     )
-    val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
-    val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
-    val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
 
     val isNightPhase = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA
     val moonTargetVisible = liveMoonEnabled && isNightPhase
-    val moonVisibility by animateFloatAsState(
+    val moonVisibilityState = animateFloatAsState(
         targetValue = if (moonTargetVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 1200),
         label = "night_moon_visibility"
@@ -161,20 +164,30 @@ fun HeroPrayerGlassCard(
         LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
     }
     val moonIllumination = (lunarPhase.illuminationPercent / 100.0).toFloat().coerceIn(0f, 1f)
-    val heroAccessibilityDesc = buildString {
-        append(L10n.pick(lang, "الصلاة القادمة: ", "Next prayer: "))
-        append(L10n.prayerName(nextInfo.nextPrayer, lang))
-        append(" — ")
-        append(L10n.formatCountdown(nextInfo.remainingMillis, lang))
-        if (moonTargetVisible) {
-            append(". ")
-            append(
-                L10n.pick(
-                    lang,
-                    "القمر الآن: ${lunarPhase.phaseNameAr} (${lunarPhase.illuminationPercent.roundToInt()}%)",
-                    "Moon phase: ${lunarPhase.phaseNameEn} (${lunarPhase.illuminationPercent.roundToInt()}%)"
+    val heroAccessibilityDesc = remember(
+        lang,
+        nextInfo.nextPrayer,
+        nextInfo.remainingMillis / 1000L,
+        moonTargetVisible,
+        lunarPhase.phaseNameAr,
+        lunarPhase.phaseNameEn,
+        lunarPhase.illuminationPercent
+    ) {
+        buildString {
+            append(L10n.pick(lang, "الصلاة القادمة: ", "Next prayer: "))
+            append(L10n.prayerName(nextInfo.nextPrayer, lang))
+            append(" — ")
+            append(L10n.formatCountdown(nextInfo.remainingMillis, lang))
+            if (moonTargetVisible) {
+                append(". ")
+                append(
+                    L10n.pick(
+                        lang,
+                        "القمر الآن: ${lunarPhase.phaseNameAr} (${lunarPhase.illuminationPercent.roundToInt()}%)",
+                        "Moon phase: ${lunarPhase.phaseNameEn} (${lunarPhase.illuminationPercent.roundToInt()}%)"
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -189,10 +202,14 @@ fun HeroPrayerGlassCard(
             .height(224.dp)
             .graphicsLayer {
                 if (use3dParallax) {
+                    val ao = ambientOrbitState.value
+                    val wx = sin(ao.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f
+                    val wy = cos(ao.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f
+                    val ws = sin((ao * 0.5f).toDouble()).toFloat()
                     cameraDistance = 20f * density
-                    rotationX = waveY * (2.6f * intensity)
-                    rotationY = waveX * (3.2f * intensity)
-                    translationY = waveSlow * 1.6.dp.toPx()
+                    rotationX = wy * (2.6f * intensity)
+                    rotationY = wx * (3.2f * intensity)
+                    translationY = ws * 1.6.dp.toPx()
                 }
             }
             .shadow(
@@ -223,12 +240,16 @@ fun HeroPrayerGlassCard(
                 .fillMaxSize()
                 .graphicsLayer {
                     if (use3dParallax) {
-                        val zoomBreath = 1.11f + (0.03f * intensity) * ((waveSlow + 1f) * 0.5f)
+                        val ao = ambientOrbitState.value
+                        val wx = sin(ao.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f
+                        val wy = cos(ao.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f
+                        val ws = sin((ao * 0.5f).toDouble()).toFloat()
+                        val zoomBreath = 1.11f + (0.03f * intensity) * ((ws + 1f) * 0.5f)
                         scaleX = zoomBreath
                         scaleY = zoomBreath
-                        translationX = waveX * 11.dp.toPx() * intensity
-                        translationY = waveY * 7.dp.toPx() * intensity
-                        rotationZ = waveX * (0.75f * intensity)
+                        translationX = wx * 11.dp.toPx() * intensity
+                        translationY = wy * 7.dp.toPx() * intensity
+                        rotationZ = wx * (0.75f * intensity)
                     } else {
                         scaleX = 1.02f
                         scaleY = 1.02f
@@ -236,8 +257,8 @@ fun HeroPrayerGlassCard(
                 }
         )
 
-        // 1B. Living Sky Atmosphere synced automatically to the active prayer phase (pure emerald when OFF)
-        val skyAtmosphere = if (!prayerGradientEnabled) {
+        // 1B. Live Sky Atmosphere synced independently to the active prayer phase (pure emerald when OFF)
+        val targetSkyAtmosphere = if (!cardGradientEnabled) {
             Triple(Color(0xFF06261E), Color(0xFF0A3A2C), Color(0xFF051C16))
         } else {
             when (nextInfo.nextPrayer) {
@@ -249,11 +270,34 @@ fun HeroPrayerGlassCard(
                 PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
             }
         }
-        val showMoonAndStars = moonVisibility > 0.01f
+        val skyTop by animateColorAsState(targetSkyAtmosphere.first, tween(1200), label = "hero_sky_top")
+        val skyMid by animateColorAsState(targetSkyAtmosphere.second, tween(1200), label = "hero_sky_mid")
+        val skyBottom by animateColorAsState(targetSkyAtmosphere.third, tween(1200), label = "hero_sky_bottom")
+        val skyAtmosphere = Triple(skyTop, skyMid, skyBottom)
         val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-        // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & gold shimmer sweep
+        // Soft drifting sun/sunset/moon glow matching the current prayer phase
+        val targetOrbGlowColor = if (!cardGradientEnabled) {
+            Color(0xFF1F9D75)
+        } else {
+            when (nextInfo.nextPrayer) {
+                PrayerName.SUNRISE -> Color(0xFFFFB28A)
+                PrayerName.MAGHRIB -> Color(0xFFFF9843)
+                PrayerName.ASR -> Color(0xFFFFD166)
+                PrayerName.DHUHR -> Color(0xFFFFF3B0)
+                else -> GoldBright
+            }
+        }
+        val orbGlowColor by animateColorAsState(targetOrbGlowColor, tween(1200), label = "hero_orb_glow")
+
+        // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & living astronomical moon
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val ambientOrbit = ambientOrbitState.value
+            val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
+            val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
+            val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
+            val mv = moonVisibilityState.value.coerceIn(0f, 1f)
+
             // Atmospheric time-of-day sky wash blending harmoniously with the 3D parallax backdrop
             drawRect(
                 brush = Brush.verticalGradient(
@@ -264,24 +308,12 @@ fun HeroPrayerGlassCard(
                     )
                 )
             )
-            // Soft drifting sun/sunset/moon glow matching the current sky phase (emerald-mint when gradient OFF)
-            val orbGlowColor = if (!prayerGradientEnabled) {
-                Color(0xFF1F9D75)
-            } else {
-                when (nextInfo.nextPrayer) {
-                    PrayerName.SUNRISE -> Color(0xFFFFB28A)
-                    PrayerName.MAGHRIB -> Color(0xFFFF9843)
-                    PrayerName.ASR -> Color(0xFFFFD166)
-                    PrayerName.DHUHR -> Color(0xFFFFF3B0)
-                    else -> GoldBright
-                }
-            }
             val rayX = size.width * (0.86f + waveX * 0.05f)
             val rayY = size.height * (0.14f + waveY * 0.04f)
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        orbGlowColor.copy(alpha = if (useShimmer) 0.22f + (0.5f + waveX * 0.5f) * 0.08f else 0.16f),
+                        orbGlowColor.copy(alpha = 0.16f),
                         skyAtmosphere.second.copy(alpha = 0.08f),
                         Color.Transparent
                     ),
@@ -291,7 +323,7 @@ fun HeroPrayerGlassCard(
             )
 
             // Soft golden-rose horizon glow during dawn/sunrise (when night moon has disappeared)
-            if (prayerGradientEnabled && nextInfo.nextPrayer == PrayerName.SUNRISE) {
+            if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.SUNRISE) {
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
@@ -306,8 +338,7 @@ fun HeroPrayerGlassCard(
             }
 
             // Living Astronomical Moon (STRICTLY night-only — hidden in daytime!) & twinkling starfield
-            if (showMoonAndStars) {
-                val mv = moonVisibility.coerceIn(0f, 1f)
+            if (mv > 0.01f) {
                 val moonCx = size.width * (if (isRtl) 0.175f else 0.825f) - waveX * 2.5.dp.toPx()
                 val moonCy = size.height * 0.295f - waveY * 1.5.dp.toPx()
                 val moonR = 12.8.dp.toPx()
@@ -333,7 +364,6 @@ fun HeroPrayerGlassCard(
                     0.71f to 0.12f, 0.81f to 0.26f, 0.91f to 0.18f, 0.08f to 0.50f,
                     0.34f to 0.72f, 0.56f to 0.79f, 0.74f to 0.66f, 0.88f to 0.74f
                 )
-                // Faint stars soften slightly near a bright Full Moon just like the real night sky
                 val starContrast = (1f - moonIllumination * 0.32f).coerceIn(0.65f, 1f) * mv
                 nightStars.forEachIndexed { idx, (sx, sy) ->
                     val tw = 0.35f + 0.65f * ((sin((ambientOrbit * 1.8f + idx * 1.15f).toDouble()).toFloat() + 1f) * 0.5f)
@@ -462,41 +492,37 @@ fun HeroPrayerGlassCard(
                     )
                 }
             }
-
         }
 
         // 3. Prismatic Liquid Gold & Emerald outer rim border (tilt-reactive foil when enabled)
+        val borderBrush = remember(useGyroFoilRim, celestialFx.preset, gyroTilt.x, gyroTilt.y) {
+            Brush.linearGradient(
+                colors = if (useGyroFoilRim) {
+                    listOf(
+                        GoldBright,
+                        Color.White.copy(alpha = 0.85f),
+                        celestialFx.preset.ringColor.takeIf { it != Color.Transparent } ?: GoldBright,
+                        EmeraldSoft.copy(alpha = 0.55f),
+                        GoldBright.copy(alpha = 0.90f)
+                    )
+                } else {
+                    listOf(
+                        GoldBright.copy(alpha = 0.92f),
+                        Color.White.copy(alpha = 0.48f),
+                        EmeraldSoft.copy(alpha = 0.48f),
+                        GoldPrimary.copy(alpha = 0.60f)
+                    )
+                },
+                start = Offset(if (useGyroFoilRim) gyroTilt.x * 260f else 0f, if (useGyroFoilRim) gyroTilt.y * 180f else 0f),
+                end = Offset(480f + if (useGyroFoilRim) -gyroTilt.x * 260f else 0f, 320f)
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .border(
                     width = if (useGyroFoilRim) 1.75.dp else 1.4.dp,
-                    brush = Brush.linearGradient(
-                        colors = if (useGyroFoilRim) {
-                            listOf(
-                                GoldBright,
-                                Color.White.copy(alpha = 0.85f),
-                                celestialFx.preset.ringColor.takeIf { it != Color.Transparent } ?: GoldBright,
-                                EmeraldSoft.copy(alpha = 0.55f),
-                                GoldBright.copy(alpha = 0.90f)
-                            )
-                        } else {
-                            listOf(
-                                GoldBright.copy(alpha = 0.92f),
-                                Color.White.copy(alpha = 0.48f),
-                                EmeraldSoft.copy(alpha = 0.48f),
-                                GoldPrimary.copy(alpha = 0.60f)
-                            )
-                        },
-                        start = Offset(
-                            if (useGyroFoilRim) gyroTilt.x * 260f else if (use3dParallax) waveX * 140f else 0f,
-                            if (useGyroFoilRim) gyroTilt.y * 180f else 0f
-                        ),
-                        end = Offset(
-                            480f + if (useGyroFoilRim) -gyroTilt.x * 260f else if (use3dParallax) waveY * 140f else 0f,
-                            320f
-                        )
-                    ),
+                    brush = borderBrush,
                     shape = heroShape
                 )
         )
@@ -673,7 +699,20 @@ fun HeroPrayerGlassCard(
                             )
                         }
 
-                        if (iqamahDelayMinutes > 0) {
+                        if (moonTargetVisible) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} ${lunarPhase.illuminationPercent.roundToInt()}%",
+                                    "☾ ${lunarPhase.illuminationPercent.roundToInt()}%"
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFF3C4),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else if (iqamahDelayMinutes > 0) {
                             val iqTime = L10n.formatPrayerTime(
                                 millis = nextInfo.nextPrayerMillis + iqamahDelayMinutes * 60_000L,
                                 timeZoneId = timezoneId,
@@ -704,16 +743,19 @@ fun HeroPrayerGlassCard(
                     progress = nextInfo.progress,
                     prayer = nextInfo.nextPrayer,
                     accentColor = EmeraldSoft,
-                    shimmerPhase = shimmerPhase,
-                    ambientOrbit = ambientOrbit,
+                    shimmerPhase = 0.35f,
+                    ambientOrbitState = ambientOrbitState,
                     show3dOrbitHalo = use3dParallax,
                     lang = lang,
                     modifier = Modifier
                         .size(124.dp)
                         .graphicsLayer {
                             if (use3dParallax) {
-                                translationX = -waveX * 2.8.dp.toPx() * intensity
-                                translationY = -waveY * 2.0.dp.toPx() * intensity
+                                val ao = ambientOrbitState.value
+                                val wx = sin(ao.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f
+                                val wy = cos(ao.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f
+                                translationX = -wx * 2.8.dp.toPx() * intensity
+                                translationY = -wy * 2.0.dp.toPx() * intensity
                             }
                         }
                 )
@@ -733,7 +775,7 @@ private fun CelestialOrbitalProgressRing(
     prayer: PrayerName,
     accentColor: Color,
     shimmerPhase: Float,
-    ambientOrbit: Float,
+    ambientOrbitState: State<Float>,
     show3dOrbitHalo: Boolean,
     lang: AppLanguage,
     modifier: Modifier = Modifier
@@ -746,6 +788,7 @@ private fun CelestialOrbitalProgressRing(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val ambientOrbit = ambientOrbitState.value
             val w = size.width
             val h = size.height
             val cx = w / 2f
@@ -1086,7 +1129,6 @@ private fun DrawScope.drawLivingAstronomicalMoon(
             litPath.close()
 
             clipPath(litPath) {
-                // Luminous sunlit lunar highlands brightening progressively towards Full Moon
                 val litHighlightAlpha = ((0.88f + safeIllum * 0.12f) * vis).coerceIn(0f, 1f)
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -1105,7 +1147,6 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                     center = center
                 )
 
-                // Detailed layered Lunar Maria basaltic plains
                 val mariaColor = Color(0xFF91876E)
                 mariaSpecs.forEach { (geom, alpha) ->
                     val (mx, my, mr) = geom
@@ -1124,7 +1165,7 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                     )
                 }
 
-                // Realistic impact craters with subtle shadow-rim relief (Copernicus, Kepler, Plato, Aristarchus, Clavius, Grimaldi)
+                // Realistic impact craters with subtle shadow-rim relief
                 val craters = listOf(
                     Triple(-0.28f, 0.04f, 0.055f),  // Copernicus
                     Triple(-0.44f, 0.02f, 0.036f),  // Kepler

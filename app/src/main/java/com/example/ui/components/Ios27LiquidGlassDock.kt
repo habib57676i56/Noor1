@@ -401,12 +401,12 @@ fun Ios27LiquidGlassBottomDock(
                 cornerRadius = CornerRadius(capsuleRadius, capsuleRadius)
             )
 
-            // 2. Main translucent frosted glass capsule body (richer backing for crisp legibility)
+            // 2. Main translucent frosted glass capsule body
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        dockTopColor.copy(alpha = if (isDark) 0.94f else 0.95f),
-                        dockBottomColor.copy(alpha = if (isDark) 0.97f else 0.98f)
+                        dockTopColor.copy(alpha = if (isDark) 0.91f else 0.94f),
+                        dockBottomColor.copy(alpha = if (isDark) 0.95f else 0.97f)
                     ),
                     startY = capsuleInsetY,
                     endY = capsuleInsetY + capsuleHeight
@@ -420,9 +420,9 @@ fun Ios27LiquidGlassBottomDock(
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (isDark) 0.13f else 0.48f),
+                        Color.White.copy(alpha = if (isDark) 0.09f else 0.38f),
                         Color.Transparent,
-                        GoldPrimary.copy(alpha = if (isDark) 0.08f else 0.09f)
+                        GoldPrimary.copy(alpha = if (isDark) 0.05f else 0.07f)
                     ),
                     start = Offset(0f, capsuleInsetY),
                     end = Offset(w, capsuleInsetY + capsuleHeight)

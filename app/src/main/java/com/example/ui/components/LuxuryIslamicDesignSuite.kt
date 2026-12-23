@@ -37,6 +37,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -429,35 +430,40 @@ fun LuxuryDesignSuiteStudioSection(modifier: Modifier = Modifier) {
         NoorSkyHarmonyStore.ensureLoaded(context)
     }
     val state by NoorLuxuryDesignStore.state.collectAsState()
-    val prayerGradientEnabled by NoorSkyHarmonyStore.enabled.collectAsState()
-    val prayerCardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
-    val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
+    val bgGradientEnabled by NoorSkyHarmonyStore.enabled.collectAsState()
+    val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
+    val moonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
+    val studioLunar = remember {
+        com.example.domain.astronomy.LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
+    }
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("luxury_design_suite_studio"),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // 1. Background-only Prayer-Time Color Gradient Toggle (OFF -> pure Emerald app backdrop, Hero card unaffected)
+        // 3 Independent Sky Harmony Controls: Background, Prayer Card, Live Astronomical Moon
         LuxuryToggleItem(
-            title = L10n.pick(lang, "تدرج ألوان الخلفية حسب مواقيت الصلاة (عند الإطفاء يبقى الزمرد)", "Backdrop Prayer-Time Gradient (Off = Pure Emerald)"),
-            checked = prayerGradientEnabled,
+            title = L10n.pick(lang, "تدرج خلفية التطبيق حسب مواقيت الصلاة (عند الإطفاء تبقى الخلفية زمردية)", "App Background Gradient (Off = Pure Emerald)"),
+            checked = bgGradientEnabled,
             testTag = "sky_harmony_prayer_gradient_toggle"
         ) {
             NoorSkyHarmonyStore.setEnabled(context, it)
         }
-        // 2. Prayer Hero Card-only Sky Gradient Toggle (independent from background & moon!)
         LuxuryToggleItem(
-            title = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة", "Prayer Card Sky Colors"),
-            checked = prayerCardGradientEnabled,
-            testTag = "sky_harmony_prayer_card_toggle"
+            title = L10n.pick(lang, "تدرج بطاقة مواقيت الصلاة حسب الصلاة", "Prayer Card Live Gradient"),
+            checked = cardGradientEnabled,
+            testTag = "sky_harmony_card_gradient_toggle"
         ) {
             NoorSkyHarmonyStore.setCardGradientEnabled(context, it)
         }
-        // 3. Independent Live Astronomical Moon & Night Stars Toggle
         LuxuryToggleItem(
-            title = L10n.pick(lang, "القمر الفلكي الحيّ والنجوم ليلاً", "Live Astronomical Moon & Stars"),
-            checked = liveMoonEnabled,
-            testTag = "sky_harmony_live_moon_toggle"
+            title = L10n.pick(
+                lang,
+                "القمر الحي الليلي (${studioLunar.phaseNameAr} · ${studioLunar.illuminationPercent.toInt()}%)",
+                "Live Night Moon (${studioLunar.phaseNameEn} · ${studioLunar.illuminationPercent.toInt()}%)"
+            ),
+            checked = moonEnabled,
+            testTag = "sky_harmony_moon_toggle"
         ) {
             NoorSkyHarmonyStore.setMoonEnabled(context, it)
         }

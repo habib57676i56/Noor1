@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,7 +103,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -239,8 +244,11 @@ fun HomeScreen(
     val morningItems by viewModel.morningAdhkarItems.collectAsStateWithLifecycle()
     val eveningItems by viewModel.eveningAdhkarItems.collectAsStateWithLifecycle()
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
-    val audioState by viewModel.audioState.collectAsStateWithLifecycle()
+    val isAudioPlaying by remember(viewModel) {
+        viewModel.audioState.map { it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     val homeContext = androidx.compose.ui.platform.LocalContext.current
+    val homeHaptic = LocalHapticFeedback.current
     LaunchedEffect(homeContext) {
         NoorLuxuryDesignStore.ensureLoaded(homeContext)
     }
@@ -262,11 +270,19 @@ fun HomeScreen(
     val lastReadSurah = remember(prefs.lastReadSurah) { SurahCatalog.findSurah(prefs.lastReadSurah) }
     val homeCfg = prefs.homeConfig
 
-    val morningCompleted = morningItems.count { adhkarProgress[it.id]?.isCompleted == true }
-    val eveningCompleted = eveningItems.count { adhkarProgress[it.id]?.isCompleted == true }
-    val liveBrandName = L10n.pick(lang, globalConfig.appNameAr.ifBlank { "نور" }, globalConfig.appNameEn.ifBlank { "NOOR" })
+    val morningCompleted = remember(morningItems, adhkarProgress) {
+        morningItems.count { adhkarProgress[it.id]?.isCompleted == true }
+    }
+    val eveningCompleted = remember(eveningItems, adhkarProgress) {
+        eveningItems.count { adhkarProgress[it.id]?.isCompleted == true }
+    }
+    val liveBrandName = remember(lang, globalConfig.appNameAr, globalConfig.appNameEn) {
+        L10n.pick(lang, globalConfig.appNameAr.ifBlank { "نور" }, globalConfig.appNameEn.ifBlank { "NOOR" })
+    }
+    val listState = rememberLazyListState()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("home_screen"),
@@ -274,7 +290,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1. Personalized Greeting Header + Notifications, Customize & Settings
-        item {
+        item(key = "home_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -487,7 +503,7 @@ fun HomeScreen(
 
         // 1B. Role-Gated Super Admin Control Center Entry (ONLY visible to verified Owner / privileged Admin roles)
         if (resolvedRole.isPrivileged) {
-            item {
+            item(key = "home_admin_role_banner") {
                 LiquidGlassCard(
                     goldBorder = true,
                     onClick = onOpenAdminCenter,
@@ -541,7 +557,7 @@ fun HomeScreen(
         // 1D. Live Owner Announcement Banner (if any active announcement exists)
         val latestAnnouncement = announcements.firstOrNull()
         if (latestAnnouncement != null) {
-            item {
+            item(key = "home_announcements") {
                 LiquidGlassCard(
                     goldBorder = latestAnnouncement.kind == "EMERGENCY",
                     onClick = onOpenNotifications,
@@ -712,7 +728,7 @@ fun HomeScreen(
         }
 
         // 2. Date & City Strip
-        item {
+        item(key = "home_hijri_location_card") {
             LiquidGlassCard(
                 onClick = onOpenCalendar,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp)
@@ -758,7 +774,7 @@ fun HomeScreen(
         // 2B. NOOR Complete Islamic Ecosystem Quick Launch Card (Collapsible by Default, Smoothly Expands Downward)
         // 2. Collapsible NOOR Ecosystem Hub Drawer (controlled live by Super Admin feature flags)
         if (!homeCfg.compactMode && globalConfig.featureEcosystemHubEnabled) {
-        item {
+        item(key = "home_ecosystem_hub_card") {
             val arrowRotation by animateFloatAsState(
                 targetValue = if (ecosystemExpanded) 180f else 0f,
                 animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
@@ -969,7 +985,7 @@ fun HomeScreen(
         }
 
         // 3. Celestial Liquid Glass Hero Mosque Next Prayer Countdown Card
-        item {
+        item(key = "home_hero_prayer_card") {
             val nextInfo = dashboard.nextPrayerInfo
             val iqamahDelay = if (prefs.iqamahDelays.enabled) prefs.iqamahDelays.delayFor(nextInfo.nextPrayer) else 0
             HeroPrayerGlassCard(
@@ -981,7 +997,7 @@ fun HomeScreen(
                 lang = lang,
                 onOpenPrayers = onOpenPrayers,
                 onOpenTahajjudReminders = onOpenSettings,
-                isAudioPlaying = audioState.isPlaying,
+                isAudioPlaying = isAudioPlaying,
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }
@@ -1002,7 +1018,7 @@ fun HomeScreen(
 
         // 4. Daily 6-Prayer Horizontal Strip
         if (homeCfg.showPrayerStrip) {
-            item {
+            item(key = "home_prayer_strip") {
                 NoorSectionHeader(
                     title = L10n.pick(lang, "مواقيت الصلاة اليوم", "Today's Prayer Times"),
                     actionLabel = L10n.pick(lang, "عرض الكل", "See All"),
@@ -1039,9 +1055,8 @@ fun HomeScreen(
                                     )
                                     .let { mod ->
                                         if (hasEntered) {
-                                            val chipHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                                             mod.clickable {
-                                                chipHaptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                homeHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 viewModel.togglePrayerLogged(prayer, nowMillis)
                                             }
                                         } else {
@@ -1229,7 +1244,7 @@ fun HomeScreen(
         }
 
         // 6. Quick Access Grid (Respects Live Owner Feature Flags from GlobalAppConfig)
-        item {
+        item(key = "home_quick_tiles") {
             val quickTiles = buildList {
                 if (globalConfig.featureQuranEnabled) add(Triple(L10n.pick(lang, "القرآن", "Quran"), Icons.Rounded.MenuBook, onOpenQuran))
                 add(Triple(L10n.pick(lang, "الأذكار", "Adhkar"), Icons.Rounded.AutoAwesome, onOpenAdhkar))
@@ -1270,7 +1285,7 @@ fun HomeScreen(
 
         // 7. Dedicated Authentic Morning & Evening Adhkar Cards (with real completion progress)
         if (!homeCfg.compactMode && homeCfg.showAdhkarShortcut) {
-            item {
+            item(key = "home_daily_worship_grid") {
                 NoorSectionHeader(
                     title = L10n.pick(lang, "أذكار الصباح والمساء الموثقة", "Authentic Morning & Evening Adhkar"),
                     actionLabel = L10n.pick(lang, "المكتبة", "All"),
@@ -1463,7 +1478,7 @@ fun HomeScreen(
 
         // 9. Quran Reading Progress Card
         if (!homeCfg.compactMode && homeCfg.showQuranProgress) {
-            item {
+            item(key = "home_quran_continue_card") {
                 val readToday = todayActivity?.quranVersesRead ?: 0
                 val goal = prefs.dailyQuranGoalVerses.coerceAtLeast(1)
                 LiquidGlassCard(
@@ -1514,7 +1529,7 @@ fun HomeScreen(
 
         // 10. Recently Played / Yasser Al-Dosari Featured Audio
         if (!homeCfg.compactMode && homeCfg.showRecentAudio) {
-            item {
+            item(key = "home_recent_audio_card") {
                 val latest = recentAudio.firstOrNull()
                 LiquidGlassCard(
                     goldBorder = true,
@@ -1573,7 +1588,7 @@ fun HomeScreen(
 
         // 11. Upcoming Islamic Event
         if (!homeCfg.compactMode && homeCfg.showUpcomingEvent && upcomingEvent != null) {
-            item {
+            item(key = "home_upcoming_event_card") {
                 LiquidGlassCard(
                     onClick = onOpenCalendar,
                     contentPadding = PaddingValues(14.dp)
@@ -1609,7 +1624,7 @@ fun HomeScreen(
 
         // 12. Founder Profile (Osama) & Official Support Center Shortcuts
         if (!homeCfg.compactMode) {
-        item {
+        item(key = "home_footer_actions") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 LiquidGlassCard(
                     onClick = onOpenFounderProfile,

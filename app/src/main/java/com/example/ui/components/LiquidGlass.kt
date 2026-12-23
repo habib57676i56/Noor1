@@ -426,9 +426,9 @@ fun LiquidGlassCard(
         noorColors.cardBottomBase
     ) {
         if (noorColors.isDark) {
-            val topA = ((if (strong) 0.90f else 0.79f) * opacityScale).coerceIn(0.32f, 0.97f)
-            val midA = ((if (strong) 0.86f else 0.74f) * opacityScale).coerceIn(0.28f, 0.95f)
-            val botA = ((if (strong) 0.89f else 0.77f) * opacityScale).coerceIn(0.30f, 0.97f)
+            val topA = ((if (strong) 0.91f else 0.80f) * opacityScale).coerceIn(0.32f, 0.97f)
+            val midA = ((if (strong) 0.87f else 0.75f) * opacityScale).coerceIn(0.28f, 0.95f)
+            val botA = ((if (strong) 0.90f else 0.79f) * opacityScale).coerceIn(0.30f, 0.97f)
             Brush.linearGradient(
                 colors = listOf(
                     noorColors.cardTopBase.copy(alpha = topA),
@@ -499,77 +499,60 @@ fun LiquidGlassCard(
         )
     }
 
-    val useGoldShimmer = visualSettings.effectsGoldShimmerEnabled
-    val useGlassRefraction = visualSettings.effectsGlassRefractionEnabled
     val useHoloBorders = visualSettings.effectsHolographicBordersEnabled
     val intensity = visualSettings.effectsIntensity.coerceIn(0.5f, 1.5f)
 
-    val activeBorderBrush = if ((goldBorder && useHoloBorders) || useGoldShimmer) {
-        val holoTransition = rememberInfiniteTransition(label = "card_holo_rim")
-        val phase by holoTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "card_holo_phase"
-        )
-        val shift = (phase - 0.5f) * 320f
+    // Cached static prism border (avoids running per-card infinite transitions that freeze scrolling)
+    val activeBorderBrush = remember(borderBrush, goldBorder, useHoloBorders, noorColors.isDark, intensity) {
         if (goldBorder && useHoloBorders) {
             Brush.linearGradient(
                 colors = listOf(
                     GoldBright.copy(alpha = (0.90f * intensity).coerceAtMost(0.98f)),
-                    Color.White.copy(alpha = if (noorColors.isDark) 0.58f else 0.94f),
-                    EmeraldBright.copy(alpha = (0.48f * intensity).coerceAtMost(0.75f)),
+                    Color.White.copy(alpha = if (noorColors.isDark) 0.56f else 0.92f),
+                    EmeraldBright.copy(alpha = (0.44f * intensity).coerceAtMost(0.72f)),
                     GoldPrimary.copy(alpha = 0.66f),
                     GoldBright.copy(alpha = 0.88f)
-                ),
-                start = Offset(shift, 0f),
-                end = Offset(shift + 420f, 380f)
+                )
             )
         } else {
             borderBrush
         }
-    } else {
-        borderBrush
     }
 
-    val shimmerPhaseState: androidx.compose.runtime.State<Float>? = null
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.972f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.62f,
-            stiffness = 540f
-        ),
-        label = "glass_card_press_scale"
-    )
-    val pressAlpha by animateFloatAsState(
-        targetValue = if (onClick != null && isPressed) 0.94f else 1f,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
-        label = "glass_card_press_alpha"
-    )
-
-    val clickMod = if (onClick != null) {
-        Modifier.clickable(
+    // Only allocate interaction source & spring press animations for clickable cards
+    val pressMod: Modifier
+    val clickMod: Modifier
+    if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale = animateFloatAsState(
+            targetValue = if (isPressed) 0.972f else 1f,
+            animationSpec = spring(dampingRatio = 0.65f, stiffness = 560f),
+            label = "glass_card_press_scale"
+        )
+        val pressAlpha = animateFloatAsState(
+            targetValue = if (isPressed) 0.94f else 1f,
+            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing),
+            label = "glass_card_press_alpha"
+        )
+        pressMod = Modifier.graphicsLayer {
+            scaleX = pressScale.value
+            scaleY = pressScale.value
+            alpha = pressAlpha.value
+        }
+        clickMod = Modifier.clickable(
             interactionSource = interactionSource,
             indication = androidx.compose.material3.ripple(color = GoldBright.copy(alpha = 0.22f)),
             onClick = onClick
         )
     } else {
-        Modifier
+        pressMod = Modifier
+        clickMod = Modifier
     }
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                alpha = pressAlpha
-            }
+            .then(pressMod)
             .then(elevationMod)
             .clip(shape)
             .background(fillBrush)
@@ -845,17 +828,20 @@ fun Modifier.noor3dCardEntrance(delayMillis: Int = 0): Modifier {
         if (delayMillis > 0) delay(delayMillis.toLong())
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
         )
     }
-    val p = progress.value
+    // Read progress.value strictly inside graphicsLayer so scrolling NEVER triggers recomposition!
     return this.graphicsLayer {
-        rotationX = (1f - p) * 11f * intensity
-        translationY = (1f - p) * 24f * intensity
-        val s = 0.94f + 0.06f * p
-        scaleX = s
-        scaleY = s
-        alpha = (0.45f + 0.55f * p).coerceIn(0f, 1f)
-        cameraDistance = 14f * density
+        val p = progress.value
+        if (p < 0.999f) {
+            rotationX = (1f - p) * 9f * intensity
+            translationY = (1f - p) * 20f * intensity
+            val s = 0.955f + 0.045f * p
+            scaleX = s
+            scaleY = s
+            alpha = (0.55f + 0.45f * p).coerceIn(0f, 1f)
+            cameraDistance = 16f * density
+        }
     }
 }

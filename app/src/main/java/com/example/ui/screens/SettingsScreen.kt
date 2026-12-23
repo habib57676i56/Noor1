@@ -633,12 +633,15 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Toggleable Sky Harmony (Solar-cycle app color atmosphere)
+                // Toggleable Sky Harmony (3 independent controls: App Background, Prayer Card Gradient, Live Night Moon)
                 val skyCtx = androidx.compose.ui.platform.LocalContext.current
                 com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(skyCtx)
                 val skyHarmonyOn by com.example.ui.components.NoorSkyHarmonyStore.enabled.collectAsStateWithLifecycle()
-                val skyHarmonyCardOn by com.example.ui.components.NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
-                val skyHarmonyMoonOn by com.example.ui.components.NoorSkyHarmonyStore.moonEnabled.collectAsStateWithLifecycle()
+                val cardHarmonyOn by com.example.ui.components.NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+                val liveMoonOn by com.example.ui.components.NoorSkyHarmonyStore.moonEnabled.collectAsStateWithLifecycle()
+                val settingsLunar = remember {
+                    com.example.domain.astronomy.LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -646,15 +649,15 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "تدرج ألوان الخلفية مع مواقيت الصلاة", "Backdrop Solar Sky Harmony"),
+                            text = L10n.pick(lang, "تناغم خلفية التطبيق مع الشمس", "Solar Sky Background"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تغيّر تدريجي هادئ لخلفية التطبيق فقط دون التأثير على بطاقة مواقيت الصلاة",
-                                "Gentle ambient backdrop shift only, leaving the Prayer card independent"
+                                "تغيّر تدريجي هادئ للجزء العلوي من الخلفية على أساس الزمرد الأخضر",
+                                "Gentle top ambient shift over pure emerald across prayer phases"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -674,22 +677,22 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "تدرج ألوان بطاقة مواقيت الصلاة", "Prayer Card Sky Colors"),
+                            text = L10n.pick(lang, "تدرج بطاقة مواقيت الصلاة", "Prayer Card Gradient"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "تغيّر ألوان سماء البطاقة مع كل صلاة بشكل مستقل عن الخلفية والقمر",
-                                "Prayer-phase sky colors independent of backdrop and moon"
+                                "تغيّر ألوان بطاقة الصلاة القادمة تلقائياً مع كل صلاة (عند الإطفاء تبقى زمردية)",
+                                "Dynamic prayer-time palette on the hero card (Off = pure emerald)"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = skyHarmonyCardOn,
+                        checked = cardHarmonyOn,
                         onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setCardGradientEnabled(skyCtx, it) },
                         modifier = Modifier.testTag("settings_toggle_sky_harmony_card")
                     )
@@ -702,22 +705,22 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = L10n.pick(lang, "القمر الفلكي الحيّ والنجوم ليلاً", "Live Astronomical Moon & Stars"),
+                            text = L10n.pick(lang, "القمر الحي الليلي في بطاقة الصلاة", "Live Astronomical Moon"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "إظهار القمر الحيّ بعمره الحقيقي والنجوم في ساعات الليل فقط مع إمكانية إطفائه منفرداً",
-                                "Show real-phase living moon and night stars independently during night hours"
+                                "يظهر ليلاً فقط (الفجر والعشاء) — الطور الآن: ${settingsLunar.phaseNameAr} (${settingsLunar.illuminationPercent.toInt()}%)",
+                                "Night only (Fajr & Isha) — Now: ${settingsLunar.phaseNameEn} (${settingsLunar.illuminationPercent.toInt()}%)"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
-                        checked = skyHarmonyMoonOn,
+                        checked = liveMoonOn,
                         onCheckedChange = { com.example.ui.components.NoorSkyHarmonyStore.setMoonEnabled(skyCtx, it) },
                         modifier = Modifier.testTag("settings_toggle_sky_harmony_moon")
                     )

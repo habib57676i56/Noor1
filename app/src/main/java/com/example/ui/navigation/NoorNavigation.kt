@@ -2024,17 +2024,16 @@ private fun FloatingAudioMiniPlayer(
             Icon(
                 imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = "Play/Pause",
-                tint = GoldBright,
-                modifier = Modifier.size(22.dp)
+                tint = GoldBright
             )
         }
         if (audioState.hasNext) {
             IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
             }
         }
         IconButton(onClick = onStop, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Close, contentDescription = "Close Player", tint = Color.White.copy(alpha = 0.75f), modifier = Modifier.size(20.dp))
         }
     }
     }
