@@ -31,6 +31,8 @@ object NoorShortcutManager {
     const val TARGET_QIBLA = "qibla"
     const val TARGET_ADHAN_SETTINGS = "adhan_settings"
     const val TARGET_AUDIO_LIBRARY = "audio_library"
+    const val TARGET_ADHKAR = "adhkar"
+    const val TARGET_TASBIH = "tasbih"
 
     private data class ShortcutSpec(
         val id: String,

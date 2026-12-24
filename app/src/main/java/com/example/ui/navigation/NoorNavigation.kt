@@ -547,6 +547,8 @@ fun NoorAppShell(
             NoorShortcutManager.TARGET_ADHAN_SETTINGS -> {
                 navController.navigate(NoorRoutes.ADHAN_SETTINGS) { launchSingleTop = true }
             }
+            NoorShortcutManager.TARGET_ADHKAR -> navigateToTab(NoorRoutes.ADHKAR)
+            NoorShortcutManager.TARGET_TASBIH -> navigateToTab(NoorRoutes.TASBIH)
         }
     }
 
