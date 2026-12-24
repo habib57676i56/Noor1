@@ -215,7 +215,10 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                     compact = false
                 )
                 val titleText = "$nextName · $nextTime"
-                val subtitleText = "$cityLabel · ${HijriCalendarEngine.formatHijri(hijri, lang)}"
+                val weatherLabel = PrayerWidgetSupport.resolveWeatherShortLabel(context, lang)
+                val baseSubtitle = "$cityLabel · ${HijriCalendarEngine.formatHijri(hijri, lang)}"
+                val subtitleText = if (weatherLabel != null) "$baseSubtitle · $weatherLabel" else baseSubtitle
+                val skyBgRes = PrayerWidgetSupport.resolveSkyBackgroundRes(context, nextInfo.nextPrayer)
 
                 val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
                 val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
@@ -242,6 +245,7 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                     val showExtraRow = minHeight >= 90
 
                     val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times_compact)
+                    rv.setInt(R.id.widget_prayer_compact_root, "setBackgroundResource", skyBgRes)
                     rv.setViewVisibility(R.id.widget_prayer_compact_emblem, if (showEmblem) View.VISIBLE else View.GONE)
                     rv.setViewVisibility(R.id.widget_prayer_compact_refresh, if (showRefresh) View.VISIBLE else View.GONE)
                     rv.setViewVisibility(R.id.widget_compact_extra_row, if (showExtraRow) View.VISIBLE else View.GONE)

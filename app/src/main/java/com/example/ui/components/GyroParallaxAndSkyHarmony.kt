@@ -122,6 +122,10 @@ object NoorSkyHarmonyStore {
     private val _phase = MutableStateFlow(NoorSkyPhase.NIGHT)
     val phase: StateFlow<NoorSkyPhase> = _phase.asStateFlow()
 
+    // Transient 1-tap preview override for testing all 6 living prayer skies instantly (null = real live time)
+    private val _previewPrayer = MutableStateFlow<com.example.domain.model.PrayerName?>(null)
+    val previewPrayer: StateFlow<com.example.domain.model.PrayerName?> = _previewPrayer.asStateFlow()
+
     @Volatile
     private var loaded = false
 
@@ -151,6 +155,8 @@ object NoorSkyHarmonyStore {
         runCatching {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
             sp.putBoolean(KEY_CARD_ENABLED, isEnabled)
+            com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
+            com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(context)
         }
     }
 
@@ -160,6 +166,13 @@ object NoorSkyHarmonyStore {
         runCatching {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
             sp.putBoolean(KEY_MOON_ENABLED, isEnabled)
+        }
+    }
+
+    fun setPreviewPrayer(prayer: com.example.domain.model.PrayerName?) {
+        _previewPrayer.value = prayer
+        if (prayer != null) {
+            updateFromNextPrayer(prayer)
         }
     }
 

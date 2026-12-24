@@ -1,11 +1,15 @@
 package com.example.widgets
 
 import android.content.Context
+import com.example.R
 import com.example.data.local.prefs.UserPreferences
+import com.example.data.weather.LiveWeatherRepository
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AsrMadhhab
 import com.example.domain.model.CalculationMethod
 import com.example.domain.model.PrayerMinuteOffsets
+import com.example.domain.model.PrayerName
+import com.example.security.NoorEncryptedPrefs
 
 /**
  * Ultra-fast synchronous snapshot of prayer-widget preferences backed by SharedPreferences.
@@ -88,6 +92,29 @@ internal object PrayerWidgetSupport {
                     isha = sp.getInt(KEY_OFF_ISHA, 0)
                 )
             )
+        }.getOrNull()
+    }
+
+    fun resolveSkyBackgroundRes(context: Context, prayer: PrayerName): Int {
+        val enabled = runCatching {
+            val sp = NoorEncryptedPrefs.open(context, "noor_sky_harmony_prefs")
+            sp.getBoolean("sky_harmony_card_enabled", true)
+        }.getOrDefault(true)
+        if (!enabled) return R.drawable.bg_widget_liquid_glass
+        return when (prayer) {
+            PrayerName.FAJR -> R.drawable.bg_widget_sky_fajr
+            PrayerName.SUNRISE -> R.drawable.bg_widget_sky_sunrise
+            PrayerName.DHUHR -> R.drawable.bg_widget_sky_dhuhr
+            PrayerName.ASR -> R.drawable.bg_widget_sky_asr
+            PrayerName.MAGHRIB -> R.drawable.bg_widget_sky_maghrib
+            PrayerName.ISHA -> R.drawable.bg_widget_sky_isha
+        }
+    }
+
+    fun resolveWeatherShortLabel(context: Context, lang: AppLanguage): String? {
+        return runCatching {
+            val snap = LiveWeatherRepository.getCachedSnapshot(context)
+            if (snap.isLiveLoaded) snap.shortLabel(lang) else null
         }.getOrNull()
     }
 }

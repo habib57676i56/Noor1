@@ -107,6 +107,8 @@ fun HeroPrayerGlassCard(
     onOpenPrayers: () -> Unit,
     onOpenTahajjudReminders: () -> Unit,
     isAudioPlaying: Boolean = false,
+    latitude: Double = 0.0,
+    longitude: Double = 0.0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -121,11 +123,18 @@ fun HeroPrayerGlassCard(
         NoorCelestialStore.ensureLoaded(context)
         NoorLuxuryDesignStore.ensureLoaded(context)
         NoorSkyHarmonyStore.ensureLoaded(context)
+        com.example.data.weather.LiveWeatherRepository.ensureLoaded(context)
+    }
+    LaunchedEffect(context, latitude, longitude) {
+        com.example.data.weather.LiveWeatherRepository.refreshIfNeeded(context, latitude, longitude)
     }
     val celestialFx by NoorCelestialStore.state.collectAsState()
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsState()
     val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
     val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
+    val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsState()
+    val weatherSnapshot by com.example.data.weather.LiveWeatherRepository.state.collectAsState()
+    val effectivePrayer = previewPrayer ?: nextInfo.nextPrayer
     val useGyroFoilRim = celestialFx.gyroFoilEnabled && celestialFx.preset != NoorCelestialPreset.PURE_SILENCE
     val serenityActive = luxuryFx.serenityAudioAuraEnabled &&
         (isAudioPlaying || nextInfo.remainingMillis in 0..(15L * 60_000L))
@@ -152,8 +161,8 @@ fun HeroPrayerGlassCard(
         enabled = use3dParallax || useGyroFoilRim || luxuryFx.liquidGoldEngravingEnabled
     )
 
-    val isNightPhase = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA
-    val isTwilightStarsPhase = nextInfo.nextPrayer == PrayerName.MAGHRIB
+    val isNightPhase = effectivePrayer == PrayerName.FAJR || effectivePrayer == PrayerName.ISHA
+    val isTwilightStarsPhase = effectivePrayer == PrayerName.MAGHRIB
     val moonTargetVisible = liveMoonEnabled && isNightPhase
     val moonVisibilityState = animateFloatAsState(
         targetValue = if (moonTargetVisible) 1f else 0f,
@@ -181,13 +190,19 @@ fun HeroPrayerGlassCard(
         moonTargetVisible,
         lunarPhase.phaseNameAr,
         lunarPhase.phaseNameEn,
-        lunarPhase.illuminationPercent
+        lunarPhase.illuminationPercent,
+        weatherSnapshot.isLiveLoaded,
+        weatherSnapshot.condition
     ) {
         buildString {
             append(L10n.pick(lang, "الصلاة القادمة: ", "Next prayer: "))
             append(L10n.prayerName(nextInfo.nextPrayer, lang))
             append(" — ")
             append(L10n.formatCountdown(nextInfo.remainingMillis, lang))
+            if (weatherSnapshot.isLiveLoaded) {
+                append(". ")
+                append(weatherSnapshot.shortLabel(lang))
+            }
             if (moonTargetVisible) {
                 append(". ")
                 append(
@@ -202,9 +217,9 @@ fun HeroPrayerGlassCard(
     }
 
     // 1B. Cinematic multi-layer palette tailored per prayer (pure emerald when card gradient toggle is OFF)
-    val targetPalette = remember(cardGradientEnabled, nextInfo.nextPrayer) {
+    val targetPalette = remember(cardGradientEnabled, effectivePrayer) {
         prayerHeroPalette(
-            prayer = nextInfo.nextPrayer,
+            prayer = effectivePrayer,
             gradientEnabled = cardGradientEnabled
         )
     }
@@ -308,13 +323,13 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // 2B. Drifting celestial light source anchored directly to the real unobstructed sun / moon position
-            val isHorizonPrayer = nextInfo.nextPrayer == PrayerName.SUNRISE ||
-                nextInfo.nextPrayer == PrayerName.MAGHRIB ||
-                nextInfo.nextPrayer == PrayerName.ASR
+            // 2B. Drifting celestial light source anchored directly to the real sun / moon position
+            val isHorizonPrayer = effectivePrayer == PrayerName.SUNRISE ||
+                effectivePrayer == PrayerName.MAGHRIB ||
+                effectivePrayer == PrayerName.ASR
             val livingSunPos = computeLivingSunPosition(
                 size = size,
-                prayer = nextInfo.nextPrayer,
+                prayer = effectivePrayer,
                 progress = clampedProgress,
                 isRtl = isRtl,
                 waveX = waveX,
@@ -345,7 +360,7 @@ fun HeroPrayerGlassCard(
 
             // 2C. Progress-reactive lower horizon glow (deepens gently as the next prayer approaches)
             if (cardGradientEnabled) {
-                val horizonAlpha = (when (nextInfo.nextPrayer) {
+                val horizonAlpha = (when (effectivePrayer) {
                     PrayerName.MAGHRIB -> 0.32f
                     PrayerName.SUNRISE -> 0.30f
                     PrayerName.ASR -> 0.25f
@@ -381,7 +396,7 @@ fun HeroPrayerGlassCard(
             // 2D. Living Sky Scene: Natural Sun Arc, Behind-Ridge Occlusion, Volumetric Clouds, Distant Hills & Mosque Silhouette
             if (cardGradientEnabled) {
                 drawLivingSkyAtmosphere(
-                    prayer = nextInfo.nextPrayer,
+                    prayer = effectivePrayer,
                     sunPos = livingSunPos,
                     ambientOrbit = ambientOrbit,
                     waveX = waveX,
@@ -395,11 +410,20 @@ fun HeroPrayerGlassCard(
                 )
             }
 
+            // 2D-1. Real Live Weather Atmosphere Overlay (driven by actual Open-Meteo conditions when available)
+            if (cardGradientEnabled && weatherSnapshot.isLiveLoaded) {
+                drawLiveWeatherAtmosphere(
+                    condition = weatherSnapshot.condition,
+                    ambientOrbit = ambientOrbit,
+                    animateMotion = use3dParallax
+                )
+            }
+
             // 2E. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
             val textSideX = if (isRtl) size.width * 0.85f else size.width * 0.15f
             val scrimAlpha = when {
                 isHorizonPrayer -> 0.30f
-                cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR -> 0.26f
+                cardGradientEnabled && effectivePrayer == PrayerName.DHUHR -> 0.26f
                 else -> 0.18f
             }
             drawRect(
@@ -417,7 +441,7 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.16f else 0.10f),
+                        Color.White.copy(alpha = if (cardGradientEnabled && effectivePrayer == PrayerName.DHUHR) 0.16f else 0.10f),
                         Color.Transparent
                     ),
                     startY = 0f,
@@ -428,7 +452,7 @@ fun HeroPrayerGlassCard(
             // Living Astronomical Moon (STRICTLY night-only — following a natural east-to-west night sky arc)
             if (mv > 0.01f) {
                 val eastDir = if (isRtl) 1f else -1f
-                val isFajrMoon = nextInfo.nextPrayer == PrayerName.FAJR
+                val isFajrMoon = effectivePrayer == PrayerName.FAJR
                 val moonCx = size.width * (if (isFajrMoon) (0.50f - eastDir * 0.25f) else (0.50f + eastDir * 0.24f)) - waveX * 1.8.dp.toPx()
                 val moonCy = size.height * (if (isFajrMoon) (0.24f + clampedProgress * 0.10f) else (0.27f - clampedProgress * 0.05f)) - waveY * 1.1.dp.toPx()
                 val moonR = 12.2.dp.toPx()
@@ -568,37 +592,83 @@ fun HeroPrayerGlassCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(pillBgTone.copy(alpha = 0.56f), pillBgTone.copy(alpha = 0.34f))
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Brush.linearGradient(
-                                listOf(accentPrimary.copy(alpha = 0.78f), Color.White.copy(alpha = 0.38f))
-                            ),
-                            RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = prayerIcon(nextInfo.nextPrayer),
-                        contentDescription = null,
-                        tint = accentPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = L10n.pick(lang, "الصلاة القادمة", "Next Prayer", "Keyingi namoz"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFFFFF8E8),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(pillBgTone.copy(alpha = 0.56f), pillBgTone.copy(alpha = 0.34f))
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(accentPrimary.copy(alpha = 0.78f), Color.White.copy(alpha = 0.38f))
+                                ),
+                                RoundedCornerShape(50)
+                            )
+                            .then(
+                                if (previewPrayer != null) {
+                                    Modifier.clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        NoorSkyHarmonyStore.setPreviewPrayer(null)
+                                    }
+                                } else Modifier
+                            )
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = prayerIcon(effectivePrayer),
+                            contentDescription = null,
+                            tint = accentPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (previewPrayer != null) {
+                                L10n.pick(lang, "معاينة: ${L10n.prayerName(effectivePrayer, lang)} · حي", "Preview: ${L10n.prayerName(effectivePrayer, lang)} · Live")
+                            } else {
+                                L10n.pick(lang, "الصلاة القادمة", "Next Prayer", "Keyingi namoz")
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFFFF8E8),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    if (weatherSnapshot.isLiveLoaded && previewPrayer == null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(pillBgTone.copy(alpha = 0.52f))
+                                .border(0.9.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(50))
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("hero_live_weather_badge")
+                        ) {
+                            Icon(
+                                imageVector = weatherSnapshot.condition.icon(),
+                                contentDescription = weatherSnapshot.condition.label(lang),
+                                tint = Color(0xFFFFF6DC),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            weatherSnapshot.temperatureC?.roundToInt()?.let { temp ->
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "$temp°",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Compact Jewel Tahajjud & Adhkar Quick Shortcut Pill

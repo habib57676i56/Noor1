@@ -50,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -83,7 +84,10 @@ import com.example.ui.components.CelestialPrayerHorizonCard
 import com.example.ui.components.GoldenBlessedTimesCard
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LivingSkyAmbientBackdrop
+import com.example.ui.components.LivingSkyPreviewStrip
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.NoorSkyHarmonyStore
 import com.example.ui.components.SunnahFastingCompanionCard
 import com.example.ui.components.prayerIcon
 import com.example.ui.i18n.L10n
@@ -128,13 +132,26 @@ fun PrayerTimesScreen(
         }
     }
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("prayer_times_screen"),
-        contentPadding = PaddingValues(bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    LaunchedEffect(context) {
+        NoorSkyHarmonyStore.ensureLoaded(context)
+    }
+    val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val livePrayer = dashboard.nextPrayerInfo.nextPrayer
+    val effectivePrayer = previewPrayer ?: livePrayer
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LivingSkyAmbientBackdrop(
+            prayer = effectivePrayer,
+            enabled = cardGradientEnabled
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("prayer_times_screen"),
+            contentPadding = PaddingValues(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         item {
             val syncSuffix = if (dashboard.isOfficialPrayerSyncActive) {
                 L10n.pick(lang, " · متزامن رسمياً", " · Official Sync", " · Rasmiy", " · Офиц.")
@@ -539,6 +556,15 @@ fun PrayerTimesScreen(
         // Content by tab
         if (selectedTab == 0) {
             val nowMillis = dashboard.gregorianCal.timeInMillis
+            item(key = "living_sky_preview_strip") {
+                LivingSkyPreviewStrip(
+                    lang = lang,
+                    activePreview = previewPrayer,
+                    livePrayer = livePrayer,
+                    onSelectPreview = { NoorSkyHarmonyStore.setPreviewPrayer(it) },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
             item(key = "celestial_horizon_header") {
                 CelestialPrayerHorizonCard(
                     schedule = dashboard.todaySchedule,
@@ -765,6 +791,7 @@ fun PrayerTimesScreen(
                 )
             }
         }
+    }
     }
 
     if (showCityPicker) {

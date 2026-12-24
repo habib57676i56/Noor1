@@ -78,7 +78,9 @@ import com.example.domain.prayer.SacredSite
 import com.example.domain.prayer.SacredSitesCalculator
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LivingSkyAmbientBackdrop
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.NoorSkyHarmonyStore
 import com.example.ui.components.rememberGyroParallaxState
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -106,7 +108,14 @@ fun QiblaScreen(
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val dashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
     val noorColors = LocalNoorColors.current
+    LaunchedEffect(context) {
+        NoorSkyHarmonyStore.ensureLoaded(context)
+    }
+    val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectivePrayer = previewPrayer ?: dashboard.nextPrayerInfo.nextPrayer
 
     val sacredVectors = remember(prefs.latitude, prefs.longitude) {
         SacredSitesCalculator.vectorsFrom(prefs.latitude, prefs.longitude)
@@ -225,13 +234,18 @@ fun QiblaScreen(
         label = "compass_dial"
     )
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("qibla_screen"),
-        contentPadding = PaddingValues(bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LivingSkyAmbientBackdrop(
+            prayer = effectivePrayer,
+            enabled = cardGradientEnabled
+        )
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("qibla_screen"),
+            contentPadding = PaddingValues(bottom = 104.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
         item {
             NoorScreenHeader(
                 title = L10n.pick(lang, "اتجاه القبلة", "Qibla Compass"),
@@ -731,6 +745,7 @@ fun QiblaScreen(
                 }
             }
         }
+    }
     }
 
     if (showCalibrationDialog) {

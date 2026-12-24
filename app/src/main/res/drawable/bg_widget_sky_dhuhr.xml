@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Dhuhr living sky: crisp deep azure zenith transitioning to serene oceanic teal -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#E8084278"
+                android:centerColor="#EB0B618C"
+                android:endColor="#EE0D6E6B" />
+            <corners android:radius="24dp" />
+            <stroke
+                android:width="1dp"
+                android:color="#B38BEBE4" />
+        </shape>
+    </item>
+    <item
+        android:top="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="90"
+                android:startColor="#24A6FFF8"
+                android:centerColor="#08FFFFFF"
+                android:endColor="#36FFFFFF" />
+            <corners android:radius="23dp" />
+        </shape>
+    </item>
+</layer-list>

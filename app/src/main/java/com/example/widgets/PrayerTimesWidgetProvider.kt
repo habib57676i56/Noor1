@@ -209,7 +209,10 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                 )
 
                 val cityLabel = if (lang == AppLanguage.ARABIC) prefs.cityNameAr else prefs.cityNameEn
-                val dateLine = "${HijriCalendarEngine.formatHijri(hijri, lang)} · $cityLabel"
+                val weatherLabel = PrayerWidgetSupport.resolveWeatherShortLabel(context, lang)
+                val baseDateLine = "${HijriCalendarEngine.formatHijri(hijri, lang)} · $cityLabel"
+                val dateLine = if (weatherLabel != null) "$baseDateLine · $weatherLabel" else baseDateLine
+                val skyBgRes = PrayerWidgetSupport.resolveSkyBackgroundRes(context, nextInfo.nextPrayer)
 
                 val nextName = L10n.prayerName(nextInfo.nextPrayer, lang)
                 val nextTimeText = L10n.formatSystemTime(
@@ -255,6 +258,7 @@ class PrayerTimesWidgetProvider : AppWidgetProvider() {
                     val isVeryNarrow = minWidth < 180
 
                     val rv = RemoteViews(context.packageName, R.layout.widget_prayer_times)
+                    rv.setInt(R.id.widget_prayer_root, "setBackgroundResource", skyBgRes)
                     rv.setViewVisibility(
                         R.id.widget_prayer_header_row,
                         if (isSingleRowHeight && isVeryNarrow) View.GONE else View.VISIBLE

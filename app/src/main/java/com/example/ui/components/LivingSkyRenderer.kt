@@ -1228,3 +1228,138 @@ internal fun DrawScope.drawLivingNightStarfield(
         }
     }
 }
+
+/**
+ * Renders live weather atmosphere strictly inside the Canvas draw phase (zero extra recompositions)
+ * driven directly by real Open-Meteo WMO conditions for the user's actual coordinates.
+ */
+internal fun DrawScope.drawLiveWeatherAtmosphere(
+    condition: com.example.data.weather.WeatherSkyCondition,
+    ambientOrbit: Float,
+    animateMotion: Boolean
+) {
+    if (condition == com.example.data.weather.WeatherSkyCondition.CLEAR ||
+        condition == com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY
+    ) return
+
+    val w = size.width
+    val h = size.height
+    val t = if (animateMotion) ambientOrbit else 0f
+    val u = ((t / (2.0 * PI)) % 1.0).toFloat().let { if (it < 0f) it + 1f else it }
+
+    // 1. Overcast atmospheric cloud deck for cloudy/rain/storm conditions
+    if (condition == com.example.data.weather.WeatherSkyCondition.CLOUDY ||
+        condition == com.example.data.weather.WeatherSkyCondition.RAIN ||
+        condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE ||
+        condition == com.example.data.weather.WeatherSkyCondition.STORM
+    ) {
+        val overcastAlpha = when (condition) {
+            com.example.data.weather.WeatherSkyCondition.STORM -> 0.40f
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.28f
+            com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.24f
+            else -> 0.16f
+        }
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0xFF141E2B).copy(alpha = overcastAlpha),
+                    Color(0xFF1E2D3D).copy(alpha = overcastAlpha * 0.55f),
+                    Color.Transparent
+                ),
+                startY = 0f,
+                endY = h * 0.62f
+            )
+        )
+    }
+
+    // 2. Soft drifting layered valley fog ribbons
+    if (condition == com.example.data.weather.WeatherSkyCondition.FOG) {
+        val shift = sin(t.toDouble()).toFloat() * w * 0.06f
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0xFFE4ECF2).copy(alpha = 0.24f),
+                    Color(0xFFCFDCE6).copy(alpha = 0.30f),
+                    Color.Transparent
+                ),
+                startY = h * 0.34f,
+                endY = h * 0.96f
+            ),
+            topLeft = Offset(shift - w * 0.06f, 0f),
+            size = Size(w * 1.12f, h)
+        )
+        return
+    }
+
+    // 3. Delicate sheet-lightning atmospheric flash on thunderstorms
+    if (condition == com.example.data.weather.WeatherSkyCondition.STORM && animateMotion) {
+        val flash = when {
+            u in 0.42f..0.445f -> sin(((u - 0.42f) / 0.025f) * PI).toFloat() * 0.34f
+            u in 0.46f..0.476f -> sin(((u - 0.46f) / 0.016f) * PI).toFloat() * 0.22f
+            else -> 0f
+        }
+        if (flash > 0.01f) {
+            drawRect(color = Color(0xFFDCEBFF).copy(alpha = flash))
+        }
+    }
+
+    // 4. Translucent slanted rain streaks (drizzle / rain / storm)
+    if (condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE ||
+        condition == com.example.data.weather.WeatherSkyCondition.RAIN ||
+        condition == com.example.data.weather.WeatherSkyCondition.STORM
+    ) {
+        val dropCount = when (condition) {
+            com.example.data.weather.WeatherSkyCondition.STORM -> 36
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 28
+            else -> 16
+        }
+        val dropLen = when (condition) {
+            com.example.data.weather.WeatherSkyCondition.STORM -> 19.dp.toPx()
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 14.dp.toPx()
+            else -> 9.dp.toPx()
+        }
+        val dropAlpha = when (condition) {
+            com.example.data.weather.WeatherSkyCondition.STORM -> 0.44f
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.36f
+            else -> 0.26f
+        }
+        val slantX = if (condition == com.example.data.weather.WeatherSkyCondition.STORM) -5.5.dp.toPx() else -3.0.dp.toPx()
+        val speedMul = if (condition == com.example.data.weather.WeatherSkyCondition.STORM) 5.0f else 3.5f
+
+        for (i in 0 until dropCount) {
+            val seedX = ((i * 73) % 100) / 100f
+            val seedY = ((i * 37) % 100) / 100f
+            val progress = (seedY + u * speedMul) % 1f
+            val startX = w * seedX + progress * slantX * 1.4f
+            val startY = -dropLen + progress * (h + dropLen * 2f)
+            drawLine(
+                color = Color(0xFFDCEEFF).copy(alpha = dropAlpha * (0.6f + 0.4f * (i % 3) / 2f)),
+                start = Offset(startX, startY),
+                end = Offset(startX + slantX, startY + dropLen),
+                strokeWidth = (if (condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE) 0.85.dp else 1.1.dp).toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // 5. Gently swaying depth-layered snowflakes
+    if (condition == com.example.data.weather.WeatherSkyCondition.SNOW) {
+        val flakeCount = 26
+        for (i in 0 until flakeCount) {
+            val seedX = ((i * 61) % 100) / 100f
+            val seedY = ((i * 41) % 100) / 100f
+            val p = (seedY + u * (1.2f + (i % 3) * 0.35f)) % 1f
+            val sway = sin((t * 1.6f + i * 1.3f).toDouble()).toFloat() * 7.dp.toPx()
+            val fx = w * seedX + sway
+            val fy = p * h
+            val r = (if (i % 3 == 0) 2.2.dp else if (i % 2 == 0) 1.6.dp else 1.1.dp).toPx()
+            drawCircle(
+                color = Color.White.copy(alpha = if (i % 3 == 0) 0.78f else 0.52f),
+                radius = r,
+                center = Offset(fx, fy)
+            )
+        }
+    }
+}
+

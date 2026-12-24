@@ -79,6 +79,7 @@ import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.AlertDialog
+import com.example.ui.components.DailyWorshipPulseCard
 import com.example.ui.components.Icon
 import com.example.ui.components.Noor3DFeatureIconTile
 import androidx.compose.material3.CircularProgressIndicator
@@ -998,6 +999,8 @@ fun HomeScreen(
                 onOpenPrayers = onOpenPrayers,
                 onOpenTahajjudReminders = onOpenSettings,
                 isAudioPlaying = isAudioPlaying,
+                latitude = prefs.latitude,
+                longitude = prefs.longitude,
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }
@@ -1109,6 +1112,32 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // 4B. Compact Real-Data Daily Worship Pulse Card (5 Prayers + Morning & Evening Adhkar)
+        item(key = "home_daily_worship_pulse") {
+            val prayedFlags = remember(todayActivity) {
+                listOf(
+                    PrayerName.FAJR to (todayActivity?.fajrPrayed == true),
+                    PrayerName.DHUHR to (todayActivity?.dhuhrPrayed == true),
+                    PrayerName.ASR to (todayActivity?.asrPrayed == true),
+                    PrayerName.MAGHRIB to (todayActivity?.maghribPrayed == true),
+                    PrayerName.ISHA to (todayActivity?.ishaPrayed == true)
+                )
+            }
+            val prayedCount = remember(prayedFlags) { prayedFlags.count { it.second } }
+            DailyWorshipPulseCard(
+                lang = lang,
+                prayedCount = prayedCount,
+                prayedFlags = prayedFlags,
+                morningCompleted = morningCompleted,
+                morningTotal = morningItems.size,
+                eveningCompleted = eveningCompleted,
+                eveningTotal = eveningItems.size,
+                onOpenPrayers = onOpenPrayers,
+                onOpenMorningAdhkar = onOpenMorningAdhkar,
+                onOpenEveningAdhkar = onOpenEveningAdhkar
+            )
         }
 
         // 5. Endless Live & Offline Non-Repeating Ayah Card
