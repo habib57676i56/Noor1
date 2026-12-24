@@ -159,8 +159,10 @@ class DailyNoorWidgetProvider : AppWidgetProvider() {
                 AppLanguage.ENGLISH -> "Tasbih +1 ($tasbihCount)"
             }
 
+            val skyBgRes = PrayerWidgetSupport.resolveCurrentPrayerSkyRes(context)
             appWidgetIds.forEach { appWidgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_daily_noor)
+                views.setInt(R.id.widget_daily_root, "setBackgroundResource", skyBgRes)
                 views.setTextViewText(
                     R.id.widget_daily_badge,
                     "✨ $badgeBrand · ${item.typeFor(lang)}"

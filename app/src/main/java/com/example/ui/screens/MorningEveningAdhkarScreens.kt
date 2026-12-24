@@ -94,6 +94,8 @@ import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.NoorSkyHarmonyStore
+import com.example.ui.components.SunsetReadingWarmthOverlay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -224,6 +226,13 @@ private fun DedicatedMorningEveningAdhkarView(
     }
     val collectionTitleAr = if (isMorning) "أذكار الصباح" else "أذكار المساء"
     val collectionTitleEn = if (isMorning) "Morning Adhkar" else "Evening Adhkar"
+
+    val skyCtx = androidx.compose.ui.platform.LocalContext.current
+    val skyDashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    LaunchedEffect(skyCtx) { NoorSkyHarmonyStore.ensureLoaded(skyCtx) }
+    val skyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val skyPreviewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = skyPreviewPrayer ?: skyDashboard.nextPrayerInfo.nextPrayer
 
     Box(
         modifier = Modifier
@@ -554,6 +563,11 @@ private fun DedicatedMorningEveningAdhkarView(
                 viewModel.resetTodayAdhkar()
                 currentIndex = 0
             }
+        )
+
+        SunsetReadingWarmthOverlay(
+            prayer = effectiveSkyPrayer,
+            enabled = skyCardEnabled
         )
     }
 

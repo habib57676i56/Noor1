@@ -81,6 +81,8 @@ import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.AdhkarLightRippleOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.NoorSkyHarmonyStore
+import com.example.ui.components.SunsetReadingWarmthOverlay
 import com.example.ui.components.WarmIvoryParchmentCard
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -163,6 +165,12 @@ fun AdhkarDetailScreen(
         }
         prevCompleted = completedInCat
     }
+
+    val skyDashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { NoorSkyHarmonyStore.ensureLoaded(context) }
+    val skyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val skyPreviewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = skyPreviewPrayer ?: skyDashboard.nextPrayerInfo.nextPrayer
 
     Box(
         modifier = Modifier
@@ -591,6 +599,11 @@ fun AdhkarDetailScreen(
                 viewModel.resetTodayAdhkar()
                 activeIndex = 0
             }
+        )
+
+        SunsetReadingWarmthOverlay(
+            prayer = effectiveSkyPrayer,
+            enabled = skyCardEnabled
         )
     }
 }

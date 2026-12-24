@@ -37,7 +37,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.astronomy.LunarAstronomyEngine
+import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.NextPrayerInfo
 import com.example.domain.model.PrayerName
@@ -109,6 +112,7 @@ fun HeroPrayerGlassCard(
     isAudioPlaying: Boolean = false,
     latitude: Double = 0.0,
     longitude: Double = 0.0,
+    hijriAdjustmentDays: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -182,6 +186,21 @@ fun HeroPrayerGlassCard(
     val lunarPhase = remember(currentMinuteBucket) {
         LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
     }
+    val hijriNow = remember(currentMinuteBucket / 60L, hijriAdjustmentDays, timezoneId) {
+        val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
+        val cal = java.util.Calendar.getInstance(tz)
+        HijriCalendarEngine.gregorianToHijri(
+            cal.get(java.util.Calendar.YEAR),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            hijriAdjustmentDays
+        )
+    }
+    val hijriMonthLabel = remember(hijriNow.monthNameAr, hijriNow.monthNameEn, lang) {
+        L10n.pick(lang, hijriNow.monthNameAr, hijriNow.monthNameEn)
+    }
+    var showWeatherSheet by remember { mutableStateOf(false) }
+    val isWhiteDayMoon = hijriNow.day in 13..15
     val moonIllumination = (lunarPhase.illuminationPercent / 100.0).toFloat().coerceIn(0f, 1f)
     val heroAccessibilityDesc = remember(
         lang,
@@ -480,7 +499,8 @@ fun HeroPrayerGlassCard(
                     illumination = moonIllumination,
                     isWaxing = lunarPhase.isWaxing,
                     breathPulse = breathPulse,
-                    visibility = mv
+                    visibility = mv,
+                    isWhiteDay = isWhiteDayMoon
                 )
             }
 
@@ -648,6 +668,10 @@ fun HeroPrayerGlassCard(
                                 .clip(RoundedCornerShape(50))
                                 .background(pillBgTone.copy(alpha = 0.52f))
                                 .border(0.9.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(50))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showWeatherSheet = true
+                                }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .testTag("hero_live_weather_badge")
                         ) {
@@ -799,14 +823,22 @@ fun HeroPrayerGlassCard(
                             Text(
                                 text = L10n.pick(
                                     lang,
-                                    "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} ${lunarPhase.illuminationPercent.roundToInt()}%",
-                                    "☾ ${lunarPhase.illuminationPercent.roundToInt()}%"
+                                    "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} · ${hijriNow.day} $hijriMonthLabel",
+                                    "☾ ${hijriNow.day} $hijriMonthLabel · ${lunarPhase.illuminationPercent.roundToInt()}%"
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
-                                color = accentPrimary.copy(alpha = 0.96f),
+                                color = if (isWhiteDayMoon) Color(0xFFFFF1B8) else accentPrimary.copy(alpha = 0.96f),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showWeatherSheet = true
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .testTag("hero_live_moon_pill")
                             )
                         } else if (iqamahDelayMinutes > 0) {
                             val iqTime = L10n.formatPrayerTime(
@@ -860,6 +892,19 @@ fun HeroPrayerGlassCard(
             }
         }
     }
+    }
+
+    if (showWeatherSheet) {
+        LiveWeatherAndMoonSheet(
+            snapshot = weatherSnapshot,
+            lunarPhase = lunarPhase,
+            hijriDay = hijriNow.day,
+            hijriMonthLabel = hijriMonthLabel,
+            latitude = latitude,
+            longitude = longitude,
+            lang = lang,
+            onDismiss = { showWeatherSheet = false }
+        )
     }
 }
 
@@ -1209,20 +1254,22 @@ private fun DrawScope.drawLivingAstronomicalMoon(
     illumination: Float,
     isWaxing: Boolean,
     breathPulse: Float,
-    visibility: Float = 1f
+    visibility: Float = 1f,
+    isWhiteDay: Boolean = false
 ) {
     val vis = visibility.coerceIn(0f, 1f)
     if (vis <= 0.01f) return
     val safeIllum = illumination.coerceIn(0f, 1f)
-    val haloTint = Color(0xFFFFF8DF)
+    val haloTint = if (isWhiteDay) Color(0xFFFFF2C2) else Color(0xFFFFF8DF)
     val coronaOuterTint = Color(0xFFDCEBFF)
     val surfacePeak = Color(0xFFFFFEF8)
     val surfaceMid = Color(0xFFF6ECCF)
     val surfaceEdge = Color(0xFFD4C59F)
 
-    // 1. Subtle multi-stage atmospheric moonlight halo (keeps the hero backdrop & color clearly visible)
-    val outerHaloR = radius * (1.65f + safeIllum * 1.55f) * breathPulse
-    val outerHaloAlpha = ((0.03f + safeIllum * 0.19f) * vis).coerceIn(0f, 0.23f)
+    // 1. Subtle multi-stage atmospheric moonlight halo (boosted softly on the White Days 13–15!)
+    val whiteDayBoost = if (isWhiteDay) 1.18f else 1f
+    val outerHaloR = radius * (1.65f + safeIllum * 1.55f) * breathPulse * whiteDayBoost
+    val outerHaloAlpha = ((0.03f + safeIllum * 0.19f) * vis * whiteDayBoost).coerceIn(0f, 0.27f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(

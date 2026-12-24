@@ -81,7 +81,9 @@ import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.AlertDialog
 import com.example.ui.components.DailyWorshipPulseCard
 import com.example.ui.components.Icon
+import com.example.ui.components.LivingSkyAmbientBackdrop
 import com.example.ui.components.Noor3DFeatureIconTile
+import com.example.ui.components.NoorSkyHarmonyStore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -233,6 +235,7 @@ fun HomeScreen(
     val isRefreshingAyah by viewModel.isRefreshingDailyAyah.collectAsStateWithLifecycle()
     val isRefreshingHadith by viewModel.isRefreshingDailyHadith.collectAsStateWithLifecycle()
     val todayActivity by viewModel.todayActivity.collectAsStateWithLifecycle()
+    val statsSummary by viewModel.statsSummary.collectAsStateWithLifecycle()
     val recentAudio by viewModel.recentAudioTracks.collectAsStateWithLifecycle()
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
     val announcements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
@@ -252,8 +255,12 @@ fun HomeScreen(
     val homeHaptic = LocalHapticFeedback.current
     LaunchedEffect(homeContext) {
         NoorLuxuryDesignStore.ensureLoaded(homeContext)
+        NoorSkyHarmonyStore.ensureLoaded(homeContext)
     }
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
+    val skyHarmonyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = previewPrayer ?: dashboard.nextPrayerInfo.nextPrayer
 
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
@@ -282,14 +289,19 @@ fun HomeScreen(
     }
     val listState = rememberLazyListState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("home_screen"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 118.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LivingSkyAmbientBackdrop(
+            prayer = effectiveSkyPrayer,
+            enabled = skyHarmonyCardEnabled
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home_screen"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 118.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
         // 1. Personalized Greeting Header + Notifications, Customize & Settings
         item(key = "home_header") {
             Row(
@@ -1001,6 +1013,7 @@ fun HomeScreen(
                 isAudioPlaying = isAudioPlaying,
                 latitude = prefs.latitude,
                 longitude = prefs.longitude,
+                hijriAdjustmentDays = prefs.hijriAdjustmentDays,
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }
@@ -1114,8 +1127,9 @@ fun HomeScreen(
             }
         }
 
-        // 4B. Compact Real-Data Daily Worship Pulse Card (5 Prayers + Morning & Evening Adhkar)
+        // 4B. Compact Real-Data Interactive Daily Worship Pulse Card (5 Prayers + Streak + 7-Day Bars + Morning/Evening Adhkar)
         item(key = "home_daily_worship_pulse") {
+            val nowMillis = dashboard.gregorianCal.timeInMillis
             val prayedFlags = remember(todayActivity) {
                 listOf(
                     PrayerName.FAJR to (todayActivity?.fajrPrayed == true),
@@ -1125,11 +1139,25 @@ fun HomeScreen(
                     PrayerName.ISHA to (todayActivity?.ishaPrayed == true)
                 )
             }
+            val enteredFlags = remember(dashboard.todaySchedule, nowMillis) {
+                listOf(PrayerName.FAJR, PrayerName.DHUHR, PrayerName.ASR, PrayerName.MAGHRIB, PrayerName.ISHA)
+                    .associateWith { PrayerTimeGate.hasPrayerEntered(dashboard.todaySchedule, it, nowMillis) }
+            }
+            val weeklyCounts = remember(statsSummary.recentActivities) {
+                statsSummary.recentActivities
+                    .sortedBy { it.dateKey }
+                    .takeLast(7)
+                    .map { it.prayersCompletedCount }
+            }
             val prayedCount = remember(prayedFlags) { prayedFlags.count { it.second } }
             DailyWorshipPulseCard(
                 lang = lang,
                 prayedCount = prayedCount,
                 prayedFlags = prayedFlags,
+                enteredFlags = enteredFlags,
+                onTogglePrayer = { prayer -> viewModel.togglePrayerLogged(prayer, nowMillis) },
+                streakDays = statsSummary.currentStreakDays,
+                weeklyPrayerCounts = weeklyCounts,
                 morningCompleted = morningCompleted,
                 morningTotal = morningItems.size,
                 eveningCompleted = eveningCompleted,
@@ -1698,6 +1726,7 @@ fun HomeScreen(
             }
         }
         }
+    }
     }
 
     if (showCustomizeDialog) {

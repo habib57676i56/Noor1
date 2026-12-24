@@ -204,8 +204,10 @@ class AdhkarWirdWidgetProvider : AppWidgetProvider() {
                 else -> "Dhikr +1"
             }
 
+            val skyBgRes = PrayerWidgetSupport.resolveCurrentPrayerSkyRes(context)
             appWidgetIds.forEach { appWidgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_adhkar_wird)
+                views.setInt(R.id.widget_adhkar_root, "setBackgroundResource", skyBgRes)
                 views.setTextViewText(R.id.widget_adhkar_header, headerLabel)
                 views.setTextViewText(R.id.widget_adhkar_text, dhikrText)
                 views.setTextViewText(R.id.widget_adhkar_wird_status, quranStatus)

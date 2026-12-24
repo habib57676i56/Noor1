@@ -9,7 +9,10 @@ import com.example.domain.model.AsrMadhhab
 import com.example.domain.model.CalculationMethod
 import com.example.domain.model.PrayerMinuteOffsets
 import com.example.domain.model.PrayerName
+import com.example.domain.prayer.PrayerTimeCalculator
 import com.example.security.NoorEncryptedPrefs
+import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Ultra-fast synchronous snapshot of prayer-widget preferences backed by SharedPreferences.
@@ -116,5 +119,23 @@ internal object PrayerWidgetSupport {
             val snap = LiveWeatherRepository.getCachedSnapshot(context)
             if (snap.isLiveLoaded) snap.shortLabel(lang) else null
         }.getOrNull()
+    }
+
+    fun resolveCurrentPrayerSkyRes(context: Context): Int {
+        return runCatching {
+            val prefs = loadSnapshotOrNull(context) ?: UserPreferences()
+            val tz = runCatching { TimeZone.getTimeZone(prefs.timezoneId) }.getOrDefault(TimeZone.getDefault())
+            val now = System.currentTimeMillis()
+            val todayCal = Calendar.getInstance(tz).apply { timeInMillis = now }
+            val tomorrowCal = (todayCal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, 1) }
+            val todaySchedule = PrayerTimeCalculator.calculateForCalendar(
+                todayCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+            )
+            val tomorrowSchedule = PrayerTimeCalculator.calculateForCalendar(
+                tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
+            )
+            val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
+            resolveSkyBackgroundRes(context, nextInfo.nextPrayer)
+        }.getOrDefault(R.drawable.bg_widget_liquid_glass)
     }
 }

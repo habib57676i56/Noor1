@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -78,10 +79,21 @@ enum class WeatherSkyCondition(val key: String) {
 }
 
 @Immutable
+data class HourlyWeatherSlot(
+    val hourLabel: String,
+    val temperatureC: Double,
+    val condition: WeatherSkyCondition
+)
+
+@Immutable
 data class LiveWeatherSnapshot(
     val condition: WeatherSkyCondition = WeatherSkyCondition.CLEAR,
     val temperatureC: Double? = null,
+    val apparentTemperatureC: Double? = null,
+    val humidityPercent: Int? = null,
+    val windSpeedKmh: Double? = null,
     val cloudCoverPercent: Int = 0,
+    val hourlyForecast: List<HourlyWeatherSlot> = emptyList(),
     val locationKey: String = "",
     val fetchedAtMillis: Long = 0L,
     val isLiveLoaded: Boolean = false
@@ -102,7 +114,14 @@ object LiveWeatherRepository {
     private const val KEY_CONDITION = "weather_condition"
     private const val KEY_TEMP_C = "weather_temp_c"
     private const val KEY_HAS_TEMP = "weather_has_temp"
+    private const val KEY_APPARENT_C = "weather_apparent_c"
+    private const val KEY_HAS_APPARENT = "weather_has_apparent"
+    private const val KEY_HUMIDITY = "weather_humidity"
+    private const val KEY_HAS_HUMIDITY = "weather_has_humidity"
+    private const val KEY_WIND_KMH = "weather_wind_kmh"
+    private const val KEY_HAS_WIND = "weather_has_wind"
     private const val KEY_CLOUD = "weather_cloud_pct"
+    private const val KEY_HOURLY_JSON = "weather_hourly_json"
     private const val KEY_LOC_KEY = "weather_loc_key"
     private const val KEY_FETCHED_AT = "weather_fetched_at"
     private const val CACHE_TTL_MS = 25L * 60_000L
@@ -124,10 +143,18 @@ object LiveWeatherRepository {
             val fetchedAt = sp.getLong(KEY_FETCHED_AT, 0L)
             if (fetchedAt > 0L) {
                 val hasTemp = sp.getBoolean(KEY_HAS_TEMP, false)
+                val hasApparent = sp.getBoolean(KEY_HAS_APPARENT, false)
+                val hasHumidity = sp.getBoolean(KEY_HAS_HUMIDITY, false)
+                val hasWind = sp.getBoolean(KEY_HAS_WIND, false)
+                val hourly = decodeHourly(sp.getString(KEY_HOURLY_JSON, null))
                 _state.value = LiveWeatherSnapshot(
                     condition = WeatherSkyCondition.fromKey(sp.getString(KEY_CONDITION, "clear")),
                     temperatureC = if (hasTemp) sp.getFloat(KEY_TEMP_C, 0f).toDouble() else null,
+                    apparentTemperatureC = if (hasApparent) sp.getFloat(KEY_APPARENT_C, 0f).toDouble() else null,
+                    humidityPercent = if (hasHumidity) sp.getInt(KEY_HUMIDITY, 0) else null,
+                    windSpeedKmh = if (hasWind) sp.getFloat(KEY_WIND_KMH, 0f).toDouble() else null,
                     cloudCoverPercent = sp.getInt(KEY_CLOUD, 0),
+                    hourlyForecast = hourly,
                     locationKey = sp.getString(KEY_LOC_KEY, "") ?: "",
                     fetchedAtMillis = fetchedAt,
                     isLiveLoaded = true
@@ -156,6 +183,7 @@ object LiveWeatherRepository {
         val now = System.currentTimeMillis()
         val isFresh = current.isLiveLoaded &&
             current.locationKey == locKey &&
+            current.apparentTemperatureC != null &&
             (now - current.fetchedAtMillis) in 0L..CACHE_TTL_MS
 
         if (!force && (isFresh || inFlight)) return
@@ -188,11 +216,12 @@ object LiveWeatherRepository {
             val lonStr = String.format(Locale.US, "%.4f", longitude)
             val endpoint =
                 "https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr" +
-                    "&current=weather_code,cloud_cover,temperature_2m&timezone=auto"
+                    "&current=weather_code,cloud_cover,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+                    "&hourly=temperature_2m,weather_code&forecast_hours=8&timezone=auto"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 6_000
-                readTimeout = 6_000
+                connectTimeout = 6_500
+                readTimeout = 6_500
                 useCaches = false
                 setRequestProperty("Accept", "application/json")
             }
@@ -203,15 +232,44 @@ object LiveWeatherRepository {
                 val current = root.optJSONObject("current") ?: return null
                 val wmo = current.optInt("weather_code", 0)
                 val clouds = current.optInt("cloud_cover", 0).coerceIn(0, 100)
-                val temp = if (current.has("temperature_2m") && !current.isNull("temperature_2m")) {
-                    current.optDouble("temperature_2m")
-                } else {
-                    null
+                val temp = current.optDoubleOrNull("temperature_2m")
+                val apparent = current.optDoubleOrNull("apparent_temperature")
+                val humidity = if (current.has("relative_humidity_2m") && !current.isNull("relative_humidity_2m")) {
+                    current.optInt("relative_humidity_2m").coerceIn(0, 100)
+                } else null
+                val wind = current.optDoubleOrNull("wind_speed_10m")
+
+                val hourlyList = mutableListOf<HourlyWeatherSlot>()
+                val hourlyObj = root.optJSONObject("hourly")
+                if (hourlyObj != null) {
+                    val times = hourlyObj.optJSONArray("time")
+                    val temps = hourlyObj.optJSONArray("temperature_2m")
+                    val codes = hourlyObj.optJSONArray("weather_code")
+                    if (times != null && temps != null && codes != null) {
+                        val count = minOf(times.length(), temps.length(), codes.length(), 6)
+                        for (i in 0 until count) {
+                            val rawTime = times.optString(i, "")
+                            val hhmm = rawTime.substringAfter('T', rawTime).take(5)
+                            val hTemp = temps.optDouble(i)
+                            if (!hTemp.isNaN() && hhmm.isNotBlank()) {
+                                hourlyList += HourlyWeatherSlot(
+                                    hourLabel = hhmm,
+                                    temperatureC = hTemp,
+                                    condition = WeatherSkyCondition.fromWmoCode(codes.optInt(i, 0))
+                                )
+                            }
+                        }
+                    }
                 }
+
                 LiveWeatherSnapshot(
                     condition = WeatherSkyCondition.fromWmoCode(wmo),
                     temperatureC = temp,
+                    apparentTemperatureC = apparent,
+                    humidityPercent = humidity,
+                    windSpeedKmh = wind,
                     cloudCoverPercent = clouds,
+                    hourlyForecast = hourlyList,
                     locationKey = locKey,
                     fetchedAtMillis = System.currentTimeMillis(),
                     isLiveLoaded = true
@@ -222,6 +280,44 @@ object LiveWeatherRepository {
         }.getOrNull()
     }
 
+    private fun JSONObject.optDoubleOrNull(key: String): Double? {
+        if (!has(key) || isNull(key)) return null
+        val v = optDouble(key)
+        return if (v.isNaN()) null else v
+    }
+
+    private fun encodeHourly(list: List<HourlyWeatherSlot>): String {
+        val arr = JSONArray()
+        list.forEach { slot ->
+            arr.put(
+                JSONObject().apply {
+                    put("h", slot.hourLabel)
+                    put("t", slot.temperatureC)
+                    put("c", slot.condition.key)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeHourly(raw: String?): List<HourlyWeatherSlot> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val h = obj.optString("h", "")
+                    val t = obj.optDouble("t")
+                    val c = WeatherSkyCondition.fromKey(obj.optString("c", "clear"))
+                    if (h.isNotBlank() && !t.isNaN()) {
+                        add(HourlyWeatherSlot(hourLabel = h, temperatureC = t, condition = c))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     private fun persist(context: Context, snapshot: LiveWeatherSnapshot) {
         runCatching {
             val sp = NoorEncryptedPrefs.open(context, PREFS_NAME)
@@ -230,7 +326,20 @@ object LiveWeatherRepository {
             if (snapshot.temperatureC != null) {
                 sp.putFloat(KEY_TEMP_C, snapshot.temperatureC.toFloat())
             }
+            sp.putBoolean(KEY_HAS_APPARENT, snapshot.apparentTemperatureC != null)
+            if (snapshot.apparentTemperatureC != null) {
+                sp.putFloat(KEY_APPARENT_C, snapshot.apparentTemperatureC.toFloat())
+            }
+            sp.putBoolean(KEY_HAS_HUMIDITY, snapshot.humidityPercent != null)
+            if (snapshot.humidityPercent != null) {
+                sp.putInt(KEY_HUMIDITY, snapshot.humidityPercent)
+            }
+            sp.putBoolean(KEY_HAS_WIND, snapshot.windSpeedKmh != null)
+            if (snapshot.windSpeedKmh != null) {
+                sp.putFloat(KEY_WIND_KMH, snapshot.windSpeedKmh.toFloat())
+            }
             sp.putInt(KEY_CLOUD, snapshot.cloudCoverPercent)
+            sp.putString(KEY_HOURLY_JSON, encodeHourly(snapshot.hourlyForecast))
             sp.putString(KEY_LOC_KEY, snapshot.locationKey)
             sp.putLong(KEY_FETCHED_AT, snapshot.fetchedAtMillis)
         }

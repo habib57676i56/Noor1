@@ -239,6 +239,11 @@ fun QuranReaderScreen(
     val downloadedAudioIds by viewModel.downloadedAudioIds.collectAsStateWithLifecycle()
     val downloadingAudioIds by viewModel.downloadingTrackIds.collectAsStateWithLifecycle()
     val pendingVisualMushafHifzRequest by viewModel.pendingVisualMushafHifzRequest.collectAsStateWithLifecycle()
+    val skyDashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(context) }
+    val skyCardEnabled by com.example.ui.components.NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val skyPreviewPrayer by com.example.ui.components.NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = skyPreviewPrayer ?: skyDashboard.nextPrayerInfo.nextPrayer
 
     val surahMeta = remember(surahNumber) { SurahCatalog.findSurah(surahNumber) }
     val listState = rememberLazyListState()
@@ -567,6 +572,7 @@ fun QuranReaderScreen(
     val activeSyncedAyah: Int? = activeAudioAyah ?: activeLiveAyah
 
     CompositionLocalProvider(LocalContentColor provides primaryInk) {
+        Box(modifier = Modifier.fillMaxSize()) {
         if (isMushafImageMode) {
             val isDarkReader = resolveMushafNightTheme(
                 readingTheme = prefs.quranReadingTheme,
@@ -1691,6 +1697,11 @@ fun QuranReaderScreen(
         }
     }
     }
+        com.example.ui.components.SunsetReadingWarmthOverlay(
+            prayer = effectiveSkyPrayer,
+            enabled = skyCardEnabled
+        )
+        }
     }
 
     if (showReciterDialogInMushaf) {

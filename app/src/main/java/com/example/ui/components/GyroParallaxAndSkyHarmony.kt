@@ -157,6 +157,8 @@ object NoorSkyHarmonyStore {
             sp.putBoolean(KEY_CARD_ENABLED, isEnabled)
             com.example.widgets.PrayerTimesWidgetProvider.requestUpdate(context)
             com.example.widgets.PrayerTimesCompactWidgetProvider.requestUpdate(context)
+            com.example.widgets.AdhkarWirdWidgetProvider.requestUpdate(context)
+            com.example.widgets.DailyNoorWidgetProvider.requestUpdate(context)
         }
     }
 

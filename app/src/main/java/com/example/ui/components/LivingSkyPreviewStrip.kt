@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WbSunny
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -189,15 +191,21 @@ private fun SkyPreviewPill(
 }
 
 /**
- * Compact serene daily worship tracker on Home showing real live progress for:
- * 5 daily prayers, Morning Adhkar, and Evening Adhkar — with zero mock data and a gentle
- * golden celebration highlight when everything for today is completed.
+ * Compact serene interactive daily worship tracker on Home showing real live progress for:
+ * - 5 daily prayers (directly tappable to check off entered prayers right from the card!)
+ * - Streak badge (consecutive active days from real activity log)
+ * - Mini 7-day weekly prayer bar chart (real Room daily logs)
+ * - Morning & Evening Adhkar quick chips
  */
 @Composable
 fun DailyWorshipPulseCard(
     lang: AppLanguage,
     prayedCount: Int,
     prayedFlags: List<Pair<PrayerName, Boolean>>,
+    enteredFlags: Map<PrayerName, Boolean> = emptyMap(),
+    onTogglePrayer: ((PrayerName) -> Unit)? = null,
+    streakDays: Int = 0,
+    weeklyPrayerCounts: List<Int> = emptyList(),
     morningCompleted: Int,
     morningTotal: Int,
     eveningCompleted: Int,
@@ -264,12 +272,45 @@ fun DailyWorshipPulseCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = "${(overallFraction * 100f).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.ExtraBold,
-                    color = noorColors.goldAccent
-                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (streakDays > 0) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                                .border(0.8.dp, GoldBright.copy(alpha = 0.50f), RoundedCornerShape(50))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = GoldBright,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = L10n.pick(lang, "$streakDays ي", "${streakDays}d"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                fontWeight = FontWeight.Bold,
+                                color = GoldBright
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${(overallFraction * 100f).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = noorColors.goldAccent
+                    )
+                }
             }
 
             // Sleek luminous gradient progress track
@@ -293,53 +334,126 @@ fun DailyWorshipPulseCard(
                 )
             }
 
+            // Interactive 5 Daily Prayer Toggle Chips (direct 1-tap check-off inside the tracker!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                prayedFlags.forEach { (prayer, done) ->
+                    val entered = enteredFlags[prayer] ?: true
+                    val shortName = when (prayer) {
+                        PrayerName.FAJR -> L10n.pick(lang, "فجر", "Faj")
+                        PrayerName.DHUHR -> L10n.pick(lang, "ظهر", "Dhu")
+                        PrayerName.ASR -> L10n.pick(lang, "عصر", "Asr")
+                        PrayerName.MAGHRIB -> L10n.pick(lang, "مغرب", "Mag")
+                        PrayerName.ISHA -> L10n.pick(lang, "عشاء", "Ish")
+                        PrayerName.SUNRISE -> ""
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                when {
+                                    done -> noorColors.emeraldAccent.copy(alpha = 0.22f)
+                                    entered -> Color.White.copy(alpha = 0.08f)
+                                    else -> Color.White.copy(alpha = 0.03f)
+                                }
+                            )
+                            .border(
+                                0.9.dp,
+                                when {
+                                    done -> noorColors.emeraldAccent.copy(alpha = 0.72f)
+                                    entered -> Color.White.copy(alpha = 0.18f)
+                                    else -> Color.White.copy(alpha = 0.08f)
+                                },
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable(enabled = entered || onTogglePrayer == null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (onTogglePrayer != null && entered) onTogglePrayer(prayer)
+                                else onOpenPrayers()
+                            }
+                            .testTag("pulse_prayer_toggle_${prayer.key}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            done -> noorColors.emeraldAccent
+                                            entered -> noorColors.goldAccent.copy(alpha = 0.55f)
+                                            else -> Color.White.copy(alpha = 0.18f)
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = shortName,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                fontWeight = if (done) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = when {
+                                    done -> noorColors.emeraldAccent
+                                    entered -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom Row: Weekly 7-Day Spark Bars + Morning & Evening Adhkar chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // 5 Daily Prayers dots pill
-                Row(
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (prayersDone) noorColors.emeraldAccent.copy(alpha = 0.16f)
-                            else Color.White.copy(alpha = 0.06f)
-                        )
-                        .border(
-                            0.9.dp,
-                            if (prayersDone) noorColors.emeraldAccent.copy(alpha = 0.55f)
-                            else Color.White.copy(alpha = 0.14f),
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenPrayers()
-                        }
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        prayedFlags.forEach { (_, done) ->
+                if (weeklyPrayerCounts.isNotEmpty()) {
+                    val last7 = weeklyPrayerCounts.takeLast(7)
+                    Row(
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenPrayers()
+                            }
+                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        last7.forEachIndexed { idx, count ->
+                            val isToday = idx == last7.lastIndex
+                            val barFrac = (count.coerceIn(0, 5) / 5f).coerceAtLeast(0.14f)
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
+                                    .weight(1f)
+                                    .height((28.dp * barFrac).coerceAtLeast(4.dp))
+                                    .clip(RoundedCornerShape(3.dp))
                                     .background(
-                                        if (done) noorColors.emeraldAccent else Color.White.copy(alpha = 0.22f)
+                                        when {
+                                            isToday && count >= 5 -> GoldBright
+                                            isToday -> noorColors.emeraldAccent
+                                            count >= 5 -> GoldPrimary.copy(alpha = 0.72f)
+                                            count > 0 -> noorColors.emeraldAccent.copy(alpha = 0.52f)
+                                            else -> Color.White.copy(alpha = 0.14f)
+                                        }
                                     )
                             )
                         }
                     }
-                    Text(
-                        text = "$prayedCount/5",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        color = if (prayersDone) noorColors.emeraldAccent else MaterialTheme.colorScheme.onSurface
-                    )
                 }
 
                 // Morning Adhkar quick chip
@@ -445,8 +559,8 @@ fun DailyWorshipPulseCard(
 }
 
 /**
- * Lightweight, zero-jank atmospheric living sky backdrop overlay for secondary screens
- * (Prayer Times & Qibla) harmonizing them with the active prayer sky & night stars.
+ * Lightweight, zero-jank atmospheric living sky backdrop overlay for core & secondary screens
+ * (Home, Prayer Times, Qibla, Adhkar, Tasbih) harmonizing the whole app with the active sky & stars.
  */
 @Composable
 fun LivingSkyAmbientBackdrop(
@@ -498,10 +612,42 @@ fun LivingSkyAmbientBackdrop(
                     drawCircle(
                         color = Color(0xFFFFF8E2).copy(alpha = if (idx % 3 == 0) 0.55f else 0.34f),
                         radius = (if (idx % 3 == 0) 1.5.dp else 1.0.dp).toPx(),
-                        center = androidx.compose.ui.geometry.Offset(size.width * px, size.height * py)
+                        center = Offset(size.width * px, size.height * py)
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * Automatic sunset-to-dawn warm reading tint for Quran Mushaf & Adhkar screens.
+ * Softens harsh blue glare gently after Maghrib until Fajr without obscuring typography
+ * or hijacking any touch events.
+ */
+@Composable
+fun SunsetReadingWarmthOverlay(
+    prayer: PrayerName,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val targetAlpha = when {
+        !enabled -> 0f
+        prayer == PrayerName.MAGHRIB -> 0.065f
+        prayer == PrayerName.ISHA -> 0.075f
+        prayer == PrayerName.FAJR -> 0.045f
+        else -> 0f
+    }
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(durationMillis = 1200),
+        label = "sunset_reading_warmth"
+    )
+    if (alpha > 0.004f) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color(0xFFFFAA44).copy(alpha = alpha))
+        )
     }
 }

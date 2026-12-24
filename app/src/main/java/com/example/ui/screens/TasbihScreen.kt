@@ -113,6 +113,8 @@ import com.example.domain.tasbih.TasbihBeadTheme
 import com.example.ui.components.AdhkarCompletionCelebrationOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LivingSkyAmbientBackdrop
+import com.example.ui.components.NoorSkyHarmonyStore
 import com.example.ui.components.SerenityBreathingDhikrDialog
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -207,12 +209,22 @@ fun TasbihScreen(
         liveAccent
     }
 
+    val skyDashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { NoorSkyHarmonyStore.ensureLoaded(context) }
+    val skyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val skyPreviewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = skyPreviewPrayer ?: skyDashboard.nextPrayerInfo.nextPrayer
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Transparent)
             .testTag("tasbih_screen")
     ) {
+        LivingSkyAmbientBackdrop(
+            prayer = effectiveSkyPrayer,
+            enabled = skyCardEnabled
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()

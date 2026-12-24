@@ -83,6 +83,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -109,7 +110,9 @@ import com.example.security.NoorBiometricLockManager
 import com.example.security.PrivateDuaVault
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.LiquidGlassChip
+import com.example.ui.components.LivingSkyAmbientBackdrop
 import com.example.ui.components.NoorScreenHeader
+import com.example.ui.components.NoorSkyHarmonyStore
 import com.example.ui.components.PrivateDuaVaultDialog
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -232,11 +235,22 @@ fun AdhkarScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("adhkar_screen")
-    ) {
+    val skyDashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
+    LaunchedEffect(context) { NoorSkyHarmonyStore.ensureLoaded(context) }
+    val skyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val skyPreviewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
+    val effectiveSkyPrayer = skyPreviewPrayer ?: skyDashboard.nextPrayerInfo.nextPrayer
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LivingSkyAmbientBackdrop(
+            prayer = effectiveSkyPrayer,
+            enabled = skyCardEnabled
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("adhkar_screen")
+        ) {
         NoorScreenHeader(
             title = L10n.pick(lang, "مكتبة الأذكار والأدعية", "Authentic Adhkar Library"),
             subtitle = L10n.pick(
@@ -740,6 +754,7 @@ fun AdhkarScreen(
                 }
             }
         }
+    }
     }
 
     if (showPrivateDuaVault) {
