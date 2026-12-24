@@ -153,11 +153,21 @@ fun HeroPrayerGlassCard(
     )
 
     val isNightPhase = nextInfo.nextPrayer == PrayerName.FAJR || nextInfo.nextPrayer == PrayerName.ISHA
+    val isTwilightStarsPhase = nextInfo.nextPrayer == PrayerName.MAGHRIB
     val moonTargetVisible = liveMoonEnabled && isNightPhase
     val moonVisibilityState = animateFloatAsState(
         targetValue = if (moonTargetVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 1200),
         label = "night_moon_visibility"
+    )
+    val nightStarsVisibilityState = animateFloatAsState(
+        targetValue = when {
+            isNightPhase -> 1f
+            isTwilightStarsPhase && cardGradientEnabled -> 0.62f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 1200),
+        label = "night_stars_visibility"
     )
     val currentMinuteBucket = System.currentTimeMillis() / 60_000L
     val lunarPhase = remember(currentMinuteBucket) {
@@ -287,6 +297,7 @@ fun HeroPrayerGlassCard(
             val waveY = if (use3dParallax) (cos(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f) else 0f
             val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
             val mv = moonVisibilityState.value.coerceIn(0f, 1f)
+            val sv = nightStarsVisibilityState.value.coerceIn(0f, 1f)
 
             // 2A. Rich multi-stop atmospheric sky layer (allows delicate Islamic geometric filigree to shine through without muddying the hue)
             drawRect(
@@ -297,50 +308,57 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // 2B. Drifting celestial light source (zenith sun / golden-hour beam / nocturnal aura)
-            val isZenithPrayer = nextInfo.nextPrayer == PrayerName.DHUHR
+            // 2B. Drifting celestial light source anchored directly to the real unobstructed sun / moon position
             val isHorizonPrayer = nextInfo.nextPrayer == PrayerName.SUNRISE ||
                 nextInfo.nextPrayer == PrayerName.MAGHRIB ||
                 nextInfo.nextPrayer == PrayerName.ASR
-            val rayX = size.width * (when {
-                isZenithPrayer -> 0.52f + waveX * 0.04f
-                nextInfo.nextPrayer == PrayerName.ASR -> (if (isRtl) 0.24f else 0.76f) + waveX * 0.05f
-                else -> (if (isRtl) 0.18f else 0.82f) + waveX * 0.04f
-            })
-            val rayY = size.height * (when {
-                isZenithPrayer -> 0.06f + waveY * 0.03f
-                isHorizonPrayer -> 0.82f + waveY * 0.03f
-                else -> 0.16f + waveY * 0.04f
-            })
-            val orbStrength = (if (cardGradientEnabled) 0.24f else 0.16f) + clampedProgress * 0.08f
+            val livingSunPos = computeLivingSunPosition(
+                size = size,
+                prayer = nextInfo.nextPrayer,
+                progress = clampedProgress,
+                isRtl = isRtl,
+                waveX = waveX,
+                waveY = waveY
+            )
+            val rayX = if (cardGradientEnabled) {
+                livingSunPos.x
+            } else {
+                size.width * ((if (isRtl) 0.22f else 0.78f) + waveX * 0.04f)
+            }
+            val rayY = if (cardGradientEnabled) {
+                livingSunPos.y
+            } else {
+                size.height * (0.20f + waveY * 0.04f)
+            }
+            val orbStrength = (if (cardGradientEnabled) 0.28f else 0.16f) + clampedProgress * 0.08f
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        orbGlowColor.copy(alpha = orbStrength.coerceAtMost(0.36f)),
-                        horizonGlowColor.copy(alpha = orbStrength * 0.36f),
+                        orbGlowColor.copy(alpha = orbStrength.coerceAtMost(0.40f)),
+                        horizonGlowColor.copy(alpha = orbStrength * 0.38f),
                         Color.Transparent
                     ),
                     center = Offset(rayX, rayY),
-                    radius = size.width * (0.72f + waveSlow * 0.04f)
+                    radius = size.width * (0.68f + waveSlow * 0.04f)
                 )
             )
 
             // 2C. Progress-reactive lower horizon glow (deepens gently as the next prayer approaches)
             if (cardGradientEnabled) {
                 val horizonAlpha = (when (nextInfo.nextPrayer) {
-                    PrayerName.MAGHRIB -> 0.30f
-                    PrayerName.SUNRISE -> 0.28f
-                    PrayerName.ASR -> 0.24f
-                    PrayerName.FAJR -> 0.16f
-                    PrayerName.DHUHR -> 0.12f
-                    PrayerName.ISHA -> 0.14f
+                    PrayerName.MAGHRIB -> 0.32f
+                    PrayerName.SUNRISE -> 0.30f
+                    PrayerName.ASR -> 0.25f
+                    PrayerName.FAJR -> 0.18f
+                    PrayerName.DHUHR -> 0.14f
+                    PrayerName.ISHA -> 0.16f
                 }) + clampedProgress * 0.09f
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
                             horizonGlowColor.copy(alpha = horizonAlpha * 0.45f),
-                            horizonGlowColor.copy(alpha = horizonAlpha.coerceAtMost(0.42f))
+                            horizonGlowColor.copy(alpha = horizonAlpha.coerceAtMost(0.44f))
                         ),
                         startY = size.height * 0.40f,
                         endY = size.height
@@ -348,10 +366,23 @@ fun HeroPrayerGlassCard(
                 )
             }
 
-            // 2D. Living Sky Scene: Sun/Horizon Orb, Crepuscular Light Shafts, Drifting Parallax Clouds, Distant Hills & Gliding Birds
+            // 2D-0. Living Night Starfield (strictly BEHIND drifting clouds & mountain hills for true physical depth!)
+            if (sv > 0.01f) {
+                drawLivingNightStarfield(
+                    visibility = sv,
+                    ambientOrbit = ambientOrbit,
+                    moonIllumination = moonIllumination,
+                    moonVisible = mv > 0.1f,
+                    isTwilightOnly = isTwilightStarsPhase,
+                    animateMotion = use3dParallax
+                )
+            }
+
+            // 2D. Living Sky Scene: Natural Sun Arc, Behind-Ridge Occlusion, Volumetric Clouds, Distant Hills & Mosque Silhouette
             if (cardGradientEnabled) {
                 drawLivingSkyAtmosphere(
                     prayer = nextInfo.nextPrayer,
+                    sunPos = livingSunPos,
                     ambientOrbit = ambientOrbit,
                     waveX = waveX,
                     waveY = waveY,
@@ -366,14 +397,19 @@ fun HeroPrayerGlassCard(
 
             // 2E. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
             val textSideX = if (isRtl) size.width * 0.85f else size.width * 0.15f
+            val scrimAlpha = when {
+                isHorizonPrayer -> 0.30f
+                cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR -> 0.26f
+                else -> 0.18f
+            }
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF020B0E).copy(alpha = if (isHorizonPrayer) 0.28f else 0.18f),
+                        Color(0xFF020B12).copy(alpha = scrimAlpha),
                         Color.Transparent
                     ),
                     center = Offset(textSideX, size.height * 0.56f),
-                    radius = size.width * 0.62f
+                    radius = size.width * 0.58f
                 )
             )
 
@@ -381,24 +417,26 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.17f else 0.11f),
+                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.16f else 0.10f),
                         Color.Transparent
                     ),
                     startY = 0f,
-                    endY = size.height * 0.26f
+                    endY = size.height * 0.24f
                 )
             )
 
-            // Living Astronomical Moon (STRICTLY night-only — hidden in daytime!) & twinkling starfield
+            // Living Astronomical Moon (STRICTLY night-only — following a natural east-to-west night sky arc)
             if (mv > 0.01f) {
-                val moonCx = size.width * (if (isRtl) 0.175f else 0.825f) - waveX * 2.5.dp.toPx()
-                val moonCy = size.height * 0.295f - waveY * 1.5.dp.toPx()
-                val moonR = 12.8.dp.toPx()
+                val eastDir = if (isRtl) 1f else -1f
+                val isFajrMoon = nextInfo.nextPrayer == PrayerName.FAJR
+                val moonCx = size.width * (if (isFajrMoon) (0.50f - eastDir * 0.25f) else (0.50f + eastDir * 0.24f)) - waveX * 1.8.dp.toPx()
+                val moonCy = size.height * (if (isFajrMoon) (0.24f + clampedProgress * 0.10f) else (0.27f - clampedProgress * 0.05f)) - waveY * 1.1.dp.toPx()
+                val moonR = 12.2.dp.toPx()
                 val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
 
                 // Gentle ambient night-sky glow brightening subtly from Hilal to Badr without washing out the card backdrop
                 val skyMoonRadius = size.width * (0.30f + moonIllumination * 0.34f) * breathPulse
-                val skyMoonAlpha = ((0.01f + moonIllumination * 0.085f) * mv).coerceIn(0f, 0.10f)
+                val skyMoonAlpha = ((0.02f + moonIllumination * 0.10f) * mv).coerceIn(0f, 0.12f)
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -410,71 +448,6 @@ fun HeroPrayerGlassCard(
                         radius = skyMoonRadius
                     )
                 )
-
-                val nightStars = listOf(
-                    0.30f to 0.14f, 0.42f to 0.22f, 0.50f to 0.10f, 0.61f to 0.17f,
-                    0.71f to 0.12f, 0.81f to 0.26f, 0.91f to 0.18f, 0.08f to 0.50f,
-                    0.34f to 0.72f, 0.56f to 0.79f, 0.74f to 0.66f, 0.88f to 0.74f
-                )
-                val starContrast = (1f - moonIllumination * 0.32f).coerceIn(0.65f, 1f) * mv
-                nightStars.forEachIndexed { idx, (sx, sy) ->
-                    val tw = 0.35f + 0.65f * ((sin((ambientOrbit * 1.8f + idx * 1.15f).toDouble()).toFloat() + 1f) * 0.5f)
-                    val isBrightStar = idx == 0 || idx == 3 || idx == 6
-                    val starAlpha = (tw * (if (isBrightStar) 0.94f else 0.76f) * starContrast).coerceIn(0f, 0.94f)
-                    val sr = (if (isBrightStar) 2.0.dp else if (idx % 3 == 0) 1.6.dp else 1.15.dp).toPx()
-                    val starCenter = Offset(size.width * sx, size.height * sy)
-                    drawCircle(
-                        color = Color(0xFFFFFAE6).copy(alpha = starAlpha),
-                        radius = sr,
-                        center = starCenter
-                    )
-                    if (isBrightStar) {
-                        val flareLen = sr * (2.8f + tw * 1.6f)
-                        val flareStroke = 0.78.dp.toPx()
-                        val flareColor = Color(0xFFFFF8DF).copy(alpha = starAlpha * 0.60f)
-                        drawLine(
-                            color = flareColor,
-                            start = Offset(starCenter.x - flareLen, starCenter.y),
-                            end = Offset(starCenter.x + flareLen, starCenter.y),
-                            strokeWidth = flareStroke,
-                            cap = StrokeCap.Round
-                        )
-                        drawLine(
-                            color = flareColor,
-                            start = Offset(starCenter.x, starCenter.y - flareLen),
-                            end = Offset(starCenter.x, starCenter.y + flareLen),
-                            strokeWidth = flareStroke,
-                            cap = StrokeCap.Round
-                        )
-                    }
-                }
-
-                // Delicate occasional shooting star gliding softly across the upper night sky
-                val cycleNorm = (ambientOrbit / (2.0 * PI)).toFloat()
-                if (use3dParallax && cycleNorm in 0.14f..0.28f) {
-                    val u = ((cycleNorm - 0.14f) / 0.14f).coerceIn(0f, 1f)
-                    val meteorAlpha = (sin(u * PI.toDouble()).toFloat() * 0.62f * mv).coerceIn(0f, 0.62f)
-                    val headX = size.width * (0.78f - u * 0.42f)
-                    val headY = size.height * (0.10f + u * 0.24f)
-                    val tailX = headX + 34.dp.toPx()
-                    val tailY = headY - 19.dp.toPx()
-                    drawLine(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(0xFFFFFBF0).copy(alpha = meteorAlpha), Color.Transparent),
-                            start = Offset(headX, headY),
-                            end = Offset(tailX, tailY)
-                        ),
-                        start = Offset(headX, headY),
-                        end = Offset(tailX, tailY),
-                        strokeWidth = 1.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = meteorAlpha),
-                        radius = 1.7.dp.toPx(),
-                        center = Offset(headX, headY)
-                    )
-                }
 
                 drawLivingAstronomicalMoon(
                     center = Offset(moonCx, moonCy),
@@ -528,19 +501,20 @@ fun HeroPrayerGlassCard(
                 val sealCy = size.height * (0.50f + waveY * 0.02f)
                 val sealR = size.minDimension * 0.44f
                 val sealRotDeg = (ambientOrbit * (180.0 / PI)).toFloat() * 0.5f
+                val sealAlpha = if (cardGradientEnabled) 0.055f else 0.095f
                 rotate(degrees = sealRotDeg, pivot = Offset(sealCx, sealCy)) {
                     drawRubElHizb(
                         cx = sealCx,
                         cy = sealCy,
                         radius = sealR,
-                        color = accentPrimary.copy(alpha = 0.095f * intensity.coerceAtMost(1.25f)),
-                        strokeWidthPx = 1.1.dp.toPx()
+                        color = accentPrimary.copy(alpha = sealAlpha * intensity.coerceAtMost(1.25f)),
+                        strokeWidthPx = 1.0.dp.toPx()
                     )
                     drawCircle(
-                        color = accentSecondary.copy(alpha = 0.08f * intensity.coerceAtMost(1.25f)),
+                        color = accentSecondary.copy(alpha = sealAlpha * 0.85f * intensity.coerceAtMost(1.25f)),
                         radius = sealR * 1.14f,
                         center = Offset(sealCx, sealCy),
-                        style = Stroke(width = 0.9.dp.toPx())
+                        style = Stroke(width = 0.85.dp.toPx())
                     )
                 }
             }
@@ -1066,473 +1040,92 @@ private fun prayerHeroPalette(prayer: PrayerName, gradientEnabled: Boolean): Pra
     }
     return when (prayer) {
         PrayerName.FAJR -> PrayerHeroPalette(
-            skyTop = Color(0xFF07102E),        // Deep sapphire pre-dawn sky
-            skyMid = Color(0xFF122959),        // Royal indigo mid-sky
-            skyBottom = Color(0xFF1E274E),     // Soft violet-blue dawn horizon
-            orbGlow = Color(0xFF8AB4FF),
-            horizonGlow = Color(0xFF5C8CE6),
-            accentPrimary = Color(0xFFF5E1A4), // Moonlight champagne
-            accentSecondary = Color(0xFF7FD1FF), // Crisp starlight cyan
-            shadowColor = Color(0xFF0C1E4A),
-            pillBackdrop = Color(0xFF0B193B),
-            washAlphaTop = 0.80f,
-            washAlphaMid = 0.70f,
-            washAlphaBottom = 0.74f
+            skyTop = Color(0xFF060E2B),        // Deep astronomical pre-dawn indigo
+            skyMid = Color(0xFF132C63),        // Clear cobalt dawn sky
+            skyBottom = Color(0xFF283A6E),     // Pale violet-blue first-light horizon
+            orbGlow = Color(0xFF9AC2FF),
+            horizonGlow = Color(0xFF6B98EC),
+            accentPrimary = Color(0xFFF6E3A8), // Moonlight champagne
+            accentSecondary = Color(0xFF84D6FF), // Crisp starlight cyan
+            shadowColor = Color(0xFF0A1B47),
+            pillBackdrop = Color(0xFF091636),
+            washAlphaTop = 0.88f,
+            washAlphaMid = 0.82f,
+            washAlphaBottom = 0.86f
         )
         PrayerName.SUNRISE -> PrayerHeroPalette(
-            skyTop = Color(0xFF262A5C),        // Cool upper dawn sky
-            skyMid = Color(0xFF7E3F6B),        // Velvet rose twilight
-            skyBottom = Color(0xFFD97E4A),     // Luminous apricot-gold horizon
-            orbGlow = Color(0xFFFFD09C),
-            horizonGlow = Color(0xFFFFB273),
-            accentPrimary = Color(0xFFFFDCA2), // Sunlit rose-champagne
-            accentSecondary = Color(0xFFFF9EB1), // Dawn rose-gold
-            shadowColor = Color(0xFF5C2C4A),
-            pillBackdrop = Color(0xFF2B1C3D),
-            washAlphaTop = 0.78f,
-            washAlphaMid = 0.72f,
-            washAlphaBottom = 0.78f
+            skyTop = Color(0xFF232B63),        // Cool twilight blue zenith
+            skyMid = Color(0xFF8C446E),        // Authentic Belt of Venus rose-magenta
+            skyBottom = Color(0xFFE68646),     // Luminous apricot-gold sunrise horizon
+            orbGlow = Color(0xFFFFD8A3),
+            horizonGlow = Color(0xFFFFAD66),
+            accentPrimary = Color(0xFFFFE1A8), // Sunlit rose-champagne
+            accentSecondary = Color(0xFFFFA3B5), // Dawn rose-gold
+            shadowColor = Color(0xFF5A2A46),
+            pillBackdrop = Color(0xFF281938),
+            washAlphaTop = 0.86f,
+            washAlphaMid = 0.82f,
+            washAlphaBottom = 0.88f
         )
         PrayerName.DHUHR -> PrayerHeroPalette(
-            skyTop = Color(0xFF065772),        // Radiant cyan-teal sky
-            skyMid = Color(0xFF0B6E59),        // Bright luminous emerald
-            skyBottom = Color(0xFF073B30),     // Royal emerald grounding
-            orbGlow = Color(0xFFFFF0A8),
-            horizonGlow = Color(0xFF4AD5BA),
-            accentPrimary = Color(0xFFFFE694), // Bright zenith gold
-            accentSecondary = Color(0xFF6BE7C8), // Crystal mint-emerald
-            shadowColor = Color(0xFF08423A),
-            pillBackdrop = Color(0xFF063233),
-            washAlphaTop = 0.68f,
-            washAlphaMid = 0.54f,
-            washAlphaBottom = 0.62f
+            skyTop = Color(0xFF0E6BB3),        // Vivid sunlit cerulean-azure sky
+            skyMid = Color(0xFF168FA8),        // Bright clear sky-teal transition
+            skyBottom = Color(0xFF0C5C59),     // Refined Islamic teal grounding
+            orbGlow = Color(0xFFFFF5B8),
+            horizonGlow = Color(0xFF5CE2D6),
+            accentPrimary = Color(0xFFFFEB99), // Bright zenith sunlight gold
+            accentSecondary = Color(0xFF82F0DE), // Crystal sky-mint
+            shadowColor = Color(0xFF084B6E),
+            pillBackdrop = Color(0xFF07314A),
+            washAlphaTop = 0.86f,
+            washAlphaMid = 0.80f,
+            washAlphaBottom = 0.82f
         )
         PrayerName.ASR -> PrayerHeroPalette(
-            skyTop = Color(0xFF0D4B43),        // Deep emerald zenith
-            skyMid = Color(0xFF6D511E),        // Olive-gold golden-hour blend
-            skyBottom = Color(0xFFB0721B),     // Rich honey-amber afternoon
-            orbGlow = Color(0xFFFFDA70),
-            horizonGlow = Color(0xFFFFB947),
-            accentPrimary = Color(0xFFFFE287), // Warm sunlit gold
-            accentSecondary = Color(0xFFF4AE4B), // Burnished amber
-            shadowColor = Color(0xFF5B3E12),
-            pillBackdrop = Color(0xFF282411),
-            washAlphaTop = 0.66f,
-            washAlphaMid = 0.62f,
-            washAlphaBottom = 0.74f
+            skyTop = Color(0xFF10545E),        // Clear teal-slate afternoon zenith
+            skyMid = Color(0xFF8A6522),        // Rich golden-hour olive-amber
+            skyBottom = Color(0xFFCA801D),     // Warm glowing honey-gold horizon
+            orbGlow = Color(0xFFFFDF78),
+            horizonGlow = Color(0xFFFFBA42),
+            accentPrimary = Color(0xFFFFE68C), // Warm sunlit gold
+            accentSecondary = Color(0xFFF7B44D), // Burnished amber
+            shadowColor = Color(0xFF5C3E10),
+            pillBackdrop = Color(0xFF26200E),
+            washAlphaTop = 0.82f,
+            washAlphaMid = 0.78f,
+            washAlphaBottom = 0.86f
         )
         PrayerName.MAGHRIB -> PrayerHeroPalette(
-            skyTop = Color(0xFF26143D),        // Royal twilight plum
-            skyMid = Color(0xFF7E2630),        // Deep velvet crimson
-            skyBottom = Color(0xFFCE621E),     // Glowing sunset copper-gold
-            orbGlow = Color(0xFFFFAD5C),
-            horizonGlow = Color(0xFFFF8F35),
-            accentPrimary = Color(0xFFFFD485), // Sunset gold
-            accentSecondary = Color(0xFFFF8F5E), // Warm copper-coral
-            shadowColor = Color(0xFF4D1924),
-            pillBackdrop = Color(0xFF2D1322),
-            washAlphaTop = 0.80f,
-            washAlphaMid = 0.74f,
-            washAlphaBottom = 0.80f
+            skyTop = Color(0xFF201038),        // Royal twilight indigo-plum
+            skyMid = Color(0xFF8C2538),        // Fiery velvet crimson-magenta
+            skyBottom = Color(0xFFDD681E),     // Molten copper-gold sunset horizon
+            orbGlow = Color(0xFFFFB463),
+            horizonGlow = Color(0xFFFF852E),
+            accentPrimary = Color(0xFFFFDA8A), // Sunset gold
+            accentSecondary = Color(0xFFFF905C), // Warm copper-coral
+            shadowColor = Color(0xFF4A1522),
+            pillBackdrop = Color(0xFF2B101E),
+            washAlphaTop = 0.88f,
+            washAlphaMid = 0.84f,
+            washAlphaBottom = 0.88f
         )
         PrayerName.ISHA -> PrayerHeroPalette(
-            skyTop = Color(0xFF090F2D),        // Velvet cosmos indigo
-            skyMid = Color(0xFF13224A),        // Rich royal sapphire
-            skyBottom = Color(0xFF0B2D36),     // Midnight teal-emerald depth
-            orbGlow = Color(0xFF9AC9FF),
-            horizonGlow = Color(0xFF4DA3D4),
-            accentPrimary = Color(0xFFF5E0A3), // Soft champagne starlight
-            accentSecondary = Color(0xFF6ED3CF), // Moonlit turquoise-teal
-            shadowColor = Color(0xFF08152E),
-            pillBackdrop = Color(0xFF0A172F),
-            washAlphaTop = 0.82f,
-            washAlphaMid = 0.72f,
-            washAlphaBottom = 0.76f
+            skyTop = Color(0xFF070C26),        // Velvet cosmic midnight navy
+            skyMid = Color(0xFF102047),        // Rich royal sapphire
+            skyBottom = Color(0xFF0A2E3B),     // Midnight teal-emerald depth
+            orbGlow = Color(0xFFA0CCFF),
+            horizonGlow = Color(0xFF4EA4D6),
+            accentPrimary = Color(0xFFF6E3A6), // Soft champagne starlight
+            accentSecondary = Color(0xFF72D8D2), // Moonlit turquoise-teal
+            shadowColor = Color(0xFF061129),
+            pillBackdrop = Color(0xFF08142B),
+            washAlphaTop = 0.90f,
+            washAlphaMid = 0.84f,
+            washAlphaBottom = 0.86f
         )
     }
 }
 
-/**
- * Draws a living, prayer-specific atmospheric sky scene strictly in the Canvas draw phase
- * (zero extra recompositions): drifting layered clouds, solar orb with crepuscular rays,
- * delicate layered distant horizon ridges, and graceful horizon birds.
- */
-private fun DrawScope.drawLivingSkyAtmosphere(
-    prayer: PrayerName,
-    ambientOrbit: Float,
-    waveX: Float,
-    waveY: Float,
-    progress: Float,
-    isRtl: Boolean,
-    horizonGlow: Color,
-    orbGlow: Color,
-    accentPrimary: Color,
-    animateMotion: Boolean
-) {
-    val w = size.width
-    val h = size.height
-    val drift = if (animateMotion) ambientOrbit else 0f
-    val openSideX = if (isRtl) w * 0.22f else w * 0.78f
-
-    // 1. Living Solar Orb & Crepuscular Light Shafts (daytime / dawn / sunset)
-    when (prayer) {
-        PrayerName.SUNRISE -> {
-            val sunPos = Offset(
-                x = w * (if (isRtl) 0.30f else 0.70f) - waveX * 3.dp.toPx(),
-                y = h * (0.86f - progress * 0.08f) - waveY * 2.dp.toPx()
-            )
-            drawCrepuscularSunRays(
-                origin = sunPos,
-                rayColor = Color(0xFFFFD8A8),
-                rayLength = w * 0.56f,
-                baseAngleDeg = -90f,
-                spreadDeg = 112f,
-                rayCount = 5,
-                alpha = 0.14f,
-                sway = sin(drift.toDouble()).toFloat() * 3.5f
-            )
-            drawSolarOrb(
-                center = sunPos,
-                coreRadius = 15.dp.toPx(),
-                coreColor = Color(0xFFFFF5E0),
-                haloColor = Color(0xFFFFA86B),
-                haloAlpha = 0.42f
-            )
-        }
-        PrayerName.DHUHR -> {
-            val sunPos = Offset(
-                x = w * (if (isRtl) 0.34f else 0.66f) + waveX * 4.dp.toPx(),
-                y = h * 0.14f + waveY * 2.dp.toPx()
-            )
-            drawCrepuscularSunRays(
-                origin = sunPos,
-                rayColor = Color(0xFFFFF7D1),
-                rayLength = h * 1.15f,
-                baseAngleDeg = 90f,
-                spreadDeg = 104f,
-                rayCount = 5,
-                alpha = 0.11f,
-                sway = sin(drift.toDouble()).toFloat() * 4.2f
-            )
-            drawSolarOrb(
-                center = sunPos,
-                coreRadius = 13.dp.toPx(),
-                coreColor = Color(0xFFFFFFF2),
-                haloColor = Color(0xFFFFE999),
-                haloAlpha = 0.38f
-            )
-        }
-        PrayerName.ASR -> {
-            val sunPos = Offset(
-                x = openSideX + waveX * 3.dp.toPx(),
-                y = h * (0.48f + progress * 0.14f) + waveY * 2.dp.toPx()
-            )
-            val aimAngle = if (isRtl) 26f else 154f
-            drawCrepuscularSunRays(
-                origin = sunPos,
-                rayColor = Color(0xFFFFDA75),
-                rayLength = w * 0.72f,
-                baseAngleDeg = aimAngle,
-                spreadDeg = 68f,
-                rayCount = 4,
-                alpha = 0.13f,
-                sway = cos(drift.toDouble()).toFloat() * 3.2f
-            )
-            drawSolarOrb(
-                center = sunPos,
-                coreRadius = 14.dp.toPx(),
-                coreColor = Color(0xFFFFF3CC),
-                haloColor = Color(0xFFFFB740),
-                haloAlpha = 0.42f
-            )
-        }
-        PrayerName.MAGHRIB -> {
-            val sunPos = Offset(
-                x = w * (if (isRtl) 0.28f else 0.72f) - waveX * 2.5.dp.toPx(),
-                y = h * (0.85f + progress * 0.05f)
-            )
-            drawCrepuscularSunRays(
-                origin = sunPos,
-                rayColor = Color(0xFFFFAA55),
-                rayLength = w * 0.62f,
-                baseAngleDeg = -90f,
-                spreadDeg = 122f,
-                rayCount = 5,
-                alpha = 0.15f,
-                sway = sin((drift * 0.8f).toDouble()).toFloat() * 3.0f
-            )
-            drawSolarOrb(
-                center = sunPos,
-                coreRadius = 17.dp.toPx(),
-                coreColor = Color(0xFFFFE5BA),
-                haloColor = Color(0xFFFF6D2E),
-                haloAlpha = 0.48f
-            )
-        }
-        PrayerName.FAJR, PrayerName.ISHA -> Unit
-    }
-
-    // 2. Drifting Parallax Layered Sky Clouds (tinted specifically for each prayer's atmosphere)
-    val (cloudTopTint, cloudLitTint, cloudAlpha) = when (prayer) {
-        PrayerName.FAJR -> Triple(Color(0xFF28427B), Color(0xFF9AC2FF), 0.16f)
-        PrayerName.SUNRISE -> Triple(Color(0xFFFFD0B5), Color(0xFFFF9FB2), 0.24f)
-        PrayerName.DHUHR -> Triple(Color(0xFFFFFFFF), Color(0xFFC8F7EA), 0.22f)
-        PrayerName.ASR -> Triple(Color(0xFFFFEBB8), Color(0xFFF5B24C), 0.20f)
-        PrayerName.MAGHRIB -> Triple(Color(0xFFFFB27D), Color(0xFFD94A4A), 0.24f)
-        PrayerName.ISHA -> Triple(Color(0xFF223663), Color(0xFF6DAAD9), 0.15f)
-    }
-
-    // Far mist cloud bank
-    drawSoftSkyCloud(
-        center = Offset(
-            x = w * 0.26f + sin((drift * 0.55f).toDouble()).toFloat() * w * 0.085f,
-            y = h * (if (prayer == PrayerName.DHUHR) 0.24f else 0.56f) + cos((drift * 0.4f).toDouble()).toFloat() * 2.dp.toPx()
-        ),
-        width = w * 0.36f,
-        height = 24.dp.toPx(),
-        topColor = cloudTopTint.copy(alpha = cloudAlpha * 0.85f),
-        bottomColor = cloudLitTint.copy(alpha = cloudAlpha * 0.55f)
-    )
-    // Mid-layer graceful cloud
-    drawSoftSkyCloud(
-        center = Offset(
-            x = w * 0.64f - sin((drift * 0.70f + 1.1f).toDouble()).toFloat() * w * 0.10f,
-            y = h * (if (prayer == PrayerName.FAJR || prayer == PrayerName.ISHA) 0.64f else 0.34f) + sin((drift * 0.5f).toDouble()).toFloat() * 2.5.dp.toPx()
-        ),
-        width = w * 0.42f,
-        height = 28.dp.toPx(),
-        topColor = cloudTopTint.copy(alpha = cloudAlpha),
-        bottomColor = cloudLitTint.copy(alpha = cloudAlpha * 0.72f)
-    )
-    // Low horizon accent cloud catching rich rim light
-    drawSoftSkyCloud(
-        center = Offset(
-            x = w * 0.46f + cos((drift * 0.5f + 2.2f).toDouble()).toFloat() * w * 0.09f,
-            y = h * 0.78f
-        ),
-        width = w * 0.48f,
-        height = 20.dp.toPx(),
-        topColor = cloudLitTint.copy(alpha = cloudAlpha * 0.62f),
-        bottomColor = horizonGlow.copy(alpha = cloudAlpha * 0.58f)
-    )
-
-    // 3. Delicate Distant Layered Horizon Ridges along the very bottom ~14% (cinematic sky depth)
-    drawDistantHorizonHills(
-        backColor = when (prayer) {
-            PrayerName.FAJR -> Color(0xFF0E1D3F).copy(alpha = 0.46f)
-            PrayerName.SUNRISE -> Color(0xFF472544).copy(alpha = 0.40f)
-            PrayerName.DHUHR -> Color(0xFF073A32).copy(alpha = 0.34f)
-            PrayerName.ASR -> Color(0xFF3A2910).copy(alpha = 0.38f)
-            PrayerName.MAGHRIB -> Color(0xFF331120).copy(alpha = 0.48f)
-            PrayerName.ISHA -> Color(0xFF081428).copy(alpha = 0.50f)
-        },
-        frontColor = when (prayer) {
-            PrayerName.FAJR -> Color(0xFF060E24).copy(alpha = 0.62f)
-            PrayerName.SUNRISE -> Color(0xFF281629).copy(alpha = 0.52f)
-            PrayerName.DHUHR -> Color(0xFF04251E).copy(alpha = 0.46f)
-            PrayerName.ASR -> Color(0xFF211708).copy(alpha = 0.50f)
-            PrayerName.MAGHRIB -> Color(0xFF1E0A14).copy(alpha = 0.60f)
-            PrayerName.ISHA -> Color(0xFF040A18).copy(alpha = 0.64f)
-        },
-        rimHighlight = accentPrimary.copy(alpha = 0.14f)
-    )
-
-    // 4. Tiny graceful distant silhouette birds gliding gently across dawn, afternoon, and sunset skies
-    if (animateMotion && (prayer == PrayerName.SUNRISE || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
-        val birdTint = when (prayer) {
-            PrayerName.SUNRISE -> Color(0xFF2F182D)
-            PrayerName.ASR -> Color(0xFF2B1D0B)
-            else -> Color(0xFF240B16)
-        }
-        drawGlidingHorizonBirds(
-            ambientOrbit = drift,
-            birdColor = birdTint,
-            isRtl = isRtl
-        )
-    }
-
-    // 5. Delicate sunlit motes / sunset shimmer flecks drifting lightly near the open sky
-    if (animateMotion && (prayer == PrayerName.DHUHR || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
-        val moteColor = if (prayer == PrayerName.MAGHRIB) Color(0xFFFFCA85) else orbGlow
-        for (i in 0 until 6) {
-            val p = drift * 0.9f + i * 1.1f
-            val mx = w * (0.14f + i * 0.14f) + sin(p.toDouble()).toFloat() * 9.dp.toPx()
-            val my = h * (0.28f + ((i * 19) % 45) / 100f) - ((cos((p * 0.8f).toDouble()).toFloat() + 1f) * 0.5f) * 10.dp.toPx()
-            val ma = (0.18f + 0.28f * ((sin((p * 1.3f).toDouble()).toFloat() + 1f) * 0.5f)).coerceIn(0.10f, 0.48f)
-            drawCircle(
-                color = moteColor.copy(alpha = ma),
-                radius = (if (i % 2 == 0) 1.6.dp else 1.1.dp).toPx(),
-                center = Offset(mx, my)
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawSolarOrb(
-    center: Offset,
-    coreRadius: Float,
-    coreColor: Color,
-    haloColor: Color,
-    haloAlpha: Float
-) {
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                haloColor.copy(alpha = haloAlpha),
-                haloColor.copy(alpha = haloAlpha * 0.34f),
-                Color.Transparent
-            ),
-            center = center,
-            radius = coreRadius * 4.4f
-        ),
-        radius = coreRadius * 4.4f,
-        center = center
-    )
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                coreColor,
-                coreColor.copy(alpha = 0.86f),
-                haloColor.copy(alpha = 0.45f),
-                Color.Transparent
-            ),
-            center = center,
-            radius = coreRadius * 1.45f
-        ),
-        radius = coreRadius * 1.45f,
-        center = center
-    )
-}
-
-private fun DrawScope.drawCrepuscularSunRays(
-    origin: Offset,
-    rayColor: Color,
-    rayLength: Float,
-    baseAngleDeg: Float,
-    spreadDeg: Float,
-    rayCount: Int,
-    alpha: Float,
-    sway: Float
-) {
-    val step = if (rayCount > 1) spreadDeg / (rayCount - 1) else 0f
-    for (i in 0 until rayCount) {
-        val centerDeg = baseAngleDeg - spreadDeg * 0.5f + i * step + sway
-        val halfCone = (6.5f + (i % 2) * 2.2f) * PI / 180.0
-        val a1 = centerDeg * PI / 180.0 - halfCone
-        val a2 = centerDeg * PI / 180.0 + halfCone
-        val p1 = Offset(origin.x + (cos(a1) * rayLength).toFloat(), origin.y + (sin(a1) * rayLength).toFloat())
-        val p2 = Offset(origin.x + (cos(a2) * rayLength).toFloat(), origin.y + (sin(a2) * rayLength).toFloat())
-        val path = Path().apply {
-            moveTo(origin.x, origin.y)
-            lineTo(p1.x, p1.y)
-            lineTo(p2.x, p2.y)
-            close()
-        }
-        val mid = Offset((p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f)
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = listOf(rayColor.copy(alpha = alpha), rayColor.copy(alpha = alpha * 0.25f), Color.Transparent),
-                start = origin,
-                end = mid
-            )
-        )
-    }
-}
-
-private fun DrawScope.drawSoftSkyCloud(
-    center: Offset,
-    width: Float,
-    height: Float,
-    topColor: Color,
-    bottomColor: Color
-) {
-    val puffs = listOf(
-        Triple(-0.30f, 0.16f, 0.62f),
-        Triple(-0.10f, -0.06f, 0.88f),
-        Triple(0.12f, -0.10f, 0.96f),
-        Triple(0.32f, 0.14f, 0.66f)
-    )
-    puffs.forEach { (xOff, yOff, scale) ->
-        val px = center.x + xOff * width
-        val py = center.y + yOff * height
-        val r = height * 0.85f * scale
-        drawCircle(
-            brush = Brush.verticalGradient(
-                colors = listOf(topColor, bottomColor, Color.Transparent),
-                startY = py - r,
-                endY = py + r
-            ),
-            radius = r,
-            center = Offset(px, py)
-        )
-    }
-}
-
-private fun DrawScope.drawDistantHorizonHills(
-    backColor: Color,
-    frontColor: Color,
-    rimHighlight: Color
-) {
-    val w = size.width
-    val h = size.height
-
-    val backRidge = Path().apply {
-        moveTo(0f, h)
-        lineTo(0f, h * 0.88f)
-        cubicTo(w * 0.22f, h * 0.78f, w * 0.36f, h * 0.90f, w * 0.56f, h * 0.84f)
-        cubicTo(w * 0.76f, h * 0.78f, w * 0.88f, h * 0.89f, w, h * 0.83f)
-        lineTo(w, h)
-        close()
-    }
-    drawPath(backRidge, color = backColor)
-    drawPath(backRidge, color = rimHighlight, style = Stroke(width = 0.8.dp.toPx()))
-
-    val frontRidge = Path().apply {
-        moveTo(0f, h)
-        lineTo(0f, h * 0.93f)
-        cubicTo(w * 0.18f, h * 0.88f, w * 0.40f, h * 0.96f, w * 0.64f, h * 0.90f)
-        cubicTo(w * 0.82f, h * 0.86f, w * 0.92f, h * 0.93f, w, h * 0.91f)
-        lineTo(w, h)
-        close()
-    }
-    drawPath(frontRidge, color = frontColor)
-}
-
-private fun DrawScope.drawGlidingHorizonBirds(
-    ambientOrbit: Float,
-    birdColor: Color,
-    isRtl: Boolean
-) {
-    val w = size.width
-    val h = size.height
-    val u = (ambientOrbit / (2.0 * PI)).toFloat().coerceIn(0f, 1f)
-    val edgeFade = sin(u * PI.toDouble()).toFloat().coerceIn(0f, 1f) * 0.66f
-    if (edgeFade <= 0.04f) return
-
-    val dir = if (isRtl) -1f else 1f
-    val baseStart = if (isRtl) 0.84f else 0.16f
-    val specs = listOf(
-        Triple(0f, 0.72f, 5.2.dp.toPx()),
-        Triple(-0.045f, 0.685f, 4.1.dp.toPx()),
-        Triple(-0.082f, 0.742f, 3.6.dp.toPx())
-    )
-    specs.forEachIndexed { idx, (lag, yFrac, span) ->
-        val bx = w * (baseStart + dir * (u * 0.68f + lag))
-        val flap = sin((ambientOrbit * 5.0f + idx * 1.4f).toDouble()).toFloat() * span * 0.34f
-        val by = h * yFrac + sin((ambientOrbit * 2.0f + idx).toDouble()).toFloat() * 3.dp.toPx()
-        val birdPath = Path().apply {
-            moveTo(bx - span, by + flap)
-            quadraticTo(bx - span * 0.45f, by - span * 0.42f, bx, by)
-            quadraticTo(bx + span * 0.45f, by - span * 0.42f, bx + span, by + flap)
-        }
-        drawPath(
-            path = birdPath,
-            color = birdColor.copy(alpha = edgeFade),
-            style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round)
-        )
-    }
-}
 
 /**
  * Renders a live, astronomically accurate Moon sphere whose lit terminator curve,

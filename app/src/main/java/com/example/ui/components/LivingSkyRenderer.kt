@@ -1,0 +1,1230 @@
+package com.example.ui.components
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+import com.example.domain.model.PrayerName
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Computes a natural, geographically authentic astronomical sky arc for the sun:
+ * - SUNRISE: Emerges gradually little by little over the EASTERN horizon ridge (partially eclipsed at 0%).
+ * - DHUHR: High radiant zenith sun sweeping near the top center.
+ * - ASR: Warm descending golden-hour sun traveling down the WESTERN sky slope.
+ * - MAGHRIB: Sinks gracefully little by little behind the WESTERN horizon ridge (partially eclipsed near 100%).
+ *
+ * The mountain ridges are drawn after the sun so they physically occlude its lower edge just like real life.
+ */
+internal fun computeLivingSunPosition(
+    size: Size,
+    prayer: PrayerName,
+    progress: Float,
+    isRtl: Boolean,
+    waveX: Float,
+    waveY: Float
+): Offset {
+    val w = size.width
+    val h = size.height
+    val p = progress.coerceIn(0f, 1f)
+    val driftX = waveX * 2.6f
+    val driftY = waveY * 1.8f
+    val eastDir = if (isRtl) 1f else -1f
+
+    return when (prayer) {
+        PrayerName.SUNRISE -> Offset(
+            // Rising along the eastern hills (right side in RTL, left side in LTR), sweeping gently upward & inward
+            x = w * (0.50f + eastDir * (0.28f - p * 0.08f)) + driftX,
+            y = h * (0.81f - p * 0.25f) + driftY
+        )
+        PrayerName.DHUHR -> Offset(
+            // High clear midday sun near the celestial zenith
+            x = w * (0.50f + eastDir * (0.06f - p * 0.12f)) + driftX,
+            y = h * (0.17f + sin(p * PI.toDouble()).toFloat() * -0.03f) + driftY
+        )
+        PrayerName.ASR -> Offset(
+            // Golden-hour descending sun traveling smoothly down the western slope
+            x = w * (0.50f - eastDir * (0.16f + p * 0.09f)) + driftX,
+            y = h * (0.33f + p * 0.21f) + driftY
+        )
+        PrayerName.MAGHRIB -> Offset(
+            // Setting slowly behind the western horizon hills, melting into crimson-gold ridge light
+            x = w * (0.50f - eastDir * (0.25f + p * 0.05f)) + driftX,
+            y = h * (0.61f + p * 0.22f) + driftY
+        )
+        PrayerName.FAJR, PrayerName.ISHA -> Offset(
+            x = w * (0.50f + eastDir * 0.26f),
+            y = h * 0.84f
+        )
+    }
+}
+
+/**
+ * Renders a photorealistic, multi-layered living sky scene strictly in the Canvas draw phase
+ * (zero extra recompositions while scrolling):
+ * - Belt-of-Venus & Rayleigh/Mie atmospheric sky band glow
+ * - Subtle high-altitude wispy cirrus streaks
+ * - Feathered crepuscular god-rays anchored to the real unobstructed sun
+ * - 5-layer incandescent sun with optical lens flare & atmospheric refraction
+ * - Continuous seamless drifting volumetric clouds with directional sun-lit underbellies
+ * - 3-layer aerial-perspective horizon hills, valley mist ribbon, & distant mosque silhouette
+ * - Gliding horizon birds, sunlit atmospheric motes, & delicate dawn/dusk ridge shimmer
+ */
+internal fun DrawScope.drawLivingSkyAtmosphere(
+    prayer: PrayerName,
+    sunPos: Offset,
+    ambientOrbit: Float,
+    waveX: Float,
+    waveY: Float,
+    progress: Float,
+    isRtl: Boolean,
+    horizonGlow: Color,
+    orbGlow: Color,
+    accentPrimary: Color,
+    animateMotion: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val drift = if (animateMotion) ambientOrbit else 0f
+    val cycleU = ((drift / (2.0 * PI)) % 1.0).toFloat().let { if (it < 0f) it + 1f else it }
+    val isDayOrTwilight = prayer != PrayerName.FAJR && prayer != PrayerName.ISHA
+
+    // 1. Atmospheric horizon scattering belt (Belt of Venus pink/violet band at dawn & dusk, bright mist at midday)
+    drawAtmosphericBelt(
+        prayer = prayer,
+        sunPos = sunPos,
+        horizonGlow = horizonGlow,
+        progress = progress
+    )
+
+    // 2. High-altitude wispy cirrus cloud streaks drifting gently across the upper sky
+    drawCirrusWisps(
+        prayer = prayer,
+        cycleU = cycleU,
+        sunPos = sunPos,
+        animateMotion = animateMotion
+    )
+
+    // 3. Far seamless drifting volumetric stratus clouds (BEHIND sun rays for natural aerial depth)
+    val cloudStyle = livingCloudStyle(prayer)
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU + 0.12f) % 1f,
+        yFraction = if (prayer == PrayerName.DHUHR) 0.25f else 0.44f,
+        cloudWidth = w * 0.46f,
+        cloudHeight = 26.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = cloudStyle.farShadow,
+        litColor = cloudStyle.farLit,
+        baseAlpha = cloudStyle.farAlpha,
+        seed = 0
+    )
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU + 0.62f) % 1f,
+        yFraction = if (prayer == PrayerName.DHUHR) 0.36f else 0.56f,
+        cloudWidth = w * 0.38f,
+        cloudHeight = 22.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = cloudStyle.farShadow,
+        litColor = cloudStyle.farLit,
+        baseAlpha = cloudStyle.farAlpha * 0.90f,
+        seed = 1
+    )
+
+    // 4. Feathered Crepuscular God-Rays + 5-Layer Photorealistic Sun (strictly unobstructed!)
+    if (isDayOrTwilight) {
+        val rayParams = when (prayer) {
+            PrayerName.SUNRISE -> RaySpec(
+                color = Color(0xFFFFD9A6),
+                length = w * 0.64f,
+                baseAngleDeg = -90f,
+                spreadDeg = 128f,
+                count = 7,
+                alpha = 0.15f,
+                sway = sin(drift.toDouble()).toFloat() * 3.0f
+            )
+            PrayerName.DHUHR -> RaySpec(
+                color = Color(0xFFFFFBE0),
+                length = h * 1.18f,
+                baseAngleDeg = 90f,
+                spreadDeg = 126f,
+                count = 7,
+                alpha = 0.13f,
+                sway = sin(drift.toDouble()).toFloat() * 3.5f
+            )
+            PrayerName.ASR -> RaySpec(
+                color = Color(0xFFFFDC7A),
+                length = w * 0.72f,
+                baseAngleDeg = if (isRtl) 138f else 42f,
+                spreadDeg = 112f,
+                count = 6,
+                alpha = 0.14f,
+                sway = cos(drift.toDouble()).toFloat() * 2.8f
+            )
+            else -> RaySpec( // MAGHRIB
+                color = Color(0xFFFFA955),
+                length = w * 0.68f,
+                baseAngleDeg = -90f,
+                spreadDeg = 136f,
+                count = 7,
+                alpha = 0.17f,
+                sway = sin((drift * 0.8f).toDouble()).toFloat() * 2.6f
+            )
+        }
+        drawCrepuscularSunRays(
+            origin = sunPos,
+            spec = rayParams
+        )
+
+        val breath = 1f + 0.045f * sin((drift * 1.3f).toDouble()).toFloat()
+        drawPhotorealisticSun(
+            prayer = prayer,
+            center = sunPos,
+            breath = breath,
+            waveX = waveX,
+            waveY = waveY
+        )
+    }
+
+    // 5. Closer mid-layer volumetric cloud bank catching vibrant sunlit rim edges from the sun
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU * 1.0f + 0.34f) % 1f,
+        yFraction = when (prayer) {
+            PrayerName.FAJR, PrayerName.ISHA -> 0.62f
+            PrayerName.DHUHR -> 0.64f
+            else -> 0.68f
+        },
+        cloudWidth = w * 0.44f,
+        cloudHeight = 20.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = cloudStyle.nearShadow,
+        litColor = cloudStyle.nearLit,
+        baseAlpha = cloudStyle.nearAlpha,
+        seed = 2
+    )
+
+    // 6. Soft drifting sunlit horizon clouds hugging the distant valley (low & translucent)
+    if (prayer == PrayerName.SUNRISE || prayer == PrayerName.MAGHRIB || prayer == PrayerName.ASR) {
+        drawSeamlessCloudLayer(
+            cycleU = (cycleU + 0.81f) % 1f,
+            yFraction = 0.77f,
+            cloudWidth = w * 0.52f,
+            cloudHeight = 14.dp.toPx(),
+            sunPos = sunPos,
+            shadowColor = cloudStyle.nearLit.copy(alpha = 0.7f),
+            litColor = horizonGlow,
+            baseAlpha = cloudStyle.nearAlpha * 0.72f,
+            seed = 3
+        )
+    }
+
+    // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette
+    drawRealisticHorizonLandscape(
+        prayer = prayer,
+        sunPos = sunPos,
+        horizonGlow = horizonGlow,
+        accentPrimary = accentPrimary,
+        isRtl = isRtl,
+        drift = drift
+    )
+
+    // 8. Graceful soaring distant birds (dawn, golden-hour, sunset)
+    if (animateMotion && (prayer == PrayerName.SUNRISE || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
+        val birdTint = when (prayer) {
+            PrayerName.SUNRISE -> Color(0xFF33182E)
+            PrayerName.ASR -> Color(0xFF2B1C09)
+            else -> Color(0xFF230A14)
+        }
+        drawGlidingHorizonBirds(
+            ambientOrbit = drift,
+            birdColor = birdTint,
+            isRtl = isRtl
+        )
+    }
+
+    // 9. Delicate sunlit floating atmospheric motes in daytime / sunset
+    if (animateMotion && (prayer == PrayerName.DHUHR || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
+        val moteColor = when (prayer) {
+            PrayerName.MAGHRIB -> Color(0xFFFFD194)
+            PrayerName.DHUHR -> Color(0xFFFFFBE6)
+            else -> orbGlow
+        }
+        for (i in 0 until 7) {
+            val p = drift * 0.9f + i * 0.96f
+            val mx = w * (0.12f + i * 0.125f) + sin(p.toDouble()).toFloat() * 8.dp.toPx()
+            val my = h * (0.26f + ((i * 23) % 48) / 100f) - ((cos((p * 0.8f).toDouble()).toFloat() + 1f) * 0.5f) * 9.dp.toPx()
+            val ma = (0.16f + 0.30f * ((sin((p * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)).coerceIn(0.08f, 0.48f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(moteColor.copy(alpha = ma), Color.Transparent),
+                    center = Offset(mx, my),
+                    radius = (if (i % 2 == 0) 3.0.dp else 2.0.dp).toPx()
+                ),
+                radius = (if (i % 2 == 0) 3.0.dp else 2.0.dp).toPx(),
+                center = Offset(mx, my)
+            )
+        }
+    }
+
+    // 10. Subtle solar/lunar specular ground bounce along the bottom rim aligned straight beneath the sun
+    if (isDayOrTwilight) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    horizonGlow.copy(alpha = if (prayer == PrayerName.MAGHRIB || prayer == PrayerName.SUNRISE) 0.24f else 0.14f),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, h * 0.98f),
+                radius = w * 0.46f
+            )
+        )
+    }
+}
+
+private data class RaySpec(
+    val color: Color,
+    val length: Float,
+    val baseAngleDeg: Float,
+    val spreadDeg: Float,
+    val count: Int,
+    val alpha: Float,
+    val sway: Float
+)
+
+private data class LivingCloudStyle(
+    val farShadow: Color,
+    val farLit: Color,
+    val farAlpha: Float,
+    val nearShadow: Color,
+    val nearLit: Color,
+    val nearAlpha: Float
+)
+
+private fun livingCloudStyle(prayer: PrayerName): LivingCloudStyle = when (prayer) {
+    PrayerName.FAJR -> LivingCloudStyle(
+        farShadow = Color(0xFF14244E),
+        farLit = Color(0xFF6B98E8),
+        farAlpha = 0.20f,
+        nearShadow = Color(0xFF1A2C5E),
+        nearLit = Color(0xFF9AC2FF),
+        nearAlpha = 0.16f
+    )
+    PrayerName.SUNRISE -> LivingCloudStyle(
+        farShadow = Color(0xFF7D456E),
+        farLit = Color(0xFFFFCBA8),
+        farAlpha = 0.30f,
+        nearShadow = Color(0xFF9D4B68),
+        nearLit = Color(0xFFFFDFBA),
+        nearAlpha = 0.28f
+    )
+    PrayerName.DHUHR -> LivingCloudStyle(
+        farShadow = Color(0xFFB5E6F5),
+        farLit = Color(0xFFFFFFFF),
+        farAlpha = 0.28f,
+        nearShadow = Color(0xFFD6F4FA),
+        nearLit = Color(0xFFFFFFFF),
+        nearAlpha = 0.24f
+    )
+    PrayerName.ASR -> LivingCloudStyle(
+        farShadow = Color(0xFF8C6B37),
+        farLit = Color(0xFFFFF0C4),
+        farAlpha = 0.26f,
+        nearShadow = Color(0xFF9F6E2A),
+        nearLit = Color(0xFFFFE59E),
+        nearAlpha = 0.26f
+    )
+    PrayerName.MAGHRIB -> LivingCloudStyle(
+        farShadow = Color(0xFF5A1D38),
+        farLit = Color(0xFFFFAD6E),
+        farAlpha = 0.32f,
+        nearShadow = Color(0xFF7A2232),
+        nearLit = Color(0xFFFFCE8C),
+        nearAlpha = 0.30f
+    )
+    PrayerName.ISHA -> LivingCloudStyle(
+        farShadow = Color(0xFF112042),
+        farLit = Color(0xFF4D80B8),
+        farAlpha = 0.16f,
+        nearShadow = Color(0xFF16274F),
+        nearLit = Color(0xFF6DAAD9),
+        nearAlpha = 0.14f
+    )
+}
+
+private fun DrawScope.drawAtmosphericBelt(
+    prayer: PrayerName,
+    sunPos: Offset,
+    horizonGlow: Color,
+    progress: Float
+) {
+    val w = size.width
+    val h = size.height
+    val p = progress.coerceIn(0f, 1f)
+
+    // Wide horizontal atmospheric band above the ridge (creates real photograph depth)
+    when (prayer) {
+        PrayerName.FAJR -> {
+            // Faint astronomical dawn first-light blush hugging the horizon
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF3E63B8).copy(alpha = 0.14f + p * 0.08f),
+                        Color(0xFFD68D9E).copy(alpha = 0.08f + p * 0.12f),
+                        Color(0xFF6BA6FF).copy(alpha = 0.18f + p * 0.08f)
+                    ),
+                    startY = h * 0.45f,
+                    endY = h * 0.92f
+                )
+            )
+        }
+        PrayerName.SUNRISE -> {
+            // Authentic Belt of Venus soft rose-lavender transition into apricot glow
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFE07A9A).copy(alpha = 0.18f),
+                        Color(0xFFFFAD73).copy(alpha = 0.28f),
+                        Color(0xFFFFD8A3).copy(alpha = 0.22f)
+                    ),
+                    startY = h * 0.34f,
+                    endY = h * 0.90f
+                )
+            )
+        }
+        PrayerName.DHUHR -> {
+            // Crisp clean bright horizon mist on a vivid sunlit sky
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF7BE8F5).copy(alpha = 0.12f),
+                        Color(0xFFDDFEFF).copy(alpha = 0.16f)
+                    ),
+                    startY = h * 0.48f,
+                    endY = h * 0.90f
+                )
+            )
+        }
+        PrayerName.ASR -> {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFE8A43C).copy(alpha = 0.16f + p * 0.06f),
+                        Color(0xFFFFCE6E).copy(alpha = 0.22f + p * 0.06f)
+                    ),
+                    startY = h * 0.44f,
+                    endY = h * 0.92f
+                )
+            )
+        }
+        PrayerName.MAGHRIB -> {
+            // Fiery sunset band: plum-violet above, crimson-magenta mid, glowing amber bottom
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFD93F5E).copy(alpha = 0.20f),
+                        Color(0xFFFF7A30).copy(alpha = 0.30f),
+                        Color(0xFFFFC56B).copy(alpha = 0.26f)
+                    ),
+                    startY = h * 0.32f,
+                    endY = h * 0.90f
+                )
+            )
+        }
+        PrayerName.ISHA -> {
+            // Subtle cool moonlight atmospheric haze along the distant horizon
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        horizonGlow.copy(alpha = 0.12f),
+                        Color(0xFF1D4E5E).copy(alpha = 0.16f)
+                    ),
+                    startY = h * 0.56f,
+                    endY = h * 0.94f
+                )
+            )
+        }
+    }
+
+    // Soft localized Mie scattering aureole hugging the horizon around the sun's horizontal x
+    if (prayer != PrayerName.FAJR && prayer != PrayerName.ISHA) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    horizonGlow.copy(alpha = if (prayer == PrayerName.DHUHR) 0.16f else 0.32f),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, (sunPos.y + h * 0.06f).coerceAtMost(h * 0.88f)),
+                radius = w * 0.48f
+            )
+        )
+    }
+}
+
+private fun DrawScope.drawCirrusWisps(
+    prayer: PrayerName,
+    cycleU: Float,
+    sunPos: Offset,
+    animateMotion: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val tint = when (prayer) {
+        PrayerName.FAJR -> Color(0xFFB5D2FF).copy(alpha = 0.08f)
+        PrayerName.SUNRISE -> Color(0xFFFFD8C8).copy(alpha = 0.18f)
+        PrayerName.DHUHR -> Color(0xFFFFFFFF).copy(alpha = 0.19f)
+        PrayerName.ASR -> Color(0xFFFFF0C8).copy(alpha = 0.17f)
+        PrayerName.MAGHRIB -> Color(0xFFFFB588).copy(alpha = 0.20f)
+        PrayerName.ISHA -> Color(0xFF8CBCE6).copy(alpha = 0.07f)
+    }
+    val specs = listOf(
+        Triple(0.18f, 0.14f, 0.34f),
+        Triple(0.72f, 0.11f, 0.28f),
+        Triple(0.45f, 0.28f, 0.24f)
+    )
+    specs.forEachIndexed { idx, (baseX, yFrac, wFrac) ->
+        val shift = if (animateMotion) sin((cycleU * 2.0 * PI + idx * 2.1)).toFloat() * 0.06f else 0f
+        val cx = w * (baseX + shift)
+        val cy = h * yFrac
+        val rw = w * wFrac
+        val rh = 5.5.dp.toPx()
+        // Slightly brighten wisps closer to the sun
+        val nearSunBoost = (1f - (abs(cx - sunPos.x) / w).coerceIn(0f, 1f)) * 0.08f
+        val c = tint.copy(alpha = (tint.alpha + nearSunBoost).coerceAtMost(0.30f))
+        drawOval(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, c, c.copy(alpha = c.alpha * 0.85f), Color.Transparent),
+                startX = cx - rw * 0.5f,
+                endX = cx + rw * 0.5f
+            ),
+            topLeft = Offset(cx - rw * 0.5f, cy - rh * 0.5f),
+            size = Size(rw, rh)
+        )
+    }
+}
+
+private fun DrawScope.drawPhotorealisticSun(
+    prayer: PrayerName,
+    center: Offset,
+    breath: Float,
+    waveX: Float,
+    waveY: Float
+) {
+    val isHorizon = prayer == PrayerName.SUNRISE || prayer == PrayerName.MAGHRIB
+    val coreR = when (prayer) {
+        PrayerName.MAGHRIB -> 16.5.dp.toPx()
+        PrayerName.SUNRISE -> 14.5.dp.toPx()
+        PrayerName.ASR -> 13.5.dp.toPx()
+        else -> 12.0.dp.toPx() // DHUHR
+    }
+    val (outerColor, midColor, rimColor, coreColor) = when (prayer) {
+        PrayerName.SUNRISE -> listOf(
+            Color(0xFFFF8F52), Color(0xFFFFBA6E), Color(0xFFFFDF9B), Color(0xFFFFFAF0)
+        )
+        PrayerName.DHUHR -> listOf(
+            Color(0xFFFFEA8A), Color(0xFFFFF4B8), Color(0xFFFFFBE0), Color(0xFFFFFFFF)
+        )
+        PrayerName.ASR -> listOf(
+            Color(0xFFFF9C2E), Color(0xFFFFCA5E), Color(0xFFFFE99E), Color(0xFFFFFCF0)
+        )
+        else -> listOf( // MAGHRIB
+            Color(0xFFFF4F26), Color(0xFFFF8B38), Color(0xFFFFCC75), Color(0xFFFFF0C8)
+        )
+    }
+
+    // Layer 1: Wide Mie atmospheric scattering bloom
+    val mieR = coreR * (if (isHorizon) 5.2f else 4.6f) * breath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                midColor.copy(alpha = if (isHorizon) 0.44f else 0.36f),
+                outerColor.copy(alpha = if (isHorizon) 0.22f else 0.14f),
+                Color.Transparent
+            ),
+            center = center,
+            radius = mieR
+        ),
+        radius = mieR,
+        center = center
+    )
+
+    // Layer 2: Soft anamorphic horizontal atmospheric shimmer streak (cinematic photography touch)
+    val streakW = coreR * (if (isHorizon) 7.4f else 5.8f)
+    val streakH = coreR * 0.72f
+    drawOval(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                midColor.copy(alpha = if (isHorizon) 0.24f else 0.14f),
+                Color.White.copy(alpha = if (isHorizon) 0.28f else 0.20f),
+                midColor.copy(alpha = if (isHorizon) 0.24f else 0.14f),
+                Color.Transparent
+            ),
+            startX = center.x - streakW * 0.5f,
+            endX = center.x + streakW * 0.5f
+        ),
+        topLeft = Offset(center.x - streakW * 0.5f, center.y - streakH * 0.5f),
+        size = Size(streakW, streakH)
+    )
+
+    // Layer 3: Radiant solar corona
+    val coronaR = coreR * 2.35f * breath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor.copy(alpha = 0.85f),
+                rimColor.copy(alpha = 0.56f),
+                outerColor.copy(alpha = 0.18f),
+                Color.Transparent
+            ),
+            center = center,
+            radius = coronaR
+        ),
+        radius = coronaR,
+        center = center
+    )
+
+    // Layer 4: Crisp solar photosphere disk with gentle vertical atmospheric flattening at sunrise/sunset
+    val flattenY = if (isHorizon) 0.90f else 1.0f
+    val diskW = coreR * 1.98f
+    val diskH = coreR * 1.98f * flattenY
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor,
+                coreColor.copy(alpha = 0.96f),
+                rimColor.copy(alpha = 0.92f),
+                midColor.copy(alpha = 0.45f)
+            ),
+            center = Offset(center.x, center.y - coreR * 0.08f),
+            radius = coreR * 1.15f
+        ),
+        topLeft = Offset(center.x - diskW * 0.5f, center.y - diskH * 0.5f),
+        size = Size(diskW, diskH)
+    )
+
+    // Layer 5: Ultra-delicate crisp limb halo ring for genuine photographic solar presence
+    drawOval(
+        color = coreColor.copy(alpha = 0.52f),
+        topLeft = Offset(center.x - diskW * 0.50f, center.y - diskH * 0.50f),
+        size = Size(diskW, diskH),
+        style = Stroke(width = 0.9.dp.toPx())
+    )
+
+    // Layer 6: Subtle optical camera lens-flare ghost bokeh drifting diagonally from the sun
+    val cardCenter = Offset(size.width * 0.5f, size.height * 0.52f)
+    val dir = Offset(cardCenter.x - center.x + waveX * 8f, cardCenter.y - center.y + waveY * 5f)
+    val flare1 = Offset(center.x + dir.x * 0.48f, center.y + dir.y * 0.48f)
+    val flare2 = Offset(center.x + dir.x * 0.92f, center.y + dir.y * 0.92f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(rimColor.copy(alpha = 0.14f), Color.Transparent),
+            center = flare1,
+            radius = 9.dp.toPx()
+        ),
+        radius = 9.dp.toPx(),
+        center = flare1
+    )
+    drawCircle(
+        color = midColor.copy(alpha = 0.11f),
+        radius = 4.5.dp.toPx(),
+        center = flare2
+    )
+}
+
+private fun DrawScope.drawCrepuscularSunRays(
+    origin: Offset,
+    spec: RaySpec
+) {
+    val step = if (spec.count > 1) spec.spreadDeg / (spec.count - 1) else 0f
+    for (i in 0 until spec.count) {
+        val centerDeg = spec.baseAngleDeg - spec.spreadDeg * 0.5f + i * step + spec.sway
+        // Alternating narrow & broad soft shafts look dramatically more natural than identical cones
+        val widthFactor = if (i % 2 == 0) 6.0f else 3.8f
+        val lenFactor = if (i % 2 == 0) 1.0f else 0.78f
+        val halfCone = widthFactor * PI / 180.0
+        val len = spec.length * lenFactor
+        val a1 = centerDeg * PI / 180.0 - halfCone
+        val a2 = centerDeg * PI / 180.0 + halfCone
+        val p1 = Offset(origin.x + (cos(a1) * len).toFloat(), origin.y + (sin(a1) * len).toFloat())
+        val p2 = Offset(origin.x + (cos(a2) * len).toFloat(), origin.y + (sin(a2) * len).toFloat())
+        val path = Path().apply {
+            moveTo(origin.x, origin.y)
+            lineTo(p1.x, p1.y)
+            lineTo(p2.x, p2.y)
+            close()
+        }
+        val mid = Offset((p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f)
+        val rayAlpha = spec.alpha * (if (i % 2 == 0) 1.0f else 0.72f)
+        drawPath(
+            path = path,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    spec.color.copy(alpha = rayAlpha),
+                    spec.color.copy(alpha = rayAlpha * 0.34f),
+                    Color.Transparent
+                ),
+                start = origin,
+                end = mid
+            )
+        )
+    }
+}
+
+/**
+ * Draws a seamlessly wrapping volumetric cloud bank with flattened perspective base and
+ * real directional silver-lining/golden-rim illumination facing [sunPos].
+ */
+private fun DrawScope.drawSeamlessCloudLayer(
+    cycleU: Float,
+    yFraction: Float,
+    cloudWidth: Float,
+    cloudHeight: Float,
+    sunPos: Offset,
+    shadowColor: Color,
+    litColor: Color,
+    baseAlpha: Float,
+    seed: Int
+) {
+    val w = size.width
+    val h = size.height
+    val span = w + cloudWidth * 1.4f
+    val cx = -cloudWidth * 0.7f + cycleU * span
+    val cy = h * yFraction
+
+    // Smooth fade as cloud enters or exits card edges so wrapping is invisible
+    val edgeFade = when {
+        cycleU < 0.14f -> (cycleU / 0.14f)
+        cycleU > 0.86f -> ((1f - cycleU) / 0.14f)
+        else -> 1f
+    }.coerceIn(0f, 1f)
+    val a = baseAlpha * edgeFade
+    if (a <= 0.01f) return
+
+    // Sun-proximity rim-light boost: clouds glow brightly near the sun!
+    val distNorm = (abs(cx - sunPos.x) / w).coerceIn(0f, 1f)
+    val rimBoost = (1f - distNorm) * 0.35f
+    val sunIsBelow = sunPos.y > cy
+
+    // Flat perspective base mist ribbon
+    drawOval(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * (0.72f + rimBoost)),
+                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * (0.58f + rimBoost)),
+                Color.Transparent
+            ),
+            startX = cx - cloudWidth * 0.52f,
+            endX = cx + cloudWidth * 0.52f
+        ),
+        topLeft = Offset(cx - cloudWidth * 0.52f, cy - cloudHeight * 0.12f),
+        size = Size(cloudWidth * 1.04f, cloudHeight * 0.56f)
+    )
+
+    // Layered organic volumetric puffs (varied asymmetrically by seed)
+    val puffs = if (seed % 2 == 0) {
+        listOf(
+            Triple(-0.34f, 0.08f, 0.68f),
+            Triple(-0.15f, -0.14f, 0.96f),
+            Triple(0.06f, -0.22f, 1.08f),
+            Triple(0.24f, -0.06f, 0.84f),
+            Triple(0.38f, 0.12f, 0.60f)
+        )
+    } else {
+        listOf(
+            Triple(-0.36f, 0.10f, 0.62f),
+            Triple(-0.18f, -0.08f, 0.86f),
+            Triple(0.00f, -0.24f, 1.06f),
+            Triple(0.20f, -0.12f, 0.92f),
+            Triple(0.36f, 0.09f, 0.64f)
+        )
+    }
+
+    puffs.forEach { (xOff, yOff, s) ->
+        val px = cx + xOff * cloudWidth
+        val py = cy + yOff * cloudHeight
+        val rx = cloudHeight * 1.55f * s
+        val ry = cloudHeight * 0.72f * s
+        val topCol = if (sunIsBelow) shadowColor.copy(alpha = a * 0.86f) else litColor.copy(alpha = a * (0.90f + rimBoost))
+        val botCol = if (sunIsBelow) litColor.copy(alpha = a * (0.92f + rimBoost)) else shadowColor.copy(alpha = a * 0.56f)
+        drawOval(
+            brush = Brush.verticalGradient(
+                colors = listOf(topCol, botCol, Color.Transparent),
+                startY = py - ry,
+                endY = py + ry
+            ),
+            topLeft = Offset(px - rx, py - ry),
+            size = Size(rx * 2f, ry * 2f)
+        )
+    }
+}
+
+private fun DrawScope.drawRealisticHorizonLandscape(
+    prayer: PrayerName,
+    sunPos: Offset,
+    horizonGlow: Color,
+    accentPrimary: Color,
+    isRtl: Boolean,
+    drift: Float
+) {
+    val w = size.width
+    val h = size.height
+
+    val (farColor, midColor, frontColor) = when (prayer) {
+        PrayerName.FAJR -> Triple(
+            Color(0xFF1A2E5C).copy(alpha = 0.54f),
+            Color(0xFF0E1D3F).copy(alpha = 0.68f),
+            Color(0xFF060E24).copy(alpha = 0.80f)
+        )
+        PrayerName.SUNRISE -> Triple(
+            Color(0xFF6B3552).copy(alpha = 0.44f),
+            Color(0xFF42213B).copy(alpha = 0.62f),
+            Color(0xFF231124).copy(alpha = 0.76f)
+        )
+        PrayerName.DHUHR -> Triple(
+            Color(0xFF1B6E78).copy(alpha = 0.34f),
+            Color(0xFF0B4B4A).copy(alpha = 0.50f),
+            Color(0xFF052A28).copy(alpha = 0.64f)
+        )
+        PrayerName.ASR -> Triple(
+            Color(0xFF6B4C24).copy(alpha = 0.38f),
+            Color(0xFF3E2A12).copy(alpha = 0.56f),
+            Color(0xFF211608).copy(alpha = 0.72f)
+        )
+        PrayerName.MAGHRIB -> Triple(
+            Color(0xFF541C32).copy(alpha = 0.48f),
+            Color(0xFF2E0F1E).copy(alpha = 0.66f),
+            Color(0xFF180710).copy(alpha = 0.80f)
+        )
+        PrayerName.ISHA -> Triple(
+            Color(0xFF14264A).copy(alpha = 0.52f),
+            Color(0xFF0A162E).copy(alpha = 0.68f),
+            Color(0xFF040A18).copy(alpha = 0.82f)
+        )
+    }
+
+    // 1. Far misty mountain range (aerial perspective fades it into the sky haze & physically eclipses rising/setting sun!)
+    val farRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.84f)
+        cubicTo(w * 0.16f, h * 0.74f, w * 0.30f, h * 0.83f, w * 0.44f, h * 0.78f)
+        cubicTo(w * 0.58f, h * 0.73f, w * 0.74f, h * 0.82f, w * 0.88f, h * 0.77f)
+        cubicTo(w * 0.94f, h * 0.75f, w * 0.98f, h * 0.78f, w, h * 0.79f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(farRidge, color = farColor)
+
+    // Physical ridge-crest rim-burn spill when the sun peeks over or sinks behind the mountain edge
+    if (prayer == PrayerName.SUNRISE || prayer == PrayerName.MAGHRIB) {
+        val spillColor = if (prayer == PrayerName.MAGHRIB) Color(0xFFFFA04A) else Color(0xFFFFD08E)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFFF0C8).copy(alpha = 0.42f),
+                    spillColor.copy(alpha = 0.24f),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, h * 0.79f),
+                radius = w * 0.24f
+            ),
+            radius = w * 0.24f,
+            center = Offset(sunPos.x, h * 0.79f)
+        )
+        drawPath(
+            path = farRidge,
+            brush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    ((sunPos.x / w) - 0.18f).coerceIn(0.04f, 0.80f) to spillColor.copy(alpha = 0.12f),
+                    (sunPos.x / w).coerceIn(0.10f, 0.90f) to Color(0xFFFFF2C4).copy(alpha = 0.62f),
+                    ((sunPos.x / w) + 0.18f).coerceIn(0.20f, 0.96f) to spillColor.copy(alpha = 0.12f),
+                    1.0f to Color.Transparent
+                )
+            ),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+    }
+
+    // 2. Soft glowing valley mist ribbon separating far mountains from closer dunes
+    val mistShift = sin((drift * 0.45f).toDouble()).toFloat() * w * 0.04f
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                horizonGlow.copy(alpha = if (prayer == PrayerName.ISHA || prayer == PrayerName.FAJR) 0.10f else 0.22f),
+                Color.Transparent
+            ),
+            startY = h * 0.73f,
+            endY = h * 0.91f
+        ),
+        topLeft = Offset(mistShift - w * 0.04f, h * 0.73f),
+        size = Size(w * 1.08f, h * 0.18f)
+    )
+
+    // 3. Delicate distant minimalist Mosque dome & slender minaret silhouette tucked cleanly in the open corridor
+    val mosqueX = w * (if (isRtl) 0.575f else 0.425f)
+    val mosqueBaseY = h * 0.875f
+    drawDistantMosqueSilhouette(
+        centerX = mosqueX,
+        baseY = mosqueBaseY,
+        color = midColor.copy(alpha = (midColor.alpha + 0.18f).coerceAtMost(0.92f)),
+        rimColor = accentPrimary.copy(alpha = if (prayer == PrayerName.DHUHR) 0.18f else 0.26f)
+    )
+
+    // 4. Mid rolling ridge with directional sunlit rim-light peaking directly beneath the sun!
+    val midRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.88f)
+        cubicTo(w * 0.22f, h * 0.80f, w * 0.36f, h * 0.90f, w * 0.55f, h * 0.85f)
+        cubicTo(w * 0.74f, h * 0.80f, w * 0.88f, h * 0.89f, w, h * 0.84f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(midRidge, color = midColor)
+
+    val rimCenter = (sunPos.x / w).coerceIn(0.2f, 0.8f)
+    drawPath(
+        path = midRidge,
+        brush = Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.Transparent,
+                (rimCenter - 0.22f).coerceAtLeast(0.05f) to accentPrimary.copy(alpha = 0.08f),
+                rimCenter to Color(0xFFFFF4D2).copy(alpha = if (prayer == PrayerName.ISHA || prayer == PrayerName.FAJR) 0.16f else 0.36f),
+                (rimCenter + 0.22f).coerceAtMost(0.95f) to accentPrimary.copy(alpha = 0.08f),
+                1.0f to Color.Transparent
+            )
+        ),
+        style = Stroke(width = 1.05.dp.toPx())
+    )
+
+    // 5. Foreground grounding dune silhouette
+    val frontRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.935f)
+        cubicTo(w * 0.18f, h * 0.89f, w * 0.42f, h * 0.96f, w * 0.64f, h * 0.905f)
+        cubicTo(w * 0.82f, h * 0.87f, w * 0.92f, h * 0.93f, w, h * 0.915f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(frontRidge, color = frontColor)
+
+    // 6. Distant warm golden lights shimmering softly along the lower dusk/night horizon
+    if (prayer == PrayerName.FAJR || prayer == PrayerName.MAGHRIB || prayer == PrayerName.ISHA) {
+        val lights = listOf(0.46f to 0.912f, 0.49f to 0.918f, 0.53f to 0.914f, 0.59f to 0.908f, 0.62f to 0.916f)
+        lights.forEachIndexed { idx, (lx, ly) ->
+            val twinkle = 0.35f + 0.65f * ((sin((drift * 2.2f + idx * 1.7f).toDouble()).toFloat() + 1f) * 0.5f)
+            drawCircle(
+                color = Color(0xFFFFD88F).copy(alpha = 0.45f * twinkle),
+                radius = 1.15.dp.toPx(),
+                center = Offset(w * lx, h * ly)
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawDistantMosqueSilhouette(
+    centerX: Float,
+    baseY: Float,
+    color: Color,
+    rimColor: Color
+) {
+    val domeW = 14.dp.toPx()
+    val domeH = 8.5.dp.toPx()
+    val baseW = 18.dp.toPx()
+    val baseH = 9.dp.toPx()
+
+    // Base sanctuary block
+    drawRect(
+        color = color,
+        topLeft = Offset(centerX - baseW * 0.5f, baseY - baseH * 0.4f),
+        size = Size(baseW, baseH)
+    )
+    // Graceful pointed Islamic dome
+    val domePath = Path().apply {
+        moveTo(centerX - domeW * 0.5f, baseY - baseH * 0.35f)
+        cubicTo(
+            centerX - domeW * 0.5f, baseY - baseH * 0.35f - domeH * 0.72f,
+            centerX - domeW * 0.14f, baseY - baseH * 0.35f - domeH * 0.96f,
+            centerX, baseY - baseH * 0.35f - domeH * 1.12f
+        )
+        cubicTo(
+            centerX + domeW * 0.14f, baseY - baseH * 0.35f - domeH * 0.96f,
+            centerX + domeW * 0.5f, baseY - baseH * 0.35f - domeH * 0.72f,
+            centerX + domeW * 0.5f, baseY - baseH * 0.35f
+        )
+        close()
+    }
+    drawPath(domePath, color = color)
+    drawPath(domePath, color = rimColor, style = Stroke(width = 0.6.dp.toPx()))
+
+    // Slender spire finial atop dome
+    drawLine(
+        color = rimColor.copy(alpha = (rimColor.alpha * 1.4f).coerceAtMost(0.55f)),
+        start = Offset(centerX, baseY - baseH * 0.35f - domeH * 1.12f),
+        end = Offset(centerX, baseY - baseH * 0.35f - domeH * 1.40f),
+        strokeWidth = 0.75.dp.toPx(),
+        cap = StrokeCap.Round
+    )
+
+    // Twin slender distant minarets flanking the dome
+    val minaretOffsets = listOf(-10.5.dp.toPx() to 17.dp.toPx(), 11.dp.toPx() to 15.dp.toPx())
+    minaretOffsets.forEach { (mxOff, mH) ->
+        val mx = centerX + mxOff
+        val mw = 2.0.dp.toPx()
+        drawRect(
+            color = color,
+            topLeft = Offset(mx - mw * 0.5f, baseY - mH),
+            size = Size(mw, mH + 4.dp.toPx())
+        )
+        drawLine(
+            color = color,
+            start = Offset(mx, baseY - mH),
+            end = Offset(mx, baseY - mH - 3.6.dp.toPx()),
+            strokeWidth = 0.9.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+private fun DrawScope.drawGlidingHorizonBirds(
+    ambientOrbit: Float,
+    birdColor: Color,
+    isRtl: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val u = (ambientOrbit / (2.0 * PI)).toFloat().coerceIn(0f, 1f)
+    val edgeFade = sin(u * PI.toDouble()).toFloat().coerceIn(0f, 1f) * 0.74f
+    if (edgeFade <= 0.04f) return
+
+    val dir = if (isRtl) -1f else 1f
+    val baseStart = if (isRtl) 0.76f else 0.24f
+    val specs = listOf(
+        Triple(0f, 0.56f, 5.4.dp.toPx()),
+        Triple(-0.048f, 0.525f, 4.2.dp.toPx()),
+        Triple(-0.088f, 0.585f, 3.6.dp.toPx()),
+        Triple(-0.13f, 0.542f, 2.9.dp.toPx())
+    )
+    specs.forEachIndexed { idx, (lag, yFrac, span) ->
+        val bx = w * (baseStart + dir * (u * 0.52f + lag))
+        val flap = sin((ambientOrbit * 5.2f + idx * 1.4f).toDouble()).toFloat() * span * 0.36f
+        val by = h * yFrac + sin((ambientOrbit * 2.0f + idx).toDouble()).toFloat() * 3.dp.toPx()
+        val birdPath = Path().apply {
+            moveTo(bx - span, by + flap)
+            quadraticTo(bx - span * 0.45f, by - span * 0.46f, bx, by)
+            quadraticTo(bx + span * 0.45f, by - span * 0.46f, bx + span, by + flap)
+        }
+        drawPath(
+            path = birdPath,
+            color = birdColor.copy(alpha = edgeFade * (if (idx == 3) 0.72f else 1f)),
+            style = Stroke(width = (if (idx == 0) 1.25.dp else 1.0.dp).toPx(), cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * Renders a photorealistic deep-night starfield strictly BEHIND drifting clouds & horizon hills:
+ * - Layered diagonal Milky Way galactic band with subtle warm & cool dust clouds
+ * - 42 multi-depth stars (fine background star-dust, crisp mid stars, 4 bright flared zenith stars)
+ * - Authentic spectral tinting (O/B blue-white, A pure pearl, G/K warm amber-gold)
+ * - Natural asymmetric atmospheric scintillation (twinkling)
+ * - Occasional shooting star with luminous ionization head & tapered tail
+ * - On Maghrib, shows only subtle high-zenith first evening stars (authentic dusk!)
+ */
+internal fun DrawScope.drawLivingNightStarfield(
+    visibility: Float,
+    ambientOrbit: Float,
+    moonIllumination: Float,
+    moonVisible: Boolean,
+    isTwilightOnly: Boolean,
+    animateMotion: Boolean
+) {
+    val vis = visibility.coerceIn(0f, 1f)
+    if (vis <= 0.01f) return
+    val w = size.width
+    val h = size.height
+
+    // 1. Multi-layer diagonal Milky Way galactic band & subtle dusty nebula core (deep night only)
+    if (!isTwilightOnly) {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0xFF7CA6F5).copy(alpha = 0.075f * vis),
+                    Color(0xFFDDE7FF).copy(alpha = 0.055f * vis),
+                    Color(0xFFB5A4E8).copy(alpha = 0.045f * vis),
+                    Color.Transparent
+                ),
+                start = Offset(w * 0.08f, h * 0.00f),
+                end = Offset(w * 0.92f, h * 0.78f)
+            )
+        )
+        // Soft concentrated galactic dust puffs along the Milky Way diagonal
+        val dustKnots = listOf(
+            Triple(0.28f, 0.16f, 0.19f),
+            Triple(0.49f, 0.34f, 0.22f),
+            Triple(0.68f, 0.50f, 0.18f)
+        )
+        dustKnots.forEachIndexed { idx, (dx, dy, dr) ->
+            val dustTint = if (idx == 1) Color(0xFFFFEAD2) else Color(0xFFA8C9FF)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(dustTint.copy(alpha = 0.06f * vis), Color.Transparent),
+                    center = Offset(w * dx, h * dy),
+                    radius = w * dr
+                ),
+                radius = w * dr,
+                center = Offset(w * dx, h * dy)
+            )
+        }
+    }
+
+    // 2. 42 carefully distributed multi-depth stars (fine dust pinpoints + crisp mid stars + 4 bright beacons)
+    // Triple: (xFrac, yFrac, baseSizeDp)
+    val stars = listOf(
+        // Fine deep-space background dust pinpoints
+        Triple(0.05f, 0.09f, 0.65f), Triple(0.12f, 0.19f, 0.70f), Triple(0.18f, 0.14f, 0.60f),
+        Triple(0.25f, 0.24f, 0.72f), Triple(0.32f, 0.07f, 0.65f), Triple(0.39f, 0.22f, 0.68f),
+        Triple(0.45f, 0.16f, 0.60f), Triple(0.52f, 0.24f, 0.70f), Triple(0.58f, 0.09f, 0.62f),
+        Triple(0.64f, 0.28f, 0.72f), Triple(0.70f, 0.20f, 0.60f), Triple(0.77f, 0.12f, 0.68f),
+        Triple(0.84f, 0.24f, 0.65f), Triple(0.90f, 0.14f, 0.72f), Triple(0.96f, 0.28f, 0.62f),
+        // Crisp mid-field stars
+        Triple(0.09f, 0.34f, 1.05f), Triple(0.21f, 0.36f, 1.20f), Triple(0.34f, 0.31f, 0.95f),
+        Triple(0.42f, 0.38f, 1.15f), Triple(0.51f, 0.13f, 1.35f), Triple(0.57f, 0.32f, 1.00f),
+        Triple(0.66f, 0.14f, 1.28f), Triple(0.74f, 0.36f, 1.10f), Triple(0.82f, 0.34f, 0.95f),
+        Triple(0.93f, 0.42f, 1.12f), Triple(0.14f, 0.48f, 0.95f), Triple(0.27f, 0.46f, 1.18f),
+        Triple(0.39f, 0.52f, 1.02f), Triple(0.49f, 0.47f, 1.25f), Triple(0.61f, 0.45f, 0.98f),
+        Triple(0.72f, 0.49f, 1.16f), Triple(0.85f, 0.48f, 0.92f), Triple(0.17f, 0.62f, 0.90f),
+        Triple(0.31f, 0.66f, 1.05f), Triple(0.46f, 0.63f, 0.88f), Triple(0.60f, 0.60f, 1.02f),
+        Triple(0.76f, 0.63f, 0.92f), Triple(0.89f, 0.61f, 0.85f),
+        // 4 Brightest real-sky beacon stars (soft atmospheric halo + delicate 4-point diffraction flares)
+        Triple(0.29f, 0.14f, 1.95f), // 38
+        Triple(0.61f, 0.17f, 2.05f), // 39
+        Triple(0.86f, 0.10f, 1.85f), // 40
+        Triple(0.44f, 0.56f, 1.72f)  // 41
+    )
+
+    val moonDim = if (moonVisible) (1f - moonIllumination * 0.22f).coerceIn(0.76f, 1f) else 1f
+    val spectralColors = listOf(
+        Color(0xFFFFFBF0), // pearl white
+        Color(0xFFCFE6FF), // ice blue (B-class star)
+        Color(0xFFFFE7BA), // warm champagne gold (K-class star)
+        Color(0xFFFFFFFF), // crisp pure white (A-class star)
+        Color(0xFFE3ECFF)  // pale sapphire tint
+    )
+
+    stars.forEachIndexed { idx, (sx, sy, sizeDp) ->
+        if (isTwilightOnly && sy > 0.34f) return@forEachIndexed
+        val isBright = idx >= 38
+        val isDust = idx < 15
+        val phase = ambientOrbit * (1.35f + (idx % 5) * 0.38f) + idx * 1.49f
+        val tw = if (animateMotion) {
+            val base = if (isDust) 0.45f else 0.34f
+            base + (1f - base) * ((sin(phase.toDouble()).toFloat() + 1f) * 0.5f)
+        } else {
+            0.80f
+        }
+        val heightFade = if (isTwilightOnly) ((0.36f - sy) / 0.28f).coerceIn(0.12f, 1f) else 1f
+        // Atmospheric extinction dims stars subtly closer to the horizon haze
+        val horizonExtinction = (1f - ((sy - 0.52f).coerceAtLeast(0f) / 0.36f) * 0.42f).coerceIn(0.55f, 1f)
+        val peakAlpha = when {
+            isBright -> 0.98f
+            isDust -> 0.58f
+            else -> 0.82f
+        }
+        val starAlpha = (tw * peakAlpha * moonDim * heightFade * horizonExtinction * vis).coerceIn(0f, 0.98f)
+        val starR = sizeDp.dp.toPx()
+        val starCenter = Offset(w * sx, h * sy)
+        val starColor = spectralColors[idx % spectralColors.size]
+
+        if (isBright) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(starColor.copy(alpha = starAlpha * 0.44f), Color.Transparent),
+                    center = starCenter,
+                    radius = starR * 4.5f
+                ),
+                radius = starR * 4.5f,
+                center = starCenter
+            )
+        }
+
+        drawCircle(
+            color = starColor.copy(alpha = starAlpha),
+            radius = starR,
+            center = starCenter
+        )
+
+        if (isBright && (!isTwilightOnly || sy < 0.24f)) {
+            val flareLen = starR * (3.0f + tw * 1.6f)
+            val flareStroke = 0.72.dp.toPx()
+            val flareColor = starColor.copy(alpha = starAlpha * 0.68f)
+            drawLine(
+                color = flareColor,
+                start = Offset(starCenter.x - flareLen, starCenter.y),
+                end = Offset(starCenter.x + flareLen, starCenter.y),
+                strokeWidth = flareStroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = flareColor,
+                start = Offset(starCenter.x, starCenter.y - flareLen),
+                end = Offset(starCenter.x, starCenter.y + flareLen),
+                strokeWidth = flareStroke,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // 3. Delicate occasional shooting star gliding smoothly across the upper night sky
+    if (!isTwilightOnly && animateMotion) {
+        val cycleNorm = ((ambientOrbit / (2.0 * PI)) % 1.0).toFloat().let { if (it < 0f) it + 1f else it }
+        if (cycleNorm in 0.14f..0.30f) {
+            val u = ((cycleNorm - 0.14f) / 0.16f).coerceIn(0f, 1f)
+            val meteorAlpha = (sin(u * PI.toDouble()).toFloat() * 0.82f * vis).coerceIn(0f, 0.82f)
+            val headX = w * (0.82f - u * 0.46f)
+            val headY = h * (0.09f + u * 0.25f)
+            val tailX = headX + 42.dp.toPx()
+            val tailY = headY - 23.dp.toPx()
+            drawLine(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFFFFFCF2).copy(alpha = meteorAlpha), Color(0xFFB3D6FF).copy(alpha = meteorAlpha * 0.35f), Color.Transparent),
+                    start = Offset(headX, headY),
+                    end = Offset(tailX, tailY)
+                ),
+                start = Offset(headX, headY),
+                end = Offset(tailX, tailY),
+                strokeWidth = 1.55.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = meteorAlpha), Color(0xFFCCE3FF).copy(alpha = meteorAlpha * 0.45f), Color.Transparent),
+                    center = Offset(headX, headY),
+                    radius = 5.5.dp.toPx()
+                ),
+                radius = 5.5.dp.toPx(),
+                center = Offset(headX, headY)
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = meteorAlpha),
+                radius = 1.8.dp.toPx(),
+                center = Offset(headX, headY)
+            )
+        }
+    }
+}
