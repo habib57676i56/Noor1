@@ -473,8 +473,17 @@ object NoorAdhanVolumeMonitor {
         val changed = synchronized(lock) {
             if (armedAtElapsedMs <= 0L || stopDispatchedForCurrentSession) return
             var streamChanged = false
+            if (AdhanSilenceControls.isCallAutoSilenceEnabled(context)) {
+                val audioMode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+                if (audioMode == AudioManager.MODE_RINGTONE ||
+                    audioMode == AudioManager.MODE_IN_CALL ||
+                    audioMode == AudioManager.MODE_IN_COMMUNICATION
+                ) {
+                    streamChanged = true
+                }
+            }
             val liveRinger = runCatching { am.ringerMode }.getOrDefault(-1)
-            if (baselineRingerMode != -1 && liveRinger != -1 && liveRinger != baselineRingerMode) {
+            if (!streamChanged && baselineRingerMode != -1 && liveRinger != -1 && liveRinger != baselineRingerMode) {
                 streamChanged = true
             }
             if (!streamChanged) {

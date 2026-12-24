@@ -137,7 +137,11 @@ class AdhanPlaybackService : Service() {
 
     private fun armVolumeButtonStopControls(sessionTitle: String = "NOOR Adhan") {
         _isAdhanPlaying.value = true
+        QuranAudioService.yieldMediaSessionForAdhan(applicationContext)
         NoorAdhanVolumeMonitor.arm(applicationContext) {
+            finishAndStop(markPlayedIfPrayer = true)
+        }
+        AdhanSilenceControls.start(applicationContext) {
             finishAndStop(markPlayedIfPrayer = true)
         }
 
@@ -259,6 +263,7 @@ class AdhanPlaybackService : Service() {
 
     private fun disarmVolumeButtonStopControls() {
         _isAdhanPlaying.value = false
+        AdhanSilenceControls.stop()
         NoorAdhanVolumeMonitor.disarm()
         volumeProvider = null
         mediaSession?.let { session ->
@@ -754,6 +759,66 @@ class AdhanPlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val stopLabel = when {
+            reminderType == "sahur" -> "إيقاف السحور / Stop"
+            reminderType.isNotBlank() -> "إيقاف التذكير / Stop"
+            else -> "إيقاف الأذان / Stop"
+        }
+
+        val fullScreenPendingIntent = if (includeFullScreenAlarm) {
+            val lockScreenIntent = AdhanLockScreenActivity.createIntent(
+                context = this,
+                title = title,
+                subtitle = subtitle,
+                reminderType = reminderType
+            )
+            val fsFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            runCatching {
+                val balOpts = AdhanLockScreenActivity.createBalActivityOptionsBundle()
+                if (balOpts != null) {
+                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags, balOpts)
+                } else {
+                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
+                }
+            }.getOrElse {
+                PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
+            }
+        } else {
+            null
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mediaStyle = Notification.MediaStyle()
+                .setShowActionsInCompactView(0)
+            mediaSession?.sessionToken?.let { mediaStyle.setMediaSession(it) }
+
+            @Suppress("DEPRECATION")
+            val platformBuilder = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(subtitle)
+                .setStyle(mediaStyle)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(onlyAlertOnce)
+                .setOngoing(true)
+                .setContentIntent(contentPendingIntent)
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_media_pause,
+                        stopLabel,
+                        stopPendingIntent
+                    ).build()
+                )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                platformBuilder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            if (fullScreenPendingIntent != null) {
+                platformBuilder.setFullScreenIntent(fullScreenPendingIntent, true)
+            }
+            return platformBuilder.build()
+        }
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
@@ -769,32 +834,11 @@ class AdhanPlaybackService : Service() {
             .setContentIntent(contentPendingIntent)
             .addAction(
                 android.R.drawable.ic_media_pause,
-                when {
-                    reminderType == "sahur" -> "إيقاف السحور / Stop"
-                    reminderType.isNotBlank() -> "إيقاف التذكير / Stop"
-                    else -> "إيقاف الأذان / Stop"
-                },
+                stopLabel,
                 stopPendingIntent
             )
 
-        if (includeFullScreenAlarm) {
-            val lockScreenIntent = AdhanLockScreenActivity.createIntent(
-                context = this,
-                title = title,
-                subtitle = subtitle,
-                reminderType = reminderType
-            )
-            val fsFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val fullScreenPendingIntent = runCatching {
-                val balOpts = AdhanLockScreenActivity.createBalActivityOptionsBundle()
-                if (balOpts != null) {
-                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags, balOpts)
-                } else {
-                    PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
-                }
-            }.getOrElse {
-                PendingIntent.getActivity(this, 5103, lockScreenIntent, fsFlags)
-            }
+        if (fullScreenPendingIntent != null) {
             builder.setFullScreenIntent(fullScreenPendingIntent, true)
         }
 

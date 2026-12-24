@@ -45,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import com.example.ui.components.AdhanVolumeSilenceCard
 import com.example.ui.components.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -502,6 +503,14 @@ fun AdhanSettingsScreen(
                     }
                 }
             }
+        }
+
+        // Smart Silence Controls (Flip / Power-button / Call) + Interactive Volume Key Test + Brand Guidance
+        item {
+            AdhanVolumeSilenceCard(
+                lang = lang,
+                onTestWithSound = { viewModel.testAdhanPlaybackNow(PrayerName.FAJR) }
+            )
         }
 
         // Default Highlighted Banner: Built-in Preloaded Sheikh Nasser Al-Qatami Offline Adhan

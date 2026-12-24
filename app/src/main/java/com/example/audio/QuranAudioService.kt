@@ -118,6 +118,14 @@ class QuranAudioService : Service() {
                     syncSessionAndNotification()
                 }
             }
+            ACTION_YIELD_FOR_ADHAN -> {
+                if (player.state.value.isPlaying) {
+                    player.pause()
+                    syncSessionAndNotification()
+                }
+                runCatching { mediaSession?.isActive = false }
+                return START_NOT_STICKY
+            }
             ACTION_UPDATE -> {
                 syncSessionAndNotification(
                     fallbackTitle = intent.getStringExtra(EXTRA_TITLE),
@@ -383,17 +391,35 @@ class QuranAudioService : Service() {
         const val ACTION_NEXT = "com.example.audio.ACTION_NEXT"
         const val ACTION_PREVIOUS = "com.example.audio.ACTION_PREVIOUS"
         const val ACTION_STOP = "com.example.audio.ACTION_STOP"
+        const val ACTION_YIELD_FOR_ADHAN = "com.example.audio.ACTION_YIELD_FOR_ADHAN"
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_SUBTITLE = "extra_subtitle"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
         const val EXTRA_SHORTCUT_ROUTE = "extra_shortcut_route"
+
+        fun yieldMediaSessionForAdhan(context: Context) {
+            runCatching {
+                val appPlayer = (context.applicationContext as? NoorApplication)?.quranAudioPlayer
+                val isPlaying = appPlayer?.state?.value?.isPlaying == true
+                if (isPlaying) {
+                    appPlayer?.pause()
+                }
+                val hasSession = appPlayer?.state?.value?.hasActiveSession == true
+                if (isPlaying || hasSession) {
+                    val intent = Intent(context, QuranAudioService::class.java).apply {
+                        action = ACTION_YIELD_FOR_ADHAN
+                    }
+                    context.startService(intent)
+                }
+            }
+        }
 
         fun sendAction(context: Context, actionName: String) {
             try {
                 val intent = Intent(context, QuranAudioService::class.java).apply {
                     action = actionName
                 }
-                if (actionName == ACTION_STOP) {
+                if (actionName == ACTION_STOP || actionName == ACTION_YIELD_FOR_ADHAN) {
                     context.startService(intent)
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
