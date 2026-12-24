@@ -179,6 +179,7 @@ import com.example.ui.screens.ecosystem.QuranicSanadChainScreen
 import com.example.ui.screens.ecosystem.SacredTimeAndMeeqatScreen
 import com.example.ui.screens.ecosystem.LunarEclipseObservatoryScreen
 import com.example.ui.screens.ecosystem.QuranWaqfLabScreen
+import com.example.ui.screens.ecosystem.SkyFlightQiblaScreen
 import com.example.ui.screens.companions.AdaptiveKhatmCatchupScreen
 import com.example.ui.screens.companions.BlessedHomeFamilyScreen
 import com.example.ui.screens.companions.CrisisCalmKitScreen
@@ -371,6 +372,7 @@ object NoorRoutes {
     const val GHARIB_QURAN = "gharib_quran"
     const val SPIRITUAL_BALANCE_RADAR = "spiritual_balance_radar"
     const val DAILY_MICRO_QUIZ = "daily_micro_quiz"
+    const val SKY_FLIGHT_QIBLA = "sky_flight_qibla"
 
     fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
         "quran_reader/$surahNumber?openLastRead=$openLastRead"
@@ -1198,6 +1200,7 @@ fun NoorAppShell(
                                     onOpenYasserIraqiMaqam = { navController.navigate(NoorRoutes.YASSER_IRAQI_MAQAM) },
                                     onOpenWaqfLab = { navController.navigate(NoorRoutes.QURAN_WAQF_LAB) },
                                     onOpenLunarObservatory = { navController.navigate(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) },
+                                    onOpenSkyFlightQibla = { navController.navigate(NoorRoutes.SKY_FLIGHT_QIBLA) },
                                     onOpenSharedKhatm = { navController.navigate(NoorRoutes.SHARED_KHATM_ROOM) },
                                     onOpenSpiritualWrapped = { navController.navigate(NoorRoutes.SPIRITUAL_WRAPPED) },
                                     onOpenLockScreenCalligraphy = { navController.navigate(NoorRoutes.LOCKSCREEN_CALLIGRAPHY) },
@@ -1852,6 +1855,14 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.LUNAR_ECLIPSE_OBSERVATORY) {
                                 LunarEclipseObservatoryScreen(
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.SKY_FLIGHT_QIBLA) {
+                                SkyFlightQiblaScreen(
+                                    latitude = prefs.latitude,
+                                    longitude = prefs.longitude,
+                                    cityLabel = L10n.pick(lang, prefs.cityNameAr, prefs.cityNameEn),
                                     onBack = { navController.popBackStack() }
                                 )
                             }

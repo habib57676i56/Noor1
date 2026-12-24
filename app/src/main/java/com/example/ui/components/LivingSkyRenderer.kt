@@ -147,7 +147,7 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
                 baseAngleDeg = -90f,
                 spreadDeg = 128f,
                 count = 7,
-                alpha = 0.15f,
+                alpha = 0.21f,
                 sway = sin(drift.toDouble()).toFloat() * 3.0f
             )
             PrayerName.DHUHR -> RaySpec(
@@ -156,7 +156,7 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
                 baseAngleDeg = 90f,
                 spreadDeg = 126f,
                 count = 7,
-                alpha = 0.13f,
+                alpha = 0.17f,
                 sway = sin(drift.toDouble()).toFloat() * 3.5f
             )
             PrayerName.ASR -> RaySpec(
@@ -165,16 +165,16 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
                 baseAngleDeg = if (isRtl) 138f else 42f,
                 spreadDeg = 112f,
                 count = 6,
-                alpha = 0.14f,
+                alpha = 0.20f,
                 sway = cos(drift.toDouble()).toFloat() * 2.8f
             )
             else -> RaySpec( // MAGHRIB
                 color = Color(0xFFFFA955),
-                length = w * 0.68f,
+                length = w * 0.72f,
                 baseAngleDeg = -90f,
                 spreadDeg = 136f,
                 count = 7,
-                alpha = 0.17f,
+                alpha = 0.24f,
                 sway = sin((drift * 0.8f).toDouble()).toFloat() * 2.6f
             )
         }
@@ -882,7 +882,9 @@ private fun DrawScope.drawRealisticHorizonLandscape(
         centerX = mosqueX,
         baseY = mosqueBaseY,
         color = midColor.copy(alpha = (midColor.alpha + 0.18f).coerceAtMost(0.92f)),
-        rimColor = accentPrimary.copy(alpha = if (prayer == PrayerName.DHUHR) 0.18f else 0.26f)
+        rimColor = accentPrimary.copy(alpha = if (prayer == PrayerName.DHUHR) 0.18f else 0.26f),
+        isIlluminated = prayer == PrayerName.FAJR || prayer == PrayerName.MAGHRIB || prayer == PrayerName.ISHA,
+        drift = drift
     )
 
     // 4. Mid rolling ridge with directional sunlit rim-light peaking directly beneath the sun!
@@ -934,13 +936,23 @@ private fun DrawScope.drawRealisticHorizonLandscape(
             )
         }
     }
+    // 7. Calm shimmering water/marble reflection strip along the lower edge reflecting sky, sun/moon pillar, & mosque lights
+    drawShimmeringWaterReflection(
+        prayer = prayer,
+        sunPos = sunPos,
+        mosqueX = mosqueX,
+        horizonGlow = horizonGlow,
+        drift = drift
+    )
 }
 
 private fun DrawScope.drawDistantMosqueSilhouette(
     centerX: Float,
     baseY: Float,
     color: Color,
-    rimColor: Color
+    rimColor: Color,
+    isIlluminated: Boolean = false,
+    drift: Float = 0f
 ) {
     val domeW = 14.dp.toPx()
     val domeH = 8.5.dp.toPx()
@@ -996,6 +1008,17 @@ private fun DrawScope.drawDistantMosqueSilhouette(
             end = Offset(mx, baseY - mH - 3.6.dp.toPx()),
             strokeWidth = 0.9.dp.toPx(),
             cap = StrokeCap.Round
+        )
+    }
+
+    if (isIlluminated) {
+        drawIlluminatedMosqueLights(
+            centerX = centerX,
+            baseY = baseY,
+            baseW = baseW,
+            baseH = baseH,
+            minaretOffsets = minaretOffsets,
+            drift = drift
         )
     }
 }
@@ -1341,6 +1364,12 @@ internal fun DrawScope.drawLiveWeatherAtmosphere(
                 cap = StrokeCap.Round
             )
         }
+        // Sliding translucent raindrops & condensation beads clinging to the glass card surface
+        drawGlassRaindropsCondensation(
+            condition = condition,
+            u = u,
+            animateMotion = animateMotion
+        )
     }
 
     // 5. Gently swaying depth-layered snowflakes

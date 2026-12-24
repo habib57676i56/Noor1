@@ -1284,16 +1284,15 @@ private fun DrawScope.drawLivingAstronomicalMoon(
         center = center
     )
 
-    // Ultra-delicate 22-degree ice-crystal moonlight ring on Gibbous / Full Moon nights
-    if (safeIllum > 0.55f) {
-        val haloRingAlpha = (((safeIllum - 0.55f) / 0.45f) * 0.08f * vis).coerceIn(0f, 0.085f)
-        drawCircle(
-            color = Color(0xFFEAF2FF).copy(alpha = haloRingAlpha),
-            radius = radius * (2.05f + safeIllum * 0.22f) * breathPulse,
-            center = center,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
-    }
+    // Prismatic 22-degree ice-crystal moonlight halo on Gibbous / Full Moon nights (stronger on White Days 13–15)
+    drawPrismaticLunarHalo22(
+        center = center,
+        radius = radius,
+        illumination = safeIllum,
+        breathPulse = breathPulse,
+        visibility = vis,
+        isWhiteDay = isWhiteDay
+    )
 
     val innerCoronaR = radius * (1.18f + safeIllum * 0.48f) * breathPulse
     val innerCoronaAlpha = ((0.06f + safeIllum * 0.26f) * vis).coerceIn(0f, 0.33f)

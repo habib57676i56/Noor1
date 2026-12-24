@@ -643,11 +643,36 @@ fun SunsetReadingWarmthOverlay(
         animationSpec = tween(durationMillis = 1200),
         label = "sunset_reading_warmth"
     )
-    if (alpha > 0.004f) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(Color(0xFFFFAA44).copy(alpha = alpha))
-        )
+    val gyroTilt = rememberGyroParallaxState(enabled = enabled)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (alpha > 0.004f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFFFAA44).copy(alpha = alpha))
+            )
+        }
+        if (enabled) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val shiftX = gyroTilt.x * w * 0.28f
+                val shiftY = gyroTilt.y * h * 0.16f
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.38f to Color.Transparent,
+                            0.50f to Color(0xFFFFEBC2).copy(alpha = 0.042f),
+                            0.62f to Color.Transparent,
+                            1.0f to Color.Transparent
+                        ),
+                        start = Offset(shiftX, shiftY),
+                        end = Offset(w + shiftX, h * 0.72f + shiftY)
+                    )
+                )
+            }
+        }
     }
 }

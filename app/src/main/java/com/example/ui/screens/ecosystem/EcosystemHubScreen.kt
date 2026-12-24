@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
@@ -218,6 +219,7 @@ fun EcosystemHubScreen(
     onOpenGharibQuran: () -> Unit = {},
     onOpenBalanceRadar: () -> Unit = {},
     onOpenDailyMicroQuiz: () -> Unit = {},
+    onOpenSkyFlightQibla: () -> Unit = {},
     activeAdCards: List<AdCardDoc> = emptyList(),
     onAdImpression: (String) -> Unit = {},
     onAdClick: (String) -> Unit = {}
@@ -594,6 +596,11 @@ fun EcosystemHubScreen(
             "مرصد القمر والكسوف وصلاة الكسوف", "Moon Phase & Eclipse Observatory",
             "أطوار القمر الحية + محاكي ٣٠ يوماً + الأيام البيض ومواعيد الكسوف (كسوف مكة ٢٠٢٧)", "Real-Time 3D-Shaded Moon, 30-Day Scrubber & Verified 2026–2028 Eclipses",
             Icons.Rounded.NightsStay, hubSkySoft, "hub_lunar_eclipse_observatory", onOpenLunarObservatory
+        ),
+        EcosystemModuleItem(
+            "قبلة الطائرة والنجوم ✈★", "Sky & Flight Qibla Navigator",
+            "تحديد اتجاه الكعبة من مقعدك في الطائرة على 35,000 قدم + القبة النجمية الحية للقبلة بلا بوصلة", "In-flight Great-Circle Seat Qibla + Live Star-to-Qibla Celestial Dome",
+            Icons.Rounded.Flight, hubGold, "hub_sky_flight_qibla", onOpenSkyFlightQibla
         ),
         EcosystemModuleItem(
             "المِزْولة الشمسية النبوية والظل الحي", "Live Prophetic Sundial & Shadow Lab",

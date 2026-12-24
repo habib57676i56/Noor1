@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.drawTasbihRippleAndMotes
 import com.example.data.local.catalog.AdhkarCatalog
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TasbihPreset
@@ -973,24 +974,16 @@ private fun TasbihCounterAndBeadArena(
                     }
                     val shock = shockwaveAnim.value
                     if (celebrationsEnabled && shock > 0.01f) {
-                        val waveR = baseR * (0.72f + shock * 0.42f)
-                        val waveAlpha = (1f - shock).coerceIn(0f, 1f)
-                        drawCircle(
-                            color = GoldBright.copy(alpha = waveAlpha * 0.65f),
-                            radius = waveR,
+                        val c = liveCountState.value
+                        val isMilestone = c > 0 && (c % 33 == 0 || c % 100 == 0)
+                        drawTasbihRippleAndMotes(
                             center = Offset(cx, cy),
-                            style = Stroke(width = (3.4f * waveAlpha + 0.8f).dp.toPx())
+                            baseRadius = baseR,
+                            shock = shock,
+                            accentColor = accessibleLiveAccent,
+                            goldColor = GoldBright,
+                            isMilestone = isMilestone
                         )
-                        for (i in 0 until 8) {
-                            val rayRad = (i * 45.0) * (PI / 180.0)
-                            val px = cx + (waveR * cos(rayRad)).toFloat()
-                            val py = cy + (waveR * sin(rayRad)).toFloat()
-                            drawCircle(
-                                color = GoldBright.copy(alpha = waveAlpha * 0.88f),
-                                radius = (2.8f * waveAlpha + 0.8f).dp.toPx(),
-                                center = Offset(px, py)
-                            )
-                        }
                     }
                 }
             }
