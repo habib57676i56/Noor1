@@ -191,6 +191,28 @@ fun HeroPrayerGlassCard(
         }
     }
 
+    // 1B. Cinematic multi-layer palette tailored per prayer (pure emerald when card gradient toggle is OFF)
+    val targetPalette = remember(cardGradientEnabled, nextInfo.nextPrayer) {
+        prayerHeroPalette(
+            prayer = nextInfo.nextPrayer,
+            gradientEnabled = cardGradientEnabled
+        )
+    }
+    val skyTop by animateColorAsState(targetPalette.skyTop, tween(1100), label = "hero_sky_top")
+    val skyMid by animateColorAsState(targetPalette.skyMid, tween(1100), label = "hero_sky_mid")
+    val skyBottom by animateColorAsState(targetPalette.skyBottom, tween(1100), label = "hero_sky_bottom")
+    val orbGlowColor by animateColorAsState(targetPalette.orbGlow, tween(1100), label = "hero_orb_glow")
+    val horizonGlowColor by animateColorAsState(targetPalette.horizonGlow, tween(1100), label = "hero_horizon_glow")
+    val accentPrimary by animateColorAsState(targetPalette.accentPrimary, tween(1100), label = "hero_accent_primary")
+    val accentSecondary by animateColorAsState(targetPalette.accentSecondary, tween(1100), label = "hero_accent_secondary")
+    val shadowTone by animateColorAsState(targetPalette.shadowColor, tween(1100), label = "hero_shadow_tone")
+    val pillBgTone by animateColorAsState(targetPalette.pillBackdrop, tween(1100), label = "hero_pill_bg")
+    val washTopAlpha by animateFloatAsState(targetPalette.washAlphaTop, tween(1100), label = "hero_wash_top_a")
+    val washMidAlpha by animateFloatAsState(targetPalette.washAlphaMid, tween(1100), label = "hero_wash_mid_a")
+    val washBotAlpha by animateFloatAsState(targetPalette.washAlphaBottom, tween(1100), label = "hero_wash_bot_a")
+    val skyAtmosphere = Triple(skyTop, skyMid, skyBottom)
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
     AcousticSerenityAuraBox(
         active = serenityActive,
         cornerRadius = 30.dp,
@@ -213,10 +235,10 @@ fun HeroPrayerGlassCard(
                 }
             }
             .shadow(
-                elevation = 16.dp,
+                elevation = 18.dp,
                 shape = heroShape,
-                ambientColor = EmeraldDeep.copy(alpha = 0.55f),
-                spotColor = EmeraldDeep.copy(alpha = 0.65f),
+                ambientColor = shadowTone.copy(alpha = 0.65f),
+                spotColor = shadowTone.copy(alpha = 0.78f),
                 clip = false
             )
             .clip(heroShape)
@@ -257,40 +279,8 @@ fun HeroPrayerGlassCard(
                 }
         )
 
-        // 1B. Live Sky Atmosphere synced independently to the active prayer phase (pure emerald when OFF)
-        val targetSkyAtmosphere = if (!cardGradientEnabled) {
-            Triple(Color(0xFF06261E), Color(0xFF0A3A2C), Color(0xFF051C16))
-        } else {
-            when (nextInfo.nextPrayer) {
-                PrayerName.FAJR -> Triple(Color(0xFF0A1432), Color(0xFF132C4A), Color(0xFF0B221E)) // Deep starry night before Fajr
-                PrayerName.SUNRISE -> Triple(Color(0xFF3E2247), Color(0xFF9C4D65), Color(0xFFD68D61)) // Rose-amber Fajr dawn
-                PrayerName.DHUHR -> Triple(Color(0xFF0D4D5E), Color(0xFF0E6856), Color(0xFF287D6A)) // Bright radiant sky-emerald morning
-                PrayerName.ASR -> Triple(Color(0xFF1B4A41), Color(0xFF6B5326), Color(0xFF9E6B24)) // Warm golden-honey afternoon
-                PrayerName.MAGHRIB -> Triple(Color(0xFF3D1D3B), Color(0xFF8C362D), Color(0xFFD47A2A)) // Vivid sunset crimson-gold
-                PrayerName.ISHA -> Triple(Color(0xFF12183B), Color(0xFF1F2B52), Color(0xFF0A2422)) // Deep indigo-emerald twilight
-            }
-        }
-        val skyTop by animateColorAsState(targetSkyAtmosphere.first, tween(1200), label = "hero_sky_top")
-        val skyMid by animateColorAsState(targetSkyAtmosphere.second, tween(1200), label = "hero_sky_mid")
-        val skyBottom by animateColorAsState(targetSkyAtmosphere.third, tween(1200), label = "hero_sky_bottom")
-        val skyAtmosphere = Triple(skyTop, skyMid, skyBottom)
-        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-
-        // Soft drifting sun/sunset/moon glow matching the current prayer phase
-        val targetOrbGlowColor = if (!cardGradientEnabled) {
-            Color(0xFF1F9D75)
-        } else {
-            when (nextInfo.nextPrayer) {
-                PrayerName.SUNRISE -> Color(0xFFFFB28A)
-                PrayerName.MAGHRIB -> Color(0xFFFF9843)
-                PrayerName.ASR -> Color(0xFFFFD166)
-                PrayerName.DHUHR -> Color(0xFFFFF3B0)
-                else -> GoldBright
-            }
-        }
-        val orbGlowColor by animateColorAsState(targetOrbGlowColor, tween(1200), label = "hero_orb_glow")
-
-        // 2. Living sky wash, depth vignette, drifting sun/moon aura, celestial stardust glints & living astronomical moon
+        // 2. Cinematic sky wash, progress-reactive horizon radiance, sculpted glass sheen & living astronomical moon
+        val clampedProgress = nextInfo.progress.coerceIn(0f, 1f)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val ambientOrbit = ambientOrbitState.value
             val waveX = if (use3dParallax) (sin(ambientOrbit.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f) else 0f
@@ -298,44 +288,90 @@ fun HeroPrayerGlassCard(
             val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
             val mv = moonVisibilityState.value.coerceIn(0f, 1f)
 
-            // Atmospheric time-of-day sky wash blending harmoniously with the 3D parallax backdrop
+            // 2A. Rich multi-stop atmospheric sky layer (allows delicate Islamic geometric filigree to shine through without muddying the hue)
             drawRect(
                 brush = Brush.verticalGradient(
-                    colors = listOf(
-                        skyAtmosphere.first.copy(alpha = if (moonTargetVisible) 0.58f else 0.34f),
-                        skyAtmosphere.second.copy(alpha = if (moonTargetVisible) 0.44f else 0.24f),
-                        skyAtmosphere.third.copy(alpha = if (moonTargetVisible) 0.54f else 0.30f)
-                    )
-                )
-            )
-            val rayX = size.width * (0.86f + waveX * 0.05f)
-            val rayY = size.height * (0.14f + waveY * 0.04f)
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        orbGlowColor.copy(alpha = 0.16f),
-                        skyAtmosphere.second.copy(alpha = 0.08f),
-                        Color.Transparent
-                    ),
-                    center = Offset(rayX, rayY),
-                    radius = size.width * (0.64f + waveSlow * 0.04f)
+                    0.0f to skyAtmosphere.first.copy(alpha = washTopAlpha),
+                    0.50f to skyAtmosphere.second.copy(alpha = washMidAlpha),
+                    1.0f to skyAtmosphere.third.copy(alpha = washBotAlpha)
                 )
             )
 
-            // Soft golden-rose horizon glow during dawn/sunrise (when night moon has disappeared)
-            if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.SUNRISE) {
+            // 2B. Drifting celestial light source (zenith sun / golden-hour beam / nocturnal aura)
+            val isZenithPrayer = nextInfo.nextPrayer == PrayerName.DHUHR
+            val isHorizonPrayer = nextInfo.nextPrayer == PrayerName.SUNRISE ||
+                nextInfo.nextPrayer == PrayerName.MAGHRIB ||
+                nextInfo.nextPrayer == PrayerName.ASR
+            val rayX = size.width * (when {
+                isZenithPrayer -> 0.52f + waveX * 0.04f
+                nextInfo.nextPrayer == PrayerName.ASR -> (if (isRtl) 0.24f else 0.76f) + waveX * 0.05f
+                else -> (if (isRtl) 0.18f else 0.82f) + waveX * 0.04f
+            })
+            val rayY = size.height * (when {
+                isZenithPrayer -> 0.06f + waveY * 0.03f
+                isHorizonPrayer -> 0.82f + waveY * 0.03f
+                else -> 0.16f + waveY * 0.04f
+            })
+            val orbStrength = (if (cardGradientEnabled) 0.24f else 0.16f) + clampedProgress * 0.08f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        orbGlowColor.copy(alpha = orbStrength.coerceAtMost(0.36f)),
+                        horizonGlowColor.copy(alpha = orbStrength * 0.36f),
+                        Color.Transparent
+                    ),
+                    center = Offset(rayX, rayY),
+                    radius = size.width * (0.72f + waveSlow * 0.04f)
+                )
+            )
+
+            // 2C. Progress-reactive lower horizon glow (deepens gently as the next prayer approaches)
+            if (cardGradientEnabled) {
+                val horizonAlpha = (when (nextInfo.nextPrayer) {
+                    PrayerName.MAGHRIB -> 0.30f
+                    PrayerName.SUNRISE -> 0.28f
+                    PrayerName.ASR -> 0.24f
+                    PrayerName.FAJR -> 0.16f
+                    PrayerName.DHUHR -> 0.12f
+                    PrayerName.ISHA -> 0.14f
+                }) + clampedProgress * 0.09f
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color(0xFFFFAE7A).copy(alpha = 0.12f),
-                            Color(0xFFFFD7A0).copy(alpha = 0.18f)
+                            horizonGlowColor.copy(alpha = horizonAlpha * 0.45f),
+                            horizonGlowColor.copy(alpha = horizonAlpha.coerceAtMost(0.42f))
                         ),
-                        startY = size.height * 0.42f,
+                        startY = size.height * 0.40f,
                         endY = size.height
                     )
                 )
             }
+
+            // 2D. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
+            val textSideX = if (isRtl) size.width * 0.85f else size.width * 0.15f
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF020B0E).copy(alpha = if (isHorizonPrayer) 0.24f else 0.16f),
+                        Color.Transparent
+                    ),
+                    center = Offset(textSideX, size.height * 0.56f),
+                    radius = size.width * 0.62f
+                )
+            )
+
+            // 2E. Top optical glass specular sheen
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.16f else 0.11f),
+                        Color.Transparent
+                    ),
+                    startY = 0f,
+                    endY = size.height * 0.26f
+                )
+            )
 
             // Living Astronomical Moon (STRICTLY night-only — hidden in daytime!) & twinkling starfield
             if (mv > 0.01f) {
@@ -481,11 +517,11 @@ fun HeroPrayerGlassCard(
                         cx = sealCx,
                         cy = sealCy,
                         radius = sealR,
-                        color = GoldBright.copy(alpha = 0.085f * intensity.coerceAtMost(1.25f)),
+                        color = accentPrimary.copy(alpha = 0.095f * intensity.coerceAtMost(1.25f)),
                         strokeWidthPx = 1.1.dp.toPx()
                     )
                     drawCircle(
-                        color = EmeraldSoft.copy(alpha = 0.07f * intensity.coerceAtMost(1.25f)),
+                        color = accentSecondary.copy(alpha = 0.08f * intensity.coerceAtMost(1.25f)),
                         radius = sealR * 1.14f,
                         center = Offset(sealCx, sealCy),
                         style = Stroke(width = 0.9.dp.toPx())
@@ -494,23 +530,23 @@ fun HeroPrayerGlassCard(
             }
         }
 
-        // 3. Prismatic Liquid Gold & Emerald outer rim border (tilt-reactive foil when enabled)
-        val borderBrush = remember(useGyroFoilRim, celestialFx.preset, gyroTilt.x, gyroTilt.y) {
+        // 3. Prismatic prayer-harmonized outer rim border (tilt-reactive foil when enabled)
+        val borderBrush = remember(useGyroFoilRim, celestialFx.preset, gyroTilt.x, gyroTilt.y, accentPrimary, accentSecondary) {
             Brush.linearGradient(
                 colors = if (useGyroFoilRim) {
                     listOf(
-                        GoldBright,
-                        Color.White.copy(alpha = 0.85f),
-                        celestialFx.preset.ringColor.takeIf { it != Color.Transparent } ?: GoldBright,
-                        EmeraldSoft.copy(alpha = 0.55f),
-                        GoldBright.copy(alpha = 0.90f)
+                        accentPrimary,
+                        Color.White.copy(alpha = 0.88f),
+                        celestialFx.preset.ringColor.takeIf { it != Color.Transparent } ?: accentSecondary,
+                        accentSecondary.copy(alpha = 0.65f),
+                        accentPrimary.copy(alpha = 0.90f)
                     )
                 } else {
                     listOf(
-                        GoldBright.copy(alpha = 0.92f),
-                        Color.White.copy(alpha = 0.48f),
-                        EmeraldSoft.copy(alpha = 0.48f),
-                        GoldPrimary.copy(alpha = 0.60f)
+                        accentPrimary.copy(alpha = 0.94f),
+                        Color.White.copy(alpha = 0.56f),
+                        accentSecondary.copy(alpha = 0.60f),
+                        accentPrimary.copy(alpha = 0.64f)
                     )
                 },
                 start = Offset(if (useGyroFoilRim) gyroTilt.x * 260f else 0f, if (useGyroFoilRim) gyroTilt.y * 180f else 0f),
@@ -546,13 +582,13 @@ fun HeroPrayerGlassCard(
                         .clip(RoundedCornerShape(50))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color(0x52082A1F), Color(0x360C3D2E))
+                                listOf(pillBgTone.copy(alpha = 0.56f), pillBgTone.copy(alpha = 0.34f))
                             )
                         )
                         .border(
                             1.dp,
                             Brush.linearGradient(
-                                listOf(GoldBright.copy(alpha = 0.72f), Color.White.copy(alpha = 0.35f))
+                                listOf(accentPrimary.copy(alpha = 0.78f), Color.White.copy(alpha = 0.38f))
                             ),
                             RoundedCornerShape(50)
                         )
@@ -561,14 +597,14 @@ fun HeroPrayerGlassCard(
                     Icon(
                         imageVector = prayerIcon(nextInfo.nextPrayer),
                         contentDescription = null,
-                        tint = GoldBright,
+                        tint = accentPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = L10n.pick(lang, "الصلاة القادمة", "Next Prayer", "Keyingi namoz"),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color(0xFFFFF5D6),
+                        color = Color(0xFFFFF8E8),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -582,13 +618,13 @@ fun HeroPrayerGlassCard(
                         .clip(RoundedCornerShape(50))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color(0x47E2BE6E), Color(0x4D07241B))
+                                listOf(accentPrimary.copy(alpha = 0.24f), pillBgTone.copy(alpha = 0.52f))
                             )
                         )
                         .border(
                             1.dp,
                             Brush.linearGradient(
-                                listOf(GoldBright.copy(alpha = 0.85f), Color.White.copy(alpha = 0.38f))
+                                listOf(accentPrimary.copy(alpha = 0.88f), Color.White.copy(alpha = 0.42f))
                             ),
                             RoundedCornerShape(50)
                         )
@@ -602,7 +638,7 @@ fun HeroPrayerGlassCard(
                     Icon(
                         imageVector = Icons.Rounded.NightsStay,
                         contentDescription = null,
-                        tint = GoldBright,
+                        tint = accentPrimary,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
@@ -655,9 +691,9 @@ fun HeroPrayerGlassCard(
                             fontFeatureSettings = "tnum",
                             brush = Brush.horizontalGradient(
                                 listOf(
-                                    Color(0xFFFFF8E1),
-                                    GoldBright,
-                                    Color(0xFFE7BA5C)
+                                    Color.White,
+                                    accentPrimary,
+                                    accentSecondary
                                 )
                             )
                         ),
@@ -665,7 +701,7 @@ fun HeroPrayerGlassCard(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Exact Prayer Time + Optional Iqamah Glass Pill
+                    // Exact Prayer Time + Optional Iqamah / Moon Phase Glass Pill
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -674,14 +710,14 @@ fun HeroPrayerGlassCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
-                                .background(Color(0x47062319))
-                                .border(0.9.dp, GoldBright.copy(alpha = 0.60f), RoundedCornerShape(50))
+                                .background(pillBgTone.copy(alpha = 0.50f))
+                                .border(0.9.dp, accentPrimary.copy(alpha = 0.68f), RoundedCornerShape(50))
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = null,
-                                tint = GoldBright,
+                                tint = accentPrimary,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
@@ -708,7 +744,7 @@ fun HeroPrayerGlassCard(
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFFF3C4),
+                                color = accentPrimary.copy(alpha = 0.96f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -729,7 +765,7 @@ fun HeroPrayerGlassCard(
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = EmeraldSoft,
+                                color = accentSecondary,
                                 maxLines = 1
                             )
                         }
@@ -738,11 +774,13 @@ fun HeroPrayerGlassCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Clean Emerald & Gold Orbital Progress Circle floating in counter-parallax 3D depth
+                // Harmonized Orbital Progress Circle floating in counter-parallax 3D depth
                 CelestialOrbitalProgressRing(
                     progress = nextInfo.progress,
                     prayer = nextInfo.nextPrayer,
-                    accentColor = EmeraldSoft,
+                    accentPrimary = accentPrimary,
+                    accentColor = accentSecondary,
+                    medallionTint = pillBgTone,
                     shimmerPhase = 0.35f,
                     ambientOrbitState = ambientOrbitState,
                     show3dOrbitHalo = use3dParallax,
@@ -773,7 +811,9 @@ fun HeroPrayerGlassCard(
 private fun CelestialOrbitalProgressRing(
     progress: Float,
     prayer: PrayerName,
+    accentPrimary: Color,
     accentColor: Color,
+    medallionTint: Color,
     shimmerPhase: Float,
     ambientOrbitState: State<Float>,
     show3dOrbitHalo: Boolean,
@@ -796,16 +836,16 @@ private fun CelestialOrbitalProgressRing(
             val strokePx = 7.5.dp.toPx()
             val outerGlowRadius = size.minDimension / 2f - strokePx * 0.9f
 
-            // 0. 3D Outer Astrolabe Halo & Orbiting Gold Satellite Dot
+            // 0. 3D Outer Astrolabe Halo & Orbiting Luminous Satellite Dot
             if (show3dOrbitHalo) {
                 val haloR = outerGlowRadius + 4.5.dp.toPx()
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colors = listOf(
                             Color.Transparent,
-                            GoldBright.copy(alpha = 0.62f),
+                            accentPrimary.copy(alpha = 0.66f),
                             Color.Transparent,
-                            accentColor.copy(alpha = 0.45f),
+                            accentColor.copy(alpha = 0.50f),
                             Color.Transparent
                         ),
                         center = Offset(cx, cy)
@@ -817,19 +857,19 @@ private fun CelestialOrbitalProgressRing(
                 val satX = cx + (haloR * cos(ambientOrbit.toDouble())).toFloat()
                 val satY = cy + (haloR * sin(ambientOrbit.toDouble())).toFloat()
                 drawCircle(
-                    color = GoldBright.copy(alpha = 0.92f),
+                    color = accentPrimary.copy(alpha = 0.95f),
                     radius = 2.6.dp.toPx(),
                     center = Offset(satX, satY)
                 )
             }
 
-            // 1. Frosted liquid emerald-glass circular medallion interior
+            // 1. Frosted liquid glass circular medallion interior harmonized to prayer mood
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0x45184D3C),
-                        Color(0x5208261C),
-                        Color(0x6B03140E)
+                        accentColor.copy(alpha = 0.24f),
+                        medallionTint.copy(alpha = 0.58f),
+                        Color(0xFF040C10).copy(alpha = 0.68f)
                     ),
                     center = Offset(cx - outerGlowRadius * 0.25f, cy - outerGlowRadius * 0.25f),
                     radius = outerGlowRadius * 1.35f
@@ -838,16 +878,16 @@ private fun CelestialOrbitalProgressRing(
                 center = Offset(cx, cy)
             )
 
-            // 2. Subtle inner Rub el Hizb golden star ornament inside the dial
+            // 2. Subtle inner Rub el Hizb star ornament inside the dial
             drawRubElHizb(
                 cx = cx,
                 cy = cy,
                 radius = outerGlowRadius * 0.62f,
-                color = GoldBright.copy(alpha = 0.16f + shimmerPhase * 0.06f),
+                color = accentPrimary.copy(alpha = 0.17f + shimmerPhase * 0.06f),
                 strokeWidthPx = 0.85.dp.toPx()
             )
 
-            // 3. Twelve delicate golden watch-face ticks around inner rim
+            // 3. Twelve delicate watch-face ticks around inner rim
             val tickOuter = outerGlowRadius - strokePx * 0.72f
             val tickInner = tickOuter - 4.dp.toPx()
             for (i in 0 until 12) {
@@ -862,7 +902,7 @@ private fun CelestialOrbitalProgressRing(
                     cy + (tickOuter * sin(angleRad)).toFloat()
                 )
                 drawLine(
-                    color = if (isCardinal) GoldBright.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.26f),
+                    color = if (isCardinal) accentPrimary.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.26f),
                     start = start,
                     end = end,
                     strokeWidth = if (isCardinal) 1.5.dp.toPx() else 1.dp.toPx(),
@@ -875,7 +915,7 @@ private fun CelestialOrbitalProgressRing(
 
             // 4. Translucent glass orbital ring track
             drawArc(
-                color = Color.White.copy(alpha = 0.18f),
+                color = Color.White.copy(alpha = 0.19f),
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -884,10 +924,10 @@ private fun CelestialOrbitalProgressRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // 5. Soft radiant golden bloom behind active progress arc
+            // 5. Soft radiant bloom behind active progress arc
             val sweepAngle = 360f * clamped
             drawArc(
-                color = GoldBright.copy(alpha = 0.26f + shimmerPhase * 0.10f),
+                color = accentPrimary.copy(alpha = 0.26f + shimmerPhase * 0.10f),
                 startAngle = -90f,
                 sweepAngle = sweepAngle,
                 useCenter = false,
@@ -896,12 +936,12 @@ private fun CelestialOrbitalProgressRing(
                 style = Stroke(width = strokePx + 5.dp.toPx(), cap = StrokeCap.Round)
             )
 
-            // 6. Luminous liquid-gold & emerald active progress arc
+            // 6. Luminous prayer-harmonized active progress arc
             drawArc(
                 brush = Brush.sweepGradient(
                     0.0f to accentColor,
-                    0.35f to GoldBright,
-                    0.75f to Color(0xFFFFF8DF),
+                    0.35f to accentPrimary,
+                    0.75f to Color(0xFFFFFCF4),
                     1.0f to accentColor,
                     center = Offset(cx, cy)
                 ),
@@ -913,14 +953,14 @@ private fun CelestialOrbitalProgressRing(
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
 
-            // 7. Orbiting luminous pearl-gold star orb at the exact tip of the arc
+            // 7. Orbiting luminous pearl star orb at the exact tip of the arc
             val tipRad = (-90.0 + sweepAngle) * PI / 180.0
             val tipX = cx + (outerGlowRadius * cos(tipRad)).toFloat()
             val tipY = cy + (outerGlowRadius * sin(tipRad)).toFloat()
 
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xE6FFF8DF), GoldBright.copy(alpha = 0.38f), Color.Transparent),
+                    colors = listOf(Color(0xEEFFFDF5), accentPrimary.copy(alpha = 0.42f), Color.Transparent),
                     center = Offset(tipX, tipY),
                     radius = 10.dp.toPx()
                 ),
@@ -943,14 +983,14 @@ private fun CelestialOrbitalProgressRing(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(GoldBright.copy(alpha = 0.20f))
-                    .border(0.75.dp, GoldBright.copy(alpha = 0.62f), CircleShape),
+                    .background(accentPrimary.copy(alpha = 0.22f))
+                    .border(0.75.dp, accentPrimary.copy(alpha = 0.68f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = prayerIcon(prayer),
                     contentDescription = null,
-                    tint = GoldBright,
+                    tint = accentPrimary,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -962,17 +1002,137 @@ private fun CelestialOrbitalProgressRing(
                     fontWeight = FontWeight.ExtraBold,
                     fontFeatureSettings = "tnum",
                     brush = Brush.horizontalGradient(
-                        listOf(Color.White, GoldBright)
+                        listOf(Color.White, accentPrimary)
                     )
                 )
             )
             Text(
                 text = L10n.pick(lang, "تقدم الوقت", "Elapsed", "Vaqt"),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Color.White.copy(alpha = 0.84f),
+                color = Color.White.copy(alpha = 0.88f),
                 maxLines = 1
             )
         }
+    }
+}
+
+private data class PrayerHeroPalette(
+    val skyTop: Color,
+    val skyMid: Color,
+    val skyBottom: Color,
+    val orbGlow: Color,
+    val horizonGlow: Color,
+    val accentPrimary: Color,
+    val accentSecondary: Color,
+    val shadowColor: Color,
+    val pillBackdrop: Color,
+    val washAlphaTop: Float,
+    val washAlphaMid: Float,
+    val washAlphaBottom: Float
+)
+
+private fun prayerHeroPalette(prayer: PrayerName, gradientEnabled: Boolean): PrayerHeroPalette {
+    if (!gradientEnabled) {
+        return PrayerHeroPalette(
+            skyTop = Color(0xFF06281F),
+            skyMid = Color(0xFF0B4131),
+            skyBottom = Color(0xFF041913),
+            orbGlow = Color(0xFF1F9D75),
+            horizonGlow = Color(0xFF147255),
+            accentPrimary = GoldBright,
+            accentSecondary = EmeraldSoft,
+            shadowColor = EmeraldDeep,
+            pillBackdrop = Color(0xFF06241B),
+            washAlphaTop = 0.42f,
+            washAlphaMid = 0.32f,
+            washAlphaBottom = 0.44f
+        )
+    }
+    return when (prayer) {
+        PrayerName.FAJR -> PrayerHeroPalette(
+            skyTop = Color(0xFF07102E),        // Deep sapphire pre-dawn sky
+            skyMid = Color(0xFF122959),        // Royal indigo mid-sky
+            skyBottom = Color(0xFF1E274E),     // Soft violet-blue dawn horizon
+            orbGlow = Color(0xFF8AB4FF),
+            horizonGlow = Color(0xFF5C8CE6),
+            accentPrimary = Color(0xFFF5E1A4), // Moonlight champagne
+            accentSecondary = Color(0xFF7FD1FF), // Crisp starlight cyan
+            shadowColor = Color(0xFF0C1E4A),
+            pillBackdrop = Color(0xFF0B193B),
+            washAlphaTop = 0.80f,
+            washAlphaMid = 0.70f,
+            washAlphaBottom = 0.74f
+        )
+        PrayerName.SUNRISE -> PrayerHeroPalette(
+            skyTop = Color(0xFF262A5C),        // Cool upper dawn sky
+            skyMid = Color(0xFF7E3F6B),        // Velvet rose twilight
+            skyBottom = Color(0xFFD97E4A),     // Luminous apricot-gold horizon
+            orbGlow = Color(0xFFFFD09C),
+            horizonGlow = Color(0xFFFFB273),
+            accentPrimary = Color(0xFFFFDCA2), // Sunlit rose-champagne
+            accentSecondary = Color(0xFFFF9EB1), // Dawn rose-gold
+            shadowColor = Color(0xFF5C2C4A),
+            pillBackdrop = Color(0xFF2B1C3D),
+            washAlphaTop = 0.78f,
+            washAlphaMid = 0.72f,
+            washAlphaBottom = 0.78f
+        )
+        PrayerName.DHUHR -> PrayerHeroPalette(
+            skyTop = Color(0xFF065772),        // Radiant cyan-teal sky
+            skyMid = Color(0xFF0B6E59),        // Bright luminous emerald
+            skyBottom = Color(0xFF073B30),     // Royal emerald grounding
+            orbGlow = Color(0xFFFFF0A8),
+            horizonGlow = Color(0xFF4AD5BA),
+            accentPrimary = Color(0xFFFFE694), // Bright zenith gold
+            accentSecondary = Color(0xFF6BE7C8), // Crystal mint-emerald
+            shadowColor = Color(0xFF08423A),
+            pillBackdrop = Color(0xFF063233),
+            washAlphaTop = 0.68f,
+            washAlphaMid = 0.54f,
+            washAlphaBottom = 0.62f
+        )
+        PrayerName.ASR -> PrayerHeroPalette(
+            skyTop = Color(0xFF0D4B43),        // Deep emerald zenith
+            skyMid = Color(0xFF6D511E),        // Olive-gold golden-hour blend
+            skyBottom = Color(0xFFB0721B),     // Rich honey-amber afternoon
+            orbGlow = Color(0xFFFFDA70),
+            horizonGlow = Color(0xFFFFB947),
+            accentPrimary = Color(0xFFFFE287), // Warm sunlit gold
+            accentSecondary = Color(0xFFF4AE4B), // Burnished amber
+            shadowColor = Color(0xFF5B3E12),
+            pillBackdrop = Color(0xFF282411),
+            washAlphaTop = 0.66f,
+            washAlphaMid = 0.62f,
+            washAlphaBottom = 0.74f
+        )
+        PrayerName.MAGHRIB -> PrayerHeroPalette(
+            skyTop = Color(0xFF26143D),        // Royal twilight plum
+            skyMid = Color(0xFF7E2630),        // Deep velvet crimson
+            skyBottom = Color(0xFFCE621E),     // Glowing sunset copper-gold
+            orbGlow = Color(0xFFFFAD5C),
+            horizonGlow = Color(0xFFFF8F35),
+            accentPrimary = Color(0xFFFFD485), // Sunset gold
+            accentSecondary = Color(0xFFFF8F5E), // Warm copper-coral
+            shadowColor = Color(0xFF4D1924),
+            pillBackdrop = Color(0xFF2D1322),
+            washAlphaTop = 0.80f,
+            washAlphaMid = 0.74f,
+            washAlphaBottom = 0.80f
+        )
+        PrayerName.ISHA -> PrayerHeroPalette(
+            skyTop = Color(0xFF090F2D),        // Velvet cosmos indigo
+            skyMid = Color(0xFF13224A),        // Rich royal sapphire
+            skyBottom = Color(0xFF0B2D36),     // Midnight teal-emerald depth
+            orbGlow = Color(0xFF9AC9FF),
+            horizonGlow = Color(0xFF4DA3D4),
+            accentPrimary = Color(0xFFF5E0A3), // Soft champagne starlight
+            accentSecondary = Color(0xFF6ED3CF), // Moonlit turquoise-teal
+            shadowColor = Color(0xFF08152E),
+            pillBackdrop = Color(0xFF0A172F),
+            washAlphaTop = 0.82f,
+            washAlphaMid = 0.72f,
+            washAlphaBottom = 0.76f
+        )
     }
 }
 
