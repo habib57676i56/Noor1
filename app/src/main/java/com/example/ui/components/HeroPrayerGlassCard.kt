@@ -348,12 +348,28 @@ fun HeroPrayerGlassCard(
                 )
             }
 
-            // 2D. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
+            // 2D. Living Sky Scene: Sun/Horizon Orb, Crepuscular Light Shafts, Drifting Parallax Clouds, Distant Hills & Gliding Birds
+            if (cardGradientEnabled) {
+                drawLivingSkyAtmosphere(
+                    prayer = nextInfo.nextPrayer,
+                    ambientOrbit = ambientOrbit,
+                    waveX = waveX,
+                    waveY = waveY,
+                    progress = clampedProgress,
+                    isRtl = isRtl,
+                    horizonGlow = horizonGlowColor,
+                    orbGlow = orbGlowColor,
+                    accentPrimary = accentPrimary,
+                    animateMotion = use3dParallax
+                )
+            }
+
+            // 2E. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
             val textSideX = if (isRtl) size.width * 0.85f else size.width * 0.15f
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF020B0E).copy(alpha = if (isHorizonPrayer) 0.24f else 0.16f),
+                        Color(0xFF020B0E).copy(alpha = if (isHorizonPrayer) 0.28f else 0.18f),
                         Color.Transparent
                     ),
                     center = Offset(textSideX, size.height * 0.56f),
@@ -361,11 +377,11 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // 2E. Top optical glass specular sheen
+            // 2F. Top optical glass specular sheen
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.16f else 0.11f),
+                        Color.White.copy(alpha = if (cardGradientEnabled && nextInfo.nextPrayer == PrayerName.DHUHR) 0.17f else 0.11f),
                         Color.Transparent
                     ),
                     startY = 0f,
@@ -1132,6 +1148,388 @@ private fun prayerHeroPalette(prayer: PrayerName, gradientEnabled: Boolean): Pra
             washAlphaTop = 0.82f,
             washAlphaMid = 0.72f,
             washAlphaBottom = 0.76f
+        )
+    }
+}
+
+/**
+ * Draws a living, prayer-specific atmospheric sky scene strictly in the Canvas draw phase
+ * (zero extra recompositions): drifting layered clouds, solar orb with crepuscular rays,
+ * delicate layered distant horizon ridges, and graceful horizon birds.
+ */
+private fun DrawScope.drawLivingSkyAtmosphere(
+    prayer: PrayerName,
+    ambientOrbit: Float,
+    waveX: Float,
+    waveY: Float,
+    progress: Float,
+    isRtl: Boolean,
+    horizonGlow: Color,
+    orbGlow: Color,
+    accentPrimary: Color,
+    animateMotion: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val drift = if (animateMotion) ambientOrbit else 0f
+    val openSideX = if (isRtl) w * 0.22f else w * 0.78f
+
+    // 1. Living Solar Orb & Crepuscular Light Shafts (daytime / dawn / sunset)
+    when (prayer) {
+        PrayerName.SUNRISE -> {
+            val sunPos = Offset(
+                x = w * (if (isRtl) 0.30f else 0.70f) - waveX * 3.dp.toPx(),
+                y = h * (0.86f - progress * 0.08f) - waveY * 2.dp.toPx()
+            )
+            drawCrepuscularSunRays(
+                origin = sunPos,
+                rayColor = Color(0xFFFFD8A8),
+                rayLength = w * 0.56f,
+                baseAngleDeg = -90f,
+                spreadDeg = 112f,
+                rayCount = 5,
+                alpha = 0.14f,
+                sway = sin(drift.toDouble()).toFloat() * 3.5f
+            )
+            drawSolarOrb(
+                center = sunPos,
+                coreRadius = 15.dp.toPx(),
+                coreColor = Color(0xFFFFF5E0),
+                haloColor = Color(0xFFFFA86B),
+                haloAlpha = 0.42f
+            )
+        }
+        PrayerName.DHUHR -> {
+            val sunPos = Offset(
+                x = w * (if (isRtl) 0.34f else 0.66f) + waveX * 4.dp.toPx(),
+                y = h * 0.14f + waveY * 2.dp.toPx()
+            )
+            drawCrepuscularSunRays(
+                origin = sunPos,
+                rayColor = Color(0xFFFFF7D1),
+                rayLength = h * 1.15f,
+                baseAngleDeg = 90f,
+                spreadDeg = 104f,
+                rayCount = 5,
+                alpha = 0.11f,
+                sway = sin(drift.toDouble()).toFloat() * 4.2f
+            )
+            drawSolarOrb(
+                center = sunPos,
+                coreRadius = 13.dp.toPx(),
+                coreColor = Color(0xFFFFFFF2),
+                haloColor = Color(0xFFFFE999),
+                haloAlpha = 0.38f
+            )
+        }
+        PrayerName.ASR -> {
+            val sunPos = Offset(
+                x = openSideX + waveX * 3.dp.toPx(),
+                y = h * (0.48f + progress * 0.14f) + waveY * 2.dp.toPx()
+            )
+            val aimAngle = if (isRtl) 26f else 154f
+            drawCrepuscularSunRays(
+                origin = sunPos,
+                rayColor = Color(0xFFFFDA75),
+                rayLength = w * 0.72f,
+                baseAngleDeg = aimAngle,
+                spreadDeg = 68f,
+                rayCount = 4,
+                alpha = 0.13f,
+                sway = cos(drift.toDouble()).toFloat() * 3.2f
+            )
+            drawSolarOrb(
+                center = sunPos,
+                coreRadius = 14.dp.toPx(),
+                coreColor = Color(0xFFFFF3CC),
+                haloColor = Color(0xFFFFB740),
+                haloAlpha = 0.42f
+            )
+        }
+        PrayerName.MAGHRIB -> {
+            val sunPos = Offset(
+                x = w * (if (isRtl) 0.28f else 0.72f) - waveX * 2.5.dp.toPx(),
+                y = h * (0.85f + progress * 0.05f)
+            )
+            drawCrepuscularSunRays(
+                origin = sunPos,
+                rayColor = Color(0xFFFFAA55),
+                rayLength = w * 0.62f,
+                baseAngleDeg = -90f,
+                spreadDeg = 122f,
+                rayCount = 5,
+                alpha = 0.15f,
+                sway = sin((drift * 0.8f).toDouble()).toFloat() * 3.0f
+            )
+            drawSolarOrb(
+                center = sunPos,
+                coreRadius = 17.dp.toPx(),
+                coreColor = Color(0xFFFFE5BA),
+                haloColor = Color(0xFFFF6D2E),
+                haloAlpha = 0.48f
+            )
+        }
+        PrayerName.FAJR, PrayerName.ISHA -> Unit
+    }
+
+    // 2. Drifting Parallax Layered Sky Clouds (tinted specifically for each prayer's atmosphere)
+    val (cloudTopTint, cloudLitTint, cloudAlpha) = when (prayer) {
+        PrayerName.FAJR -> Triple(Color(0xFF28427B), Color(0xFF9AC2FF), 0.16f)
+        PrayerName.SUNRISE -> Triple(Color(0xFFFFD0B5), Color(0xFFFF9FB2), 0.24f)
+        PrayerName.DHUHR -> Triple(Color(0xFFFFFFFF), Color(0xFFC8F7EA), 0.22f)
+        PrayerName.ASR -> Triple(Color(0xFFFFEBB8), Color(0xFFF5B24C), 0.20f)
+        PrayerName.MAGHRIB -> Triple(Color(0xFFFFB27D), Color(0xFFD94A4A), 0.24f)
+        PrayerName.ISHA -> Triple(Color(0xFF223663), Color(0xFF6DAAD9), 0.15f)
+    }
+
+    // Far mist cloud bank
+    drawSoftSkyCloud(
+        center = Offset(
+            x = w * 0.26f + sin((drift * 0.55f).toDouble()).toFloat() * w * 0.085f,
+            y = h * (if (prayer == PrayerName.DHUHR) 0.24f else 0.56f) + cos((drift * 0.4f).toDouble()).toFloat() * 2.dp.toPx()
+        ),
+        width = w * 0.36f,
+        height = 24.dp.toPx(),
+        topColor = cloudTopTint.copy(alpha = cloudAlpha * 0.85f),
+        bottomColor = cloudLitTint.copy(alpha = cloudAlpha * 0.55f)
+    )
+    // Mid-layer graceful cloud
+    drawSoftSkyCloud(
+        center = Offset(
+            x = w * 0.64f - sin((drift * 0.70f + 1.1f).toDouble()).toFloat() * w * 0.10f,
+            y = h * (if (prayer == PrayerName.FAJR || prayer == PrayerName.ISHA) 0.64f else 0.34f) + sin((drift * 0.5f).toDouble()).toFloat() * 2.5.dp.toPx()
+        ),
+        width = w * 0.42f,
+        height = 28.dp.toPx(),
+        topColor = cloudTopTint.copy(alpha = cloudAlpha),
+        bottomColor = cloudLitTint.copy(alpha = cloudAlpha * 0.72f)
+    )
+    // Low horizon accent cloud catching rich rim light
+    drawSoftSkyCloud(
+        center = Offset(
+            x = w * 0.46f + cos((drift * 0.5f + 2.2f).toDouble()).toFloat() * w * 0.09f,
+            y = h * 0.78f
+        ),
+        width = w * 0.48f,
+        height = 20.dp.toPx(),
+        topColor = cloudLitTint.copy(alpha = cloudAlpha * 0.62f),
+        bottomColor = horizonGlow.copy(alpha = cloudAlpha * 0.58f)
+    )
+
+    // 3. Delicate Distant Layered Horizon Ridges along the very bottom ~14% (cinematic sky depth)
+    drawDistantHorizonHills(
+        backColor = when (prayer) {
+            PrayerName.FAJR -> Color(0xFF0E1D3F).copy(alpha = 0.46f)
+            PrayerName.SUNRISE -> Color(0xFF472544).copy(alpha = 0.40f)
+            PrayerName.DHUHR -> Color(0xFF073A32).copy(alpha = 0.34f)
+            PrayerName.ASR -> Color(0xFF3A2910).copy(alpha = 0.38f)
+            PrayerName.MAGHRIB -> Color(0xFF331120).copy(alpha = 0.48f)
+            PrayerName.ISHA -> Color(0xFF081428).copy(alpha = 0.50f)
+        },
+        frontColor = when (prayer) {
+            PrayerName.FAJR -> Color(0xFF060E24).copy(alpha = 0.62f)
+            PrayerName.SUNRISE -> Color(0xFF281629).copy(alpha = 0.52f)
+            PrayerName.DHUHR -> Color(0xFF04251E).copy(alpha = 0.46f)
+            PrayerName.ASR -> Color(0xFF211708).copy(alpha = 0.50f)
+            PrayerName.MAGHRIB -> Color(0xFF1E0A14).copy(alpha = 0.60f)
+            PrayerName.ISHA -> Color(0xFF040A18).copy(alpha = 0.64f)
+        },
+        rimHighlight = accentPrimary.copy(alpha = 0.14f)
+    )
+
+    // 4. Tiny graceful distant silhouette birds gliding gently across dawn, afternoon, and sunset skies
+    if (animateMotion && (prayer == PrayerName.SUNRISE || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
+        val birdTint = when (prayer) {
+            PrayerName.SUNRISE -> Color(0xFF2F182D)
+            PrayerName.ASR -> Color(0xFF2B1D0B)
+            else -> Color(0xFF240B16)
+        }
+        drawGlidingHorizonBirds(
+            ambientOrbit = drift,
+            birdColor = birdTint,
+            isRtl = isRtl
+        )
+    }
+
+    // 5. Delicate sunlit motes / sunset shimmer flecks drifting lightly near the open sky
+    if (animateMotion && (prayer == PrayerName.DHUHR || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
+        val moteColor = if (prayer == PrayerName.MAGHRIB) Color(0xFFFFCA85) else orbGlow
+        for (i in 0 until 6) {
+            val p = drift * 0.9f + i * 1.1f
+            val mx = w * (0.14f + i * 0.14f) + sin(p.toDouble()).toFloat() * 9.dp.toPx()
+            val my = h * (0.28f + ((i * 19) % 45) / 100f) - ((cos((p * 0.8f).toDouble()).toFloat() + 1f) * 0.5f) * 10.dp.toPx()
+            val ma = (0.18f + 0.28f * ((sin((p * 1.3f).toDouble()).toFloat() + 1f) * 0.5f)).coerceIn(0.10f, 0.48f)
+            drawCircle(
+                color = moteColor.copy(alpha = ma),
+                radius = (if (i % 2 == 0) 1.6.dp else 1.1.dp).toPx(),
+                center = Offset(mx, my)
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawSolarOrb(
+    center: Offset,
+    coreRadius: Float,
+    coreColor: Color,
+    haloColor: Color,
+    haloAlpha: Float
+) {
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                haloColor.copy(alpha = haloAlpha),
+                haloColor.copy(alpha = haloAlpha * 0.34f),
+                Color.Transparent
+            ),
+            center = center,
+            radius = coreRadius * 4.4f
+        ),
+        radius = coreRadius * 4.4f,
+        center = center
+    )
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor,
+                coreColor.copy(alpha = 0.86f),
+                haloColor.copy(alpha = 0.45f),
+                Color.Transparent
+            ),
+            center = center,
+            radius = coreRadius * 1.45f
+        ),
+        radius = coreRadius * 1.45f,
+        center = center
+    )
+}
+
+private fun DrawScope.drawCrepuscularSunRays(
+    origin: Offset,
+    rayColor: Color,
+    rayLength: Float,
+    baseAngleDeg: Float,
+    spreadDeg: Float,
+    rayCount: Int,
+    alpha: Float,
+    sway: Float
+) {
+    val step = if (rayCount > 1) spreadDeg / (rayCount - 1) else 0f
+    for (i in 0 until rayCount) {
+        val centerDeg = baseAngleDeg - spreadDeg * 0.5f + i * step + sway
+        val halfCone = (6.5f + (i % 2) * 2.2f) * PI / 180.0
+        val a1 = centerDeg * PI / 180.0 - halfCone
+        val a2 = centerDeg * PI / 180.0 + halfCone
+        val p1 = Offset(origin.x + (cos(a1) * rayLength).toFloat(), origin.y + (sin(a1) * rayLength).toFloat())
+        val p2 = Offset(origin.x + (cos(a2) * rayLength).toFloat(), origin.y + (sin(a2) * rayLength).toFloat())
+        val path = Path().apply {
+            moveTo(origin.x, origin.y)
+            lineTo(p1.x, p1.y)
+            lineTo(p2.x, p2.y)
+            close()
+        }
+        val mid = Offset((p1.x + p2.x) * 0.5f, (p1.y + p2.y) * 0.5f)
+        drawPath(
+            path = path,
+            brush = Brush.linearGradient(
+                colors = listOf(rayColor.copy(alpha = alpha), rayColor.copy(alpha = alpha * 0.25f), Color.Transparent),
+                start = origin,
+                end = mid
+            )
+        )
+    }
+}
+
+private fun DrawScope.drawSoftSkyCloud(
+    center: Offset,
+    width: Float,
+    height: Float,
+    topColor: Color,
+    bottomColor: Color
+) {
+    val puffs = listOf(
+        Triple(-0.30f, 0.16f, 0.62f),
+        Triple(-0.10f, -0.06f, 0.88f),
+        Triple(0.12f, -0.10f, 0.96f),
+        Triple(0.32f, 0.14f, 0.66f)
+    )
+    puffs.forEach { (xOff, yOff, scale) ->
+        val px = center.x + xOff * width
+        val py = center.y + yOff * height
+        val r = height * 0.85f * scale
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(topColor, bottomColor, Color.Transparent),
+                startY = py - r,
+                endY = py + r
+            ),
+            radius = r,
+            center = Offset(px, py)
+        )
+    }
+}
+
+private fun DrawScope.drawDistantHorizonHills(
+    backColor: Color,
+    frontColor: Color,
+    rimHighlight: Color
+) {
+    val w = size.width
+    val h = size.height
+
+    val backRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.88f)
+        cubicTo(w * 0.22f, h * 0.78f, w * 0.36f, h * 0.90f, w * 0.56f, h * 0.84f)
+        cubicTo(w * 0.76f, h * 0.78f, w * 0.88f, h * 0.89f, w, h * 0.83f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(backRidge, color = backColor)
+    drawPath(backRidge, color = rimHighlight, style = Stroke(width = 0.8.dp.toPx()))
+
+    val frontRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.93f)
+        cubicTo(w * 0.18f, h * 0.88f, w * 0.40f, h * 0.96f, w * 0.64f, h * 0.90f)
+        cubicTo(w * 0.82f, h * 0.86f, w * 0.92f, h * 0.93f, w, h * 0.91f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(frontRidge, color = frontColor)
+}
+
+private fun DrawScope.drawGlidingHorizonBirds(
+    ambientOrbit: Float,
+    birdColor: Color,
+    isRtl: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val u = (ambientOrbit / (2.0 * PI)).toFloat().coerceIn(0f, 1f)
+    val edgeFade = sin(u * PI.toDouble()).toFloat().coerceIn(0f, 1f) * 0.66f
+    if (edgeFade <= 0.04f) return
+
+    val dir = if (isRtl) -1f else 1f
+    val baseStart = if (isRtl) 0.84f else 0.16f
+    val specs = listOf(
+        Triple(0f, 0.72f, 5.2.dp.toPx()),
+        Triple(-0.045f, 0.685f, 4.1.dp.toPx()),
+        Triple(-0.082f, 0.742f, 3.6.dp.toPx())
+    )
+    specs.forEachIndexed { idx, (lag, yFrac, span) ->
+        val bx = w * (baseStart + dir * (u * 0.68f + lag))
+        val flap = sin((ambientOrbit * 5.0f + idx * 1.4f).toDouble()).toFloat() * span * 0.34f
+        val by = h * yFrac + sin((ambientOrbit * 2.0f + idx).toDouble()).toFloat() * 3.dp.toPx()
+        val birdPath = Path().apply {
+            moveTo(bx - span, by + flap)
+            quadraticTo(bx - span * 0.45f, by - span * 0.42f, bx, by)
+            quadraticTo(bx + span * 0.45f, by - span * 0.42f, bx + span, by + flap)
+        }
+        drawPath(
+            path = birdPath,
+            color = birdColor.copy(alpha = edgeFade),
+            style = Stroke(width = 1.15.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 }
