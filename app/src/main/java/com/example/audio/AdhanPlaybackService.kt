@@ -108,59 +108,30 @@ class AdhanPlaybackService : Service() {
         volumeProvider?.onAdjustVolume(direction)
     }
 
-    private fun hasBidirectionalStreamHeadroomNow(streamType: Int): Boolean {
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-        return runCatching {
-            val maxVol = am.getStreamMaxVolume(streamType)
-            val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                am.getStreamMinVolume(streamType)
-            } else {
-                0
-            }.coerceIn(0, (maxVol - 1).coerceAtLeast(0))
-            val curVol = am.getStreamVolume(streamType)
-            curVol > minVol && curVol < maxVol
-        }.getOrDefault(false)
-    }
-
-    private fun initialSessionRoutingNow(): AdhanAudioRouting {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val isDndActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm != null) {
-            runCatching {
-                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
-            }.getOrDefault(false)
-        } else {
-            false
-        }
-        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val isRingerSilent = runCatching { am?.ringerMode }.getOrNull() == AudioManager.RINGER_MODE_SILENT
-        return if (!isDndActive && !isRingerSilent) {
-            AdhanAudioRouting(
-                usage = AudioAttributes.USAGE_MEDIA,
-                streamType = AudioManager.STREAM_MUSIC,
-                hasBidirectionalHeadroom = hasBidirectionalStreamHeadroomNow(AudioManager.STREAM_MUSIC)
-            )
-        } else {
-            AdhanAudioRouting(
-                usage = AudioAttributes.USAGE_ALARM,
-                streamType = AudioManager.STREAM_ALARM,
-                hasBidirectionalHeadroom = hasBidirectionalStreamHeadroomNow(AudioManager.STREAM_ALARM)
-            )
-        }
-    }
-
-    private fun applySessionRouting(routing: AdhanAudioRouting) {
+    private fun applySessionRouting(@Suppress("UNUSED_PARAMETER") routing: AdhanAudioRouting) {
         val session = mediaSession ?: return
+        val remoteProvider = volumeProvider ?: return
         runCatching {
-            if (routing.hasBidirectionalHeadroom) {
-                session.setPlaybackToLocal(
-                    AudioAttributes.Builder()
-                        .setUsage(routing.usage)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .build()
-                )
-            } else {
-                volumeProvider?.let { session.setPlaybackToRemote(it) }
-            }
+            // Always keep remote VolumeProvider active during live Adhan/reminder playback.
+            // Switching to setPlaybackToLocal disables onAdjustVolume interception on mid-range volumes,
+            // causing hardware Volume Up/Down presses to fail on locked/screen-off/backgrounded OEM devices.
+            session.setPlaybackToRemote(remoteProvider)
+            session.setPlaybackState(
+                PlaybackState.Builder()
+                    .setState(
+                        PlaybackState.STATE_PLAYING,
+                        0L,
+                        1f,
+                        android.os.SystemClock.elapsedRealtime()
+                    )
+                    .setActions(
+                        PlaybackState.ACTION_STOP or
+                            PlaybackState.ACTION_PAUSE or
+                            PlaybackState.ACTION_PLAY_PAUSE
+                    )
+                    .build()
+            )
+            session.isActive = true
         }
     }
 
@@ -173,7 +144,7 @@ class AdhanPlaybackService : Service() {
         if (mediaSession == null) {
             runCatching {
                 val remoteProvider = object : VolumeProvider(
-                    VOLUME_CONTROL_RELATIVE,
+                    VOLUME_CONTROL_ABSOLUTE,
                     100,
                     50
                 ) {
@@ -237,20 +208,15 @@ class AdhanPlaybackService : Service() {
                             }
                         }
                     })
-                    val initialRouting = initialSessionRoutingNow()
-                    if (initialRouting.hasBidirectionalHeadroom) {
-                        setPlaybackToLocal(
-                            AudioAttributes.Builder()
-                                .setUsage(initialRouting.usage)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                .build()
-                        )
-                    } else {
-                        setPlaybackToRemote(remoteProvider)
-                    }
+                    setPlaybackToRemote(remoteProvider)
                     setPlaybackState(
                         PlaybackState.Builder()
-                            .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
+                            .setState(
+                                PlaybackState.STATE_PLAYING,
+                                0L,
+                                1f,
+                                android.os.SystemClock.elapsedRealtime()
+                            )
                             .setActions(
                                 PlaybackState.ACTION_STOP or
                                     PlaybackState.ACTION_PAUSE or
@@ -264,6 +230,7 @@ class AdhanPlaybackService : Service() {
             }
         } else {
             runCatching {
+                volumeProvider?.let { mediaSession?.setPlaybackToRemote(it) }
                 mediaSession?.setMetadata(
                     MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_TITLE, sessionTitle)
@@ -272,7 +239,12 @@ class AdhanPlaybackService : Service() {
                 )
                 mediaSession?.setPlaybackState(
                     PlaybackState.Builder()
-                        .setState(PlaybackState.STATE_PLAYING, 0L, 1f)
+                        .setState(
+                            PlaybackState.STATE_PLAYING,
+                            0L,
+                            1f,
+                            android.os.SystemClock.elapsedRealtime()
+                        )
                         .setActions(
                             PlaybackState.ACTION_STOP or
                                 PlaybackState.ACTION_PAUSE or

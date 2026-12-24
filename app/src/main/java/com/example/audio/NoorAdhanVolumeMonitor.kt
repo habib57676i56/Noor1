@@ -59,11 +59,25 @@ object AdhanVolumeStopPolicy {
         streamMaxVolume: Int,
         isInitialSticky: Boolean,
         lastInternalAdjustmentElapsedMs: Long = 0L,
-        activePrimaryStream: Int = AudioManager.STREAM_ALARM
+        activePrimaryStream: Int = AudioManager.STREAM_ALARM,
+        streamMinVolume: Int = 0,
+        allowMissingPreviousVolume: Boolean = false
     ): Boolean {
         if (isInitialSticky) return false
         if (!isButtonAdjustableStream(streamType)) return false
-        if (previousVolume < 0 || newVolume < 0) return false
+        if (newVolume < 0) return false
+        if (previousVolume < 0) {
+            if (!allowMissingPreviousVolume) return false
+            // Some OEM builds (Xiaomi/Oppo/Realme/Vivo) omit EXTRA_PREV_VOLUME_STREAM_VALUE.
+            // Past startup and internal-adjustment guards, accept a valid volume broadcast on a user-button stream.
+            return shouldStopOnVolumeChange(
+                playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
+                nowElapsedMs = nowElapsedMs,
+                previousVolume = newVolume + 1,
+                newVolume = newVolume,
+                lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs
+            )
+        }
         if (!shouldStopOnVolumeChange(
                 playbackStartedAtElapsedMs = playbackStartedAtElapsedMs,
                 nowElapsedMs = nowElapsedMs,
@@ -75,14 +89,14 @@ object AdhanVolumeStopPolicy {
             return false
         }
         // Only allow equal previous==new broadcasts when the active Adhan stream is clamped at max
-        // (user pressing Volume Up while already at max). Ignore equal broadcasts on muted streams (0==0),
-        // mid-range levels, or secondary streams emitted during audio focus/routing.
+        // or at a non-zero hardware minimum (e.g., STREAM_ALARM min=1 on Samsung/Pixel/Xiaomi).
+        // Ignore equal broadcasts on muted streams (0==0), mid-range levels, or secondary streams.
         if (previousVolume == newVolume) {
-            val isTrackedPrimaryAtMax = (streamType == AudioManager.STREAM_ALARM ||
-                (activePrimaryStream != -1 && streamType == activePrimaryStream)) &&
-                streamMaxVolume > 0 &&
-                newVolume == streamMaxVolume
-            if (!isTrackedPrimaryAtMax) {
+            val isTrackedPrimary = streamType == AudioManager.STREAM_ALARM ||
+                (activePrimaryStream != -1 && streamType == activePrimaryStream)
+            val isClampedAtMax = streamMaxVolume > 0 && newVolume == streamMaxVolume
+            val isClampedAtNonZeroMin = streamMinVolume > 0 && newVolume == streamMinVolume
+            if (!isTrackedPrimary || (!isClampedAtMax && !isClampedAtNonZeroMin)) {
                 return false
             }
         }
@@ -97,9 +111,10 @@ object AdhanVolumeStopPolicy {
  * - Background / other apps / Launcher
  * - Foreground inside NOOR
  *
- * Uses two simultaneous OS-level monitors with strict false-positive filtering:
- * 1) Non-sticky volume & ringer broadcast receiver checking EXTRA_VOLUME_STREAM_TYPE and actual deltas
+ * Uses three simultaneous OS-level monitors with strict false-positive filtering:
+ * 1) Non-sticky volume & ringer broadcast receiver checking EXTRA_VOLUME_STREAM_TYPE, deltas, clamped min/max, and OEM missing-prev fallback
  * 2) ContentObserver on Settings.System.CONTENT_URI tracking genuine AudioManager stream volume/mute deltas
+ * 3) Fast 60ms live AudioManager polling fallback for OEM ROMs that suppress broadcasts/observers
  */
 object NoorAdhanVolumeMonitor {
 
@@ -110,7 +125,7 @@ object NoorAdhanVolumeMonitor {
     private const val EXTRA_PREV_VOLUME_STREAM_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
     private const val EXTRA_STREAM_VOLUME_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
     private const val INTERNAL_TARGET_WINDOW_MS = 2_500L
-    private const val VOLUME_POLL_INTERVAL_MS = 80L
+    private const val VOLUME_POLL_INTERVAL_MS = 60L
 
     private data class InternalStreamTarget(
         val expectedVolume: Int,
@@ -225,24 +240,40 @@ object NoorAdhanVolumeMonitor {
                         when (action) {
                             ACTION_VOLUME_CHANGED -> {
                                 val streamType = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
-                                val prevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
+                                val rawPrevVol = intent.getIntExtra(EXTRA_PREV_VOLUME_STREAM_VALUE, -1)
                                 val newVol = intent.getIntExtra(EXTRA_VOLUME_STREAM_VALUE, -1)
                                 if (consumeIfInternalTargetLocked(streamType, newVol, now)) {
                                     return
                                 }
+                                val effectivePrevVol = if (rawPrevVol >= 0) {
+                                    rawPrevVol
+                                } else {
+                                    synchronized(lock) {
+                                        baselineVolumes[streamType]
+                                            ?: baselineVolumes[activePrimaryStream]
+                                            ?: -1
+                                    }
+                                }
                                 val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                                 val maxCheckStream = if (streamType != -1) streamType else activePrimaryStream
                                 val streamMax = runCatching { am?.getStreamMaxVolume(maxCheckStream) ?: 0 }.getOrDefault(0)
+                                val streamMin = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && am != null) {
+                                    runCatching { am.getStreamMinVolume(maxCheckStream) }.getOrDefault(0)
+                                } else {
+                                    0
+                                }
                                 if (AdhanVolumeStopPolicy.shouldStopOnVolumeBroadcast(
                                         playbackStartedAtElapsedMs = armedAtElapsedMs,
                                         nowElapsedMs = now,
-                                        previousVolume = prevVol,
+                                        previousVolume = effectivePrevVol,
                                         newVolume = newVol,
                                         streamType = streamType,
                                         streamMaxVolume = streamMax,
                                         isInitialSticky = false,
                                         lastInternalAdjustmentElapsedMs = lastInternalAdjustmentElapsedMs,
-                                        activePrimaryStream = activePrimaryStream
+                                        activePrimaryStream = activePrimaryStream,
+                                        streamMinVolume = streamMin,
+                                        allowMissingPreviousVolume = rawPrevVol < 0 && newVol >= 0 && streamType != -1
                                     )
                                 ) {
                                     triggerStop()

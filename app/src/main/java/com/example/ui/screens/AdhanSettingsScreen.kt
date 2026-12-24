@@ -221,10 +221,12 @@ fun AdhanSettingsScreen(
                         "• الصوت المعيّن: ${activeDefaultVoice.nameAr} — ${if (activeVoiceOfflineReady) "محفوظ محلياً بدون إنترنت ✓" else "جارٍ الحفظ المحلي التلقائي..."}\n" +
                             "• المنبهات الدقيقة للأذان: ${if (exactAlarmOk) "مفعّل ✓" else "يرجى التفعيل ⚠️"}\n" +
                             "• الظهور فوق شاشة القفل (إيقاف بزر الصوت بدون فتح الرمز): ${if (fullScreenIntentOk) "مفعّل ✓" else "يرجى السماح ⚠️"}\n" +
+                            "• إيقاف الأذان بأزرار الصوت (متعدد الطبقات لكل الأجهزة والشاشة مغلقة): مفعّل دائماً ✓\n" +
                             "• استثناء البطارية للخلفية: ${if (batteryExemptOk) "مفعّل ✓" else "مُوصى به لأجهزة سامسونج وأندرويد ⚠️"}",
                         "• Selected Voice: ${activeDefaultVoice.nameEn} — ${if (activeVoiceOfflineReady) "Cached Offline ✓" else "Auto-caching locally..."}\n" +
                             "• Exact Prayer Alarms: ${if (exactAlarmOk) "Active ✓" else "Action Needed ⚠️"}\n" +
                             "• Lock-Screen Full Display (Volume-key stop without unlock): ${if (fullScreenIntentOk) "Active ✓" else "Action Needed ⚠️"}\n" +
+                            "• Hardware Volume-Button Silence (Multi-layer, screen off/locked): Always Active ✓\n" +
                             "• Background Battery Exemption: ${if (batteryExemptOk) "Active ✓" else "Recommended for Samsung/Android ⚠️"}"
                     ),
                     style = MaterialTheme.typography.labelMedium,
