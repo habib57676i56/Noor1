@@ -99,6 +99,17 @@ internal object RealTimeSkyShaderEngine {
             float hazeBand = exp(-hNorm * (5.2 - uHumidity * 1.4));
             sky = mix(sky, uHorizonColor * 1.08 + uSunColor * (0.14 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.56));
 
+            // 1B. Authentic Belt of Venus (rose-lavender anti-solar arch) & Earth's Shadow band opposite the rising/setting sun
+            if (uTwilightWeight > 0.02) {
+                float antiSunX = clamp(1.0 - uSunPos.x, 0.0, 1.0);
+                float oppBias = exp(-pow((uv.x - antiSunX) * 1.35, 2.0));
+                float twClear = (1.0 - uOvercast * 0.70) * uTwilightWeight;
+                float earthShadow = (1.0 - smoothstep(0.0, 0.22, hNorm)) * oppBias * twClear * 0.34;
+                float venusArch = exp(-pow((hNorm - 0.19) / 0.11, 2.0)) * oppBias * twClear * 0.22;
+                sky = mix(sky, float3(0.09, 0.13, 0.26), earthShadow);
+                sky += float3(0.92, 0.56, 0.68) * venusArch;
+            }
+
             // 2. Solar Mie forward scattering halo & realistic limb-darkened photosphere disk
             float2 dSun = float2((uv.x - uSunPos.x) * aspect, uv.y - uSunPos.y);
             float sunDist = length(dSun);
@@ -169,10 +180,18 @@ internal object RealTimeSkyShaderEngine {
                     float d = length(sLocal - jOff);
                     float sz = mix(0.045, 0.115, smoothstep(0.88, 0.995, rnd));
                     float starDot = smoothstep(sz, 0.0, d);
-                    float twinkle = 0.62 + 0.38 * sin(uTime * (1.8 + fract(rnd * 17.0) * 2.4) + rnd * 62.8);
+                    // Physically grounded scintillation: stronger & faster near the dense horizon air, steady at zenith
+                    float airMass = 1.0 - smoothstep(0.08, 0.85, hNorm);
+                    float twFreq = 1.6 + fract(rnd * 17.0) * 2.8 + airMass * 1.8;
+                    float twDepth = 0.18 + airMass * 0.38;
+                    float twWave = sin(uTime * twFreq + rnd * 62.8);
+                    float twinkle = clamp(1.0 - twDepth * 0.5 + twDepth * 0.5 * twWave, 0.32, 1.15);
                     float altGate = smoothstep(uv.y * 0.88, min(1.0, uv.y * 0.88 + 0.28), uStarVis);
                     float3 sTint = mix(float3(0.80, 0.90, 1.0), float3(1.0, 0.92, 0.76), fract(rnd * 31.3));
-                    sky += sTint * (starDot * twinkle * altGate * clearSky * uStarVis * 0.92);
+                    // Subtle horizon chromatic scintillation shimmer
+                    float3 chromShift = mix(float3(0.88, 0.94, 1.0), float3(1.0, 0.84, 0.70), clamp(twWave * 0.5 + 0.5, 0.0, 1.0));
+                    sTint = mix(sTint, sTint * chromShift, airMass * 0.38);
+                    sky += sTint * (starDot * twinkle * altGate * clearSky * uStarVis * 0.94);
                 }
             }
 
@@ -198,22 +217,29 @@ internal object RealTimeSkyShaderEngine {
             cloudAlpha *= (0.46 + uOvercast * 0.40);
 
             if (cloudAlpha > 0.01) {
-                // Sample slight offset toward sun to derive authentic bright rims & deep undersides
-                float2 toSun = normalize(float2((uSunPos.x - uv.x) * aspect, uSunPos.y - uv.y) + float2(0.0001, 0.0001));
-                float cSun = fbm4(cloudUv + toSun * 0.14);
-                float lightSample = clamp((cField - cSun) * 2.3 + 0.52, 0.0, 1.0);
+                // Switch active directional light seamlessly between Sun (day/twilight) and Moon (night)
+                float moonLightMix = smoothstep(-0.02, -0.18, uSolarElev) * clamp(uMoonVis, 0.0, 1.0);
+                float2 activeLightPos = mix(uSunPos, uMoonPos, moonLightMix);
+                float2 dLight = float2((activeLightPos.x - uv.x) * aspect, activeLightPos.y - uv.y);
+                float activeDist = length(dLight);
+                float2 toLight = normalize(dLight + float2(0.0001, 0.0001));
+                float cLight = fbm4(cloudUv + toLight * 0.14);
+                float lightSample = clamp((cField - cLight) * 2.35 + 0.52, 0.0, 1.0);
                 float sunProx = exp(-sunDist * 1.9);
+                float moonProx = exp(-activeDist * 2.6) * moonLightMix;
 
                 float3 cShadow = mix(uMidColor * 0.52, float3(0.18, 0.23, 0.32), uOvercast * 0.72);
                 float3 cLit = mix(float3(1.0, 0.99, 0.96), uSunColor, clamp(0.28 + uTwilightWeight * 0.68, 0.0, 1.0));
-                if (uSolarElev < -0.08) {
-                    float nightMix = smoothstep(-0.08, -0.35, uSolarElev);
-                    cShadow = mix(cShadow, uZenithColor * 1.15, nightMix);
-                    cLit = mix(cLit, float3(0.50, 0.66, 0.90), nightMix);
+                if (uSolarElev < -0.06) {
+                    float nightMix = smoothstep(-0.06, -0.32, uSolarElev);
+                    cShadow = mix(cShadow, uZenithColor * 1.08, nightMix);
+                    cLit = mix(cLit, mix(float3(0.46, 0.62, 0.86), float3(0.84, 0.90, 1.0), moonProx), nightMix);
                 }
                 float3 cloudColor = mix(cShadow, cLit, lightSample);
                 // Warm golden/peach forward-scattering silver lining near the sun
                 cloudColor += uSunColor * (sunProx * (1.0 - smoothstep(0.2, 0.85, cField)) * 0.58 * uSunVis * (1.0 - uOvercast * 0.55));
+                // Authentic silver-blue moonlight halo lining cloud rims at night
+                cloudColor += float3(0.76, 0.86, 1.0) * (moonProx * (1.0 - smoothstep(0.24, 0.82, cField)) * 0.42 * (1.0 - uOvercast * 0.65));
                 sky = mix(sky, cloudColor, clamp(cloudAlpha, 0.0, 0.88));
             }
 
@@ -246,12 +272,23 @@ internal object RealTimeSkyShaderEngine {
                 float3 waterTint = mix(uMidColor * 0.38, uZenithColor * 0.30, depth);
                 float3 col = mix(refl * 0.72, waterTint, 0.34 + depth * 0.30);
 
-                float pillarTargetX = mix(uMoonPos.x, uSunPos.x, step(uMoonVis, uSunVis));
-                float pillarDist = abs(uv.x + rippleX * 2.2 - pillarTargetX);
-                float shimmerWave = 0.55 + 0.45 * sin(uv.y * 195.0 - uTime * 3.1 + sin(uv.x * 32.0));
-                float pillar = exp(-pillarDist * (14.0 - depth * 6.0)) * shimmerWave * (1.0 - depth * 0.42);
-                float3 pColor = mix(float3(0.84, 0.91, 1.0), uSunColor, step(uMoonVis, uSunVis));
-                col += pColor * (pillar * (0.36 * max(uSunVis, uMoonVis * 0.75)));
+                float useSun = step(uMoonVis, uSunVis);
+                float pillarTargetX = mix(uMoonPos.x, uSunPos.x, useSun);
+                float pillarDist = abs(uv.x + rippleX * 2.0 - pillarTargetX);
+                float windFactor = 0.75 + clamp(uWindSpeed, 0.0, 50.0) * 0.018;
+                // Natural Cox-Munk water glitter path: breaks into fine wind-driven horizontal sparkles widening near the shore
+                float waveA = sin(uv.y * 195.0 - uTime * (2.6 * windFactor) + sin(uv.x * 38.0 + uTime * 0.9));
+                float waveB = sin(uv.y * 340.0 + uTime * (1.9 * windFactor) - uv.x * 62.0);
+                float glintNoise = noise2(float2(uv.x * 58.0 + uTime * 0.35 * windFactor, uv.y * 145.0 - uTime * 1.8));
+                float glitterCrests = pow(clamp((waveA * 0.45 + waveB * 0.30 + glintNoise * 0.55) * 0.78 + 0.22, 0.0, 1.0), 3.2);
+                float ribbonSpread = mix(22.0, 7.5, depth);
+                float baseRibbon = exp(-pillarDist * ribbonSpread) * (1.0 - depth * 0.36);
+                float crispSparkles = exp(-pillarDist * (ribbonSpread * 0.72)) * glitterCrests * (1.15 - depth * 0.25);
+                float3 pColor = mix(float3(0.84, 0.91, 1.0), uSunColor, useSun);
+                float3 glintCore = mix(float3(0.95, 0.98, 1.0), float3(1.0, 0.96, 0.80), useSun);
+                float lightStrength = max(uSunVis, uMoonVis * 0.78) * (1.0 - uOvercast * 0.55);
+                col += pColor * (baseRibbon * 0.22 * lightStrength);
+                col += glintCore * (crispSparkles * 0.56 * lightStrength);
 
                 return half4(clamp(col, 0.0, 1.0), 1.0);
             }
