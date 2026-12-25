@@ -115,7 +115,8 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
     waveX: Float,
     waveY: Float,
     isRtl: Boolean,
-    animateMotion: Boolean
+    animateMotion: Boolean,
+    adhanGlow: Float = 0f
 ) {
     val w = size.width
     val h = size.height
@@ -254,7 +255,8 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         skyState = skyState,
         sunPos = sunPos,
         isRtl = isRtl,
-        drift = drift
+        drift = drift,
+        adhanGlow = adhanGlow
     )
 
     // 8. Graceful soaring distant birds fading smoothly across dawn & golden hour
@@ -419,7 +421,8 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
     skyState: ContinuousSkyState,
     sunPos: Offset,
     isRtl: Boolean,
-    drift: Float
+    drift: Float,
+    adhanGlow: Float = 0f
 ) {
     val w = size.width
     val h = size.height
@@ -490,12 +493,14 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
     // 3. Delicate distant minimalist Mosque dome & slender minaret silhouette with smooth twilight illumination
     val mosqueX = w * (if (isRtl) 0.575f else 0.425f)
     val mosqueBaseY = h * 0.875f
+    val effectiveMosqueGlow = maxOf(skyState.mosqueLightAlpha, adhanGlow.coerceIn(0f, 1f))
     drawDistantMosqueSilhouette(
         centerX = mosqueX,
         baseY = mosqueBaseY,
         color = midColor.copy(alpha = (midColor.alpha + 0.18f).coerceAtMost(0.92f)),
         rimColor = skyState.accentPrimary.copy(alpha = skyState.mosqueRimAlpha),
-        lightIntensity = skyState.mosqueLightAlpha,
+        lightIntensity = effectiveMosqueGlow,
+        adhanGlow = adhanGlow,
         drift = drift
     )
 
@@ -555,7 +560,7 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
         baseWaterTint = skyState.waterBaseTint,
         pillarColor = skyState.waterPillarColor,
         shimmerFactor = skyState.waterShimmerFactor,
-        mosqueReflectAlpha = skyState.waterMosqueReflectAlpha,
+        mosqueReflectAlpha = maxOf(skyState.waterMosqueReflectAlpha, adhanGlow.coerceIn(0f, 1f) * 0.72f),
         sunPos = sunPos,
         mosqueX = mosqueX,
         horizonGlow = skyState.horizonGlow,
@@ -576,7 +581,8 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     ambientOrbit: Float,
     humidityFraction: Float,
     isRtl: Boolean,
-    animateMotion: Boolean
+    animateMotion: Boolean,
+    adhanGlow: Float = 0f
 ) {
     val w = size.width
     val h = size.height
@@ -692,12 +698,15 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     // 4. Minimalist Islamic Sanctuary Mosque silhouette standing along the water edge
     val mosqueX = w * (if (isRtl) 0.575f else 0.425f)
     val mosqueBaseY = h * 0.878f
+    val clampedAdhan = adhanGlow.coerceIn(0f, 1f)
+    val effectiveMosqueGlow = maxOf(skyState.mosqueLightAlpha, clampedAdhan)
     drawDistantMosqueSilhouette(
         centerX = mosqueX,
         baseY = mosqueBaseY,
         color = skyState.frontMountainColor.copy(alpha = 0.94f),
         rimColor = skyState.accentPrimary.copy(alpha = skyState.mosqueRimAlpha),
-        lightIntensity = skyState.mosqueLightAlpha,
+        lightIntensity = effectiveMosqueGlow,
+        adhanGlow = clampedAdhan,
         drift = drift
     )
 
@@ -715,9 +724,9 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
         size = Size(w, h * 0.043f)
     )
 
-    // Soft inverted golden mosque reflection shimmering gently across the GPU water mirror at dusk/night
-    if (skyState.mosqueLightAlpha > 0.04f) {
-        val mScale = skyState.mosqueLightAlpha.coerceIn(0f, 1f)
+    // Soft inverted golden mosque reflection shimmering gently across the GPU water mirror at dusk/night or Adhan
+    if (effectiveMosqueGlow > 0.04f) {
+        val mScale = effectiveMosqueGlow.coerceIn(0f, 1f)
         val mWave = sin((drift * 1.8f).toDouble()).toFloat() * 1.6.dp.toPx()
         for (i in 0 until 4) {
             val ry = h * (0.916f + i * 0.019f)
@@ -1430,12 +1439,26 @@ private fun DrawScope.drawDistantMosqueSilhouette(
     rimColor: Color,
     isIlluminated: Boolean = false,
     lightIntensity: Float = if (isIlluminated) 1f else 0f,
+    adhanGlow: Float = 0f,
     drift: Float = 0f
 ) {
     val domeW = 14.dp.toPx()
     val domeH = 8.5.dp.toPx()
     val baseW = 18.dp.toPx()
     val baseH = 9.dp.toPx()
+    val domeTopY = baseY - baseH * 0.35f - domeH * 1.12f
+
+    // Sacred Adhan light halo rising softly behind the mosque dome during the Adhan window
+    if (adhanGlow > 0.01f) {
+        drawAdhanSanctuaryAura(
+            centerX = centerX,
+            domeTopY = domeTopY,
+            baseY = baseY,
+            domeW = domeW,
+            drift = drift,
+            intensity = adhanGlow
+        )
+    }
 
     // Base sanctuary block
     drawRect(
@@ -1449,7 +1472,7 @@ private fun DrawScope.drawDistantMosqueSilhouette(
         cubicTo(
             centerX - domeW * 0.5f, baseY - baseH * 0.35f - domeH * 0.72f,
             centerX - domeW * 0.14f, baseY - baseH * 0.35f - domeH * 0.96f,
-            centerX, baseY - baseH * 0.35f - domeH * 1.12f
+            centerX, domeTopY
         )
         cubicTo(
             centerX + domeW * 0.14f, baseY - baseH * 0.35f - domeH * 0.96f,
@@ -1459,14 +1482,27 @@ private fun DrawScope.drawDistantMosqueSilhouette(
         close()
     }
     drawPath(domePath, color = color)
-    drawPath(domePath, color = rimColor, style = Stroke(width = 0.6.dp.toPx()))
+    val effectiveRimColor = if (adhanGlow > 0.01f) {
+        androidx.compose.ui.graphics.lerp(
+            rimColor,
+            Color(0xFFFFE6A3).copy(alpha = 0.88f),
+            adhanGlow.coerceIn(0f, 1f)
+        )
+    } else {
+        rimColor
+    }
+    drawPath(
+        domePath,
+        color = effectiveRimColor,
+        style = Stroke(width = (0.6f + adhanGlow.coerceIn(0f, 1f) * 0.55f).dp.toPx())
+    )
 
     // Slender spire finial atop dome
     drawLine(
-        color = rimColor.copy(alpha = (rimColor.alpha * 1.4f).coerceAtMost(0.55f)),
-        start = Offset(centerX, baseY - baseH * 0.35f - domeH * 1.12f),
+        color = effectiveRimColor.copy(alpha = (effectiveRimColor.alpha * 1.4f).coerceAtMost(0.92f)),
+        start = Offset(centerX, domeTopY),
         end = Offset(centerX, baseY - baseH * 0.35f - domeH * 1.40f),
-        strokeWidth = 0.75.dp.toPx(),
+        strokeWidth = (0.75f + adhanGlow.coerceIn(0f, 1f) * 0.35f).dp.toPx(),
         cap = StrokeCap.Round
     )
 

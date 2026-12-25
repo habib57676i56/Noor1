@@ -228,6 +228,27 @@ fun HeroPrayerGlassCard(
         animationSpec = tween(durationMillis = 1100),
         label = "night_milky_way_visibility"
     )
+    // Sacred Adhan Moment Glow: ignites smoothly during the final 5 minutes before any fard prayer,
+    // peaks right at Adhan entry (or while audio plays), and fades gently over 3 minutes after entry.
+    val adhanGlowTarget = remember(
+        nextInfo.nextPrayer,
+        nextInfo.remainingMillis / 5_000L,
+        todaySchedule,
+        liveNowMillis,
+        isAudioPlaying
+    ) {
+        computeAdhanMomentGlow(
+            nextInfo = nextInfo,
+            todaySchedule = todaySchedule,
+            nowMillis = liveNowMillis,
+            isAudioPlaying = isAudioPlaying
+        )
+    }
+    val adhanGlowState = animateFloatAsState(
+        targetValue = adhanGlowTarget,
+        animationSpec = tween(durationMillis = 1200),
+        label = "adhan_sanctuary_glow"
+    )
     val currentMinuteBucket = liveNowMillis / 60_000L
     val lunarPhase = remember(currentMinuteBucket) {
         LunarAstronomyEngine.computeLunarPhase(liveNowMillis)
@@ -373,6 +394,7 @@ fun HeroPrayerGlassCard(
             val mv = moonVisibilityState.value.coerceIn(0f, 1f)
             val sv = nightStarsVisibilityState.value.coerceIn(0f, 1f)
             val mwv = milkyWayState.value.coerceIn(0f, 1f)
+            val adhanGlow = adhanGlowState.value.coerceIn(0f, 1f)
 
             // 2A. Live weather telemetry feeding real cloud density, wind drift, humidity haze & overcast darkening
             val liveCloudCoverFrac = if (weatherSnapshot.isLiveLoaded) {
@@ -448,7 +470,8 @@ fun HeroPrayerGlassCard(
                     ambientOrbit = ambientOrbit,
                     humidityFraction = liveHumidityFrac,
                     isRtl = isRtl,
-                    animateMotion = use3dParallax
+                    animateMotion = use3dParallax,
+                    adhanGlow = adhanGlow
                 )
             } else {
                 // Seamless Canvas fallback (API < 33, emerald fallback mode, or headless tests)
@@ -520,7 +543,8 @@ fun HeroPrayerGlassCard(
                         waveX = waveX,
                         waveY = waveY,
                         isRtl = isRtl,
-                        animateMotion = use3dParallax
+                        animateMotion = use3dParallax,
+                        adhanGlow = adhanGlow
                     )
                 }
             }
@@ -964,6 +988,53 @@ fun HeroPrayerGlassCard(
             onDismiss = { showWeatherSheet = false }
         )
     }
+}
+
+/**
+ * Computes a smooth 0..1 glow intensity for the sanctuary mosque dome & lanterns:
+ * - Ramps gracefully from 0 → 1 during the final 5 minutes before any fard prayer
+ * - Peaks at 1.0 at Adhan entry and fades serenely over the following 3 minutes
+ * - Stays warmly lit (≥ 0.85) whenever Adhan / recitation audio is actively playing
+ */
+private fun computeAdhanMomentGlow(
+    nextInfo: NextPrayerInfo,
+    todaySchedule: DailyPrayerSchedule?,
+    nowMillis: Long,
+    isAudioPlaying: Boolean
+): Float {
+    val approachWindowMs = 5L * 60_000L
+    val afterWindowMs = 3L * 60_000L
+    var glow = 0f
+
+    if (nextInfo.nextPrayer != PrayerName.SUNRISE && nextInfo.remainingMillis in 0L..approachWindowMs) {
+        val raw = 1f - (nextInfo.remainingMillis.toFloat() / approachWindowMs.toFloat())
+        // Smooth cubic ease so the dome warms gently then blooms radiantly in the last minute
+        val eased = raw * raw * (3f - 2f * raw)
+        glow = maxOf(glow, eased)
+    }
+
+    if (todaySchedule != null) {
+        val fardTimes = listOf(
+            todaySchedule.fajrMillis,
+            todaySchedule.dhuhrMillis,
+            todaySchedule.asrMillis,
+            todaySchedule.maghribMillis,
+            todaySchedule.ishaMillis
+        )
+        for (prayerTime in fardTimes) {
+            val since = nowMillis - prayerTime
+            if (since in 0L..afterWindowMs) {
+                val u = since.toFloat() / afterWindowMs.toFloat()
+                val fade = (cos(u * PI * 0.5).toFloat()).coerceIn(0f, 1f)
+                glow = maxOf(glow, fade)
+            }
+        }
+    }
+
+    if (isAudioPlaying) {
+        glow = maxOf(glow, 0.85f)
+    }
+    return glow.coerceIn(0f, 1f)
 }
 
 /**

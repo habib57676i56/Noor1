@@ -201,6 +201,105 @@ internal fun DrawScope.drawIlluminatedMosqueLights(
 }
 
 /**
+ * 2B) Sacred Adhan Moment Glow:
+ * Ignites softly during the final 5 minutes before any fard prayer and at the Adhan moment.
+ * Casts a warm ascending golden halo above the sanctuary dome, lights the dome finial pearl,
+ * and sends out two whisper-thin expanding luminous ripples echoing the serenity of the call to prayer.
+ */
+internal fun DrawScope.drawAdhanSanctuaryAura(
+    centerX: Float,
+    domeTopY: Float,
+    baseY: Float,
+    domeW: Float,
+    drift: Float,
+    intensity: Float
+) {
+    val a = intensity.coerceIn(0f, 1f)
+    if (a <= 0.01f) return
+
+    val breath = 0.86f + 0.14f * sin((drift * 1.45f).toDouble()).toFloat()
+    val warmAmber = Color(0xFFFFCA62)
+    val softGold = Color(0xFFFFE5A1)
+    val pearlCore = Color(0xFFFFF9E6)
+    val haloCenter = Offset(centerX, (domeTopY + baseY) * 0.5f)
+
+    // 1. Broad soft sanctuary light bloom rising behind the mosque silhouette
+    val outerR = domeW * (2.65f + 0.25f * breath)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                softGold.copy(alpha = 0.44f * a * breath),
+                warmAmber.copy(alpha = 0.22f * a * breath),
+                warmAmber.copy(alpha = 0.06f * a),
+                Color.Transparent
+            ),
+            center = haloCenter,
+            radius = outerR
+        ),
+        radius = outerR,
+        center = haloCenter
+    )
+
+    // 2. Subtle vertical ascending shaft of warm sacred light above the dome
+    val shaftW = domeW * 1.8f
+    val shaftH = domeW * 3.4f
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                softGold.copy(alpha = 0.12f * a * breath),
+                warmAmber.copy(alpha = 0.24f * a * breath),
+                Color.Transparent
+            ),
+            startY = domeTopY - shaftH,
+            endY = baseY + 2.dp.toPx()
+        ),
+        topLeft = Offset(centerX - shaftW * 0.5f, domeTopY - shaftH),
+        size = Size(shaftW, shaftH + (baseY - domeTopY) + 2.dp.toPx())
+    )
+
+    // 3. Delicate expanding luminous echo arcs rising softly from the dome center
+    val waveCenter = Offset(centerX, domeTopY + 3.dp.toPx())
+    for (i in 0 until 2) {
+        val rawPhase = ((drift / (2.0 * PI)) + i * 0.5) % 1.0
+        val u = rawPhase.toFloat().let { if (it < 0f) it + 1f else it }
+        val r = domeW * (0.72f + u * 2.15f)
+        val fade = sin(u * PI.toDouble()).toFloat().coerceIn(0f, 1f) * (1f - u * 0.35f)
+        drawArc(
+            color = softGold.copy(alpha = 0.36f * fade * a),
+            startAngle = 198f,
+            sweepAngle = 144f,
+            useCenter = false,
+            topLeft = Offset(waveCenter.x - r, waveCenter.y - r * 0.85f),
+            size = Size(r * 2f, r * 1.7f),
+            style = Stroke(width = (1.15f - u * 0.45f).dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
+
+    // 4. Warm pearl-gold radiant glint crowning the dome's crescent finial
+    val finialY = domeTopY - 2.2.dp.toPx()
+    val finialGlowR = 6.2.dp.toPx() * breath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                pearlCore.copy(alpha = 0.92f * a),
+                softGold.copy(alpha = 0.45f * a),
+                Color.Transparent
+            ),
+            center = Offset(centerX, finialY),
+            radius = finialGlowR
+        ),
+        radius = finialGlowR,
+        center = Offset(centerX, finialY)
+    )
+    drawCircle(
+        color = pearlCore.copy(alpha = 0.96f * a),
+        radius = 1.25.dp.toPx(),
+        center = Offset(centerX, finialY)
+    )
+}
+
+/**
  * 3) Translucent sliding glass raindrops & condensation beads triggered automatically
  * when live weather is DRIZZLE, RAIN, or STORM.
  */
