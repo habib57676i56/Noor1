@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,6 +164,21 @@ fun HeroPrayerGlassCard(
         )
     } else {
         staticZeroOrbit
+    }
+
+    // Monotonic smooth frame clock for the GPU atmospheric sky shader so clouds & water ripples NEVER loop or jump
+    val useGpuSkyShader = remember { RealTimeSkyShaderEngine.isSupported() }
+    val shaderTimeSeconds = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(useGpuSkyShader, cardGradientEnabled, use3dParallax) {
+        if (useGpuSkyShader && cardGradientEnabled && use3dParallax) {
+            var startNanos = -1L
+            while (true) {
+                withFrameNanos { frameNanos ->
+                    if (startNanos < 0L) startNanos = frameNanos
+                    shaderTimeSeconds.floatValue = (frameNanos - startNanos) / 1_000_000_000f
+                }
+            }
+        }
     }
 
     // Live device tilt 3D parallax (enabled by default, cleanly toggleable OFF in Settings)
@@ -358,14 +374,31 @@ fun HeroPrayerGlassCard(
             val sv = nightStarsVisibilityState.value.coerceIn(0f, 1f)
             val mwv = milkyWayState.value.coerceIn(0f, 1f)
 
-            // 2A. Rich continuous atmospheric sky wash blending seamlessly across the full 24h solar cycle
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to skyAtmosphere.first.copy(alpha = washTopAlpha.coerceIn(0f, 1f)),
-                    0.50f to skyAtmosphere.second.copy(alpha = washMidAlpha.coerceIn(0f, 1f)),
-                    1.0f to skyAtmosphere.third.copy(alpha = washBotAlpha.coerceIn(0f, 1f))
-                )
-            )
+            // 2A. Live weather telemetry feeding real cloud density, wind drift, humidity haze & overcast darkening
+            val liveCloudCoverFrac = if (weatherSnapshot.isLiveLoaded) {
+                (weatherSnapshot.cloudCoverPercent / 100f).coerceIn(0f, 1f)
+            } else {
+                0.34f
+            }
+            val liveWindKmh = if (weatherSnapshot.isLiveLoaded) {
+                (weatherSnapshot.windSpeedKmh ?: 9.0).toFloat().coerceIn(0f, 55f)
+            } else {
+                9f
+            }
+            val liveHumidityFrac = if (weatherSnapshot.isLiveLoaded) {
+                ((weatherSnapshot.humidityPercent ?: 45) / 100f).coerceIn(0f, 1f)
+            } else {
+                0.45f
+            }
+            val liveOvercastFrac = when {
+                !weatherSnapshot.isLiveLoaded -> 0f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM -> 0.85f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN -> 0.65f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.50f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE -> 0.35f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.FOG -> 0.45f
+                else -> 0f
+            }
 
             // 2B. Drifting celestial light source anchored directly to the real unbroken East -> Zenith -> West solar arc
             val livingSunPos = skyState.computeSunPosition(
@@ -380,59 +413,32 @@ fun HeroPrayerGlassCard(
                 waveX = waveX,
                 waveY = waveY
             )
-            val activeOrbPos = if (cardGradientEnabled) {
-                if (skyState.sunVisibility >= skyState.moonVisibility) livingSunPos else livingMoonPos
+
+            // 2C. Try Cinematic Hybrid GPU Atmospheric Sky Shader (Android 13+ AGSL RuntimeShader)
+            val renderedWithGpuShader = if (cardGradientEnabled && useGpuSkyShader) {
+                RealTimeSkyShaderEngine.drawGpuAtmosphericSky(
+                    drawScope = this,
+                    skyState = skyState,
+                    sunPos = livingSunPos,
+                    moonPos = livingMoonPos,
+                    timeSeconds = shaderTimeSeconds.floatValue,
+                    cloudCoverFraction = liveCloudCoverFrac,
+                    windSpeedKmh = liveWindKmh,
+                    humidityFraction = liveHumidityFrac,
+                    overcastFraction = liveOvercastFrac,
+                    zenithColor = skyAtmosphere.first,
+                    midColor = skyAtmosphere.second,
+                    horizonColor = horizonGlowColor,
+                    sunColor = skyState.sunMidColor,
+                    horizonYFrac = 0.892f
+                )
             } else {
-                Offset(
-                    x = size.width * ((if (isRtl) 0.22f else 0.78f) + waveX * 0.04f),
-                    y = size.height * (0.20f + waveY * 0.04f)
-                )
-            }
-            val orbStrength = (if (cardGradientEnabled) 0.26f + skyState.twilightWeight * 0.08f else 0.16f) + clampedProgress * 0.04f
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        orbGlowColor.copy(alpha = orbStrength.coerceAtMost(0.40f)),
-                        horizonGlowColor.copy(alpha = orbStrength * 0.38f),
-                        Color.Transparent
-                    ),
-                    center = activeOrbPos,
-                    radius = size.width * (0.68f + waveSlow * 0.04f)
-                )
-            )
-
-            // 2C. Continuous lower horizon atmospheric glow (peaks smoothly around Sunrise/Sunset twilight)
-            if (cardGradientEnabled) {
-                val horizonAlpha = (0.14f + skyState.twilightWeight * 0.18f + skyState.goldenHourWeight * 0.08f).coerceAtMost(0.40f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            horizonGlowColor.copy(alpha = horizonAlpha * 0.45f),
-                            horizonGlowColor.copy(alpha = horizonAlpha)
-                        ),
-                        startY = size.height * 0.40f,
-                        endY = size.height
-                    )
-                )
+                false
             }
 
-            // 2D-0. Living Night Starfield (strictly BEHIND drifting clouds & mountain hills — fades smoothly in/out!)
-            if (sv > 0.01f) {
-                drawLivingNightStarfield(
-                    visibility = sv,
-                    ambientOrbit = ambientOrbit,
-                    moonIllumination = moonIllumination,
-                    moonVisible = mv > 0.1f,
-                    isTwilightOnly = mwv < 0.25f,
-                    animateMotion = use3dParallax,
-                    milkyWayStrength = mwv
-                )
-            }
-
-            // 2D. Continuous Real-Time Living Sky Scene: Unbroken Sun Arc, Behind-Ridge Occlusion, Volumetric Clouds & Mosque
-            if (cardGradientEnabled) {
-                drawLivingSkyAtmosphereContinuous(
+            if (renderedWithGpuShader) {
+                // Sculpted desert mountains, sanctuary mosque, crest rim-burn & water lantern reflections over GPU sky
+                drawCinematicHorizonOverlay(
                     skyState = skyState.copy(
                         horizonGlow = horizonGlowColor,
                         orbGlow = orbGlowColor,
@@ -440,14 +446,86 @@ fun HeroPrayerGlassCard(
                     ),
                     sunPos = livingSunPos,
                     ambientOrbit = ambientOrbit,
-                    waveX = waveX,
-                    waveY = waveY,
+                    humidityFraction = liveHumidityFrac,
                     isRtl = isRtl,
                     animateMotion = use3dParallax
                 )
+            } else {
+                // Seamless Canvas fallback (API < 33, emerald fallback mode, or headless tests)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0.0f to skyAtmosphere.first.copy(alpha = washTopAlpha.coerceIn(0f, 1f)),
+                        0.50f to skyAtmosphere.second.copy(alpha = washMidAlpha.coerceIn(0f, 1f)),
+                        1.0f to skyAtmosphere.third.copy(alpha = washBotAlpha.coerceIn(0f, 1f))
+                    )
+                )
+
+                val activeOrbPos = if (cardGradientEnabled) {
+                    if (skyState.sunVisibility >= skyState.moonVisibility) livingSunPos else livingMoonPos
+                } else {
+                    Offset(
+                        x = size.width * ((if (isRtl) 0.22f else 0.78f) + waveX * 0.04f),
+                        y = size.height * (0.20f + waveY * 0.04f)
+                    )
+                }
+                val orbStrength = (if (cardGradientEnabled) 0.26f + skyState.twilightWeight * 0.08f else 0.16f) + clampedProgress * 0.04f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            orbGlowColor.copy(alpha = orbStrength.coerceAtMost(0.40f)),
+                            horizonGlowColor.copy(alpha = orbStrength * 0.38f),
+                            Color.Transparent
+                        ),
+                        center = activeOrbPos,
+                        radius = size.width * (0.68f + waveSlow * 0.04f)
+                    )
+                )
+
+                if (cardGradientEnabled) {
+                    val horizonAlpha = (0.14f + skyState.twilightWeight * 0.18f + skyState.goldenHourWeight * 0.08f).coerceAtMost(0.40f)
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                horizonGlowColor.copy(alpha = horizonAlpha * 0.45f),
+                                horizonGlowColor.copy(alpha = horizonAlpha)
+                            ),
+                            startY = size.height * 0.40f,
+                            endY = size.height
+                        )
+                    )
+                }
+
+                if (sv > 0.01f) {
+                    drawLivingNightStarfield(
+                        visibility = sv,
+                        ambientOrbit = ambientOrbit,
+                        moonIllumination = moonIllumination,
+                        moonVisible = mv > 0.1f,
+                        isTwilightOnly = mwv < 0.25f,
+                        animateMotion = use3dParallax,
+                        milkyWayStrength = mwv
+                    )
+                }
+
+                if (cardGradientEnabled) {
+                    drawLivingSkyAtmosphereContinuous(
+                        skyState = skyState.copy(
+                            horizonGlow = horizonGlowColor,
+                            orbGlow = orbGlowColor,
+                            accentPrimary = accentPrimary
+                        ),
+                        sunPos = livingSunPos,
+                        ambientOrbit = ambientOrbit,
+                        waveX = waveX,
+                        waveY = waveY,
+                        isRtl = isRtl,
+                        animateMotion = use3dParallax
+                    )
+                }
             }
 
-            // 2D-1. Real Live Weather Atmosphere Overlay (driven by actual Open-Meteo conditions when available)
+            // 2D-1. Real Live Weather Atmosphere Overlay (rain, glass condensation beads, snow, lightning, fog)
             if (cardGradientEnabled && weatherSnapshot.isLiveLoaded) {
                 drawLiveWeatherAtmosphere(
                     condition = weatherSnapshot.condition,
@@ -461,7 +539,7 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF020B12).copy(alpha = skyState.textScrimAlpha),
+                        Color(0xFF020B12).copy(alpha = if (renderedWithGpuShader) skyState.textScrimAlpha + 0.08f else skyState.textScrimAlpha),
                         Color.Transparent
                     ),
                     center = Offset(textSideX, size.height * 0.56f),

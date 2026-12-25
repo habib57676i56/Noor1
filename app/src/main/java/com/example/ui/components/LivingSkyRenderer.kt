@@ -563,6 +563,208 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
     )
 }
 
+/**
+ * Foreground photographic-grade sculpted horizon overlay layered cleanly ABOVE the real-time
+ * GPU atmospheric sky shader so:
+ * - Rising/setting sun is physically occluded behind the mountain peaks
+ * - Mountain crests catch authentic sunlit rim-burn right behind the sun
+ * - Minimalist sanctuary mosque & glowing lanterns reflect softly into the GPU water mirror below
+ */
+internal fun DrawScope.drawCinematicHorizonOverlay(
+    skyState: ContinuousSkyState,
+    sunPos: Offset,
+    ambientOrbit: Float,
+    humidityFraction: Float,
+    isRtl: Boolean,
+    animateMotion: Boolean
+) {
+    val w = size.width
+    val h = size.height
+    val drift = if (animateMotion) ambientOrbit else 0f
+
+    // 1. Far misty desert mountain range with sculptural depth shading (physically eclipses rising/setting sun!)
+    val farRidge = Path().apply {
+        moveTo(0f, h * 0.90f)
+        lineTo(0f, h * 0.825f)
+        cubicTo(w * 0.11f, h * 0.775f, w * 0.21f, h * 0.745f, w * 0.30f, h * 0.805f)
+        cubicTo(w * 0.40f, h * 0.835f, w * 0.50f, h * 0.770f, w * 0.62f, h * 0.795f)
+        cubicTo(w * 0.74f, h * 0.820f, w * 0.84f, h * 0.748f, w * 0.93f, h * 0.792f)
+        cubicTo(w * 0.97f, h * 0.810f, w * 0.99f, h * 0.802f, w, h * 0.808f)
+        lineTo(w, h * 0.90f)
+        close()
+    }
+    drawPath(
+        path = farRidge,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                skyState.farMountainColor.copy(alpha = 0.78f),
+                skyState.midMountainColor.copy(alpha = 0.88f)
+            ),
+            startY = h * 0.74f,
+            endY = h * 0.90f
+        )
+    )
+
+    // Physical ridge-crest rim-burn spill when sun grazes the eastern or western peak
+    if (skyState.ridgeSpillAlpha > 0.02f) {
+        val spillScale = skyState.ridgeSpillAlpha.coerceIn(0f, 1f)
+        val spillColor = skyState.sunMidColor
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFFF4D2).copy(alpha = 0.45f * spillScale),
+                    spillColor.copy(alpha = 0.24f * spillScale),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, h * 0.79f),
+                radius = w * 0.24f
+            ),
+            radius = w * 0.24f,
+            center = Offset(sunPos.x, h * 0.79f)
+        )
+        drawPath(
+            path = farRidge,
+            brush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    ((sunPos.x / w) - 0.18f).coerceIn(0.04f, 0.80f) to spillColor.copy(alpha = 0.14f * spillScale),
+                    (sunPos.x / w).coerceIn(0.10f, 0.90f) to Color(0xFFFFF4CE).copy(alpha = 0.68f * spillScale),
+                    ((sunPos.x / w) + 0.18f).coerceIn(0.20f, 0.96f) to spillColor.copy(alpha = 0.14f * spillScale),
+                    1.0f to Color.Transparent
+                )
+            ),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+    }
+
+    // 2. Soft valley mist ribbon responding subtly to live humidity telemetry
+    val mistAlpha = (skyState.valleyMistAlpha + humidityFraction * 0.10f).coerceIn(0.05f, 0.30f)
+    val mistShift = sin((drift * 0.45f).toDouble()).toFloat() * w * 0.04f
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                skyState.horizonGlow.copy(alpha = mistAlpha),
+                Color.Transparent
+            ),
+            startY = h * 0.73f,
+            endY = h * 0.89f
+        ),
+        topLeft = Offset(mistShift - w * 0.04f, h * 0.73f),
+        size = Size(w * 1.08f, h * 0.16f)
+    )
+
+    // 3. Sculpted shoreline ridge flanking the open mosque & water mirror corridor
+    val midRidge = Path().apply {
+        moveTo(0f, h * 0.905f)
+        lineTo(0f, h * 0.862f)
+        cubicTo(w * 0.18f, h * 0.818f, w * 0.34f, h * 0.882f, w * 0.50f, h * 0.866f)
+        cubicTo(w * 0.68f, h * 0.848f, w * 0.85f, h * 0.818f, w, h * 0.858f)
+        lineTo(w, h * 0.905f)
+        close()
+    }
+    drawPath(
+        path = midRidge,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                skyState.midMountainColor.copy(alpha = 0.86f),
+                skyState.frontMountainColor.copy(alpha = 0.94f)
+            ),
+            startY = h * 0.81f,
+            endY = h * 0.91f
+        )
+    )
+    val rimCenter = (sunPos.x / w).coerceIn(0.18f, 0.82f)
+    drawPath(
+        path = midRidge,
+        brush = Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.Transparent,
+                (rimCenter - 0.22f).coerceAtLeast(0.05f) to skyState.accentPrimary.copy(alpha = 0.08f),
+                rimCenter to Color(0xFFFFF4D2).copy(alpha = 0.16f + 0.24f * skyState.sunVisibility),
+                (rimCenter + 0.22f).coerceAtMost(0.95f) to skyState.accentPrimary.copy(alpha = 0.08f),
+                1.0f to Color.Transparent
+            )
+        ),
+        style = Stroke(width = 1.0.dp.toPx())
+    )
+
+    // 4. Minimalist Islamic Sanctuary Mosque silhouette standing along the water edge
+    val mosqueX = w * (if (isRtl) 0.575f else 0.425f)
+    val mosqueBaseY = h * 0.878f
+    drawDistantMosqueSilhouette(
+        centerX = mosqueX,
+        baseY = mosqueBaseY,
+        color = skyState.frontMountainColor.copy(alpha = 0.94f),
+        rimColor = skyState.accentPrimary.copy(alpha = skyState.mosqueRimAlpha),
+        lightIntensity = skyState.mosqueLightAlpha,
+        drift = drift
+    )
+
+    // 5. Crisp soft shoreline horizon line blending seamlessly into the GPU shader's live rippled lake mirror below!
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                skyState.frontMountainColor.copy(alpha = 0.70f),
+                Color.Transparent
+            ),
+            startY = h * 0.892f,
+            endY = h * 0.935f
+        ),
+        topLeft = Offset(0f, h * 0.892f),
+        size = Size(w, h * 0.043f)
+    )
+
+    // Soft inverted golden mosque reflection shimmering gently across the GPU water mirror at dusk/night
+    if (skyState.mosqueLightAlpha > 0.04f) {
+        val mScale = skyState.mosqueLightAlpha.coerceIn(0f, 1f)
+        val mWave = sin((drift * 1.8f).toDouble()).toFloat() * 1.6.dp.toPx()
+        for (i in 0 until 4) {
+            val ry = h * (0.916f + i * 0.019f)
+            val hw = (7.5f + i * 3.0f).dp.toPx()
+            val alpha = (0.28f - i * 0.055f).coerceAtLeast(0.06f) * mScale
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFFD885).copy(alpha = alpha),
+                        Color(0xFFFFF2C8).copy(alpha = alpha * 0.9f),
+                        Color.Transparent
+                    ),
+                    startX = mosqueX - hw + mWave * (i + 1) * 0.35f,
+                    endX = mosqueX + hw + mWave * (i + 1) * 0.35f
+                ),
+                start = Offset(mosqueX - hw + mWave * (i + 1) * 0.35f, ry),
+                end = Offset(mosqueX + hw + mWave * (i + 1) * 0.35f, ry),
+                strokeWidth = 1.25.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    // Distant warm horizon village lights twinkling gently at dusk/night
+    if (skyState.horizonCityLightsAlpha > 0.02f) {
+        val lights = listOf(0.45f to 0.888f, 0.485f to 0.892f, 0.528f to 0.889f, 0.605f to 0.886f, 0.635f to 0.893f)
+        lights.forEachIndexed { idx, (lx, ly) ->
+            val twinkle = 0.35f + 0.65f * ((sin((drift * 2.2f + idx * 1.7f).toDouble()).toFloat() + 1f) * 0.5f)
+            drawCircle(
+                color = Color(0xFFFFD88F).copy(alpha = 0.50f * twinkle * skyState.horizonCityLightsAlpha),
+                radius = 1.2.dp.toPx(),
+                center = Offset(w * lx, h * ly)
+            )
+        }
+    }
+
+    // 6. Graceful soaring distant birds fading smoothly across dawn & golden hour
+    if (animateMotion && skyState.birdsAlpha > 0.03f) {
+        drawGlidingHorizonBirds(
+            ambientOrbit = drift,
+            birdColor = skyState.birdColor.copy(alpha = skyState.birdsAlpha),
+            isRtl = isRtl
+        )
+    }
+}
+
 private data class RaySpec(
     val color: Color,
     val length: Float,
