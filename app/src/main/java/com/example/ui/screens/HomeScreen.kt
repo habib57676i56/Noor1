@@ -259,8 +259,6 @@ fun HomeScreen(
     }
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
     val skyHarmonyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
-    val weatherDuaCardEnabled by NoorSkyHarmonyStore.weatherDuaCardEnabled.collectAsStateWithLifecycle()
-    val liveWeatherSnapshot by com.example.data.weather.LiveWeatherRepository.state.collectAsStateWithLifecycle()
     val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
     val effectiveSkyPrayer = previewPrayer ?: dashboard.nextPrayerInfo.nextPrayer
 
@@ -1023,17 +1021,6 @@ fun HomeScreen(
                 tomorrowSchedule = dashboard.weeklySchedules.getOrNull(1),
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
-        }
-
-        // 3A. Smart Weather-to-Dua Card (toggleable in Settings)
-        if (weatherDuaCardEnabled) {
-            item(key = "home_weather_dua_card") {
-                com.example.ui.components.WeatherDuaSmartCard(
-                    weather = liveWeatherSnapshot,
-                    nextPrayer = dashboard.nextPrayerInfo.nextPrayer,
-                    lang = lang
-                )
-            }
         }
 
         // 3B. Optional Illuminated Mihrab Quran Hero Card (off by default)

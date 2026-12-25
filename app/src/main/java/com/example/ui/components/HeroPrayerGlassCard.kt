@@ -13,7 +13,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,12 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,7 +59,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -148,13 +142,6 @@ fun HeroPrayerGlassCard(
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsState()
     val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsState()
     val liveMoonEnabled by NoorSkyHarmonyStore.moonEnabled.collectAsState()
-    val timeScrubberEnabled by NoorSkyHarmonyStore.timeScrubberEnabled.collectAsState()
-    val weatherGlassFxEnabled by NoorSkyHarmonyStore.weatherGlassFxEnabled.collectAsState()
-    val islamicOccasionFxEnabled by NoorSkyHarmonyStore.islamicOccasionFxEnabled.collectAsState()
-    val horizonQiblaEnabled by NoorSkyHarmonyStore.horizonQiblaEnabled.collectAsState()
-    val adhanPulseEnabled by NoorSkyHarmonyStore.adhanPulseEnabled.collectAsState()
-    val ambientSoundEnabled by NoorSkyHarmonyStore.ambientSoundEnabled.collectAsState()
-    val bedsideModeEnabled by NoorSkyHarmonyStore.bedsideModeEnabled.collectAsState()
     val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsState()
     val weatherSnapshot by com.example.data.weather.LiveWeatherRepository.state.collectAsState()
     val effectivePrayer = previewPrayer ?: nextInfo.nextPrayer
@@ -208,41 +195,12 @@ fun HeroPrayerGlassCard(
         }
     }
 
-    // Interactive 24h sky time-scrubbing state (null = live clock time)
-    var isScrubbing by remember { mutableStateOf(false) }
-    var scrubOffsetMinutes by remember { mutableFloatStateOf(0f) }
-    var showBedsideDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isScrubbing, scrubOffsetMinutes, timeScrubberEnabled) {
-        if (!timeScrubberEnabled) {
-            scrubOffsetMinutes = 0f
-            isScrubbing = false
-        } else if (!isScrubbing && scrubOffsetMinutes != 0f) {
-            delay(2600L)
-            scrubOffsetMinutes = 0f
-        }
-    }
-
-    val effectiveNowMillis = remember(liveNowMillis, scrubOffsetMinutes, timeScrubberEnabled) {
-        if (timeScrubberEnabled && scrubOffsetMinutes != 0f) {
-            liveNowMillis + (scrubOffsetMinutes * 60_000f).toLong()
-        } else {
-            liveNowMillis
-        }
-    }
-    val isPreviewingScrub = timeScrubberEnabled && scrubOffsetMinutes != 0f
-    val scrubClockLabel = remember(effectiveNowMillis, timezoneId, is24Hour) {
-        val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
-        java.text.SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm a", Locale.US).apply { timeZone = tz }
-            .format(java.util.Date(effectiveNowMillis))
-    }
-
     // Continuous real-time orbital sky state (ZERO jumps at prayer boundaries!)
-    val rawSkyState = remember(previewPrayer, todaySchedule, tomorrowSchedule, effectiveNowMillis, nextInfo.nextPrayer, nextInfo.progress, isPreviewingScrub) {
+    val rawSkyState = remember(previewPrayer, todaySchedule, tomorrowSchedule, liveNowMillis, nextInfo.nextPrayer, nextInfo.progress) {
         when {
-            previewPrayer != null && !isPreviewingScrub -> RealTimeSolarSkyEngine.fromPreviewPrayer(previewPrayer!!, progress = 0.5f)
+            previewPrayer != null -> RealTimeSolarSkyEngine.fromPreviewPrayer(previewPrayer!!, progress = 0.5f)
             todaySchedule != null -> RealTimeSolarSkyEngine.fromLiveTime(
-                nowMillis = effectiveNowMillis,
+                nowMillis = liveNowMillis,
                 today = todaySchedule,
                 tomorrow = tomorrowSchedule
             )
@@ -257,39 +215,32 @@ fun HeroPrayerGlassCard(
     val moonVisibilityTarget = if (liveMoonEnabled) skyState.moonVisibility else 0f
     val moonVisibilityState = animateFloatAsState(
         targetValue = moonVisibilityTarget,
-        animationSpec = tween(durationMillis = if (isScrubbing) 120 else 1100),
+        animationSpec = tween(durationMillis = 1100),
         label = "night_moon_visibility"
     )
     val nightStarsVisibilityState = animateFloatAsState(
         targetValue = if (cardGradientEnabled) skyState.starVisibility else if (skyState.starVisibility > 0.5f) skyState.starVisibility * 0.72f else 0f,
-        animationSpec = tween(durationMillis = if (isScrubbing) 120 else 1100),
+        animationSpec = tween(durationMillis = 1100),
         label = "night_stars_visibility"
     )
     val milkyWayState = animateFloatAsState(
         targetValue = if (cardGradientEnabled) skyState.milkyWayAlpha else 0f,
-        animationSpec = tween(durationMillis = if (isScrubbing) 120 else 1100),
+        animationSpec = tween(durationMillis = 1100),
         label = "night_milky_way_visibility"
     )
-    val currentMinuteBucket = effectiveNowMillis / 60_000L
+    val currentMinuteBucket = liveNowMillis / 60_000L
     val lunarPhase = remember(currentMinuteBucket) {
-        LunarAstronomyEngine.computeLunarPhase(effectiveNowMillis)
-    }
-    val dayOfWeekNow = remember(currentMinuteBucket / 60L, timezoneId) {
-        val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
-        java.util.Calendar.getInstance(tz).apply { timeInMillis = effectiveNowMillis }.get(java.util.Calendar.DAY_OF_WEEK)
+        LunarAstronomyEngine.computeLunarPhase(liveNowMillis)
     }
     val hijriNow = remember(currentMinuteBucket / 60L, hijriAdjustmentDays, timezoneId) {
         val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
-        val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = effectiveNowMillis }
+        val cal = java.util.Calendar.getInstance(tz)
         HijriCalendarEngine.gregorianToHijri(
             cal.get(java.util.Calendar.YEAR),
             cal.get(java.util.Calendar.MONTH) + 1,
             cal.get(java.util.Calendar.DAY_OF_MONTH),
             hijriAdjustmentDays
         )
-    }
-    val islamicOccasion = remember(hijriNow.month, hijriNow.day, dayOfWeekNow) {
-        detectIslamicSkyOccasion(hijriNow.month, hijriNow.day, dayOfWeekNow)
     }
     val hijriMonthLabel = remember(hijriNow.monthNameAr, hijriNow.monthNameEn, lang) {
         L10n.pick(lang, hijriNow.monthNameAr, hijriNow.monthNameEn)
@@ -380,29 +331,9 @@ fun HeroPrayerGlassCard(
                 role = Role.Button
                 contentDescription = heroAccessibilityDesc
             }
-            .then(
-                if (timeScrubberEnabled) {
-                    Modifier.pointerInput(timeScrubberEnabled, isRtl) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { isScrubbing = true },
-                            onDragEnd = { isScrubbing = false },
-                            onDragCancel = { isScrubbing = false },
-                            onHorizontalDrag = { _, dragAmount ->
-                                val dir = if (isRtl) -1f else 1f
-                                scrubOffsetMinutes = (scrubOffsetMinutes + dragAmount * dir * 2.2f)
-                                    .coerceIn(-720f, 720f)
-                            }
-                        )
-                    }
-                } else Modifier
-            )
             .clickable {
-                if (isPreviewingScrub) {
-                    scrubOffsetMinutes = 0f
-                } else {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onOpenPrayers()
-                }
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenPrayers()
             }
             .testTag("hero_next_prayer_card")
     ) {
@@ -595,50 +526,11 @@ fun HeroPrayerGlassCard(
             }
 
             // 2D-1. Real Live Weather Atmosphere Overlay (rain, glass condensation beads, snow, lightning, fog)
-            if (cardGradientEnabled && weatherGlassFxEnabled && weatherSnapshot.isLiveLoaded) {
+            if (cardGradientEnabled && weatherSnapshot.isLiveLoaded) {
                 drawLiveWeatherAtmosphere(
                     condition = weatherSnapshot.condition,
                     ambientOrbit = ambientOrbit,
                     animateMotion = use3dParallax
-                )
-                drawWeatherGlassEffects(
-                    condition = weatherSnapshot.condition,
-                    windSpeedKmh = weatherSnapshot.windSpeedKmh,
-                    timeSec = shaderTimeSeconds.floatValue,
-                    horizonYFraction = 0.892f
-                )
-            }
-
-            // 2D-2. Islamic Occasion Ambiance (Ramadan lanterns, Last 10 Nights stardust, Friday dome glow, Eid sparkles)
-            val mosqueX = size.width * (if (isRtl) 0.24f else 0.76f)
-            val horizonY = size.height * 0.892f
-            if (islamicOccasionFxEnabled) {
-                drawIslamicOccasionEffects(
-                    occasion = islamicOccasion,
-                    timeSec = shaderTimeSeconds.floatValue,
-                    moonPos = if (mv > 0.1f) livingMoonPos else null,
-                    mosqueX = mosqueX,
-                    horizonY = horizonY
-                )
-            }
-
-            // 2D-3. 5-Minute Pre-Adhan Golden Minaret Pulse & Luminous Rim
-            if (adhanPulseEnabled && !isPreviewingScrub && previewPrayer == null) {
-                drawAdhanCountdownAura(
-                    remainingMillis = nextInfo.remainingMillis,
-                    mosqueX = mosqueX,
-                    horizonY = horizonY,
-                    timeSec = shaderTimeSeconds.floatValue
-                )
-            }
-
-            // 2D-4. Horizon Qibla Kaaba Diamond Beacon relative to East -> South -> West arc
-            if (horizonQiblaEnabled) {
-                drawHorizonQiblaMarker(
-                    latitude = latitude,
-                    longitude = longitude,
-                    horizonYFraction = 0.905f,
-                    timeSec = shaderTimeSeconds.floatValue
                 )
             }
 
@@ -845,10 +737,10 @@ fun HeroPrayerGlassCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = when {
-                                isPreviewingScrub -> L10n.pick(lang, "تصفح الزمن: $scrubClockLabel · اضغط للعودة", "Scrub: $scrubClockLabel · Tap for live")
-                                previewPrayer != null -> L10n.pick(lang, "معاينة: ${L10n.prayerName(effectivePrayer, lang)} · حي", "Preview: ${L10n.prayerName(effectivePrayer, lang)} · Live")
-                                else -> L10n.pick(lang, "الصلاة القادمة", "Next Prayer", "Keyingi namoz")
+                            text = if (previewPrayer != null) {
+                                L10n.pick(lang, "معاينة: ${L10n.prayerName(effectivePrayer, lang)} · حي", "Preview: ${L10n.prayerName(effectivePrayer, lang)} · Live")
+                            } else {
+                                L10n.pick(lang, "الصلاة القادمة", "Next Prayer", "Keyingi namoz")
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = Color(0xFFFFF8E8),
@@ -892,239 +784,180 @@ fun HeroPrayerGlassCard(
                     }
                 }
 
-                // Compact Quick Controls (Ambient Sound + Bedside Night Clock + Tahajjud Pill)
+                // Compact Jewel Tahajjud & Adhkar Quick Shortcut Pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(pillBgTone.copy(alpha = 0.50f))
-                            .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                NoorSkyHarmonyStore.setAmbientSoundEnabled(context, !ambientSoundEnabled)
-                            }
-                            .testTag("hero_ambient_sound_toggle"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = if (ambientSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                            contentDescription = L10n.pick(lang, "أصوات الطبيعة", "Ambient sound"),
-                            tint = if (ambientSoundEnabled) accentPrimary else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    if (bedsideModeEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(pillBgTone.copy(alpha = 0.50f))
-                                .border(0.9.dp, Color.White.copy(alpha = 0.30f), CircleShape)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    showBedsideDialog = true
-                                }
-                                .testTag("hero_bedside_clock_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = L10n.pick(lang, "وضع السكون الليلي", "Bedside night clock"),
-                                tint = accentPrimary,
-                                modifier = Modifier.size(15.dp)
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(accentPrimary.copy(alpha = 0.24f), pillBgTone.copy(alpha = 0.52f))
                             )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(accentPrimary.copy(alpha = 0.88f), Color.White.copy(alpha = 0.42f))
+                            ),
+                            RoundedCornerShape(50)
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenTahajjudReminders()
                         }
-                    }
+                        .padding(horizontal = 11.dp, vertical = 6.dp)
+                        .testTag("home_tahajjud_reminders_shortcut")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.NightsStay,
+                        contentDescription = null,
+                        tint = accentPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = L10n.pick(lang, "التهجد", "Tahajjud", "Tahajjud"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = String.format(Locale.US, "%02d:%02d", tahajjudHour, tahajjudMinute),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFFFF6D6),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // Main Centerpiece: Clean Prayer Typography leaving the Living Sky completely unobstructed
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = L10n.prayerName(nextInfo.nextPrayer, lang),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 33.sp),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = L10n.formatCountdown(nextInfo.remainingMillis, lang),
+                    style = TextStyle(
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFeatureSettings = "tnum",
+                        brush = Brush.horizontalGradient(
+                            listOf(
+                                Color.White,
+                                accentPrimary,
+                                accentSecondary
+                            )
+                        )
+                    ),
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Exact Prayer Time + Optional Iqamah / Moon Phase Glass Pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(accentPrimary.copy(alpha = 0.24f), pillBgTone.copy(alpha = 0.52f))
-                                )
-                            )
-                            .border(
-                                1.dp,
-                                Brush.linearGradient(
-                                    listOf(accentPrimary.copy(alpha = 0.88f), Color.White.copy(alpha = 0.42f))
-                                ),
-                                RoundedCornerShape(50)
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenTahajjudReminders()
-                            }
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
-                            .testTag("home_tahajjud_reminders_shortcut")
+                            .background(pillBgTone.copy(alpha = 0.50f))
+                            .border(0.9.dp, accentPrimary.copy(alpha = 0.68f), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.NightsStay,
+                            imageVector = Icons.Rounded.Schedule,
                             contentDescription = null,
                             tint = accentPrimary,
                             modifier = Modifier.size(14.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = String.format(Locale.US, "%02d:%02d", tahajjudHour, tahajjudMinute),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFFFFF6D6),
+                            text = L10n.formatPrayerTime(
+                                millis = nextInfo.nextPrayerMillis,
+                                timeZoneId = timezoneId,
+                                lang = lang,
+                                is24Hour = is24Hour,
+                                includeSeconds = true
+                            ),
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    if (moonTargetVisible) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} · ${hijriNow.day} $hijriMonthLabel",
+                                "☾ ${hijriNow.day} $hijriMonthLabel · ${lunarPhase.illuminationPercent.roundToInt()}%"
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isWhiteDayMoon) Color(0xFFFFF1B8) else accentPrimary.copy(alpha = 0.96f),
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showWeatherSheet = true
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .testTag("hero_live_moon_pill")
+                        )
+                    } else if (iqamahDelayMinutes > 0) {
+                        val iqTime = L10n.formatPrayerTime(
+                            millis = nextInfo.nextPrayerMillis + iqamahDelayMinutes * 60_000L,
+                            timeZoneId = timezoneId,
+                            lang = lang,
+                            is24Hour = is24Hour,
+                            includeSeconds = false
+                        )
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "إقامة $iqTime",
+                                "Iqamah $iqTime",
+                                "Iqomat $iqTime"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accentSecondary,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            // Main Centerpiece Row: Prayer Typography + Glowing Emerald-Gold Orbital Progress Circle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = L10n.prayerName(nextInfo.nextPrayer, lang),
-                        style = MaterialTheme.typography.headlineLarge.copy(fontSize = 31.sp),
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = L10n.formatCountdown(nextInfo.remainingMillis, lang),
-                        style = TextStyle(
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontFeatureSettings = "tnum",
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    Color.White,
-                                    accentPrimary,
-                                    accentSecondary
-                                )
-                            )
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Exact Prayer Time + Optional Iqamah / Moon Phase Glass Pill
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(pillBgTone.copy(alpha = 0.50f))
-                                .border(0.9.dp, accentPrimary.copy(alpha = 0.68f), RoundedCornerShape(50))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = null,
-                                tint = accentPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = L10n.formatPrayerTime(
-                                    millis = nextInfo.nextPrayerMillis,
-                                    timeZoneId = timezoneId,
-                                    lang = lang,
-                                    is24Hour = is24Hour,
-                                    includeSeconds = true
-                                ),
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-
-                        if (moonTargetVisible) {
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} · ${hijriNow.day} $hijriMonthLabel",
-                                    "☾ ${hijriNow.day} $hijriMonthLabel · ${lunarPhase.illuminationPercent.roundToInt()}%"
-                                ),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isWhiteDayMoon) Color(0xFFFFF1B8) else accentPrimary.copy(alpha = 0.96f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showWeatherSheet = true
-                                    }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    .testTag("hero_live_moon_pill")
-                            )
-                        } else if (iqamahDelayMinutes > 0) {
-                            val iqTime = L10n.formatPrayerTime(
-                                millis = nextInfo.nextPrayerMillis + iqamahDelayMinutes * 60_000L,
-                                timeZoneId = timezoneId,
-                                lang = lang,
-                                is24Hour = is24Hour,
-                                includeSeconds = false
-                            )
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "إقامة $iqTime",
-                                    "Iqamah $iqTime",
-                                    "Iqomat $iqTime"
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = accentSecondary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                // Harmonized Orbital Progress Circle floating in counter-parallax 3D depth
-                CelestialOrbitalProgressRing(
-                    progress = nextInfo.progress,
-                    prayer = nextInfo.nextPrayer,
-                    accentPrimary = accentPrimary,
-                    accentColor = accentSecondary,
-                    medallionTint = pillBgTone,
-                    shimmerPhase = 0.35f,
-                    ambientOrbitState = ambientOrbitState,
-                    show3dOrbitHalo = use3dParallax,
-                    lang = lang,
-                    modifier = Modifier
-                        .size(124.dp)
-                        .graphicsLayer {
-                            if (use3dParallax) {
-                                val ao = ambientOrbitState.value
-                                val wx = sin(ao.toDouble()).toFloat() * 0.45f + gyroTilt.x * 0.85f
-                                val wy = cos(ao.toDouble()).toFloat() * 0.45f + gyroTilt.y * 0.85f
-                                translationX = -wx * 2.8.dp.toPx() * intensity
-                                translationY = -wy * 2.0.dp.toPx() * intensity
-                            }
-                        }
-                )
-            }
+            // Sleek full-width luminous horizon progress bar at the bottom of the card
+            HorizonLuminousProgressBar(
+                progress = nextInfo.progress,
+                accentPrimary = accentPrimary,
+                accentSecondary = accentSecondary,
+                ambientOrbitState = ambientOrbitState,
+                isRtl = isRtl,
+                lang = lang,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
     }
@@ -1141,15 +974,137 @@ fun HeroPrayerGlassCard(
             onDismiss = { showWeatherSheet = false }
         )
     }
+}
 
-    if (showBedsideDialog) {
-        BedsideNightClockDialog(
-            nextInfo = nextInfo,
-            timezoneId = timezoneId,
-            hijriLabel = "${hijriNow.day} $hijriMonthLabel",
-            lang = lang,
-            onDismiss = { showBedsideDialog = false }
-        )
+/**
+ * Ultra-clean luminous horizon progress strip sitting along the bottom edge of the Hero card
+ * so the real-time atmospheric sky, sun/moon arc, drifting clouds, and mosque remain completely unobstructed.
+ */
+@Composable
+private fun HorizonLuminousProgressBar(
+    progress: Float,
+    accentPrimary: Color,
+    accentSecondary: Color,
+    ambientOrbitState: State<Float>,
+    isRtl: Boolean,
+    lang: AppLanguage,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0.02f, 1f)
+    val percent = (clamped * 100f).roundToInt().coerceIn(1, 100)
+
+    Column(
+        modifier = modifier.testTag("hero_horizon_progress_bar"),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = L10n.pick(lang, "الوقت المنقضي", "Elapsed"),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.78f),
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+            Text(
+                text = "$percent%",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = accentPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+        ) {
+            val w = size.width
+            val cy = size.height / 2f
+            val trackStroke = 3.2.dp.toPx()
+            val startX = if (isRtl) w else 0f
+            val endX = if (isRtl) 0f else w
+            val tipX = if (isRtl) w * (1f - clamped) else w * clamped
+
+            // 1. Subtle frosted glass track line
+            drawLine(
+                color = Color.White.copy(alpha = 0.22f),
+                start = Offset(startX, cy),
+                end = Offset(endX, cy),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round
+            )
+
+            // 2. Delicate quarter-hour milestone ticks along the horizon track
+            for (q in 1..3) {
+                val tx = w * (q / 4f)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.34f),
+                    start = Offset(tx, cy - 2.6.dp.toPx()),
+                    end = Offset(tx, cy + 2.6.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // 3. Soft ambient glow bloom behind the active progress filament
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = if (isRtl) {
+                        listOf(accentPrimary.copy(alpha = 0.42f), accentSecondary.copy(alpha = 0.22f))
+                    } else {
+                        listOf(accentSecondary.copy(alpha = 0.22f), accentPrimary.copy(alpha = 0.42f))
+                    },
+                    startX = minOf(startX, tipX),
+                    endX = maxOf(startX, tipX)
+                ),
+                start = Offset(startX, cy),
+                end = Offset(tipX, cy),
+                strokeWidth = trackStroke + 4.5.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+
+            // 4. Crisp luminous active progress filament
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = if (isRtl) {
+                        listOf(Color(0xFFFFF8E2), accentPrimary, accentSecondary)
+                    } else {
+                        listOf(accentSecondary, accentPrimary, Color(0xFFFFF8E2))
+                    },
+                    startX = minOf(startX, tipX),
+                    endX = maxOf(startX, tipX)
+                ),
+                start = Offset(startX, cy),
+                end = Offset(tipX, cy),
+                strokeWidth = trackStroke,
+                cap = StrokeCap.Round
+            )
+
+            // 5. Breathing pearl-star tip orb tracking exact live prayer progress
+            val pulse = 0.88f + 0.16f * sin((ambientOrbitState.value * 1.6f).toDouble()).toFloat()
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accentPrimary.copy(alpha = 0.65f * pulse),
+                        Color.Transparent
+                    ),
+                    center = Offset(tipX, cy),
+                    radius = 8.5.dp.toPx()
+                ),
+                radius = 8.5.dp.toPx(),
+                center = Offset(tipX, cy)
+            )
+            drawCircle(
+                color = Color(0xFFFFFBE8),
+                radius = 3.2.dp.toPx(),
+                center = Offset(tipX, cy)
+            )
+        }
     }
 }
 
