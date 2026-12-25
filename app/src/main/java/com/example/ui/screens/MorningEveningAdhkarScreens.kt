@@ -58,6 +58,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.example.ui.components.RealisticDhikrBeadRow
+import com.example.ui.components.parchmentAmbientTimeLight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -390,6 +392,7 @@ private fun DedicatedMorningEveningAdhkarView(
                                     isFavorite = isFav,
                                     isSpeaking = speakingId == dhikr.id,
                                     showTranslation = showTranslation,
+                                    isMorning = isMorning,
                                     onIncrement = {
                                         val willComplete = prog + 1 >= dhikr.targetCount
                                         tapPulseToken += 1
@@ -534,6 +537,7 @@ private fun DedicatedMorningEveningAdhkarView(
                                 isFavorite = isFav,
                                 isSpeaking = speakingId == dhikr.id,
                                 showTranslation = showTranslation,
+                                isMorning = isMorning,
                                 onIncrement = { viewModel.incrementDhikr(dhikr) },
                                 onMarkDone = { viewModel.markDhikrCompleted(dhikr) },
                                 onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
@@ -673,6 +677,7 @@ private fun AuthenticParchmentDhikrCard(
     isFavorite: Boolean,
     isSpeaking: Boolean,
     showTranslation: Boolean,
+    isMorning: Boolean = true,
     onIncrement: () -> Unit,
     onMarkDone: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -687,7 +692,7 @@ private fun AuthenticParchmentDhikrCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(IvorySurface)
+            .parchmentAmbientTimeLight(isMorning = isMorning)
             .border(
                 width = if (isCompleted) 2.dp else 1.2.dp,
                 color = if (isCompleted) EmeraldPrimary else GoldPrimary.copy(alpha = 0.75f),
@@ -808,6 +813,13 @@ private fun AuthenticParchmentDhikrCard(
                 }
             }
         }
+
+        // Tactile sculpted prayer beads / dew pearls reflecting exact remaining repetitions
+        RealisticDhikrBeadRow(
+            currentCount = currentCount,
+            targetCount = dhikr.targetCount,
+            isMorning = isMorning
+        )
 
         // Interactive Repetition Counter & Mark Completed Button
         Row(

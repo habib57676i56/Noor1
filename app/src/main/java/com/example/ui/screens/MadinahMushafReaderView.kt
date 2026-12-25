@@ -142,6 +142,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -705,6 +706,15 @@ fun MadinahMushafReaderView(
     val bookmarkText = firstVerseOnPage?.textUthmani.orEmpty()
     val isCurrentPageBookmarked = currentPageVerses.any { bookmarkedKeys.contains(it.surahNumber to it.numberInSurah) } ||
         bookmarkedKeys.contains(bookmarkSurah to bookmarkAyah)
+    val pageTurnHaptic = LocalHapticFeedback.current
+    var hasSettledInitialPage by remember { mutableStateOf(false) }
+    LaunchedEffect(pagerState.settledPage) {
+        if (hasSettledInitialPage) {
+            pageTurnHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        } else {
+            hasSettledInitialPage = true
+        }
+    }
 
     Box(
         modifier = modifier
@@ -730,25 +740,24 @@ fun MadinahMushafReaderView(
             ) { pageIndex ->
                 val pageNum = pageIndex + 1
                 val isCurrentPage = pagerState.currentPage == pageIndex
+                val isPagerRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
                     .coerceIn(-1f, 1f)
                 val absOffset = kotlin.math.abs(pageOffset)
 
+                // Keep upper turning sheet strictly ON TOP of the flat stationary sheet underneath
+                val sheetZIndex = when {
+                    absOffset <= 0.001f -> if (isCurrentPage) 2f else 0f
+                    pageOffset > 0f -> 3f
+                    else -> 1f
+                }
+
                 val pageTurnGraphicsModifier = if (absOffset > 0.001f && zoomScale <= 1.02f) {
                     Modifier.graphicsLayer {
-                        cameraDistance = 12f * density
-                        transformOrigin = if (pageOffset >= 0f) {
-                            TransformOrigin(1.0f, 0.5f)
-                        } else {
-                            TransformOrigin(0.0f, 0.5f)
-                        }
-                        rotationY = -pageOffset * 38f
-                        val curlScaleX = 1f - (absOffset * 0.085f)
-                        val curlScaleY = 1f - (absOffset * 0.045f)
-                        scaleX = curlScaleX
-                        scaleY = curlScaleY
-                        translationY = -absOffset * 6.dp.toPx()
-                        alpha = (1f - absOffset * 0.20f).coerceIn(0.76f, 1f)
+                        applyRealMushafPageTurn(
+                            pageOffset = pageOffset,
+                            isRtl = isPagerRtl
+                        )
                     }
                 } else {
                     Modifier
@@ -757,6 +766,7 @@ fun MadinahMushafReaderView(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(sheetZIndex)
                         .then(pageTurnGraphicsModifier)
                 ) {
                     if (isSpreadActive) {
@@ -827,6 +837,12 @@ fun MadinahMushafReaderView(
                                                 peekedWordIndices[slot.globalIndex] = true
                                             }
                                         }
+                                    )
+                                    MushafPhysicalSpineGutterOverlay(
+                                        isRightPage = true,
+                                        isDarkPaper = paperStyle.isDark,
+                                        pageNumber = rightPage,
+                                        showLeafEdgeLabel = true
                                     )
                                 }
 
@@ -906,6 +922,12 @@ fun MadinahMushafReaderView(
                                                 }
                                             }
                                         )
+                                        MushafPhysicalSpineGutterOverlay(
+                                            isRightPage = false,
+                                            isDarkPaper = paperStyle.isDark,
+                                            pageNumber = leftPage,
+                                            showLeafEdgeLabel = true
+                                        )
                                     }
                                 }
                             }
@@ -977,40 +999,48 @@ fun MadinahMushafReaderView(
                                 }
                             }
                         )
+                        MushafPhysicalSpineGutterOverlay(
+                            isRightPage = meta.isRightPage,
+                            isDarkPaper = paperStyle.isDark,
+                            pageNumber = pageNum,
+                            showLeafEdgeLabel = true
+                        )
                     }
 
-                    // Realistic 3D curved paper-book spine shadow + gliding warm parchment specular sheen
+                    // Photorealistic physical leaf lip & moving cast shadow during page turning
                     if (absOffset > 0.012f && zoomScale <= 1.02f) {
-                        val edgeAlpha = (absOffset * 0.42f).coerceIn(0f, 0.42f)
-                        val sheenAlpha = (absOffset * 0.28f).coerceIn(0f, 0.20f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        if (pageOffset > 0f) {
-                                            listOf(
-                                                Color.Black.copy(alpha = edgeAlpha),
-                                                Color(0x301A140C),
-                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
-                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
-                                                Color.Transparent
-                                            )
-                                        } else {
-                                            listOf(
-                                                Color.Transparent,
-                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
-                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
-                                                Color(0x301A140C),
-                                                Color.Black.copy(alpha = edgeAlpha)
-                                            )
-                                        }
-                                    )
-                                )
+                        MushafPageTurnDepthShadow(
+                            pageOffset = pageOffset,
+                            isRtl = isPagerRtl,
+                            isDarkPaper = paperStyle.isDark
                         )
                     }
                 }
             }
+
+            // Natural ambient daylight wash across the printed Mushaf page synced to real solar time
+            MushafAmbientDaylightOverlay(
+                isDarkPaper = paperStyle.isDark
+            )
+        }
+
+        // Hanging Ottoman-burgundy silk bookmark ribbon (sways with device tilt; pull down or tap to toggle)
+        if (!isOverlayVisible && !showContextualMenu && zoomScale <= 1.05f) {
+            MushafSilkBookmarkRibbon(
+                isBookmarked = isCurrentPageBookmarked,
+                isDarkPaper = paperStyle.isDark,
+                contentDesc = L10n.pick(
+                    lang,
+                    if (isCurrentPageBookmarked) "إزالة العلامة المرجعية من الصفحة" else "سحب أو لمس لوضع علامة مرجعية",
+                    if (isCurrentPageBookmarked) "Remove page bookmark" else "Pull or tap to bookmark page"
+                ),
+                onToggleBookmark = {
+                    onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
+                },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 24.dp)
+            )
         }
 
         // Floating Long-Press Ayah Contextual Menu (never resizes or shifts the Mushaf page!)
@@ -2914,23 +2944,7 @@ private fun MadinahMushafSinglePageCard(
             .background(paperBg)
             .testTag("mushaf_interactive_page_$pageNumber")
     ) {
-        // Authentic subtle Mushaf book-spine edge shadow
-        val spineGradient = remember(nightInvertEnabled, isRightPage) {
-            val darkEdge = if (nightInvertEnabled) Color(0x36062018) else Color(0x283D3428)
-            val midEdge = if (nightInvertEnabled) Color(0x18062018) else Color(0x0E3D3428)
-            if (isRightPage) {
-                Brush.horizontalGradient(listOf(darkEdge, midEdge, Color.Transparent))
-            } else {
-                Brush.horizontalGradient(listOf(Color.Transparent, midEdge, darkEdge))
-            }
-        }
-        Box(
-            modifier = Modifier
-                .align(if (isRightPage) Alignment.CenterStart else Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(12.dp)
-                .background(spineGradient)
-        )
+        // Spine crease & stacked fore-edge shading are rendered in physical coordinates by MushafPhysicalSpineGutterOverlay
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Subtle traditional running header (Surah name & Juz) with safe status bar spacing
