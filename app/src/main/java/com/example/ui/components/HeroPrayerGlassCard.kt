@@ -37,6 +37,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,8 +78,10 @@ import com.example.R
 import com.example.domain.astronomy.LunarAstronomyEngine
 import com.example.domain.calendar.HijriCalendarEngine
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.NextPrayerInfo
 import com.example.domain.model.PrayerName
+import kotlinx.coroutines.delay
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalIs24HourFormat
 import com.example.ui.theme.EmeraldDeep
@@ -113,6 +116,8 @@ fun HeroPrayerGlassCard(
     latitude: Double = 0.0,
     longitude: Double = 0.0,
     hijriAdjustmentDays: Int = 0,
+    todaySchedule: DailyPrayerSchedule? = null,
+    tomorrowSchedule: DailyPrayerSchedule? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -165,26 +170,51 @@ fun HeroPrayerGlassCard(
         enabled = use3dParallax || useGyroFoilRim || luxuryFx.liquidGoldEngravingEnabled
     )
 
-    val isNightPhase = effectivePrayer == PrayerName.FAJR || effectivePrayer == PrayerName.ISHA
-    val isTwilightStarsPhase = effectivePrayer == PrayerName.MAGHRIB
-    val moonTargetVisible = liveMoonEnabled && isNightPhase
+    // Lightweight live clock tick (15s) so the Sun, Moon, stars, and sky drift smoothly in real time
+    var liveNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            liveNowMillis = System.currentTimeMillis()
+        }
+    }
+
+    // Continuous real-time orbital sky state (ZERO jumps at prayer boundaries!)
+    val rawSkyState = remember(previewPrayer, todaySchedule, tomorrowSchedule, liveNowMillis, nextInfo.nextPrayer, nextInfo.progress) {
+        when {
+            previewPrayer != null -> RealTimeSolarSkyEngine.fromPreviewPrayer(previewPrayer!!, progress = 0.5f)
+            todaySchedule != null -> RealTimeSolarSkyEngine.fromLiveTime(
+                nowMillis = liveNowMillis,
+                today = todaySchedule,
+                tomorrow = tomorrowSchedule
+            )
+            else -> RealTimeSolarSkyEngine.fromNextPrayerFallback(nextInfo.nextPrayer, nextInfo.progress)
+        }
+    }
+    val skyState = remember(rawSkyState, cardGradientEnabled) {
+        if (cardGradientEnabled) rawSkyState else rawSkyState.withEmeraldFallback()
+    }
+
+    val moonTargetVisible = liveMoonEnabled && skyState.moonVisibility > 0.04f
+    val moonVisibilityTarget = if (liveMoonEnabled) skyState.moonVisibility else 0f
     val moonVisibilityState = animateFloatAsState(
-        targetValue = if (moonTargetVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 1200),
+        targetValue = moonVisibilityTarget,
+        animationSpec = tween(durationMillis = 1100),
         label = "night_moon_visibility"
     )
     val nightStarsVisibilityState = animateFloatAsState(
-        targetValue = when {
-            isNightPhase -> 1f
-            isTwilightStarsPhase && cardGradientEnabled -> 0.62f
-            else -> 0f
-        },
-        animationSpec = tween(durationMillis = 1200),
+        targetValue = if (cardGradientEnabled) skyState.starVisibility else if (skyState.starVisibility > 0.5f) skyState.starVisibility * 0.72f else 0f,
+        animationSpec = tween(durationMillis = 1100),
         label = "night_stars_visibility"
     )
-    val currentMinuteBucket = System.currentTimeMillis() / 60_000L
+    val milkyWayState = animateFloatAsState(
+        targetValue = if (cardGradientEnabled) skyState.milkyWayAlpha else 0f,
+        animationSpec = tween(durationMillis = 1100),
+        label = "night_milky_way_visibility"
+    )
+    val currentMinuteBucket = liveNowMillis / 60_000L
     val lunarPhase = remember(currentMinuteBucket) {
-        LunarAstronomyEngine.computeLunarPhase(System.currentTimeMillis())
+        LunarAstronomyEngine.computeLunarPhase(liveNowMillis)
     }
     val hijriNow = remember(currentMinuteBucket / 60L, hijriAdjustmentDays, timezoneId) {
         val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
@@ -235,25 +265,19 @@ fun HeroPrayerGlassCard(
         }
     }
 
-    // 1B. Cinematic multi-layer palette tailored per prayer (pure emerald when card gradient toggle is OFF)
-    val targetPalette = remember(cardGradientEnabled, effectivePrayer) {
-        prayerHeroPalette(
-            prayer = effectivePrayer,
-            gradientEnabled = cardGradientEnabled
-        )
-    }
-    val skyTop by animateColorAsState(targetPalette.skyTop, tween(1100), label = "hero_sky_top")
-    val skyMid by animateColorAsState(targetPalette.skyMid, tween(1100), label = "hero_sky_mid")
-    val skyBottom by animateColorAsState(targetPalette.skyBottom, tween(1100), label = "hero_sky_bottom")
-    val orbGlowColor by animateColorAsState(targetPalette.orbGlow, tween(1100), label = "hero_orb_glow")
-    val horizonGlowColor by animateColorAsState(targetPalette.horizonGlow, tween(1100), label = "hero_horizon_glow")
-    val accentPrimary by animateColorAsState(targetPalette.accentPrimary, tween(1100), label = "hero_accent_primary")
-    val accentSecondary by animateColorAsState(targetPalette.accentSecondary, tween(1100), label = "hero_accent_secondary")
-    val shadowTone by animateColorAsState(targetPalette.shadowColor, tween(1100), label = "hero_shadow_tone")
-    val pillBgTone by animateColorAsState(targetPalette.pillBackdrop, tween(1100), label = "hero_pill_bg")
-    val washTopAlpha by animateFloatAsState(targetPalette.washAlphaTop, tween(1100), label = "hero_wash_top_a")
-    val washMidAlpha by animateFloatAsState(targetPalette.washAlphaMid, tween(1100), label = "hero_wash_mid_a")
-    val washBotAlpha by animateFloatAsState(targetPalette.washAlphaBottom, tween(1100), label = "hero_wash_bot_a")
+    // 1B. Smooth continuous atmospheric palette interpolated in real time from true solar position
+    val skyTop by animateColorAsState(skyState.skyTop, tween(950), label = "hero_sky_top")
+    val skyMid by animateColorAsState(skyState.skyMid, tween(950), label = "hero_sky_mid")
+    val skyBottom by animateColorAsState(skyState.skyBottom, tween(950), label = "hero_sky_bottom")
+    val orbGlowColor by animateColorAsState(skyState.orbGlow, tween(950), label = "hero_orb_glow")
+    val horizonGlowColor by animateColorAsState(skyState.horizonGlow, tween(950), label = "hero_horizon_glow")
+    val accentPrimary by animateColorAsState(skyState.accentPrimary, tween(950), label = "hero_accent_primary")
+    val accentSecondary by animateColorAsState(skyState.accentSecondary, tween(950), label = "hero_accent_secondary")
+    val shadowTone by animateColorAsState(skyState.shadowColor, tween(950), label = "hero_shadow_tone")
+    val pillBgTone by animateColorAsState(skyState.pillBackdrop, tween(950), label = "hero_pill_bg")
+    val washTopAlpha by animateFloatAsState(skyState.washAlphaTop, tween(950), label = "hero_wash_top_a")
+    val washMidAlpha by animateFloatAsState(skyState.washAlphaMid, tween(950), label = "hero_wash_mid_a")
+    val washBotAlpha by animateFloatAsState(skyState.washAlphaBottom, tween(950), label = "hero_wash_bot_a")
     val skyAtmosphere = Triple(skyTop, skyMid, skyBottom)
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
@@ -297,7 +321,7 @@ fun HeroPrayerGlassCard(
             }
             .testTag("hero_next_prayer_card")
     ) {
-        // 1. Living 3D Parallax Royal Emerald & Golden Sunbeam Geometric Background
+        // 1. Classic deep-emerald Islamic geometric hero texture (cleanly restored, layered beneath continuous living sky)
         Image(
             painter = painterResource(id = R.drawable.img_noor_hero_bg_1795289370813),
             contentDescription = null,
@@ -323,7 +347,7 @@ fun HeroPrayerGlassCard(
                 }
         )
 
-        // 2. Cinematic sky wash, progress-reactive horizon radiance, sculpted glass sheen & living astronomical moon
+        // 2. Continuous Real-Time Orbital Sky Wash, Living Sun/Moon Arc, Volumetric Clouds, Starfield & Horizon
         val clampedProgress = nextInfo.progress.coerceIn(0f, 1f)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val ambientOrbit = ambientOrbitState.value
@@ -332,39 +356,39 @@ fun HeroPrayerGlassCard(
             val waveSlow = if (use3dParallax) sin((ambientOrbit * 0.5f).toDouble()).toFloat() else 0f
             val mv = moonVisibilityState.value.coerceIn(0f, 1f)
             val sv = nightStarsVisibilityState.value.coerceIn(0f, 1f)
+            val mwv = milkyWayState.value.coerceIn(0f, 1f)
 
-            // 2A. Rich multi-stop atmospheric sky layer (allows delicate Islamic geometric filigree to shine through without muddying the hue)
+            // 2A. Rich continuous atmospheric sky wash blending seamlessly across the full 24h solar cycle
             drawRect(
                 brush = Brush.verticalGradient(
-                    0.0f to skyAtmosphere.first.copy(alpha = washTopAlpha),
-                    0.50f to skyAtmosphere.second.copy(alpha = washMidAlpha),
-                    1.0f to skyAtmosphere.third.copy(alpha = washBotAlpha)
+                    0.0f to skyAtmosphere.first.copy(alpha = washTopAlpha.coerceIn(0f, 1f)),
+                    0.50f to skyAtmosphere.second.copy(alpha = washMidAlpha.coerceIn(0f, 1f)),
+                    1.0f to skyAtmosphere.third.copy(alpha = washBotAlpha.coerceIn(0f, 1f))
                 )
             )
 
-            // 2B. Drifting celestial light source anchored directly to the real sun / moon position
-            val isHorizonPrayer = effectivePrayer == PrayerName.SUNRISE ||
-                effectivePrayer == PrayerName.MAGHRIB ||
-                effectivePrayer == PrayerName.ASR
-            val livingSunPos = computeLivingSunPosition(
+            // 2B. Drifting celestial light source anchored directly to the real unbroken East -> Zenith -> West solar arc
+            val livingSunPos = skyState.computeSunPosition(
                 size = size,
-                prayer = effectivePrayer,
-                progress = clampedProgress,
                 isRtl = isRtl,
                 waveX = waveX,
                 waveY = waveY
             )
-            val rayX = if (cardGradientEnabled) {
-                livingSunPos.x
+            val livingMoonPos = skyState.computeMoonPosition(
+                size = size,
+                isRtl = isRtl,
+                waveX = waveX,
+                waveY = waveY
+            )
+            val activeOrbPos = if (cardGradientEnabled) {
+                if (skyState.sunVisibility >= skyState.moonVisibility) livingSunPos else livingMoonPos
             } else {
-                size.width * ((if (isRtl) 0.22f else 0.78f) + waveX * 0.04f)
+                Offset(
+                    x = size.width * ((if (isRtl) 0.22f else 0.78f) + waveX * 0.04f),
+                    y = size.height * (0.20f + waveY * 0.04f)
+                )
             }
-            val rayY = if (cardGradientEnabled) {
-                livingSunPos.y
-            } else {
-                size.height * (0.20f + waveY * 0.04f)
-            }
-            val orbStrength = (if (cardGradientEnabled) 0.28f else 0.16f) + clampedProgress * 0.08f
+            val orbStrength = (if (cardGradientEnabled) 0.26f + skyState.twilightWeight * 0.08f else 0.16f) + clampedProgress * 0.04f
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -372,27 +396,20 @@ fun HeroPrayerGlassCard(
                         horizonGlowColor.copy(alpha = orbStrength * 0.38f),
                         Color.Transparent
                     ),
-                    center = Offset(rayX, rayY),
+                    center = activeOrbPos,
                     radius = size.width * (0.68f + waveSlow * 0.04f)
                 )
             )
 
-            // 2C. Progress-reactive lower horizon glow (deepens gently as the next prayer approaches)
+            // 2C. Continuous lower horizon atmospheric glow (peaks smoothly around Sunrise/Sunset twilight)
             if (cardGradientEnabled) {
-                val horizonAlpha = (when (effectivePrayer) {
-                    PrayerName.MAGHRIB -> 0.32f
-                    PrayerName.SUNRISE -> 0.30f
-                    PrayerName.ASR -> 0.25f
-                    PrayerName.FAJR -> 0.18f
-                    PrayerName.DHUHR -> 0.14f
-                    PrayerName.ISHA -> 0.16f
-                }) + clampedProgress * 0.09f
+                val horizonAlpha = (0.14f + skyState.twilightWeight * 0.18f + skyState.goldenHourWeight * 0.08f).coerceAtMost(0.40f)
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
                             horizonGlowColor.copy(alpha = horizonAlpha * 0.45f),
-                            horizonGlowColor.copy(alpha = horizonAlpha.coerceAtMost(0.44f))
+                            horizonGlowColor.copy(alpha = horizonAlpha)
                         ),
                         startY = size.height * 0.40f,
                         endY = size.height
@@ -400,31 +417,32 @@ fun HeroPrayerGlassCard(
                 )
             }
 
-            // 2D-0. Living Night Starfield (strictly BEHIND drifting clouds & mountain hills for true physical depth!)
+            // 2D-0. Living Night Starfield (strictly BEHIND drifting clouds & mountain hills — fades smoothly in/out!)
             if (sv > 0.01f) {
                 drawLivingNightStarfield(
                     visibility = sv,
                     ambientOrbit = ambientOrbit,
                     moonIllumination = moonIllumination,
                     moonVisible = mv > 0.1f,
-                    isTwilightOnly = isTwilightStarsPhase,
-                    animateMotion = use3dParallax
+                    isTwilightOnly = mwv < 0.25f,
+                    animateMotion = use3dParallax,
+                    milkyWayStrength = mwv
                 )
             }
 
-            // 2D. Living Sky Scene: Natural Sun Arc, Behind-Ridge Occlusion, Volumetric Clouds, Distant Hills & Mosque Silhouette
+            // 2D. Continuous Real-Time Living Sky Scene: Unbroken Sun Arc, Behind-Ridge Occlusion, Volumetric Clouds & Mosque
             if (cardGradientEnabled) {
-                drawLivingSkyAtmosphere(
-                    prayer = effectivePrayer,
+                drawLivingSkyAtmosphereContinuous(
+                    skyState = skyState.copy(
+                        horizonGlow = horizonGlowColor,
+                        orbGlow = orbGlowColor,
+                        accentPrimary = accentPrimary
+                    ),
                     sunPos = livingSunPos,
                     ambientOrbit = ambientOrbit,
                     waveX = waveX,
                     waveY = waveY,
-                    progress = clampedProgress,
                     isRtl = isRtl,
-                    horizonGlow = horizonGlowColor,
-                    orbGlow = orbGlowColor,
-                    accentPrimary = accentPrimary,
                     animateMotion = use3dParallax
                 )
             }
@@ -438,17 +456,12 @@ fun HeroPrayerGlassCard(
                 )
             }
 
-            // 2E. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp on every prayer
+            // 2E. Delicate text-side depth vignette so Arabic/English typography stays crystal-crisp continuously
             val textSideX = if (isRtl) size.width * 0.85f else size.width * 0.15f
-            val scrimAlpha = when {
-                isHorizonPrayer -> 0.30f
-                cardGradientEnabled && effectivePrayer == PrayerName.DHUHR -> 0.26f
-                else -> 0.18f
-            }
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFF020B12).copy(alpha = scrimAlpha),
+                        Color(0xFF020B12).copy(alpha = skyState.textScrimAlpha),
                         Color.Transparent
                     ),
                     center = Offset(textSideX, size.height * 0.56f),
@@ -460,7 +473,7 @@ fun HeroPrayerGlassCard(
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (cardGradientEnabled && effectivePrayer == PrayerName.DHUHR) 0.16f else 0.10f),
+                        Color.White.copy(alpha = skyState.glassSheenAlpha),
                         Color.Transparent
                     ),
                     startY = 0f,
@@ -468,12 +481,10 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // Living Astronomical Moon (STRICTLY night-only — following a natural east-to-west night sky arc)
+            // Living Astronomical Moon (continuous unbroken East -> Zenith -> West night orbit!)
             if (mv > 0.01f) {
-                val eastDir = if (isRtl) 1f else -1f
-                val isFajrMoon = effectivePrayer == PrayerName.FAJR
-                val moonCx = size.width * (if (isFajrMoon) (0.50f - eastDir * 0.25f) else (0.50f + eastDir * 0.24f)) - waveX * 1.8.dp.toPx()
-                val moonCy = size.height * (if (isFajrMoon) (0.24f + clampedProgress * 0.10f) else (0.27f - clampedProgress * 0.05f)) - waveY * 1.1.dp.toPx()
+                val moonCx = livingMoonPos.x
+                val moonCy = livingMoonPos.y
                 val moonR = 12.2.dp.toPx()
                 val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
 

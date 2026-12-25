@@ -143,8 +143,10 @@ class QuranPlayerWidgetProvider : AppWidgetProvider() {
                 android.R.drawable.ic_media_play
             }
 
+            val skyBgRes = PrayerWidgetSupport.resolveCurrentPrayerSkyRes(context)
             for (appWidgetId in appWidgetIds) {
                 val rv = RemoteViews(context.packageName, R.layout.widget_quran_player)
+                rv.setInt(R.id.widget_quran_root, "setBackgroundResource", skyBgRes)
                 rv.setTextViewText(R.id.widget_quran_title, title)
                 rv.setTextViewText(R.id.widget_quran_reciter, reciter)
                 rv.setTextViewText(R.id.widget_quran_status, statusLabel)

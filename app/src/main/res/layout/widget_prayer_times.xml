@@ -93,12 +93,24 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Elapsed-time Gold Progress Bar -->
+    <ProgressBar
+        android:id="@+id/widget_prayer_progress"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="5dp"
+        android:indeterminate="false"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/bg_notif_progress" />
+
     <!-- Specular Gold Hairline Divider (uses @RemoteView ImageView instead of generic View!) -->
     <ImageView
         android:id="@+id/widget_prayer_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:background="#4AE8C973"
         android:contentDescription="@null" />
 
@@ -346,6 +358,66 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </FrameLayout>
+    </LinearLayout>
+
+    <!-- Auto-revealed Quick Actions Row when stretched tall (>= 145dp) -->
+    <LinearLayout
+        android:id="@+id/widget_prayer_actions_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        android:weightSum="3">
+
+        <TextView
+            android:id="@+id/widget_prayer_btn_qibla"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_action_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:textColor="#FFF6E5"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_prayer_btn_adhkar"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_action_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:textColor="#FFF6E5"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_prayer_btn_tasbih"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_notif_action_chip"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:textColor="#FFF6E5"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
 </LinearLayout>

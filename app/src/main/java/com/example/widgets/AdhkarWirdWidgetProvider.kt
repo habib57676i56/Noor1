@@ -205,9 +205,11 @@ class AdhkarWirdWidgetProvider : AppWidgetProvider() {
             }
 
             val skyBgRes = PrayerWidgetSupport.resolveCurrentPrayerSkyRes(context)
+            val wirdProgressPct = ((wirdCount * 100) / dailyGoal).coerceIn(0, 100)
             appWidgetIds.forEach { appWidgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_adhkar_wird)
                 views.setInt(R.id.widget_adhkar_root, "setBackgroundResource", skyBgRes)
+                views.setProgressBar(R.id.widget_adhkar_progress, 100, wirdProgressPct, false)
                 views.setTextViewText(R.id.widget_adhkar_header, headerLabel)
                 views.setTextViewText(R.id.widget_adhkar_text, dhikrText)
                 views.setTextViewText(R.id.widget_adhkar_wird_status, quranStatus)

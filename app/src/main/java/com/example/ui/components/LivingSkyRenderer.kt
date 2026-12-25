@@ -91,101 +91,129 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
     accentPrimary: Color,
     animateMotion: Boolean
 ) {
+    val fallbackState = RealTimeSolarSkyEngine.fromNextPrayerFallback(prayer, progress)
+    drawLivingSkyAtmosphereContinuous(
+        skyState = fallbackState,
+        sunPos = sunPos,
+        ambientOrbit = ambientOrbit,
+        waveX = waveX,
+        waveY = waveY,
+        isRtl = isRtl,
+        animateMotion = animateMotion
+    )
+}
+
+/**
+ * Renders the full multi-layered living sky driven strictly by continuous interpolated
+ * [ContinuousSkyState] values — ZERO prayer-boundary jumps anywhere in sun position,
+ * sun ray direction, cloud color, atmospheric haze, ridge tint, birds, motes, or lights.
+ */
+internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
+    skyState: ContinuousSkyState,
+    sunPos: Offset,
+    ambientOrbit: Float,
+    waveX: Float,
+    waveY: Float,
+    isRtl: Boolean,
+    animateMotion: Boolean
+) {
     val w = size.width
     val h = size.height
     val drift = if (animateMotion) ambientOrbit else 0f
     val cycleU = ((drift / (2.0 * PI)) % 1.0).toFloat().let { if (it < 0f) it + 1f else it }
-    val isDayOrTwilight = prayer != PrayerName.FAJR && prayer != PrayerName.ISHA
 
-    // 1. Atmospheric horizon scattering belt (Belt of Venus pink/violet band at dawn & dusk, bright mist at midday)
-    drawAtmosphericBelt(
-        prayer = prayer,
-        sunPos = sunPos,
-        horizonGlow = horizonGlow,
-        progress = progress
+    // 1. Continuous atmospheric horizon scattering belt (Belt of Venus / golden haze / crisp midday mist)
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                skyState.beltTopColor.copy(alpha = (skyState.beltAlpha * 0.72f).coerceIn(0f, 0.36f)),
+                skyState.beltMidColor.copy(alpha = skyState.beltAlpha.coerceIn(0f, 0.38f)),
+                skyState.beltBotColor.copy(alpha = (skyState.beltAlpha * 0.85f).coerceIn(0f, 0.36f))
+            ),
+            startY = h * skyState.beltStartYFrac,
+            endY = h * 0.92f
+        )
     )
+    if (skyState.mieAlpha > 0.01f) {
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    skyState.horizonGlow.copy(alpha = skyState.mieAlpha.coerceIn(0f, 0.38f)),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, (sunPos.y + h * 0.06f).coerceAtMost(h * 0.88f)),
+                radius = w * 0.48f
+            )
+        )
+    }
 
-    // 2. High-altitude wispy cirrus cloud streaks drifting gently across the upper sky
-    drawCirrusWisps(
-        prayer = prayer,
-        cycleU = cycleU,
-        sunPos = sunPos,
-        animateMotion = animateMotion
+    // 2. High-altitude wispy cirrus cloud streaks
+    val cirrusSpecs = listOf(
+        Triple(0.18f, 0.14f, 0.34f),
+        Triple(0.72f, 0.11f, 0.28f),
+        Triple(0.45f, 0.28f, 0.24f)
     )
+    cirrusSpecs.forEachIndexed { idx, (baseX, yFrac, wFrac) ->
+        val shift = if (animateMotion) sin((cycleU * 2.0 * PI + idx * 2.1)).toFloat() * 0.06f else 0f
+        val cx = w * (baseX + shift)
+        val cy = h * yFrac
+        val rw = w * wFrac
+        val rh = 5.5.dp.toPx()
+        val nearSunBoost = (1f - (abs(cx - sunPos.x) / w).coerceIn(0f, 1f)) * 0.08f * skyState.sunVisibility
+        val c = skyState.cirrusTint.copy(alpha = (skyState.cirrusTint.alpha + nearSunBoost).coerceAtMost(0.30f))
+        drawOval(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, c, c.copy(alpha = c.alpha * 0.85f), Color.Transparent),
+                startX = cx - rw * 0.5f,
+                endX = cx + rw * 0.5f
+            ),
+            topLeft = Offset(cx - rw * 0.5f, cy - rh * 0.5f),
+            size = Size(rw, rh)
+        )
+    }
 
-    // 3. Far seamless drifting volumetric stratus clouds (BEHIND sun rays for natural aerial depth)
-    val cloudStyle = livingCloudStyle(prayer)
+    // 3. Far seamless drifting volumetric clouds (BEHIND sun rays for natural aerial depth)
     drawSeamlessCloudLayer(
         cycleU = (cycleU + 0.12f) % 1f,
-        yFraction = if (prayer == PrayerName.DHUHR) 0.25f else 0.44f,
+        yFraction = skyState.farCloudYFrac,
         cloudWidth = w * 0.46f,
         cloudHeight = 26.dp.toPx(),
         sunPos = sunPos,
-        shadowColor = cloudStyle.farShadow,
-        litColor = cloudStyle.farLit,
-        baseAlpha = cloudStyle.farAlpha,
+        shadowColor = skyState.farCloudShadow,
+        litColor = skyState.farCloudLit,
+        baseAlpha = skyState.farCloudAlpha,
         seed = 0
     )
     drawSeamlessCloudLayer(
         cycleU = (cycleU + 0.62f) % 1f,
-        yFraction = if (prayer == PrayerName.DHUHR) 0.36f else 0.56f,
+        yFraction = (skyState.farCloudYFrac + 0.11f).coerceAtMost(0.62f),
         cloudWidth = w * 0.38f,
         cloudHeight = 22.dp.toPx(),
         sunPos = sunPos,
-        shadowColor = cloudStyle.farShadow,
-        litColor = cloudStyle.farLit,
-        baseAlpha = cloudStyle.farAlpha * 0.90f,
+        shadowColor = skyState.farCloudShadow,
+        litColor = skyState.farCloudLit,
+        baseAlpha = skyState.farCloudAlpha * 0.90f,
         seed = 1
     )
 
-    // 4. Feathered Crepuscular God-Rays + 5-Layer Photorealistic Sun (strictly unobstructed!)
-    if (isDayOrTwilight) {
-        val rayParams = when (prayer) {
-            PrayerName.SUNRISE -> RaySpec(
-                color = Color(0xFFFFD9A6),
-                length = w * 0.64f,
-                baseAngleDeg = -90f,
-                spreadDeg = 128f,
+    // 4. Feathered Crepuscular God-Rays + 5-Layer Photorealistic Sun (smooth fade & orbit angle!)
+    if (skyState.sunVisibility > 0.01f) {
+        if (skyState.rayAlpha > 0.005f) {
+            val raySpec = RaySpec(
+                color = skyState.rayColor,
+                length = w * skyState.rayLengthFactor,
+                baseAngleDeg = skyState.computeRayBaseAngleDeg(isRtl),
+                spreadDeg = skyState.raySpreadDeg,
                 count = 7,
-                alpha = 0.21f,
+                alpha = skyState.rayAlpha * skyState.sunVisibility,
                 sway = sin(drift.toDouble()).toFloat() * 3.0f
             )
-            PrayerName.DHUHR -> RaySpec(
-                color = Color(0xFFFFFBE0),
-                length = h * 1.18f,
-                baseAngleDeg = 90f,
-                spreadDeg = 126f,
-                count = 7,
-                alpha = 0.17f,
-                sway = sin(drift.toDouble()).toFloat() * 3.5f
-            )
-            PrayerName.ASR -> RaySpec(
-                color = Color(0xFFFFDC7A),
-                length = w * 0.72f,
-                baseAngleDeg = if (isRtl) 138f else 42f,
-                spreadDeg = 112f,
-                count = 6,
-                alpha = 0.20f,
-                sway = cos(drift.toDouble()).toFloat() * 2.8f
-            )
-            else -> RaySpec( // MAGHRIB
-                color = Color(0xFFFFA955),
-                length = w * 0.72f,
-                baseAngleDeg = -90f,
-                spreadDeg = 136f,
-                count = 7,
-                alpha = 0.24f,
-                sway = sin((drift * 0.8f).toDouble()).toFloat() * 2.6f
-            )
+            drawCrepuscularSunRays(origin = sunPos, spec = raySpec)
         }
-        drawCrepuscularSunRays(
-            origin = sunPos,
-            spec = rayParams
-        )
-
         val breath = 1f + 0.045f * sin((drift * 1.3f).toDouble()).toFloat()
-        drawPhotorealisticSun(
-            prayer = prayer,
+        drawPhotorealisticSunContinuous(
+            skyState = skyState,
             center = sunPos,
             breath = breath,
             waveX = waveX,
@@ -193,77 +221,61 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
         )
     }
 
-    // 5. Closer mid-layer volumetric cloud bank catching vibrant sunlit rim edges from the sun
+    // 5. Closer mid-layer volumetric cloud bank catching sunlit rim edges
     drawSeamlessCloudLayer(
-        cycleU = (cycleU * 1.0f + 0.34f) % 1f,
-        yFraction = when (prayer) {
-            PrayerName.FAJR, PrayerName.ISHA -> 0.62f
-            PrayerName.DHUHR -> 0.64f
-            else -> 0.68f
-        },
+        cycleU = (cycleU + 0.34f) % 1f,
+        yFraction = skyState.nearCloudYFrac,
         cloudWidth = w * 0.44f,
         cloudHeight = 20.dp.toPx(),
         sunPos = sunPos,
-        shadowColor = cloudStyle.nearShadow,
-        litColor = cloudStyle.nearLit,
-        baseAlpha = cloudStyle.nearAlpha,
+        shadowColor = skyState.nearCloudShadow,
+        litColor = skyState.nearCloudLit,
+        baseAlpha = skyState.nearCloudAlpha,
         seed = 2
     )
 
-    // 6. Soft drifting sunlit horizon clouds hugging the distant valley (low & translucent)
-    if (prayer == PrayerName.SUNRISE || prayer == PrayerName.MAGHRIB || prayer == PrayerName.ASR) {
+    // 6. Soft drifting sunlit horizon clouds hugging the distant valley (fade in/out smoothly)
+    if (skyState.lowCloudAlpha > 0.02f) {
         drawSeamlessCloudLayer(
             cycleU = (cycleU + 0.81f) % 1f,
             yFraction = 0.77f,
             cloudWidth = w * 0.52f,
             cloudHeight = 14.dp.toPx(),
             sunPos = sunPos,
-            shadowColor = cloudStyle.nearLit.copy(alpha = 0.7f),
-            litColor = horizonGlow,
-            baseAlpha = cloudStyle.nearAlpha * 0.72f,
+            shadowColor = skyState.nearCloudLit.copy(alpha = 0.7f),
+            litColor = skyState.horizonGlow,
+            baseAlpha = skyState.nearCloudAlpha * 0.72f * skyState.lowCloudAlpha,
             seed = 3
         )
     }
 
-    // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette
-    drawRealisticHorizonLandscape(
-        prayer = prayer,
+    // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette + water shimmer
+    drawRealisticHorizonLandscapeContinuous(
+        skyState = skyState,
         sunPos = sunPos,
-        horizonGlow = horizonGlow,
-        accentPrimary = accentPrimary,
         isRtl = isRtl,
         drift = drift
     )
 
-    // 8. Graceful soaring distant birds (dawn, golden-hour, sunset)
-    if (animateMotion && (prayer == PrayerName.SUNRISE || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
-        val birdTint = when (prayer) {
-            PrayerName.SUNRISE -> Color(0xFF33182E)
-            PrayerName.ASR -> Color(0xFF2B1C09)
-            else -> Color(0xFF230A14)
-        }
+    // 8. Graceful soaring distant birds fading smoothly across dawn & golden hour
+    if (animateMotion && skyState.birdsAlpha > 0.03f) {
         drawGlidingHorizonBirds(
             ambientOrbit = drift,
-            birdColor = birdTint,
+            birdColor = skyState.birdColor.copy(alpha = skyState.birdsAlpha),
             isRtl = isRtl
         )
     }
 
-    // 9. Delicate sunlit floating atmospheric motes in daytime / sunset
-    if (animateMotion && (prayer == PrayerName.DHUHR || prayer == PrayerName.ASR || prayer == PrayerName.MAGHRIB)) {
-        val moteColor = when (prayer) {
-            PrayerName.MAGHRIB -> Color(0xFFFFD194)
-            PrayerName.DHUHR -> Color(0xFFFFFBE6)
-            else -> orbGlow
-        }
+    // 9. Delicate sunlit floating atmospheric motes fading smoothly with daylight
+    if (animateMotion && skyState.motesAlpha > 0.03f) {
         for (i in 0 until 7) {
             val p = drift * 0.9f + i * 0.96f
             val mx = w * (0.12f + i * 0.125f) + sin(p.toDouble()).toFloat() * 8.dp.toPx()
             val my = h * (0.26f + ((i * 23) % 48) / 100f) - ((cos((p * 0.8f).toDouble()).toFloat() + 1f) * 0.5f) * 9.dp.toPx()
-            val ma = (0.16f + 0.30f * ((sin((p * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)).coerceIn(0.08f, 0.48f)
+            val ma = (0.16f + 0.30f * ((sin((p * 1.4f).toDouble()).toFloat() + 1f) * 0.5f)).coerceIn(0.08f, 0.48f) * skyState.motesAlpha
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(moteColor.copy(alpha = ma), Color.Transparent),
+                    colors = listOf(skyState.moteColor.copy(alpha = ma), Color.Transparent),
                     center = Offset(mx, my),
                     radius = (if (i % 2 == 0) 3.0.dp else 2.0.dp).toPx()
                 ),
@@ -273,12 +285,12 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
         }
     }
 
-    // 10. Subtle solar/lunar specular ground bounce along the bottom rim aligned straight beneath the sun
-    if (isDayOrTwilight) {
+    // 10. Subtle solar specular ground bounce along the bottom rim aligned straight beneath the sun
+    if (skyState.groundBounceAlpha > 0.01f) {
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    horizonGlow.copy(alpha = if (prayer == PrayerName.MAGHRIB || prayer == PrayerName.SUNRISE) 0.24f else 0.14f),
+                    skyState.horizonGlow.copy(alpha = skyState.groundBounceAlpha * skyState.sunVisibility.coerceAtLeast(0.25f)),
                     Color.Transparent
                 ),
                 center = Offset(sunPos.x, h * 0.98f),
@@ -286,6 +298,269 @@ internal fun DrawScope.drawLivingSkyAtmosphere(
             )
         )
     }
+}
+
+private fun DrawScope.drawPhotorealisticSunContinuous(
+    skyState: ContinuousSkyState,
+    center: Offset,
+    breath: Float,
+    waveX: Float,
+    waveY: Float
+) {
+    val vis = skyState.sunVisibility.coerceIn(0f, 1f)
+    if (vis <= 0.01f) return
+    val coreR = skyState.sunCoreRadiusDp.dp.toPx()
+    val outerColor = skyState.sunOuterColor
+    val midColor = skyState.sunMidColor
+    val rimColor = skyState.sunRimColor
+    val coreColor = skyState.sunCoreColor
+    val horizonFactor = 1f - skyState.daylightWeight
+
+    // Layer 1: Wide Mie atmospheric scattering bloom
+    val mieR = coreR * (4.6f + horizonFactor * 0.65f) * breath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                midColor.copy(alpha = (0.36f + horizonFactor * 0.08f) * vis),
+                outerColor.copy(alpha = (0.14f + horizonFactor * 0.08f) * vis),
+                Color.Transparent
+            ),
+            center = center,
+            radius = mieR
+        ),
+        radius = mieR,
+        center = center
+    )
+
+    // Layer 2: Soft anamorphic horizontal atmospheric shimmer streak
+    val streakW = coreR * (5.8f + horizonFactor * 1.6f)
+    val streakH = coreR * 0.72f
+    drawOval(
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                midColor.copy(alpha = (0.14f + horizonFactor * 0.10f) * vis),
+                Color.White.copy(alpha = (0.20f + horizonFactor * 0.08f) * vis),
+                midColor.copy(alpha = (0.14f + horizonFactor * 0.10f) * vis),
+                Color.Transparent
+            ),
+            startX = center.x - streakW * 0.5f,
+            endX = center.x + streakW * 0.5f
+        ),
+        topLeft = Offset(center.x - streakW * 0.5f, center.y - streakH * 0.5f),
+        size = Size(streakW, streakH)
+    )
+
+    // Layer 3: Radiant solar corona
+    val coronaR = coreR * 2.35f * breath
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor.copy(alpha = 0.85f * vis),
+                rimColor.copy(alpha = 0.56f * vis),
+                outerColor.copy(alpha = 0.18f * vis),
+                Color.Transparent
+            ),
+            center = center,
+            radius = coronaR
+        ),
+        radius = coronaR,
+        center = center
+    )
+
+    // Layer 4: Crisp solar photosphere disk with smooth atmospheric flattening near horizon
+    val diskW = coreR * 1.98f
+    val diskH = coreR * 1.98f * skyState.sunFlattenY.coerceIn(0.84f, 1.0f)
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                coreColor.copy(alpha = vis),
+                coreColor.copy(alpha = 0.96f * vis),
+                rimColor.copy(alpha = 0.92f * vis),
+                midColor.copy(alpha = 0.45f * vis)
+            ),
+            center = Offset(center.x, center.y - coreR * 0.08f),
+            radius = coreR * 1.15f
+        ),
+        topLeft = Offset(center.x - diskW * 0.5f, center.y - diskH * 0.5f),
+        size = Size(diskW, diskH)
+    )
+
+    // Layer 5: Crisp limb halo ring
+    drawOval(
+        color = coreColor.copy(alpha = 0.52f * vis),
+        topLeft = Offset(center.x - diskW * 0.50f, center.y - diskH * 0.50f),
+        size = Size(diskW, diskH),
+        style = Stroke(width = 0.9.dp.toPx())
+    )
+
+    // Layer 6: Subtle optical camera lens-flare ghost bokeh drifting diagonally from the sun
+    val cardCenter = Offset(size.width * 0.5f, size.height * 0.52f)
+    val dir = Offset(cardCenter.x - center.x + waveX * 8f, cardCenter.y - center.y + waveY * 5f)
+    val flare1 = Offset(center.x + dir.x * 0.48f, center.y + dir.y * 0.48f)
+    val flare2 = Offset(center.x + dir.x * 0.92f, center.y + dir.y * 0.92f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(rimColor.copy(alpha = 0.14f * vis), Color.Transparent),
+            center = flare1,
+            radius = 9.dp.toPx()
+        ),
+        radius = 9.dp.toPx(),
+        center = flare1
+    )
+    drawCircle(
+        color = midColor.copy(alpha = 0.11f * vis),
+        radius = 4.5.dp.toPx(),
+        center = flare2
+    )
+}
+
+private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
+    skyState: ContinuousSkyState,
+    sunPos: Offset,
+    isRtl: Boolean,
+    drift: Float
+) {
+    val w = size.width
+    val h = size.height
+    val farColor = skyState.farMountainColor
+    val midColor = skyState.midMountainColor
+    val frontColor = skyState.frontMountainColor
+
+    // 1. Far misty mountain range (physically eclipses rising/setting sun!)
+    val farRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.84f)
+        cubicTo(w * 0.16f, h * 0.74f, w * 0.30f, h * 0.83f, w * 0.44f, h * 0.78f)
+        cubicTo(w * 0.58f, h * 0.73f, w * 0.74f, h * 0.82f, w * 0.88f, h * 0.77f)
+        cubicTo(w * 0.94f, h * 0.75f, w * 0.98f, h * 0.78f, w, h * 0.79f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(farRidge, color = farColor)
+
+    // Smooth ridge-crest rim-burn spill when the sun grazes the mountain edge
+    if (skyState.ridgeSpillAlpha > 0.02f) {
+        val spillScale = skyState.ridgeSpillAlpha.coerceIn(0f, 1f)
+        val spillColor = skyState.sunMidColor
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFFFF0C8).copy(alpha = 0.42f * spillScale),
+                    spillColor.copy(alpha = 0.24f * spillScale),
+                    Color.Transparent
+                ),
+                center = Offset(sunPos.x, h * 0.79f),
+                radius = w * 0.24f
+            ),
+            radius = w * 0.24f,
+            center = Offset(sunPos.x, h * 0.79f)
+        )
+        drawPath(
+            path = farRidge,
+            brush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    ((sunPos.x / w) - 0.18f).coerceIn(0.04f, 0.80f) to spillColor.copy(alpha = 0.12f * spillScale),
+                    (sunPos.x / w).coerceIn(0.10f, 0.90f) to Color(0xFFFFF2C4).copy(alpha = 0.62f * spillScale),
+                    ((sunPos.x / w) + 0.18f).coerceIn(0.20f, 0.96f) to spillColor.copy(alpha = 0.12f * spillScale),
+                    1.0f to Color.Transparent
+                )
+            ),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+    }
+
+    // 2. Soft glowing valley mist ribbon
+    val mistShift = sin((drift * 0.45f).toDouble()).toFloat() * w * 0.04f
+    drawRect(
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                skyState.horizonGlow.copy(alpha = skyState.valleyMistAlpha.coerceIn(0f, 0.30f)),
+                Color.Transparent
+            ),
+            startY = h * 0.73f,
+            endY = h * 0.91f
+        ),
+        topLeft = Offset(mistShift - w * 0.04f, h * 0.73f),
+        size = Size(w * 1.08f, h * 0.18f)
+    )
+
+    // 3. Delicate distant minimalist Mosque dome & slender minaret silhouette with smooth twilight illumination
+    val mosqueX = w * (if (isRtl) 0.575f else 0.425f)
+    val mosqueBaseY = h * 0.875f
+    drawDistantMosqueSilhouette(
+        centerX = mosqueX,
+        baseY = mosqueBaseY,
+        color = midColor.copy(alpha = (midColor.alpha + 0.18f).coerceAtMost(0.92f)),
+        rimColor = skyState.accentPrimary.copy(alpha = skyState.mosqueRimAlpha),
+        lightIntensity = skyState.mosqueLightAlpha,
+        drift = drift
+    )
+
+    // 4. Mid rolling ridge with directional sunlit rim-light peaking directly beneath the sun
+    val midRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.88f)
+        cubicTo(w * 0.22f, h * 0.80f, w * 0.36f, h * 0.90f, w * 0.55f, h * 0.85f)
+        cubicTo(w * 0.74f, h * 0.80f, w * 0.88f, h * 0.89f, w, h * 0.84f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(midRidge, color = midColor)
+
+    val rimCenter = (sunPos.x / w).coerceIn(0.2f, 0.8f)
+    val rimAlpha = 0.16f + 0.20f * skyState.sunVisibility
+    drawPath(
+        path = midRidge,
+        brush = Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.Transparent,
+                (rimCenter - 0.22f).coerceAtLeast(0.05f) to skyState.accentPrimary.copy(alpha = 0.08f),
+                rimCenter to Color(0xFFFFF4D2).copy(alpha = rimAlpha),
+                (rimCenter + 0.22f).coerceAtMost(0.95f) to skyState.accentPrimary.copy(alpha = 0.08f),
+                1.0f to Color.Transparent
+            )
+        ),
+        style = Stroke(width = 1.05.dp.toPx())
+    )
+
+    // 5. Foreground grounding dune silhouette
+    val frontRidge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.935f)
+        cubicTo(w * 0.18f, h * 0.89f, w * 0.42f, h * 0.96f, w * 0.64f, h * 0.905f)
+        cubicTo(w * 0.82f, h * 0.87f, w * 0.92f, h * 0.93f, w, h * 0.915f)
+        lineTo(w, h)
+        close()
+    }
+    drawPath(frontRidge, color = frontColor)
+
+    // 6. Distant warm golden lights shimmering softly along the lower dusk/night horizon
+    if (skyState.horizonCityLightsAlpha > 0.02f) {
+        val lights = listOf(0.46f to 0.912f, 0.49f to 0.918f, 0.53f to 0.914f, 0.59f to 0.908f, 0.62f to 0.916f)
+        lights.forEachIndexed { idx, (lx, ly) ->
+            val twinkle = 0.35f + 0.65f * ((sin((drift * 2.2f + idx * 1.7f).toDouble()).toFloat() + 1f) * 0.5f)
+            drawCircle(
+                color = Color(0xFFFFD88F).copy(alpha = 0.45f * twinkle * skyState.horizonCityLightsAlpha),
+                radius = 1.15.dp.toPx(),
+                center = Offset(w * lx, h * ly)
+            )
+        }
+    }
+
+    // 7. Calm shimmering water/marble reflection strip along the lower edge
+    drawShimmeringWaterReflectionContinuous(
+        baseWaterTint = skyState.waterBaseTint,
+        pillarColor = skyState.waterPillarColor,
+        shimmerFactor = skyState.waterShimmerFactor,
+        mosqueReflectAlpha = skyState.waterMosqueReflectAlpha,
+        sunPos = sunPos,
+        mosqueX = mosqueX,
+        horizonGlow = skyState.horizonGlow,
+        drift = drift
+    )
 }
 
 private data class RaySpec(
@@ -952,6 +1227,7 @@ private fun DrawScope.drawDistantMosqueSilhouette(
     color: Color,
     rimColor: Color,
     isIlluminated: Boolean = false,
+    lightIntensity: Float = if (isIlluminated) 1f else 0f,
     drift: Float = 0f
 ) {
     val domeW = 14.dp.toPx()
@@ -1011,14 +1287,15 @@ private fun DrawScope.drawDistantMosqueSilhouette(
         )
     }
 
-    if (isIlluminated) {
+    if (lightIntensity > 0.01f) {
         drawIlluminatedMosqueLights(
             centerX = centerX,
             baseY = baseY,
             baseW = baseW,
             baseH = baseH,
             minaretOffsets = minaretOffsets,
-            drift = drift
+            drift = drift,
+            intensity = lightIntensity
         )
     }
 }
@@ -1074,22 +1351,24 @@ internal fun DrawScope.drawLivingNightStarfield(
     moonIllumination: Float,
     moonVisible: Boolean,
     isTwilightOnly: Boolean,
-    animateMotion: Boolean
+    animateMotion: Boolean,
+    milkyWayStrength: Float = if (isTwilightOnly) 0f else visibility
 ) {
     val vis = visibility.coerceIn(0f, 1f)
     if (vis <= 0.01f) return
     val w = size.width
     val h = size.height
+    val mwVis = milkyWayStrength.coerceIn(0f, 1f)
 
-    // 1. Multi-layer diagonal Milky Way galactic band & subtle dusty nebula core (deep night only)
-    if (!isTwilightOnly) {
+    // 1. Multi-layer diagonal Milky Way galactic band & subtle dusty nebula core (smooth continuous fade!)
+    if (mwVis > 0.01f) {
         drawRect(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xFF7CA6F5).copy(alpha = 0.075f * vis),
-                    Color(0xFFDDE7FF).copy(alpha = 0.055f * vis),
-                    Color(0xFFB5A4E8).copy(alpha = 0.045f * vis),
+                    Color(0xFF7CA6F5).copy(alpha = 0.075f * mwVis),
+                    Color(0xFFDDE7FF).copy(alpha = 0.055f * mwVis),
+                    Color(0xFFB5A4E8).copy(alpha = 0.045f * mwVis),
                     Color.Transparent
                 ),
                 start = Offset(w * 0.08f, h * 0.00f),
@@ -1106,7 +1385,7 @@ internal fun DrawScope.drawLivingNightStarfield(
             val dustTint = if (idx == 1) Color(0xFFFFEAD2) else Color(0xFFA8C9FF)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(dustTint.copy(alpha = 0.06f * vis), Color.Transparent),
+                    colors = listOf(dustTint.copy(alpha = 0.06f * mwVis), Color.Transparent),
                     center = Offset(w * dx, h * dy),
                     radius = w * dr
                 ),
@@ -1151,7 +1430,14 @@ internal fun DrawScope.drawLivingNightStarfield(
     )
 
     stars.forEachIndexed { idx, (sx, sy, sizeDp) ->
-        if (isTwilightOnly && sy > 0.34f) return@forEachIndexed
+        // Smooth altitude reveal: highest zenith stars appear FIRST at dusk, horizon stars emerge later
+        val altitudeGate = if (mwVis > 0.5f) {
+            1f
+        } else {
+            val revealFloor = sy * 0.85f
+            RealTimeSolarSkyEngine.smoothstep(revealFloor, (revealFloor + 0.32f).coerceAtMost(1f), vis)
+        }
+        if (altitudeGate <= 0.01f) return@forEachIndexed
         val isBright = idx >= 38
         val isDust = idx < 15
         val phase = ambientOrbit * (1.35f + (idx % 5) * 0.38f) + idx * 1.49f
@@ -1161,7 +1447,6 @@ internal fun DrawScope.drawLivingNightStarfield(
         } else {
             0.80f
         }
-        val heightFade = if (isTwilightOnly) ((0.36f - sy) / 0.28f).coerceIn(0.12f, 1f) else 1f
         // Atmospheric extinction dims stars subtly closer to the horizon haze
         val horizonExtinction = (1f - ((sy - 0.52f).coerceAtLeast(0f) / 0.36f) * 0.42f).coerceIn(0.55f, 1f)
         val peakAlpha = when {
@@ -1169,7 +1454,7 @@ internal fun DrawScope.drawLivingNightStarfield(
             isDust -> 0.58f
             else -> 0.82f
         }
-        val starAlpha = (tw * peakAlpha * moonDim * heightFade * horizonExtinction * vis).coerceIn(0f, 0.98f)
+        val starAlpha = (tw * peakAlpha * moonDim * altitudeGate * horizonExtinction * vis).coerceIn(0f, 0.98f)
         val starR = sizeDp.dp.toPx()
         val starCenter = Offset(w * sx, h * sy)
         val starColor = spectralColors[idx % spectralColors.size]

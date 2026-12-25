@@ -88,12 +88,24 @@
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
 
+    <!-- Slim Elapsed-time Gold Progress Bar -->
+    <ProgressBar
+        android:id="@+id/widget_prayer_compact_progress"
+        style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="3.5dp"
+        android:layout_marginTop="5dp"
+        android:indeterminate="false"
+        android:max="100"
+        android:progress="0"
+        android:progressDrawable="@drawable/bg_notif_progress" />
+
     <!-- Auto-revealed 5-prayer quick line when the user stretches the 4x1 widget taller (e.g. 4x2) -->
     <LinearLayout
         android:id="@+id/widget_compact_extra_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="5dp"
         android:background="@drawable/bg_widget_prayer_slot"
         android:gravity="center_vertical"
         android:orientation="horizontal"

@@ -292,7 +292,10 @@ fun HomeScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         LivingSkyAmbientBackdrop(
             prayer = effectiveSkyPrayer,
-            enabled = skyHarmonyCardEnabled
+            enabled = skyHarmonyCardEnabled,
+            todaySchedule = dashboard.todaySchedule,
+            tomorrowSchedule = dashboard.weeklySchedules.getOrNull(1),
+            isPreviewOverride = previewPrayer != null
         )
         LazyColumn(
             state = listState,
@@ -1014,6 +1017,8 @@ fun HomeScreen(
                 latitude = prefs.latitude,
                 longitude = prefs.longitude,
                 hijriAdjustmentDays = prefs.hijriAdjustmentDays,
+                todaySchedule = dashboard.todaySchedule,
+                tomorrowSchedule = dashboard.weeklySchedules.getOrNull(1),
                 modifier = Modifier.noor3dCardEntrance(delayMillis = 0)
             )
         }

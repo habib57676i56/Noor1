@@ -218,7 +218,10 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                 val weatherLabel = PrayerWidgetSupport.resolveWeatherShortLabel(context, lang)
                 val baseSubtitle = "$cityLabel · ${HijriCalendarEngine.formatHijri(hijri, lang)}"
                 val subtitleText = if (weatherLabel != null) "$baseSubtitle · $weatherLabel" else baseSubtitle
-                val skyBgRes = PrayerWidgetSupport.resolveSkyBackgroundRes(context, nextInfo.nextPrayer)
+                val skyBgRes = PrayerWidgetSupport.resolveSkyBackgroundRes(context, nextInfo.previousPrayer)
+                val progressPercent = (nextInfo.progress * 100f).toInt().coerceIn(0, 100)
+                val afterIsha = now >= todaySchedule.ishaMillis
+                val nextFardPrayer = if (nextInfo.nextPrayer == PrayerName.SUNRISE) PrayerName.DHUHR else nextInfo.nextPrayer
 
                 val remainingMs = (nextInfo.nextPrayerMillis - now).coerceAtLeast(2_000L)
                 val chronometerBase = SystemClock.elapsedRealtime() + remainingMs
@@ -226,10 +229,11 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                 val openPending = createOpenPendingIntent(context)
                 val refreshPending = createRefreshPendingIntent(context)
 
-                val highlight = 0xFFF7D988.toInt()
-                val normal = 0xFFEDF7F1.toInt()
+                val highlight = 0xFFFFE38E.toInt()
+                val passedDim = 0xFFB0C9BE.toInt()
+                val normal = 0xFFF2F7F4.toInt()
                 val extraSlots = listOf(
-                    Triple(PrayerName.FAJR, R.id.widget_compact_slot_fajr, todaySchedule.fajrMillis),
+                    Triple(PrayerName.FAJR, R.id.widget_compact_slot_fajr, if (afterIsha) tomorrowSchedule.fajrMillis else todaySchedule.fajrMillis),
                     Triple(PrayerName.DHUHR, R.id.widget_compact_slot_dhuhr, todaySchedule.dhuhrMillis),
                     Triple(PrayerName.ASR, R.id.widget_compact_slot_asr, todaySchedule.asrMillis),
                     Triple(PrayerName.MAGHRIB, R.id.widget_compact_slot_maghrib, todaySchedule.maghribMillis),
@@ -256,13 +260,28 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         rv.setChronometerCountDown(R.id.widget_prayer_compact_countdown, true)
                     }
+                    rv.setProgressBar(R.id.widget_prayer_compact_progress, 100, progressPercent, false)
 
                     if (showExtraRow) {
                         extraSlots.forEach { (prayer, viewId, millis) ->
+                            val isNext = nextFardPrayer == prayer
+                            val isPassed = if (afterIsha && prayer == PrayerName.FAJR) {
+                                false
+                            } else {
+                                millis <= now && !isNext
+                            }
                             val pLabel = L10n.prayerName(prayer, lang)
+                            val displayLabel = if (isPassed) "$pLabel ✓" else pLabel
                             val pTime = L10n.formatSystemTime(context, millis, prefs.timezoneId, lang, compact = true)
-                            rv.setTextViewText(viewId, "$pLabel\n$pTime")
-                            rv.setTextColor(viewId, if (nextInfo.nextPrayer == prayer) highlight else normal)
+                            rv.setTextViewText(viewId, "$displayLabel\n$pTime")
+                            rv.setTextColor(
+                                viewId,
+                                when {
+                                    isNext -> highlight
+                                    isPassed -> passedDim
+                                    else -> normal
+                                }
+                            )
                         }
                     }
 
@@ -271,7 +290,8 @@ class PrayerTimesCompactWidgetProvider : AppWidgetProvider() {
                     appWidgetManager.updateAppWidget(appWidgetId, rv)
                 }
 
-                scheduleNextRefresh(context, nextInfo.nextPrayerMillis + 350L)
+                val nextRefreshAt = minOf(nextInfo.nextPrayerMillis + 350L, now + 15 * 60_000L)
+                scheduleNextRefresh(context, nextRefreshAt)
             }.onFailure {
                 runCatching {
                     val openPending = createOpenPendingIntent(context)

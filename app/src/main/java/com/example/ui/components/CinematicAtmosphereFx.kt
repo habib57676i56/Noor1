@@ -32,12 +32,6 @@ internal fun DrawScope.drawShimmeringWaterReflection(
     horizonGlow: Color,
     drift: Float
 ) {
-    val w = size.width
-    val h = size.height
-    val waterTop = h * 0.922f
-    val waterH = h - waterTop
-    if (waterH <= 1f) return
-
     val isNightOrDawn = prayer == PrayerName.FAJR || prayer == PrayerName.ISHA
     val baseWaterTint = when (prayer) {
         PrayerName.FAJR -> Color(0xFF0A1633)
@@ -47,6 +41,40 @@ internal fun DrawScope.drawShimmeringWaterReflection(
         PrayerName.ASR -> Color(0xFF423117)
         PrayerName.DHUHR -> Color(0xFF145470)
     }
+    val pillarColor = when (prayer) {
+        PrayerName.FAJR, PrayerName.ISHA -> Color(0xFFCDE2FF)
+        PrayerName.MAGHRIB -> Color(0xFFFFB266)
+        PrayerName.SUNRISE -> Color(0xFFFFD8A8)
+        PrayerName.ASR -> Color(0xFFFFE69A)
+        PrayerName.DHUHR -> Color(0xFFFFFBE8)
+    }
+    drawShimmeringWaterReflectionContinuous(
+        baseWaterTint = baseWaterTint,
+        pillarColor = pillarColor,
+        shimmerFactor = if (isNightOrDawn) 0.78f else 1.0f,
+        mosqueReflectAlpha = if (isNightOrDawn || prayer == PrayerName.MAGHRIB) 1.0f else 0f,
+        sunPos = sunPos,
+        mosqueX = mosqueX,
+        horizonGlow = horizonGlow,
+        drift = drift
+    )
+}
+
+internal fun DrawScope.drawShimmeringWaterReflectionContinuous(
+    baseWaterTint: Color,
+    pillarColor: Color,
+    shimmerFactor: Float,
+    mosqueReflectAlpha: Float,
+    sunPos: Offset,
+    mosqueX: Float,
+    horizonGlow: Color,
+    drift: Float
+) {
+    val w = size.width
+    val h = size.height
+    val waterTop = h * 0.922f
+    val waterH = h - waterTop
+    if (waterH <= 1f) return
 
     // Smooth translucent sheen veil grounding the water surface
     drawRect(
@@ -64,13 +92,6 @@ internal fun DrawScope.drawShimmeringWaterReflection(
     )
 
     // Reflected vertical celestial light column aligned directly beneath the Sun or Moon
-    val pillarColor = when (prayer) {
-        PrayerName.FAJR, PrayerName.ISHA -> Color(0xFFCDE2FF)
-        PrayerName.MAGHRIB -> Color(0xFFFFB266)
-        PrayerName.SUNRISE -> Color(0xFFFFD8A8)
-        PrayerName.ASR -> Color(0xFFFFE69A)
-        PrayerName.DHUHR -> Color(0xFFFFFBE8)
-    }
     val rippleRows = 7
     for (r in 0 until rippleRows) {
         val frac = (r + 0.5f) / rippleRows.toFloat()
@@ -78,7 +99,7 @@ internal fun DrawScope.drawShimmeringWaterReflection(
         val spreadHalf = w * (0.045f + frac * 0.14f)
         val waveShift = sin((drift * 2.1f + r * 1.4f).toDouble()).toFloat() * (3.5.dp.toPx() * (0.4f + frac))
         val shimmerAlpha = (0.12f + 0.16f * ((sin((drift * 2.6f + r * 2.1f).toDouble()).toFloat() + 1f) * 0.5f)) *
-            (1f - frac * 0.48f) * (if (isNightOrDawn) 0.78f else 1.0f)
+            (1f - frac * 0.48f) * shimmerFactor.coerceIn(0f, 1.2f)
 
         drawLine(
             brush = Brush.horizontalGradient(
@@ -93,13 +114,14 @@ internal fun DrawScope.drawShimmeringWaterReflection(
         )
     }
 
-    // Soft inverted amber reflection shimmer directly beneath the lit mosque silhouette at dusk/night
-    if (isNightOrDawn || prayer == PrayerName.MAGHRIB) {
+    // Soft inverted amber reflection shimmer directly beneath the lit mosque silhouette fading smoothly with twilight
+    val mAlphaScale = mosqueReflectAlpha.coerceIn(0f, 1f)
+    if (mAlphaScale > 0.01f) {
         val mWave = sin((drift * 1.8f).toDouble()).toFloat() * 1.6.dp.toPx()
         for (i in 0 until 3) {
             val ry = waterTop + (i + 1) * (waterH / 4.2f)
             val hw = (6.5f + i * 2.6f).dp.toPx()
-            val alpha = (0.20f - i * 0.05f).coerceAtLeast(0.05f)
+            val alpha = (0.20f - i * 0.05f).coerceAtLeast(0.05f) * mAlphaScale
             drawLine(
                 color = Color(0xFFFFD07A).copy(alpha = alpha),
                 start = Offset(mosqueX - hw + mWave * (i + 1) * 0.4f, ry),
@@ -120,9 +142,12 @@ internal fun DrawScope.drawIlluminatedMosqueLights(
     baseW: Float,
     baseH: Float,
     minaretOffsets: List<Pair<Float, Float>>,
-    drift: Float
+    drift: Float,
+    intensity: Float = 1f
 ) {
-    val breath = 0.76f + 0.24f * ((sin((drift * 1.6f).toDouble()).toFloat() + 1f) * 0.5f)
+    val safeIntensity = intensity.coerceIn(0f, 1f)
+    if (safeIntensity <= 0.01f) return
+    val breath = (0.76f + 0.24f * ((sin((drift * 1.6f).toDouble()).toFloat() + 1f) * 0.5f)) * safeIntensity
     val warmGold = Color(0xFFFFD173)
     val warmCore = Color(0xFFFFF4CC)
 

@@ -98,12 +98,13 @@ internal object PrayerWidgetSupport {
         }.getOrNull()
     }
 
+    fun isSkyHarmonyEnabled(context: Context): Boolean = runCatching {
+        val sp = NoorEncryptedPrefs.open(context, "noor_sky_harmony_prefs")
+        sp.getBoolean("sky_harmony_card_enabled", true)
+    }.getOrDefault(true)
+
     fun resolveSkyBackgroundRes(context: Context, prayer: PrayerName): Int {
-        val enabled = runCatching {
-            val sp = NoorEncryptedPrefs.open(context, "noor_sky_harmony_prefs")
-            sp.getBoolean("sky_harmony_card_enabled", true)
-        }.getOrDefault(true)
-        if (!enabled) return R.drawable.bg_widget_liquid_glass
+        if (!isSkyHarmonyEnabled(context)) return R.drawable.bg_widget_liquid_glass
         return when (prayer) {
             PrayerName.FAJR -> R.drawable.bg_widget_sky_fajr
             PrayerName.SUNRISE -> R.drawable.bg_widget_sky_sunrise
@@ -121,7 +122,7 @@ internal object PrayerWidgetSupport {
         }.getOrNull()
     }
 
-    fun resolveCurrentPrayerSkyRes(context: Context): Int {
+    fun resolveCurrentPrayerName(context: Context): PrayerName {
         return runCatching {
             val prefs = loadSnapshotOrNull(context) ?: UserPreferences()
             val tz = runCatching { TimeZone.getTimeZone(prefs.timezoneId) }.getOrDefault(TimeZone.getDefault())
@@ -134,8 +135,10 @@ internal object PrayerWidgetSupport {
             val tomorrowSchedule = PrayerTimeCalculator.calculateForCalendar(
                 tomorrowCal, prefs.latitude, prefs.longitude, prefs.calculationMethod, prefs.asrMadhhab, prefs.offsets
             )
-            val nextInfo = PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule)
-            resolveSkyBackgroundRes(context, nextInfo.nextPrayer)
-        }.getOrDefault(R.drawable.bg_widget_liquid_glass)
+            PrayerTimeCalculator.computeNextPrayer(now, todaySchedule, tomorrowSchedule).previousPrayer
+        }.getOrDefault(PrayerName.ISHA)
     }
+
+    fun resolveCurrentPrayerSkyRes(context: Context): Int =
+        resolveSkyBackgroundRes(context, resolveCurrentPrayerName(context))
 }

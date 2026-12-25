@@ -59,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -143,7 +144,10 @@ fun PrayerTimesScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         LivingSkyAmbientBackdrop(
             prayer = effectivePrayer,
-            enabled = cardGradientEnabled
+            enabled = cardGradientEnabled,
+            todaySchedule = dashboard.todaySchedule,
+            tomorrowSchedule = dashboard.weeklySchedules.getOrNull(1),
+            isPreviewOverride = previewPrayer != null
         )
         LazyColumn(
             modifier = Modifier
@@ -618,7 +622,7 @@ fun PrayerTimesScreen(
                         .padding(horizontal = 16.dp)
                         .testTag("prayer_row_${prayer.key}"),
                     strong = isNext || isPrayed,
-                    goldBorder = isPrayed,
+                    goldBorder = isNext || isPrayed,
                     onClick = if (hasEntered) {
                         { viewModel.togglePrayerLogged(prayer, nowMillis) }
                     } else {
@@ -662,16 +666,41 @@ fun PrayerTimesScreen(
                             }
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
-                                Text(
-                                    text = L10n.prayerName(prayer, lang),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        isPrayed -> noorColors.emeraldAccent
-                                        isNext -> noorColors.goldAccent
-                                        else -> MaterialTheme.colorScheme.onSurface
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = L10n.prayerName(prayer, lang),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            isPrayed -> noorColors.emeraldAccent
+                                            isNext -> noorColors.goldAccent
+                                            else -> MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                    if (isNext) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(noorColors.goldAccent.copy(alpha = 0.18f))
+                                                .border(
+                                                    width = 0.8.dp,
+                                                    color = noorColors.goldAccent.copy(alpha = 0.55f),
+                                                    shape = RoundedCornerShape(99.dp)
+                                                )
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = L10n.pick(lang, "القادمة", "Next", "Keyingi", "Далее"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = noorColors.goldAccent
+                                            )
+                                        }
                                     }
-                                )
+                                }
                                 when {
                                     isPrayed -> {
                                         Text(
@@ -777,6 +806,46 @@ fun PrayerTimesScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                    if (isNext) {
+                        val progressFrac = dashboard.nextPrayerInfo.progress.coerceIn(0f, 1f)
+                        val progressPct = (progressFrac * 100f).toInt().coerceIn(0, 100)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progressFrac)
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(
+                                                    noorColors.goldAccent.copy(alpha = 0.72f),
+                                                    noorColors.goldAccent,
+                                                    Color(0xFFFFF0B8)
+                                                )
+                                            )
+                                        )
+                                )
+                            }
+                            Text(
+                                text = "$progressPct%",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
                         }
                     }
                 }

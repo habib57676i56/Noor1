@@ -250,7 +250,7 @@ class NoorAdhanSettingsAndTopBarFixTest {
     @Test
     fun liquidGlassPrayerWidgets_renderSlotTilesCompactStripAndPinButtonsCleanly() {
         // Strict OEM launchers (MagicOS/EMUI) fail with InflateException if a RemoteViews layout contains bare <View> tags
-        val allowedRemoteViewTags = setOf("LinearLayout", "FrameLayout", "ImageView", "TextView", "ImageButton", "Chronometer")
+        val allowedRemoteViewTags = setOf("LinearLayout", "FrameLayout", "ImageView", "TextView", "ImageButton", "Chronometer", "ProgressBar")
         listOf(R.layout.widget_prayer_times, R.layout.widget_prayer_times_compact).forEach { layoutRes ->
             context.resources.getLayout(layoutRes).use { parser ->
                 var event = parser.eventType

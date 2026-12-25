@@ -33,7 +33,11 @@ import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,7 +52,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.AppLanguage
+import com.example.domain.model.DailyPrayerSchedule
 import com.example.domain.model.PrayerName
+import kotlinx.coroutines.delay
 import com.example.ui.i18n.L10n
 import com.example.ui.theme.GoldBright
 import com.example.ui.theme.GoldPrimary
@@ -566,28 +572,35 @@ fun DailyWorshipPulseCard(
 fun LivingSkyAmbientBackdrop(
     prayer: PrayerName,
     enabled: Boolean,
+    todaySchedule: DailyPrayerSchedule? = null,
+    tomorrowSchedule: DailyPrayerSchedule? = null,
+    isPreviewOverride: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (!enabled) return
-    val topHex = when (prayer) {
-        PrayerName.FAJR -> Color(0xFF0A1D4E)
-        PrayerName.SUNRISE -> Color(0xFF6B3256)
-        PrayerName.DHUHR -> Color(0xFF0E689E)
-        PrayerName.ASR -> Color(0xFF7D591B)
-        PrayerName.MAGHRIB -> Color(0xFF732234)
-        PrayerName.ISHA -> Color(0xFF0A183B)
+    var liveNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(todaySchedule != null, isPreviewOverride) {
+        if (todaySchedule != null && !isPreviewOverride) {
+            while (true) {
+                delay(30_000L)
+                liveNowMillis = System.currentTimeMillis()
+            }
+        }
     }
-    val midHex = when (prayer) {
-        PrayerName.FAJR -> Color(0xFF172D5C)
-        PrayerName.SUNRISE -> Color(0xFFAE5F3A)
-        PrayerName.DHUHR -> Color(0xFF0E6E74)
-        PrayerName.ASR -> Color(0xFF8C5B19)
-        PrayerName.MAGHRIB -> Color(0xFFB35322)
-        PrayerName.ISHA -> Color(0xFF0D283A)
+    val skyState = remember(prayer, todaySchedule, tomorrowSchedule, isPreviewOverride, liveNowMillis) {
+        when {
+            isPreviewOverride -> RealTimeSolarSkyEngine.fromPreviewPrayer(prayer, progress = 0.5f)
+            todaySchedule != null -> RealTimeSolarSkyEngine.fromLiveTime(
+                nowMillis = liveNowMillis,
+                today = todaySchedule,
+                tomorrow = tomorrowSchedule
+            )
+            else -> RealTimeSolarSkyEngine.fromNextPrayerFallback(prayer, progress = 0.5f)
+        }
     }
-    val animTop by animateColorAsState(topHex.copy(alpha = 0.44f), tween(1100), label = "ambient_sky_top")
-    val animMid by animateColorAsState(midHex.copy(alpha = 0.16f), tween(1100), label = "ambient_sky_mid")
-    val showNightStars = prayer == PrayerName.FAJR || prayer == PrayerName.ISHA
+    val animTop by animateColorAsState(skyState.ambientTop.copy(alpha = 0.44f), tween(950), label = "ambient_sky_top")
+    val animMid by animateColorAsState(skyState.ambientMid.copy(alpha = 0.16f), tween(950), label = "ambient_sky_mid")
+    val starAlpha by animateFloatAsState(skyState.starVisibility, tween(950), label = "ambient_sky_stars")
 
     Box(modifier = modifier.fillMaxSize()) {
         Box(
@@ -601,7 +614,7 @@ fun LivingSkyAmbientBackdrop(
                     )
                 )
         )
-        if (showNightStars) {
+        if (starAlpha > 0.02f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val points = listOf(
                     0.12f to 0.06f, 0.28f to 0.11f, 0.44f to 0.05f, 0.62f to 0.09f,
@@ -610,7 +623,7 @@ fun LivingSkyAmbientBackdrop(
                 )
                 points.forEachIndexed { idx, (px, py) ->
                     drawCircle(
-                        color = Color(0xFFFFF8E2).copy(alpha = if (idx % 3 == 0) 0.55f else 0.34f),
+                        color = Color(0xFFFFF8E2).copy(alpha = (if (idx % 3 == 0) 0.55f else 0.34f) * starAlpha),
                         radius = (if (idx % 3 == 0) 1.5.dp else 1.0.dp).toPx(),
                         center = Offset(size.width * px, size.height * py)
                     )

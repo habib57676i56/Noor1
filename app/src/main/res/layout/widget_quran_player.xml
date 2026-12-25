@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_quran_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_liquid_glass"
@@ -69,14 +70,14 @@
 
     <ProgressBar
         android:id="@+id/widget_quran_progress"
-        style="?android:attr/progressBarStyleHorizontal"
+        style="@android:style/Widget.ProgressBar.Horizontal"
         android:layout_width="match_parent"
-        android:layout_height="4dp"
+        android:layout_height="4.5dp"
         android:layout_marginTop="8dp"
+        android:indeterminate="false"
         android:max="100"
         android:progress="0"
-        android:progressBackgroundTint="#33FFFFFF"
-        android:progressTint="#F3CF7A" />
+        android:progressDrawable="@drawable/bg_notif_progress" />
 
     <LinearLayout
         android:layout_width="match_parent"
