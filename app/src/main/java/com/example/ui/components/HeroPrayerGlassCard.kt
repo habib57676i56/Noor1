@@ -839,7 +839,8 @@ fun HeroPrayerGlassCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .padding(bottom = 14.dp),
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
@@ -947,17 +948,6 @@ fun HeroPrayerGlassCard(
                     }
                 }
             }
-
-            // Sleek full-width luminous horizon progress bar at the bottom of the card
-            HorizonLuminousProgressBar(
-                progress = nextInfo.progress,
-                accentPrimary = accentPrimary,
-                accentSecondary = accentSecondary,
-                ambientOrbitState = ambientOrbitState,
-                isRtl = isRtl,
-                lang = lang,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
     }
     }
@@ -977,138 +967,7 @@ fun HeroPrayerGlassCard(
 }
 
 /**
- * Ultra-clean luminous horizon progress strip sitting along the bottom edge of the Hero card
- * so the real-time atmospheric sky, sun/moon arc, drifting clouds, and mosque remain completely unobstructed.
- */
-@Composable
-private fun HorizonLuminousProgressBar(
-    progress: Float,
-    accentPrimary: Color,
-    accentSecondary: Color,
-    ambientOrbitState: State<Float>,
-    isRtl: Boolean,
-    lang: AppLanguage,
-    modifier: Modifier = Modifier
-) {
-    val clamped = progress.coerceIn(0.02f, 1f)
-    val percent = (clamped * 100f).roundToInt().coerceIn(1, 100)
-
-    Column(
-        modifier = modifier.testTag("hero_horizon_progress_bar"),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = L10n.pick(lang, "الوقت المنقضي", "Elapsed"),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.78f),
-                fontWeight = FontWeight.Medium,
-                maxLines = 1
-            )
-            Text(
-                text = "$percent%",
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = accentPrimary,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-        }
-
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp)
-        ) {
-            val w = size.width
-            val cy = size.height / 2f
-            val trackStroke = 3.2.dp.toPx()
-            val startX = if (isRtl) w else 0f
-            val endX = if (isRtl) 0f else w
-            val tipX = if (isRtl) w * (1f - clamped) else w * clamped
-
-            // 1. Subtle frosted glass track line
-            drawLine(
-                color = Color.White.copy(alpha = 0.22f),
-                start = Offset(startX, cy),
-                end = Offset(endX, cy),
-                strokeWidth = trackStroke,
-                cap = StrokeCap.Round
-            )
-
-            // 2. Delicate quarter-hour milestone ticks along the horizon track
-            for (q in 1..3) {
-                val tx = w * (q / 4f)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.34f),
-                    start = Offset(tx, cy - 2.6.dp.toPx()),
-                    end = Offset(tx, cy + 2.6.dp.toPx()),
-                    strokeWidth = 1.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // 3. Soft ambient glow bloom behind the active progress filament
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = if (isRtl) {
-                        listOf(accentPrimary.copy(alpha = 0.42f), accentSecondary.copy(alpha = 0.22f))
-                    } else {
-                        listOf(accentSecondary.copy(alpha = 0.22f), accentPrimary.copy(alpha = 0.42f))
-                    },
-                    startX = minOf(startX, tipX),
-                    endX = maxOf(startX, tipX)
-                ),
-                start = Offset(startX, cy),
-                end = Offset(tipX, cy),
-                strokeWidth = trackStroke + 4.5.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-
-            // 4. Crisp luminous active progress filament
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = if (isRtl) {
-                        listOf(Color(0xFFFFF8E2), accentPrimary, accentSecondary)
-                    } else {
-                        listOf(accentSecondary, accentPrimary, Color(0xFFFFF8E2))
-                    },
-                    startX = minOf(startX, tipX),
-                    endX = maxOf(startX, tipX)
-                ),
-                start = Offset(startX, cy),
-                end = Offset(tipX, cy),
-                strokeWidth = trackStroke,
-                cap = StrokeCap.Round
-            )
-
-            // 5. Breathing pearl-star tip orb tracking exact live prayer progress
-            val pulse = 0.88f + 0.16f * sin((ambientOrbitState.value * 1.6f).toDouble()).toFloat()
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentPrimary.copy(alpha = 0.65f * pulse),
-                        Color.Transparent
-                    ),
-                    center = Offset(tipX, cy),
-                    radius = 8.5.dp.toPx()
-                ),
-                radius = 8.5.dp.toPx(),
-                center = Offset(tipX, cy)
-            )
-            drawCircle(
-                color = Color(0xFFFFFBE8),
-                radius = 3.2.dp.toPx(),
-                center = Offset(tipX, cy)
-            )
-        }
-    }
-}
-
-/**
+ * Kept ready for instant restoration whenever the user asks to bring back the progress circle.
  * Luminous Emerald & Gold Circular Progress Dial with frosted glass medallion core,
  * 12 subtle celestial dial markers, glowing gold-to-emerald sweep arc, and orbiting pearl-star tip.
  */

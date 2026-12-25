@@ -94,36 +94,50 @@ internal object RealTimeSkyShaderEngine {
             float3 sky = mix(uHorizonColor, uMidColor, skyCurveMid);
             sky = mix(sky, uZenithColor, skyCurveTop);
 
-            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity
-            float hazeStrength = (0.20 + uHumidity * 0.24 + uTwilightWeight * 0.20) * (1.0 - uOvercast * 0.35);
-            float hazeBand = exp(-hNorm * (4.6 - uHumidity * 1.4));
-            sky = mix(sky, uHorizonColor * 1.18 + uSunColor * (0.18 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.72));
+            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity (kept restrained so sun disk pops crisply)
+            float hazeStrength = (0.14 + uHumidity * 0.18 + uTwilightWeight * 0.14) * (1.0 - uOvercast * 0.35);
+            float hazeBand = exp(-hNorm * (5.2 - uHumidity * 1.4));
+            sky = mix(sky, uHorizonColor * 1.08 + uSunColor * (0.14 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.56));
 
-            // 2. Solar Mie forward scattering halo & softly flattened atmospheric sun disc
+            // 2. Solar Mie forward scattering halo & realistic limb-darkened photosphere disk
             float2 dSun = float2((uv.x - uSunPos.x) * aspect, uv.y - uSunPos.y);
             float sunDist = length(dSun);
 
             if (uSunVis > 0.01) {
-                float clearFactor = 1.0 - uOvercast * 0.68;
-                // Broad forward-scattering aureole across the sky
-                float broadMie = exp(-sunDist * 2.35) * (0.34 + uTwilightWeight * 0.22) * uSunVis * clearFactor;
-                float tightCorona = exp(-sunDist * 8.2) * 0.60 * uSunVis * clearFactor;
+                float clearFactor = 1.0 - uOvercast * 0.62;
+                float lowSun = 1.0 - smoothstep(0.02, 0.42, max(uSolarElev, 0.0));
+                // Controlled warm forward-scattering aureole framing the disk instead of washing it out
+                float broadMie = exp(-sunDist * 2.55) * (0.28 + lowSun * 0.18) * uSunVis * clearFactor;
+                float tightCorona = exp(-sunDist * 6.8) * (0.48 + lowSun * 0.16) * uSunVis * clearFactor;
                 sky += uSunColor * broadMie;
-                sky += mix(uSunColor, float3(1.0, 0.99, 0.94), 0.65) * tightCorona;
+                sky += mix(uSunColor, float3(1.0, 0.94, 0.76), 0.55) * tightCorona;
 
                 // Subtle crepuscular fanning light shafts near the sun
                 float angle = atan(dSun.y, dSun.x);
                 float rays = pow(max(0.0, sin(angle * 7.0 + uTime * 0.14) * 0.5 + 0.5), 3.0);
-                float rayFade = exp(-sunDist * 3.1) * (1.0 - smoothstep(0.0, 0.08, 0.065 - sunDist)) * 0.14 * uSunVis * clearFactor;
-                sky += mix(uSunColor, float3(1.0, 0.97, 0.88), 0.5) * (rays * rayFade);
+                float rayFade = exp(-sunDist * 3.0) * (1.0 - smoothstep(0.0, 0.09, 0.075 - sunDist)) * 0.15 * uSunVis * clearFactor;
+                sky += mix(uSunColor, float3(1.0, 0.96, 0.84), 0.5) * (rays * rayFade);
 
-                // Realistic photosphere disk slightly flattened horizontally near the horizon by refraction
-                float flatten = mix(1.16, 1.0, smoothstep(0.02, 0.35, max(uSolarElev, 0.0)));
+                // Realistic photosphere disk: horizon magnification + atmospheric flattening + authentic limb darkening
+                float flatten = mix(1.16, 1.0, smoothstep(0.02, 0.36, max(uSolarElev, 0.0)));
                 float diskDist = length(float2(dSun.x, dSun.y * flatten));
-                float sunR = mix(0.072, 0.052, smoothstep(0.02, 0.65, max(uSolarElev, 0.0)));
-                float diskEdge = 1.0 - smoothstep(sunR * 0.72, sunR * 1.18, diskDist);
-                float3 coreCol = mix(float3(1.0, 0.91, 0.72), float3(1.0, 0.995, 0.96), smoothstep(0.0, 0.38, max(uSolarElev, 0.0)));
-                sky = mix(sky, coreCol * 1.12, diskEdge * uSunVis * (1.0 - uOvercast * 0.80));
+                float sunR = mix(0.118, 0.060, smoothstep(0.02, 0.65, max(uSolarElev, 0.0)));
+                float diskEdge = 1.0 - smoothstep(sunR * 0.84, sunR * 1.06, diskDist);
+                float radialFrac = clamp(diskDist / max(sunR, 0.001), 0.0, 1.0);
+                // Authentic solar limb darkening: blazing gold-white core transitioning to fiery amber-crimson edge at sunrise/sunset
+                float3 lowRim = float3(1.0, 0.38, 0.10);
+                float3 lowCore = float3(1.0, 0.92, 0.62);
+                float3 highRim = float3(1.0, 0.94, 0.74);
+                float3 highCore = float3(1.0, 0.995, 0.96);
+                float3 limbCol = mix(lowRim, highRim, smoothstep(0.0, 0.42, max(uSolarElev, 0.0)));
+                float3 coreCol = mix(lowCore, highCore, smoothstep(0.0, 0.42, max(uSolarElev, 0.0)));
+                float limbFactor = pow(max(0.0, 1.0 - radialFrac * radialFrac), 0.55);
+                float3 sunDiskCol = mix(limbCol, coreCol, limbFactor);
+                float diskAlpha = diskEdge * uSunVis * (1.0 - uOvercast * 0.72);
+                // Deepen immediate rim contrast slightly at low sun so the fiery solar sphere unmistakably pops
+                float rimHaloContrast = exp(-pow((diskDist - sunR * 1.05) / 0.032, 2.0)) * 0.18 * lowSun * uSunVis;
+                sky = mix(sky, sky * 0.82 + float3(0.95, 0.30, 0.08) * 0.16, rimHaloContrast * clearFactor);
+                sky = mix(sky, sunDiskCol, diskAlpha);
             }
 
             // Soft moonlight sky scattering aureole when sun is below horizon

@@ -582,14 +582,14 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     val h = size.height
     val drift = if (animateMotion) ambientOrbit else 0f
 
-    // 1. Far misty desert mountain range with sculptural depth shading (physically eclipses rising/setting sun!)
+    // 1. Far misty desert mountain range with sculptural depth shading (framed cleanly below the rising/setting solar disk!)
     val farRidge = Path().apply {
         moveTo(0f, h * 0.90f)
-        lineTo(0f, h * 0.825f)
-        cubicTo(w * 0.11f, h * 0.775f, w * 0.21f, h * 0.745f, w * 0.30f, h * 0.805f)
-        cubicTo(w * 0.40f, h * 0.835f, w * 0.50f, h * 0.770f, w * 0.62f, h * 0.795f)
-        cubicTo(w * 0.74f, h * 0.820f, w * 0.84f, h * 0.748f, w * 0.93f, h * 0.792f)
-        cubicTo(w * 0.97f, h * 0.810f, w * 0.99f, h * 0.802f, w, h * 0.808f)
+        lineTo(0f, h * 0.848f)
+        cubicTo(w * 0.11f, h * 0.805f, w * 0.21f, h * 0.788f, w * 0.30f, h * 0.832f)
+        cubicTo(w * 0.40f, h * 0.858f, w * 0.50f, h * 0.806f, w * 0.62f, h * 0.824f)
+        cubicTo(w * 0.74f, h * 0.846f, w * 0.84f, h * 0.790f, w * 0.93f, h * 0.822f)
+        cubicTo(w * 0.97f, h * 0.836f, w * 0.99f, h * 0.832f, w, h * 0.838f)
         lineTo(w, h * 0.90f)
         close()
     }
@@ -600,7 +600,7 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
                 skyState.farMountainColor.copy(alpha = 0.78f),
                 skyState.midMountainColor.copy(alpha = 0.88f)
             ),
-            startY = h * 0.74f,
+            startY = h * 0.78f,
             endY = h * 0.90f
         )
     )
@@ -612,15 +612,15 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFF4D2).copy(alpha = 0.45f * spillScale),
-                    spillColor.copy(alpha = 0.24f * spillScale),
+                    Color(0xFFFFE59E).copy(alpha = 0.40f * spillScale),
+                    spillColor.copy(alpha = 0.22f * spillScale),
                     Color.Transparent
                 ),
-                center = Offset(sunPos.x, h * 0.79f),
-                radius = w * 0.24f
+                center = Offset(sunPos.x, h * 0.80f),
+                radius = w * 0.26f
             ),
-            radius = w * 0.24f,
-            center = Offset(sunPos.x, h * 0.79f)
+            radius = w * 0.26f,
+            center = Offset(sunPos.x, h * 0.80f)
         )
         drawPath(
             path = farRidge,

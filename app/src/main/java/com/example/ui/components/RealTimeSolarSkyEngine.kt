@@ -122,8 +122,8 @@ internal data class ContinuousSkyState(
         val t = dayArcT.coerceIn(-0.18f, 1.18f)
         val arcSin = sin(PI * t.toDouble()).toFloat()
         return Offset(
-            x = w * (0.50f + eastDir * (0.34f - t * 0.68f)) + driftX,
-            y = h * (0.835f - arcSin * 0.675f) + driftY
+            x = w * (0.50f + eastDir * (0.32f - t * 0.64f)) + driftX,
+            y = h * (0.695f - arcSin * 0.535f) + driftY
         )
     }
 
@@ -158,8 +158,8 @@ internal data class ContinuousSkyState(
         val t = dayArcT.coerceIn(0f, 1f)
         val eastDir = if (isRtl) 1f else -1f
         // Vector pointing roughly from sun (on arc) inward/downward toward scene horizon center
-        val sunX = 0.50f + eastDir * (0.34f - t * 0.68f)
-        val sunY = 0.835f - sin(PI * t.toDouble()).toFloat() * 0.675f
+        val sunX = 0.50f + eastDir * (0.32f - t * 0.64f)
+        val sunY = 0.695f - sin(PI * t.toDouble()).toFloat() * 0.535f
         val targetX = 0.50f
         val targetY = 0.82f
         val dx = targetX - sunX
@@ -356,10 +356,10 @@ internal object RealTimeSolarSkyEngine {
 
         val sunrise = ContinuousSkyState(
             cycleT = T_SUNRISE,
-            dayArcT = 0.02f,
+            dayArcT = 0.055f,
             nightArcT = 1.0f,
-            solarElevation = 0.04f,
-            sunVisibility = 0.92f,
+            solarElevation = 0.08f,
+            sunVisibility = 1.0f,
             starVisibility = 0.14f,
             milkyWayAlpha = 0f,
             moonVisibility = 0.10f,
@@ -413,8 +413,8 @@ internal object RealTimeSolarSkyEngine {
             sunMidColor = Color(0xFFFFBA6E),
             sunRimColor = Color(0xFFFFDF9B),
             sunCoreColor = Color(0xFFFFFAF0),
-            sunCoreRadiusDp = 14.8f,
-            sunFlattenY = 0.90f,
+            sunCoreRadiusDp = 19.5f,
+            sunFlattenY = 0.88f,
             farMountainColor = Color(0xFF6B3552).copy(alpha = 0.44f),
             midMountainColor = Color(0xFF42213B).copy(alpha = 0.62f),
             frontMountainColor = Color(0xFF231124).copy(alpha = 0.76f),
@@ -652,10 +652,10 @@ internal object RealTimeSolarSkyEngine {
 
         val maghrib = ContinuousSkyState(
             cycleT = T_MAGHRIB,
-            dayArcT = 0.98f,
+            dayArcT = 0.945f,
             nightArcT = 0.02f,
-            solarElevation = 0.03f,
-            sunVisibility = 0.90f,
+            solarElevation = 0.07f,
+            sunVisibility = 1.0f,
             starVisibility = 0.48f,
             milkyWayAlpha = 0f,
             moonVisibility = 0.22f,
@@ -709,8 +709,8 @@ internal object RealTimeSolarSkyEngine {
             sunMidColor = Color(0xFFFF8B38),
             sunRimColor = Color(0xFFFFCC75),
             sunCoreColor = Color(0xFFFFF0C8),
-            sunCoreRadiusDp = 16.5f,
-            sunFlattenY = 0.89f,
+            sunCoreRadiusDp = 21.0f,
+            sunFlattenY = 0.87f,
             farMountainColor = Color(0xFF541C32).copy(alpha = 0.48f),
             midMountainColor = Color(0xFF2E0F1E).copy(alpha = 0.66f),
             frontMountainColor = Color(0xFF180710).copy(alpha = 0.80f),
@@ -887,7 +887,7 @@ internal object RealTimeSolarSkyEngine {
         val blended = sampleCycle(cycleT)
 
         // Override orbital coordinates & physical sun/moon/star visibility using the EXACT real solar elevation!
-        val physicalSunVis = smoothstep(-0.08f, 0.07f, solarElevation)
+        val physicalSunVis = smoothstep(-0.10f, 0.01f, solarElevation)
         val physicalMoonVis = smoothstep(0.08f, -0.14f, solarElevation)
         val physicalStarsVis = smoothstep(0.04f, -0.34f, solarElevation)
         val physicalMilkyWay = smoothstep(-0.18f, -0.46f, solarElevation)
