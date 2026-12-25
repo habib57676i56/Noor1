@@ -114,8 +114,15 @@ fun QiblaScreen(
         NoorSkyHarmonyStore.ensureLoaded(context)
     }
     val cardGradientEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
+    val qiblaCelestialEnabled by NoorSkyHarmonyStore.qiblaCelestialEnabled.collectAsStateWithLifecycle()
     val previewPrayer by NoorSkyHarmonyStore.previewPrayer.collectAsStateWithLifecycle()
     val effectivePrayer = previewPrayer ?: dashboard.nextPrayerInfo.nextPrayer
+    val liveSunAzPos = remember(prefs.latitude, prefs.longitude, System.currentTimeMillis() / 60_000L) {
+        com.example.domain.astronomy.CelestialAzimuthEngine.computeSolarPosition(prefs.latitude, prefs.longitude)
+    }
+    val liveMoonAzPos = remember(prefs.latitude, prefs.longitude, System.currentTimeMillis() / 60_000L) {
+        com.example.domain.astronomy.CelestialAzimuthEngine.computeLunarPosition(prefs.latitude, prefs.longitude)
+    }
 
     val sacredVectors = remember(prefs.latitude, prefs.longitude) {
         SacredSitesCalculator.vectorsFrom(prefs.latitude, prefs.longitude)
@@ -550,6 +557,57 @@ fun QiblaScreen(
                                     center = pipPos
                                 )
                             }
+
+                            // Real astronomical Sun & Moon directional markers to visually verify Qibla against the sky
+                            if (qiblaCelestialEnabled && (prefs.latitude != 0.0 || prefs.longitude != 0.0)) {
+                                if (liveSunAzPos.isAboveHorizon) {
+                                    val sRad = (liveSunAzPos.azimuthDeg - 90.0) * PI / 180.0
+                                    val sunMarker = Offset(
+                                        cx + ((r - 36.dp.toPx()) * cos(sRad)).toFloat(),
+                                        cy + ((r - 36.dp.toPx()) * sin(sRad)).toFloat()
+                                    )
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(Color(0xFFFFD84D).copy(alpha = 0.65f), Color.Transparent),
+                                            center = sunMarker,
+                                            radius = 15.dp.toPx()
+                                        ),
+                                        radius = 15.dp.toPx(),
+                                        center = sunMarker
+                                    )
+                                    drawCircle(
+                                        color = Color(0xFFFFE57F),
+                                        radius = 6.2.dp.toPx(),
+                                        center = sunMarker
+                                    )
+                                }
+                                if (liveMoonAzPos.isAboveHorizon) {
+                                    val mRad = (liveMoonAzPos.azimuthDeg - 90.0) * PI / 180.0
+                                    val moonMarker = Offset(
+                                        cx + ((r - 36.dp.toPx()) * cos(mRad)).toFloat(),
+                                        cy + ((r - 36.dp.toPx()) * sin(mRad)).toFloat()
+                                    )
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(Color(0xFFDCEBFF).copy(alpha = 0.55f), Color.Transparent),
+                                            center = moonMarker,
+                                            radius = 14.dp.toPx()
+                                        ),
+                                        radius = 14.dp.toPx(),
+                                        center = moonMarker
+                                    )
+                                    drawCircle(
+                                        color = Color(0xFFEAF3FF),
+                                        radius = 5.4.dp.toPx(),
+                                        center = moonMarker
+                                    )
+                                    drawCircle(
+                                        color = Color(0xFF0A2438),
+                                        radius = 4.2.dp.toPx(),
+                                        center = Offset(moonMarker.x + 2.2.dp.toPx(), moonMarker.y - 1.dp.toPx())
+                                    )
+                                }
+                            }
                         }
 
                         // Fixed top phone alignment notch
@@ -564,6 +622,29 @@ fun QiblaScreen(
                             color = if (isAligned) Color(0xFF4ADE80) else GoldBright,
                             radius = 6.5.dp.toPx(),
                             center = Offset(cx, cy)
+                        )
+                    }
+                }
+
+                if (qiblaCelestialEnabled) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("qibla_celestial_legend"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val sunStatus = if (liveSunAzPos.isAboveHorizon) "${liveSunAzPos.azimuthDeg.roundToInt()}°" else L10n.pick(lang, "تحت الأفق", "Below")
+                        val moonStatus = if (liveMoonAzPos.isAboveHorizon) "${liveMoonAzPos.azimuthDeg.roundToInt()}°" else L10n.pick(lang, "تحت الأفق", "Below")
+                        Text(
+                            text = L10n.pick(lang, "☀ الشمس: $sunStatus   •   ☾ القمر: $moonStatus", "☀ Sun: $sunStatus   •   ☾ Moon: $moonStatus"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }

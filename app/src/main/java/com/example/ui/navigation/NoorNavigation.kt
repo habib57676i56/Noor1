@@ -434,6 +434,45 @@ fun NoorAppShell(
         com.example.ui.components.NoorSkyHarmonyStore.updateFromNextPrayer(prayerDash.nextPrayerInfo.nextPrayer)
     }
 
+    // Lifecycle-safe offline ambient nature soundscape synced to real weather & prayer phase
+    val navContext = androidx.compose.ui.platform.LocalContext.current
+    val navLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(navContext) {
+        com.example.ui.components.NoorSkyHarmonyStore.ensureLoaded(navContext)
+        com.example.data.weather.LiveWeatherRepository.ensureLoaded(navContext)
+    }
+    val ambientSoundOn by com.example.ui.components.NoorSkyHarmonyStore.ambientSoundEnabled.collectAsStateWithLifecycle()
+    val ambientVolume by com.example.ui.components.NoorSkyHarmonyStore.ambientSoundVolume.collectAsStateWithLifecycle()
+    val skyPhaseNow by com.example.ui.components.NoorSkyHarmonyStore.phase.collectAsStateWithLifecycle()
+    val liveWeatherNow by com.example.data.weather.LiveWeatherRepository.state.collectAsStateWithLifecycle()
+    val isQuranPlayingNow = audioState.isPlaying
+
+    LaunchedEffect(ambientSoundOn, ambientVolume, skyPhaseNow, liveWeatherNow.condition, isQuranPlayingNow) {
+        if (ambientSoundOn && !isQuranPlayingNow) {
+            val scene = com.example.audio.AmbientNatureAudioEngine.resolveScene(
+                weather = liveWeatherNow.condition,
+                phase = skyPhaseNow
+            )
+            com.example.audio.AmbientNatureAudioEngine.startOrUpdate(navContext, scene, ambientVolume)
+        } else {
+            com.example.audio.AmbientNatureAudioEngine.stop()
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(navLifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY
+            ) {
+                com.example.audio.AmbientNatureAudioEngine.stop()
+            }
+        }
+        navLifecycleOwner.lifecycle.addObserver(obs)
+        onDispose {
+            navLifecycleOwner.lifecycle.removeObserver(obs)
+            com.example.audio.AmbientNatureAudioEngine.stop()
+        }
+    }
+
     LaunchedEffect(resolvedRole) {
         adminViewModel.syncAuthorizedRole(resolvedRole)
     }
