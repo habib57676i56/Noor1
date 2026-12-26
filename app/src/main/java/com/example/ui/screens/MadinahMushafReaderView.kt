@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -37,17 +38,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -742,8 +749,10 @@ fun MadinahMushafReaderView(
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize()
         ) {
-            val canShowTwoPageSpread = maxWidth >= 700.dp
+            // True tablet dimensions get optional two-page spread; phones in landscape get full-width vertical scroll (Quran for Android style)
+            val canShowTwoPageSpread = maxWidth >= 840.dp && maxHeight >= 560.dp
             val isSpreadActive = canShowTwoPageSpread && twoPageSpreadEnabled && zoomScale <= 1.05f
+            val isLandscapeFullWidth = maxWidth > maxHeight && !isSpreadActive && zoomScale <= 1.05f
 
             HorizontalPager(
                 state = pagerState,
@@ -970,6 +979,7 @@ fun MadinahMushafReaderView(
                             nightInvertEnabled = nightInvertEnabled,
                             paperStyle = paperStyle,
                             focusSpotlightEnabled = focusSpotlightEnabled,
+                            isLandscapeFullWidth = isLandscapeFullWidth,
                             zoomScale = if (isCurrentPage) zoomScale else 1f,
                             zoomOffset = if (isCurrentPage) zoomOffset else Offset.Zero,
                             onZoomChange = { newScale, newOffset ->
@@ -1022,7 +1032,7 @@ fun MadinahMushafReaderView(
                             isDarkPaper = paperStyle.isDark,
                             pageNumber = pageNum,
                             patinaWarmth = remember(pageNum, patinaRevision) { MushafReadingPatinaStore.pageWarmth(pageNum) },
-                            showLeafEdgeLabel = true
+                            showLeafEdgeLabel = !isLandscapeFullWidth
                         )
                     }
 
@@ -1062,25 +1072,24 @@ fun MadinahMushafReaderView(
             MushafAmbientDaylightOverlay(
                 isDarkPaper = paperStyle.isDark
             )
-        }
 
-        // Hanging Ottoman-burgundy silk bookmark ribbon (sways with device tilt; pull down or tap to toggle)
-        if (!isOverlayVisible && !showContextualMenu && zoomScale <= 1.05f) {
-            MushafSilkBookmarkRibbon(
-                isBookmarked = isCurrentPageBookmarked,
-                isDarkPaper = paperStyle.isDark,
-                contentDesc = L10n.pick(
-                    lang,
-                    if (isCurrentPageBookmarked) "إزالة العلامة المرجعية من الصفحة" else "سحب أو لمس لوضع علامة مرجعية",
-                    if (isCurrentPageBookmarked) "Remove page bookmark" else "Pull or tap to bookmark page"
-                ),
-                onToggleBookmark = {
-                    onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
-                },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 24.dp)
-            )
+            // Hanging Ottoman-burgundy silk bookmark ribbon anchored at top-center gap so it never covers Surah names
+            if (!isOverlayVisible && !showContextualMenu && zoomScale <= 1.05f) {
+                MushafSilkBookmarkRibbon(
+                    isBookmarked = isCurrentPageBookmarked,
+                    isDarkPaper = paperStyle.isDark,
+                    isLandscapeCompact = isLandscapeFullWidth,
+                    contentDesc = L10n.pick(
+                        lang,
+                        if (isCurrentPageBookmarked) "إزالة العلامة المرجعية من الصفحة" else "سحب أو لمس لوضع علامة مرجعية",
+                        if (isCurrentPageBookmarked) "Remove page bookmark" else "Pull or tap to bookmark page"
+                    ),
+                    onToggleBookmark = {
+                        onToggleBookmarkAyah(bookmarkSurah, bookmarkAyah, bookmarkText)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
         }
 
         // Tactile 604-page gilded fore-edge thumb riffle scrubber (30 carved Juz notches + reading patina marks)
@@ -1199,8 +1208,8 @@ fun MadinahMushafReaderView(
         // Sleek 1-Tap Top Dark Overlay Bar (Quran for Android minimal layout)
         AnimatedVisibility(
             visible = isOverlayVisible,
-            enter = fadeIn() + slideInVertically { -it },
-            exit = fadeOut() + slideOutVertically { -it },
+            enter = fadeIn(tween(190)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { -it },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { -it },
             modifier = Modifier.align(Alignment.TopCenter)
         ) {
             Surface(
@@ -1214,6 +1223,7 @@ fun MadinahMushafReaderView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1821,8 +1831,8 @@ fun MadinahMushafReaderView(
         // Sleek 1-Tap Bottom Dark Audio Bar (Quran for Android minimal icon row)
         AnimatedVisibility(
             visible = isOverlayVisible,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+            enter = fadeIn(tween(190)) + slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(200, easing = FastOutLinearInEasing)) { it },
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Surface(
@@ -1836,6 +1846,7 @@ fun MadinahMushafReaderView(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 ) {
                     if (isLiveMicActive) {
                         Row(
@@ -2850,12 +2861,19 @@ private fun MadinahMushafSinglePageCard(
     peekedWordIndices: Set<Int> = emptySet(),
     onTogglePeekWord: (MushafWordSlot) -> Unit = {},
     focusSpotlightEnabled: Boolean = false,
+    isLandscapeFullWidth: Boolean = false,
     compactEmbedded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptics = LocalHapticFeedback.current
+    val landscapeScrollState = rememberScrollState()
+    LaunchedEffect(pageNumber, isLandscapeFullWidth) {
+        if (isLandscapeFullWidth && landscapeScrollState.value != 0) {
+            landscapeScrollState.scrollTo(0)
+        }
+    }
     var reloadNonce by remember(pageNumber) { mutableIntStateOf(0) }
     var loadResult by remember(pageNumber, reloadNonce) {
         mutableStateOf<MushafPageLoadResult?>(
@@ -3006,6 +3024,8 @@ private fun MadinahMushafSinglePageCard(
     val runningMetaInk = paperStyle.runningMetaInk
     val effectiveIsDark = paperStyle.isDark
 
+    val useLandscapeScroll = isLandscapeFullWidth && !compactEmbedded
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -3013,19 +3033,39 @@ private fun MadinahMushafSinglePageCard(
             .testTag("mushaf_interactive_page_$pageNumber")
     ) {
         // Spine crease & stacked fore-edge shading are rendered in physical coordinates by MushafPhysicalSpineGutterOverlay
-
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Subtle traditional running header (Surah name & Juz) with safe status bar spacing
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (useLandscapeScroll) Modifier.verticalScroll(landscapeScrollState) else Modifier)
+        ) {
+            // Subtle traditional running header (Surah name & Juz) with safe status bar & cutout spacing
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (compactEmbedded) Modifier else Modifier.statusBarsPadding())
+                    .then(
+                        if (compactEmbedded) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .statusBarsPadding()
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        }
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { latestOnSingleTap() }
                     )
-                    .padding(start = 20.dp, end = 20.dp, top = if (compactEmbedded) 4.dp else 6.dp, bottom = 2.dp),
+                    .padding(
+                        start = if (useLandscapeScroll) 24.dp else 20.dp,
+                        end = if (useLandscapeScroll) 24.dp else 20.dp,
+                        top = when {
+                            compactEmbedded -> 4.dp
+                            useLandscapeScroll -> 6.dp
+                            else -> 6.dp
+                        },
+                        bottom = if (useLandscapeScroll) 4.dp else 2.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -3047,7 +3087,7 @@ private fun MadinahMushafSinglePageCard(
                     Text(
                         text = "سورة $surahNameAr",
                         fontFamily = AmiriFontFamily,
-                        fontSize = 14.sp,
+                        fontSize = if (useLandscapeScroll) 16.sp else 14.sp,
                         fontWeight = FontWeight.Medium,
                         color = runningMetaInk,
                         maxLines = 1,
@@ -3066,39 +3106,51 @@ private fun MadinahMushafSinglePageCard(
                 )
             }
 
-            // Interactive Page Canvas (Image + Seamless Connected Highlight Overlay)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .onSizeChanged { containerSize = it }
-                    .pointerInput(pageNumber) {
-                        detectTapGestures(
-                            onTap = { tapOffset ->
-                                if (latestHifzMaskMode != MushafBlankMaskMode.OFF) {
-                                    val wordHit = resolveWordSlotAt(tapOffset)
-                                    if (wordHit != null && (wordHit.isMaskingText || wordHit.isTapPeeked || wordHit.isNonBlockingMode)) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestOnTogglePeekWord(wordHit)
-                                        return@detectTapGestures
-                                    }
-                                }
-                                latestOnSingleTap()
-                            },
-                            onLongPress = { pressOffset ->
-                                val hit = resolveHitAt(pressOffset)
-                                if (hit != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    latestOnLongPress(hit)
-                                }
+            // Interactive Page Canvas (Full-width vertical scroll in landscape; full-screen fit in portrait)
+            val pageTapModifier = Modifier.pointerInput(pageNumber) {
+                detectTapGestures(
+                    onTap = { tapOffset ->
+                        if (latestHifzMaskMode != MushafBlankMaskMode.OFF) {
+                            val wordHit = resolveWordSlotAt(tapOffset)
+                            if (wordHit != null && (wordHit.isMaskingText || wordHit.isTapPeeked || wordHit.isNonBlockingMode)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnTogglePeekWord(wordHit)
+                                return@detectTapGestures
                             }
-                        )
+                        }
+                        latestOnSingleTap()
                     },
+                    onLongPress = { pressOffset ->
+                        val hit = resolveHitAt(pressOffset)
+                        if (hit != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            latestOnLongPress(hit)
+                        }
+                    }
+                )
+            }
+
+            Box(
+                modifier = if (useLandscapeScroll) {
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 8.dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .onSizeChanged { containerSize = it }
+                        .then(pageTapModifier)
+                },
                 contentAlignment = Alignment.Center
             ) {
                 when (val result = loadResult) {
                     null -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.then(if (useLandscapeScroll) Modifier.padding(vertical = 72.dp) else Modifier),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             CircularProgressIndicator(color = GoldPrimary)
                             Spacer(Modifier.height(10.dp))
                             Text(
@@ -3113,60 +3165,77 @@ private fun MadinahMushafSinglePageCard(
                         val safeBitmap = result.bitmap.takeIf { !it.isRecycled }
                         if (safeBitmap == null) {
                             LaunchedEffect(pageNumber) { reloadNonce++ }
-                            CircularProgressIndicator(color = GoldPrimary)
+                            CircularProgressIndicator(
+                                color = GoldPrimary,
+                                modifier = if (useLandscapeScroll) Modifier.padding(vertical = 72.dp) else Modifier
+                            )
                         } else {
                             val imageBitmap = result.imageBitmap
                             val sharedTransform = Modifier.fillMaxSize()
+                            val imgAspect = (safeBitmap.width.toFloat() / safeBitmap.height.toFloat()).coerceIn(0.45f, 1.2f)
 
-                            // Layer 1: Authentic printed Madinah Mushaf page image tinted with chosen eye-comfort parchment
-                            Image(
-                                bitmap = imageBitmap,
-                                contentDescription = "Madinah Mushaf Page $pageNumber — Surah $surahNameAr",
-                                contentScale = ContentScale.Fit,
-                                colorFilter = paperStyle.colorFilter,
-                                modifier = sharedTransform
-                            )
+                            // In landscape full-width scroll mode, sizing this Box to exact bitmap aspect ratio guarantees
+                            // zero letterboxing so ContentScale.FillWidth & MushafCoordinateTransform share 100% identical bounds.
+                            Box(
+                                modifier = if (useLandscapeScroll) {
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(imgAspect)
+                                        .onSizeChanged { containerSize = it }
+                                        .then(pageTapModifier)
+                                } else {
+                                    sharedTransform
+                                }
+                            ) {
+                                // Layer 1: Authentic printed Madinah Mushaf page image tinted with chosen eye-comfort parchment
+                                Image(
+                                    bitmap = imageBitmap,
+                                    contentDescription = "Madinah Mushaf Page $pageNumber — Surah $surahNameAr",
+                                    contentScale = if (useLandscapeScroll) ContentScale.FillWidth else ContentScale.Fit,
+                                    colorFilter = paperStyle.colorFilter,
+                                    modifier = sharedTransform
+                                )
 
-                            // Layer 1B: Khashoo Focus Spotlight scrim gently dimming non-active lines
-                            if (focusSpotlightEnabled) {
-                                MushafFocusSpotlightOverlay(
+                                // Layer 1B: Khashoo Focus Spotlight scrim gently dimming non-active lines
+                                if (focusSpotlightEnabled) {
+                                    MushafFocusSpotlightOverlay(
+                                        layout = pageLayout,
+                                        imageWidth = safeBitmap.width,
+                                        imageHeight = safeBitmap.height,
+                                        activeRecitedAyah = activeRecitedAyah,
+                                        selectedAyah = selectedAyah,
+                                        focusSpotlightEnabled = true,
+                                        nightMode = effectiveIsDark,
+                                        modifier = sharedTransform
+                                    )
+                                }
+
+                                // Layer 2: Crisp Ayah highlight overlay aligned cleanly to words & end-of-Ayah medallion
+                                MushafAyahHighlightOverlay(
                                     layout = pageLayout,
                                     imageWidth = safeBitmap.width,
                                     imageHeight = safeBitmap.height,
                                     activeRecitedAyah = activeRecitedAyah,
+                                    activeWordPosition = activeWordPosition,
                                     selectedAyah = selectedAyah,
-                                    focusSpotlightEnabled = true,
+                                    highlightStyle = highlightStyle,
                                     nightMode = effectiveIsDark,
                                     modifier = sharedTransform
                                 )
+
+                                // Layer 3: Pictured Madinah Mushaf word-by-word Hifz blanks & live Tasmee overlay
+                                if (hifzMaskMode != MushafBlankMaskMode.OFF && hifzWordSlots.isNotEmpty()) {
+                                    MadinahMushafHifzBlankOverlay(
+                                        wordSlots = hifzWordSlots,
+                                        layout = pageLayout,
+                                        imageWidth = safeBitmap.width,
+                                        imageHeight = safeBitmap.height,
+                                        nightMode = effectiveIsDark,
+                                        paperTintColor = paperStyle.paperBg,
+                                        modifier = sharedTransform
+                                    )
+                                }
                             }
-
-                            // Layer 2: Crisp Ayah highlight overlay aligned cleanly to words & end-of-Ayah medallion
-                            MushafAyahHighlightOverlay(
-                                layout = pageLayout,
-                                imageWidth = safeBitmap.width,
-                                imageHeight = safeBitmap.height,
-                                activeRecitedAyah = activeRecitedAyah,
-                                activeWordPosition = activeWordPosition,
-                                selectedAyah = selectedAyah,
-                                highlightStyle = highlightStyle,
-                                nightMode = effectiveIsDark,
-                                modifier = sharedTransform
-                            )
-
-                            // Layer 3: Pictured Madinah Mushaf word-by-word Hifz blanks & live Tasmee overlay
-                            if (hifzMaskMode != MushafBlankMaskMode.OFF && hifzWordSlots.isNotEmpty()) {
-                                MadinahMushafHifzBlankOverlay(
-                                    wordSlots = hifzWordSlots,
-                                    layout = pageLayout,
-                                    imageWidth = safeBitmap.width,
-                                    imageHeight = safeBitmap.height,
-                                    nightMode = effectiveIsDark,
-                                    paperTintColor = paperStyle.paperBg,
-                                    modifier = sharedTransform
-                                )
-                            }
-
                         }
                     }
 
@@ -3174,7 +3243,7 @@ private fun MadinahMushafSinglePageCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(18.dp),
+                                .padding(horizontal = 18.dp, vertical = if (useLandscapeScroll) 48.dp else 18.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -3212,18 +3281,33 @@ private fun MadinahMushafSinglePageCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (compactEmbedded) Modifier else Modifier.navigationBarsPadding())
+                    .then(
+                        if (compactEmbedded) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .navigationBarsPadding()
+                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        }
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = { latestOnSingleTap() }
                     )
-                    .padding(top = 2.dp, bottom = if (compactEmbedded) 4.dp else 8.dp),
+                    .padding(top = if (useLandscapeScroll) 10.dp else 2.dp, bottom = if (compactEmbedded) 4.dp else 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                val sheetNumber = (pageNumber + 1) / 2
+                val footerText = if (useLandscapeScroll) {
+                    val faceLabel = if (isRightPage) "وجه (يمين)" else "ظهر (يسار)"
+                    L10n.pick(lang, "صفحة $pageNumber / 604 · ورقة $sheetNumber · $faceLabel", "Page $pageNumber / 604 · Leaf $sheetNumber")
+                } else {
+                    L10n.pick(lang, "صفحة $pageNumber / 604", "Page $pageNumber / 604")
+                }
                 Text(
-                    text = L10n.pick(lang, "صفحة $pageNumber / 604", "Page $pageNumber / 604"),
+                    text = footerText,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium,
                     color = runningMetaInk,

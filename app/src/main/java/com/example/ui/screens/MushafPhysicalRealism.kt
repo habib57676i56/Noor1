@@ -574,6 +574,7 @@ internal fun MushafSilkBookmarkRibbon(
     isDarkPaper: Boolean,
     contentDesc: String,
     onToggleBookmark: () -> Unit,
+    isLandscapeCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -581,8 +582,14 @@ internal fun MushafSilkBookmarkRibbon(
     var dragPullPx by remember { mutableFloatStateOf(0f) }
     var triggeredDuringDrag by remember { mutableIntStateOf(0) }
 
+    val targetLengthDp = when {
+        isLandscapeCompact && isBookmarked -> 40.dp
+        isLandscapeCompact -> 18.dp
+        isBookmarked -> 62.dp
+        else -> 26.dp
+    }
     val baseLengthDp by animateDpAsState(
-        targetValue = if (isBookmarked) 82.dp else 34.dp,
+        targetValue = targetLengthDp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow
@@ -606,7 +613,7 @@ internal fun MushafSilkBookmarkRibbon(
     Box(
         modifier = modifier
             .width(48.dp)
-            .height(148.dp)
+            .height(if (isLandscapeCompact) 76.dp else 112.dp)
             .semantics {
                 role = Role.Button
                 contentDescription = contentDesc
