@@ -68,6 +68,7 @@ import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalLibrary
@@ -223,7 +224,8 @@ fun HomeScreen(
     onOpenSharedKhatm: () -> Unit = {},
     onOpenSpiritualWrapped: () -> Unit = {},
     onOpenLockScreenCalligraphy: () -> Unit = {},
-    onOpenKhushuMode: () -> Unit = {}
+    onOpenKhushuMode: () -> Unit = {},
+    onOpenLaylatAlQadr: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
@@ -1328,6 +1330,76 @@ fun HomeScreen(
                         repeat(4 - rowTiles.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                }
+            }
+        }
+
+        // 6a. Calm, refined single-row entry for the authentic Laylat al-Qadr Signs Observatory
+        if (!homeCfg.compactMode) {
+            item(key = "home_laylat_al_qadr_entry") {
+                val isRamadan = dashboard.hijriToday.month == 9
+                val daysToRamadan = remember(dashboard.hijriToday) {
+                    com.example.domain.qadr.LaylatAlQadrSignsEngine.daysUntilRamadan(dashboard.hijriToday)
+                }
+                LiquidGlassCard(
+                    onClick = onOpenLaylatAlQadr,
+                    goldBorder = isRamadan,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag("home_laylat_al_qadr_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GoldPrimary.copy(alpha = 0.16f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NightsStay,
+                                contentDescription = null,
+                                tint = noorColors.goldAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = L10n.pick(lang, "رصد علامات ليلة القدر", "Laylat al-Qadr Signs"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (isRamadan) {
+                                    L10n.pick(
+                                        lang,
+                                        "مؤشر توافق الليلة وفق العلامات المأثورة والطقس الحي",
+                                        "Live sign alignment from Hadith, weather & moon phase"
+                                    )
+                                } else {
+                                    L10n.pick(
+                                        lang,
+                                        "نحو $daysToRamadan يوماً لرمضان • معاينة الليلة الحالية حية",
+                                        "~$daysToRamadan days to Ramadan • Live preview of tonight"
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = L10n.pick(lang, "فتح مرصد ليلة القدر", "Open Laylat al-Qadr"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }

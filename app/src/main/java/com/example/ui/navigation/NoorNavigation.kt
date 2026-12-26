@@ -126,6 +126,7 @@ import com.example.ui.screens.HijriCalendarScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.KhushuMosqueModeScreen
 import com.example.ui.screens.MorningAdhkarScreen
+import com.example.ui.screens.companions.LaylatAlQadrScreen
 import com.example.ui.screens.MosqueFinderScreen
 import com.example.ui.screens.NoorAppGuideScreen
 import com.example.ui.screens.NoorCertificatesStudioScreen
@@ -355,6 +356,7 @@ object NoorRoutes {
     const val ELDERLY_CARE = "elderly_care"
     const val FORGOTTEN_SUNNAH = "forgotten_sunnah"
     const val SACRED_SEASONS = "sacred_seasons"
+    const val LAYLAT_AL_QADR = "laylat_al_qadr"
     const val TONGUE_GUARD = "tongue_guard"
     const val LIVE_DICTATION_HIFZ = "live_dictation_hifz"
     const val WHITE_DAYS_EVE_PLANNER = "white_days_eve_planner"
@@ -617,6 +619,9 @@ fun NoorAppShell(
                                     )
                                 }
                                 if (!useRail && showNavBar) {
+                                    val skyPhase by com.example.ui.components.NoorSkyHarmonyStore.phase.collectAsStateWithLifecycle()
+                                    val liveWeatherSnap by com.example.data.weather.LiveWeatherRepository.state.collectAsStateWithLifecycle()
+                                    val isPrayerImminent = prayerDash.nextPrayerInfo.remainingMillis in 1L..(15L * 60_000L)
                                     val dockTabs = remember(lang) {
                                         bottomTabs.map { tab ->
                                             Ios27DockTabItem(
@@ -631,7 +636,10 @@ fun NoorAppShell(
                                     Ios27LiquidGlassBottomDock(
                                         tabs = dockTabs,
                                         selectedRoute = currentRoute,
-                                        onSelectTab = { tab -> navigateToTab(tab.route) }
+                                        onSelectTab = { tab -> navigateToTab(tab.route) },
+                                        ambientSkyPhase = skyPhase,
+                                        weatherCondition = liveWeatherSnap.condition,
+                                        isPrayerImminent = isPrayerImminent
                                     )
                                 }
                             }
@@ -774,6 +782,7 @@ fun NoorAppShell(
                                     onOpenAudioLibrary = { navController.navigate(NoorRoutes.AUDIO_LIBRARY) },
                                     onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) },
                                     onOpenCalendar = { navController.navigate(NoorRoutes.CALENDAR) },
+                                    onOpenLaylatAlQadr = { navController.navigate(NoorRoutes.LAYLAT_AL_QADR) },
                                     onOpenStats = { navController.navigate(NoorRoutes.STATS) },
                                     onOpenSettings = { navController.navigate(NoorRoutes.SETTINGS) },
                                     onOpenFounderProfile = { navController.navigate(NoorRoutes.FOUNDER_PROFILE) },
@@ -1079,6 +1088,13 @@ fun NoorAppShell(
                             }
                             composable(NoorRoutes.CALENDAR) {
                                 HijriCalendarScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenLaylatAlQadr = { navController.navigate(NoorRoutes.LAYLAT_AL_QADR) }
+                                )
+                            }
+                            composable(NoorRoutes.LAYLAT_AL_QADR) {
+                                LaylatAlQadrScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
                                 )

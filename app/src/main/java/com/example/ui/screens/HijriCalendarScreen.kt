@@ -68,7 +68,8 @@ import java.util.Calendar
 @Composable
 fun HijriCalendarScreen(
     viewModel: NoorViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenLaylatAlQadr: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val isAr = lang == AppLanguage.ARABIC
@@ -156,6 +157,61 @@ fun HijriCalendarScreen(
                 lang = lang,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+        }
+
+        // Laylat al-Qadr Authentic Signs Observatory Shortcut
+        item(key = "hijri_laylat_al_qadr_entry") {
+            val isRamadan = dashboard.hijriToday.month == 9
+            val daysToRamadan = remember(dashboard.hijriToday) {
+                com.example.domain.qadr.LaylatAlQadrSignsEngine.daysUntilRamadan(dashboard.hijriToday)
+            }
+            LiquidGlassCard(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("calendar_laylat_al_qadr_card"),
+                goldBorder = isRamadan,
+                onClick = onOpenLaylatAlQadr,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = L10n.pick(lang, "رصد علامات ليلة القدر", "Laylat al-Qadr Signs Observatory"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                        Text(
+                            text = if (isRamadan) {
+                                L10n.pick(
+                                    lang,
+                                    "تحليل حي للعلامات المأثورة والطقس والفلك في العشر الأواخر",
+                                    "Live Hadith signs, weather & lunar analysis for the Last 10 Nights"
+                                )
+                            } else {
+                                L10n.pick(
+                                    lang,
+                                    "متبقٍ نحو $daysToRamadan يوماً لرمضان • اضغط لمعاينة الليلة الحالية",
+                                    "~$daysToRamadan days to Ramadan • Tap for tonight's live preview"
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = L10n.pick(lang, "فتح مرصد ليلة القدر", "Open Laylat al-Qadr Observatory"),
+                        tint = noorColors.goldAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
 
         // Exact This-Month White Days (13, 14, 15) Banner — prominently surfaces Rajab & Sacred Months
