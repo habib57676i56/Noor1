@@ -230,74 +230,6 @@ fun QuranScreen(
         label = "quran_hero_ambient_phase"
     )
 
-    val pureQuranPillars = remember(lang) {
-        listOf(
-            QuranQuickPillarSpec(
-                tag = "tafseer",
-                title = L10n.pick(lang, "التفسير", "Tafseer"),
-                icon = Icons.AutoMirrored.Rounded.MenuBook,
-                tint = GoldBright,
-                onClick = onOpenTafseer
-            ),
-            QuranQuickPillarSpec(
-                tag = "tajweed",
-                title = L10n.pick(lang, "التجويد", "Tajweed"),
-                icon = Icons.Rounded.RecordVoiceOver,
-                tint = EmeraldSoft,
-                onClick = onOpenTajweed
-            ),
-            QuranQuickPillarSpec(
-                tag = "hifz",
-                title = L10n.pick(lang, "التحفيظ", "Hifz AI"),
-                icon = Icons.Rounded.Mic,
-                tint = Color(0xFFFF8A65),
-                onClick = onOpenHifzAi
-            ),
-            QuranQuickPillarSpec(
-                tag = "khatm",
-                title = L10n.pick(lang, "الختمة", "Khatm"),
-                icon = Icons.Rounded.NightsStay,
-                tint = Color(0xFF4DD0E1),
-                onClick = onOpenKhatm
-            ),
-            QuranQuickPillarSpec(
-                tag = "search",
-                title = L10n.pick(lang, "الباحث", "Search"),
-                icon = Icons.Rounded.TravelExplore,
-                tint = GoldPrimary,
-                onClick = onOpenGlobalQuranSearch
-            ),
-            QuranQuickPillarSpec(
-                tag = "gharib_quran",
-                title = L10n.pick(lang, "غريب القرآن", "Gharib"),
-                icon = Icons.Rounded.Translate,
-                tint = Color(0xFF4DD0E1),
-                onClick = onOpenGharibQuran
-            ),
-            QuranQuickPillarSpec(
-                tag = "topics",
-                title = L10n.pick(lang, "المواضيع", "Topics"),
-                icon = Icons.Rounded.AutoStories,
-                tint = GoldBright,
-                onClick = onOpenTopics
-            ),
-            QuranQuickPillarSpec(
-                tag = "car_night",
-                title = L10n.pick(lang, "وضع السيارة", "Car/Night"),
-                icon = Icons.Rounded.Bedtime,
-                tint = Color(0xFF4ADE80),
-                onClick = onOpenCarNightMode
-            ),
-            QuranQuickPillarSpec(
-                tag = "reflections",
-                title = L10n.pick(lang, "خواطري", "Journal"),
-                icon = Icons.Rounded.AutoStories,
-                tint = GoldBright,
-                onClick = { showReflectionsJournal = true }
-            )
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -506,257 +438,7 @@ fun QuranScreen(
                 }
             }
 
-            // 2. Slim 1-Row Core Quran Study Pills (Clean — NO Ecosystem Hub Drawer!)
-            item {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("quran_quick_pillars_row"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(pureQuranPillars, key = { it.tag }) { pillar ->
-                        Surface(
-                            onClick = pillar.onClick,
-                            shape = RoundedCornerShape(16.dp),
-                            color = noorColors.glassSurface.copy(alpha = 0.78f),
-                            border = BorderStroke(1.dp, pillar.tint.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("quran_pillar_${pillar.tag}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = pillar.icon,
-                                    contentDescription = pillar.title,
-                                    tint = pillar.tint,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = pillar.title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3. Celebrated Mashayikh & Audio Library Card with Instant Reciter Switcher + Live Waveform
-            item {
-                val isPlayingCurrentReciter = audioState.hasActiveSession && audioState.isPlaying
-                LiquidGlassCard(
-                    goldBorder = true,
-                    contentPadding = PaddingValues(14.dp),
-                    modifier = Modifier.noor3dCardEntrance()
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .sizeIn(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = onOpenAudioLibrary)
-                                    .padding(2.dp)
-                                    .testTag("quran_open_audio_library_btn"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(GoldPrimary.copy(alpha = 0.2f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = noorColors.goldAccent)
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = L10n.pick(
-                                                lang,
-                                                "${prefs.quranReciter.nameAr} والمكتبة الصوتية",
-                                                "${prefs.quranReciter.nameEn} — Audio Library"
-                                            ),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = noorColors.goldAccent,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = GoldPrimary.copy(alpha = 0.18f),
-                                            border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.45f))
-                                        ) {
-                                            Text(
-                                                text = L10n.pick(
-                                                    lang,
-                                                    "${QuranReciter.entries.size} قارئ",
-                                                    "${QuranReciter.entries.size} Reciters"
-                                                ),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = noorColors.goldAccent,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = L10n.pick(
-                                            lang,
-                                            "مشايخ الحرمين ومصر · تلاوات كاملة ومؤقت النوم والتحميل دون نت",
-                                            "Master Mashayikh · Full 114-Surah streaming, sleep timer & offline cache"
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            IconButton(
-                                onClick = {
-                                    if (audioState.hasActiveSession) {
-                                        viewModel.toggleAudioPauseResume()
-                                    } else {
-                                        viewModel.playFullSurahWithReciter(savedPageMeta.primarySurahNumber)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(EmeraldPrimary.copy(alpha = 0.85f))
-                                    .border(1.dp, GoldBright.copy(alpha = 0.72f), CircleShape)
-                                    .testTag("quran_reciter_play_btn")
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlayingCurrentReciter) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = L10n.pick(lang, "تشغيل أو إيقاف التلاوة", "Play or Pause Recitation"),
-                                    tint = Color.White
-                                )
-                            }
-                        }
-
-                        // Live Harmonic Equalizer Wave while actively listening in Quran tab
-                        AnimatedVisibility(
-                            visible = audioState.hasActiveSession,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            val playingSurahMeta = remember(audioState.playingSurah) {
-                                audioState.playingSurah.takeIf { it in 1..114 }?.let { SurahCatalog.findSurah(it) }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = EmeraldDeep.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.38f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("quran_live_audio_wave_card")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (playingSurahMeta != null) {
-                                        val pAyah = audioState.playingAyah ?: 0
-                                        Text(
-                                            text = L10n.pick(
-                                                lang,
-                                                "يتلو الآن: سورة ${playingSurahMeta.nameAr}" +
-                                                    if (pAyah > 0) " · آية $pAyah" else "",
-                                                "Reciting: ${playingSurahMeta.nameEn}" +
-                                                    if (pAyah > 0) " · Ayah $pAyah" else ""
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = GoldBright,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    AudioWaveformVisualizer(
-                                        isPlaying = isPlayingCurrentReciter,
-                                        barCount = 26,
-                                        modifier = Modifier.height(26.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        LazyRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("quran_screen_reciters_strip"),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(QuranReciter.entries, key = { it.id }) { reciter ->
-                                val isSelected = prefs.quranReciter == reciter
-                                Surface(
-                                    onClick = { viewModel.setQuranReciter(reciter) },
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (isSelected) {
-                                        GoldPrimary.copy(alpha = 0.22f)
-                                    } else {
-                                        MaterialTheme.colorScheme.surface.copy(alpha = 0.42f)
-                                    },
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) GoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-                                    ),
-                                    modifier = Modifier
-                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("quran_quick_reciter_${reciter.id}")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = L10n.pick(lang, "القارئ المحدد", "Selected Reciter"),
-                                                tint = GoldBright,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = L10n.pick(lang, reciter.nameAr, reciter.nameEn),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) GoldBright else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Search Field
+            // 2. Search Field
             item {
                 OutlinedTextField(
                     value = searchQuery,
@@ -807,17 +489,8 @@ fun QuranScreen(
                 }
             }
 
-            // 6. Rare 114-Surah Proportional Skyline + Revelation & Quick Surah Filter Chips
+            // 4. Clean Revelation & Juz Amma Filter Chips (Surah Map removed per request)
             if (activeTab == 0) {
-                if (searchQuery.isBlank()) {
-                    item {
-                        Quran114SurahHorizonStrip(
-                            currentReadSurahNumber = savedPageMeta.primarySurahNumber,
-                            lang = lang,
-                            onOpenSurah = onOpenSurah
-                        )
-                    }
-                }
                 item {
                     LazyRow(
                         modifier = Modifier
@@ -899,16 +572,9 @@ fun QuranScreen(
                 0 -> {
                     items(filteredSurahs, key = { it.number }) { surah ->
                         val isCurrentReadSurah = surah.number == savedPageMeta.primarySurahNumber
-                        val surahEndPage = remember(surah.number) {
-                            val next = SurahCatalog.findSurah(surah.number + 1)
-                            if (next != null) (next.startPage - 1).coerceAtLeast(surah.startPage) else 604
-                        }
-                        val surahWarmth = remember(surah.number, surahEndPage, patinaRevision) {
-                            MushafReadingPatinaStore.surahWarmth(surah.startPage, surahEndPage)
-                        }
                         LiquidGlassCard(
                             onClick = { onOpenSurah(surah.number) },
-                            goldBorder = isCurrentReadSurah || surahWarmth > 0.35f,
+                            goldBorder = isCurrentReadSurah,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .noor3dCardEntrance()
@@ -918,11 +584,6 @@ fun QuranScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                SurahCardPhysicalSpine(
-                                    isMeccan = surah.isMeccan,
-                                    patinaWarmth = surahWarmth
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
                                 OrnamentalSurahBadge(number = surah.number, size = 44.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(
@@ -955,21 +616,6 @@ fun QuranScreen(
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
-                                        } else if (surahWarmth > 0.12f) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = Color(0xFFD99A3B).copy(alpha = 0.18f),
-                                                border = BorderStroke(0.7.dp, Color(0xFFD99A3B).copy(alpha = 0.55f))
-                                            ) {
-                                                Text(
-                                                    text = L10n.pick(lang, "أثر تلاوة", "Lived in"),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontSize = 9.5.sp,
-                                                    color = Color(0xFFF3C675),
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
                                         }
                                     }
                                     Text(
@@ -982,12 +628,6 @@ fun QuranScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
-                                    )
-                                    SurahVerseLengthHairline(
-                                        verseCount = surah.verseCount,
-                                        isMeccan = surah.isMeccan,
-                                        patinaWarmth = surahWarmth,
-                                        modifier = Modifier.padding(top = 1.dp, end = 6.dp)
                                     )
                                 }
                                 Text(

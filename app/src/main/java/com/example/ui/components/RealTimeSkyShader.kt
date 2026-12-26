@@ -133,54 +133,74 @@ internal object RealTimeSkyShaderEngine {
             sky = mix(sky, uZenithColor, skyCurveTop);
 
             // Soft horizon aerial-perspective scattering glow boosted gently by real humidity
-            float hazeStrength = (0.14 + uHumidity * 0.18 + uTwilightWeight * 0.14) * (1.0 - uOvercast * 0.35);
-            float hazeBand = exp(-hNorm * (5.2 - uHumidity * 1.4));
-            sky = mix(sky, uHorizonColor * 1.08 + uSunColor * (0.14 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.56));
+            float hazeStrength = (0.14 + uHumidity * 0.18 + uTwilightWeight * 0.20) * (1.0 - uOvercast * 0.32);
+            float hazeBand = exp(-hNorm * (4.8 - uHumidity * 1.3));
+            sky = mix(sky, uHorizonColor * 1.12 + uSunColor * (0.20 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.62));
 
-            // 1B. Authentic Belt of Venus (rose-lavender anti-solar arch) & Earth's Shadow band opposite low sun
-            if (uTwilightWeight > 0.02) {
+            // 1B. Photorealistic Sunrise/Sunset Horizon Fire (afterglow ribbon) + Belt of Venus + Earth's Shadow
+            float lowSolarArc = (1.0 - smoothstep(0.03, 0.40, abs(uSolarElev))) * smoothstep(-0.22, -0.02, uSolarElev) * (1.0 - uOvercast * 0.65);
+            if (uTwilightWeight > 0.02 || lowSolarArc > 0.02) {
+                float twClear = (1.0 - uOvercast * 0.68) * max(uTwilightWeight, lowSolarArc);
+                // Blazing golden-coral azimuth fire hugging the horizon right around the rising/setting sun
+                float azDelta = (uv.x - uSunPos.x) * aspect * 1.15;
+                float azGlow = exp(-(azDelta * azDelta));
+                float fireRibbon = exp(-pow(max(0.0001, hNorm / 0.17), 1.65)) * azGlow * twClear;
+                float3 fireCore = mix(float3(1.0, 0.40, 0.22), float3(1.0, 0.78, 0.34), exp(-hNorm * 10.0));
+                sky += fireCore * (fireRibbon * 0.46);
+                // Soft coral-rose panoramic glow spreading across the full horizon crest
+                float wideDelta = (hNorm - 0.05) / 0.14;
+                float wideHorizonBand = exp(-(wideDelta * wideDelta)) * twClear * 0.22;
+                sky += mix(float3(0.98, 0.48, 0.36), uSunColor, 0.42) * wideHorizonBand;
+
+                // Authentic Belt of Venus (rose-lavender anti-solar arch) & Earth's Shadow band opposite low sun
                 float antiSunX = clamp(1.0 - uSunPos.x, 0.0, 1.0);
-                float oppBias = exp(-pow((uv.x - antiSunX) * 1.35, 2.0));
-                float twClear = (1.0 - uOvercast * 0.70) * uTwilightWeight;
-                float earthShadow = (1.0 - smoothstep(0.0, 0.22, hNorm)) * oppBias * twClear * 0.34;
-                float venusArch = exp(-pow((hNorm - 0.19) / 0.11, 2.0)) * oppBias * twClear * 0.22;
-                sky = mix(sky, float3(0.09, 0.13, 0.26), earthShadow);
-                sky += float3(0.92, 0.56, 0.68) * venusArch;
+                float oppDelta = (uv.x - antiSunX) * 1.35;
+                float oppBias = exp(-(oppDelta * oppDelta));
+                float earthShadow = (1.0 - smoothstep(0.0, 0.22, hNorm)) * oppBias * twClear * 0.36;
+                float venusDelta = (hNorm - 0.19) / 0.11;
+                float venusArch = exp(-(venusDelta * venusDelta)) * oppBias * twClear * 0.26;
+                sky = mix(sky, float3(0.08, 0.11, 0.26), earthShadow);
+                sky += float3(0.94, 0.54, 0.68) * venusArch;
             }
 
-            // 2. Solar Mie forward scattering halo & realistic limb-darkened photosphere disk
+            // 2. Solar Mie forward scattering halo, crepuscular god-rays & refraction-flattened photosphere disk
             float2 dSun = float2((uv.x - uSunPos.x) * aspect, uv.y - uSunPos.y);
             float sunDist = length(dSun);
 
             if (uSunVis > 0.01) {
-                float clearFactor = 1.0 - uOvercast * 0.62;
+                float clearFactor = 1.0 - uOvercast * 0.60;
                 float lowSun = 1.0 - smoothstep(0.02, 0.42, max(uSolarElev, 0.0));
-                float broadMie = exp(-sunDist * 2.55) * (0.28 + lowSun * 0.18) * uSunVis * clearFactor;
-                float tightCorona = exp(-sunDist * 6.8) * (0.48 + lowSun * 0.16) * uSunVis * clearFactor;
+                float broadMie = exp(-sunDist * 2.15) * (0.30 + lowSun * 0.28) * uSunVis * clearFactor;
+                float tightCorona = exp(-sunDist * 5.8) * (0.48 + lowSun * 0.26) * uSunVis * clearFactor;
                 sky += uSunColor * broadMie;
-                sky += mix(uSunColor, float3(1.0, 0.94, 0.76), 0.55) * tightCorona;
+                sky += mix(uSunColor, float3(1.0, 0.92, 0.70), 0.52) * tightCorona;
 
+                // Soft layered organic crepuscular sunbeams fanning through dawn/dusk mist
                 float angle = atan(dSun.y, dSun.x);
-                float rays = pow(max(0.0, sin(angle * 7.0 + uTime * 0.14) * 0.5 + 0.5), 3.0);
-                float rayFade = exp(-sunDist * 3.0) * (1.0 - smoothstep(0.0, 0.09, 0.075 - sunDist)) * 0.15 * uSunVis * clearFactor;
-                sky += mix(uSunColor, float3(1.0, 0.96, 0.84), 0.5) * (rays * rayFade);
+                float beamA = pow(max(0.0001, sin(angle * 8.0 + uTime * 0.08) * 0.5 + 0.5), 3.4);
+                float beamB = pow(max(0.0001, sin(angle * 15.0 - uTime * 0.05 + 1.4) * 0.5 + 0.5), 4.0);
+                float rays = beamA * 0.65 + beamB * 0.35;
+                float rayFade = exp(-sunDist * 2.25) * (1.0 - smoothstep(0.0, 0.085, 0.065 - sunDist)) * (0.14 + lowSun * 0.16) * uSunVis * clearFactor;
+                sky += mix(uSunColor, float3(1.0, 0.94, 0.78), 0.45) * (rays * rayFade);
 
-                float flatten = mix(1.16, 1.0, smoothstep(0.02, 0.36, max(uSolarElev, 0.0)));
+                // Authentic atmospheric horizon refraction flattens the rising/setting sun disk slightly vertically
+                float flatten = mix(1.24, 1.0, smoothstep(0.02, 0.34, max(uSolarElev, 0.0)));
                 float diskDist = length(float2(dSun.x, dSun.y * flatten));
-                float sunR = mix(0.118, 0.060, smoothstep(0.02, 0.65, max(uSolarElev, 0.0)));
+                float sunR = mix(0.124, 0.060, smoothstep(0.02, 0.65, max(uSolarElev, 0.0)));
                 float diskEdge = 1.0 - smoothstep(sunR * 0.84, sunR * 1.06, diskDist);
                 float radialFrac = clamp(diskDist / max(sunR, 0.001), 0.0, 1.0);
-                float3 lowRim = float3(1.0, 0.38, 0.10);
-                float3 lowCore = float3(1.0, 0.92, 0.62);
+                float3 lowRim = float3(1.0, 0.30, 0.09);
+                float3 lowCore = float3(1.0, 0.94, 0.66);
                 float3 highRim = float3(1.0, 0.94, 0.74);
                 float3 highCore = float3(1.0, 0.995, 0.96);
                 float3 limbCol = mix(lowRim, highRim, smoothstep(0.0, 0.42, max(uSolarElev, 0.0)));
                 float3 coreCol = mix(lowCore, highCore, smoothstep(0.0, 0.42, max(uSolarElev, 0.0)));
-                float limbFactor = pow(max(0.0001, 1.0 - radialFrac * radialFrac), 0.55);
+                float limbFactor = pow(max(0.0001, 1.0 - radialFrac * radialFrac), 0.52);
                 float3 sunDiskCol = mix(limbCol, coreCol, limbFactor);
-                float diskAlpha = diskEdge * uSunVis * (1.0 - uOvercast * 0.72);
-                float rimHaloContrast = exp(-pow((diskDist - sunR * 1.05) / 0.032, 2.0)) * 0.18 * lowSun * uSunVis;
-                sky = mix(sky, sky * 0.82 + float3(0.95, 0.30, 0.08) * 0.16, rimHaloContrast * clearFactor);
+                float diskAlpha = diskEdge * uSunVis * (1.0 - uOvercast * 0.70);
+                float rimDelta = (diskDist - sunR * 1.06) / 0.036;
+                float rimHaloContrast = exp(-(rimDelta * rimDelta)) * 0.24 * lowSun * uSunVis;
+                sky = mix(sky, sky * 0.80 + float3(1.0, 0.34, 0.10) * 0.22, rimHaloContrast * clearFactor);
                 sky = mix(sky, sunDiskCol, diskAlpha);
             }
 
@@ -265,17 +285,22 @@ internal object RealTimeSkyShaderEngine {
                 }
             }
 
-            // 4. High-altitude wispy cirrus streaks catching directional sunlight/moonlight (passes IN FRONT of Moon & stars!)
+            // 4. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
             float driftBase = uTime * (0.012 + clamp(uWindSpeed, 0.0, 50.0) * 0.0014);
             float2 cirrusUv = float2(uv.x * aspect * 2.2 - driftBase * 0.45, uv.y * 7.5 + 1.2);
-            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.24, 0.92, hNorm);
-            cirrusMask = smoothstep(0.54 - uCloudCover * 0.18, 0.86, cirrusMask) * (0.30 + uOvercast * 0.18);
-            float3 cirrusCol = mix(uHorizonColor, uSunColor, 0.42 + uTwilightWeight * 0.35);
-            if (uSolarElev < -0.10) {
+            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.20, 0.94, hNorm);
+            cirrusMask = smoothstep(0.50 - uCloudCover * 0.20, 0.85, cirrusMask) * (0.34 + lowSolarArc * 0.20 + uOvercast * 0.16);
+            float3 cirrusCol = mix(uHorizonColor, uSunColor, 0.42 + uTwilightWeight * 0.38);
+            // Alpenglow ignites high cirrus wisps fiery rose-coral & apricot-gold at dawn/dusk!
+            if (lowSolarArc > 0.02) {
+                float3 alpenglow = mix(float3(1.0, 0.44, 0.42), float3(1.0, 0.78, 0.38), exp(-sunDist * 1.6));
+                cirrusCol = mix(cirrusCol, alpenglow, lowSolarArc * 0.78);
+            }
+            if (uSolarElev < -0.12) {
                 float moonCirrusProx = exp(-mDist * 2.6) * uMoonVis;
                 cirrusCol = mix(float3(0.28, 0.42, 0.66), float3(0.84, 0.91, 1.0), moonCirrusProx * 0.78);
             }
-            sky = mix(sky, cirrusCol, cirrusMask * (0.45 + 0.55 * max(uSunVis, uMoonVis * 0.72)));
+            sky = mix(sky, cirrusCol, cirrusMask * (0.48 + 0.52 * max(max(uSunVis, lowSolarArc * 0.9), uMoonVis * 0.72)));
 
             // 5. Perspective-projected drifting volumetric cumulus cloud deck (physically OCCLUDES Sun, Moon, & Stars!)
             float persp = 1.0 / max(hNorm + 0.20, 0.20);
@@ -294,21 +319,33 @@ internal object RealTimeSkyShaderEngine {
                 float2 toLight = normalize(dLight + float2(0.0001, 0.0001));
                 float cLight = fbm4(cloudUv + toLight * 0.14);
                 float lightSample = clamp((cField - cLight) * 2.35 + 0.52, 0.0, 1.0);
-                float sunProx = exp(-sunDist * 1.9);
+                float sunProx = exp(-sunDist * 1.75);
                 float moonProx = exp(-activeDist * 2.5) * moonLightMix;
 
-                float3 cShadow = mix(uMidColor * 0.50, float3(0.14, 0.19, 0.28), uOvercast * 0.78);
-                float3 cLit = mix(float3(1.0, 0.99, 0.96), uSunColor, clamp(0.28 + uTwilightWeight * 0.68, 0.0, 1.0));
-                if (uSolarElev < -0.06) {
-                    float nightMix = smoothstep(-0.06, -0.32, uSolarElev);
+                float3 cShadow = mix(uMidColor * 0.48, float3(0.14, 0.19, 0.28), uOvercast * 0.78);
+                float3 cLit = mix(float3(1.0, 0.99, 0.96), uSunColor, clamp(0.28 + uTwilightWeight * 0.72, 0.0, 1.0));
+                if (lowSolarArc > 0.02) {
+                    // Authentic dramatic sunset/sunrise cloud palette: cool plum-violet tops, blazing coral-gold underbellies!
+                    float3 twShadow = mix(float3(0.24, 0.12, 0.28), float3(0.46, 0.18, 0.30), sunProx * 0.65);
+                    float3 twFireBelly = mix(float3(1.0, 0.40, 0.22), float3(1.0, 0.80, 0.36), clamp(sunProx * 1.2, 0.0, 1.0));
+                    cShadow = mix(cShadow, twShadow, lowSolarArc * 0.72);
+                    cLit = mix(cLit, twFireBelly, lowSolarArc * 0.82);
+                }
+                if (uSolarElev < -0.08) {
+                    float nightMix = smoothstep(-0.08, -0.34, uSolarElev);
                     cShadow = mix(cShadow, uZenithColor * 0.92 + float3(0.02, 0.03, 0.06), nightMix);
                     cLit = mix(cLit, mix(float3(0.36, 0.50, 0.72), float3(0.88, 0.93, 1.0), moonProx), nightMix);
                 }
                 float3 cloudColor = mix(cShadow, cLit, lightSample);
-                // Warm golden/peach forward-scattering silver lining near the sun
-                cloudColor += uSunColor * (sunProx * (1.0 - smoothstep(0.2, 0.85, cField)) * 0.58 * uSunVis * (1.0 - uOvercast * 0.55));
+                // Warm molten golden/coral forward-scattering silver lining + illuminated cloud underbelly near horizon sun
+                float thinEdge = 1.0 - smoothstep(0.24, 0.84, cField);
+                cloudColor += uSunColor * (sunProx * thinEdge * (0.64 + lowSolarArc * 0.32) * max(uSunVis, lowSolarArc * 0.85) * (1.0 - uOvercast * 0.52));
+                if (lowSolarArc > 0.02) {
+                    float underBelly = smoothstep(0.04, 0.52, uv.y) * clamp(1.0 - cField * 0.75, 0.0, 1.0);
+                    float3 bellyGlow = mix(float3(1.0, 0.34, 0.22), float3(1.0, 0.72, 0.28), sunProx);
+                    cloudColor += bellyGlow * (underBelly * lowSolarArc * (0.28 + 0.38 * sunProx) * (1.0 - uOvercast * 0.55));
+                }
                 // Authentic translucent silver-blue moonlight halo lighting the thin edges of night clouds drifting across the moon!
-                float thinEdge = 1.0 - smoothstep(0.30, 0.82, cField);
                 float moonSilverBacklit = exp(-mDist * 4.2) * uMoonVis * (0.36 + 0.42 * thinEdge) * (1.0 - uOvercast * 0.48);
                 cloudColor += float3(0.82, 0.90, 1.0) * (moonProx * thinEdge * 0.44 * (1.0 - uOvercast * 0.55) + moonSilverBacklit);
                 // Higher max opacity during overcast/rain so thick clouds genuinely conceal the moon
@@ -391,11 +428,13 @@ internal object RealTimeSkyShaderEngine {
                 float crispSparkles = exp(-pillarDist * (ribbonSpread * 0.70)) * glitterCrests * (1.15 - depth * 0.22);
 
                 float3 pColor = mix(float3(0.84, 0.91, 1.0), uSunColor, useSun);
-                float3 glintCore = mix(float3(0.95, 0.98, 1.0), float3(1.0, 0.96, 0.80), useSun);
+                float3 glintCore = mix(float3(0.95, 0.98, 1.0), mix(float3(1.0, 0.95, 0.78), float3(1.0, 0.80, 0.44), uTwilightWeight * 0.65), useSun);
                 float lightStrength = max(uSunVis, uMoonVis * (0.45 + uMoonIllum * 0.45)) * bodyTransmission * (1.0 - uOvercast * 0.38);
 
-                col += pColor * (baseRibbon * mix(0.24, 0.16, rainAmt) * lightStrength);
-                col += glintCore * (crispSparkles * (0.56 + rainAmt * 0.14) * lightStrength);
+                // Boost warm molten solar glitter path on sea waves during Sunrise/Sunset for dramatic real-photo contrast
+                float twilightSunPathBoost = 1.0 + uTwilightWeight * useSun * 0.42;
+                col += pColor * (baseRibbon * mix(0.26, 0.16, rainAmt) * lightStrength * twilightSunPathBoost);
+                col += glintCore * (crispSparkles * (0.58 + rainAmt * 0.14) * lightStrength * twilightSunPathBoost);
 
                 // Raindrop impact rings catch razor-sharp ambient sky + specular lunar/solar reflections!
                 if (rainAmt > 0.01) {
