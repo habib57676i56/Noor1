@@ -68,21 +68,23 @@ internal fun DrawScope.drawShimmeringWaterReflectionContinuous(
     sunPos: Offset,
     mosqueX: Float,
     horizonGlow: Color,
-    drift: Float
+    drift: Float,
+    rainIntensity: Float = 0f
 ) {
     val w = size.width
     val h = size.height
     val waterTop = h * 0.922f
     val waterH = h - waterTop
     if (waterH <= 1f) return
+    val rain = rainIntensity.coerceIn(0f, 1f)
 
-    // Smooth translucent sheen veil grounding the water surface
+    // Smooth translucent sheen veil grounding the water surface (deepens slightly during rain)
     drawRect(
         brush = Brush.verticalGradient(
             colors = listOf(
                 Color.Transparent,
-                baseWaterTint.copy(alpha = 0.28f),
-                baseWaterTint.copy(alpha = 0.42f)
+                baseWaterTint.copy(alpha = 0.28f + rain * 0.10f),
+                baseWaterTint.copy(alpha = 0.42f + rain * 0.14f)
             ),
             startY = waterTop,
             endY = h
@@ -92,14 +94,17 @@ internal fun DrawScope.drawShimmeringWaterReflectionContinuous(
     )
 
     // Reflected vertical celestial light column aligned directly beneath the Sun or Moon
-    val rippleRows = 7
+    // Rough rain-beaten water widens and shatters the reflection column realistically
+    val rippleRows = if (rain > 0.1f) 9 else 7
     for (r in 0 until rippleRows) {
         val frac = (r + 0.5f) / rippleRows.toFloat()
         val ry = waterTop + frac * waterH
-        val spreadHalf = w * (0.045f + frac * 0.14f)
-        val waveShift = sin((drift * 2.1f + r * 1.4f).toDouble()).toFloat() * (3.5.dp.toPx() * (0.4f + frac))
-        val shimmerAlpha = (0.12f + 0.16f * ((sin((drift * 2.6f + r * 2.1f).toDouble()).toFloat() + 1f) * 0.5f)) *
-            (1f - frac * 0.48f) * shimmerFactor.coerceIn(0f, 1.2f)
+        val spreadHalf = w * (0.045f + frac * (0.14f + rain * 0.11f))
+        val waveSpeed = 2.1f + rain * 2.2f
+        val waveShift = sin((drift * waveSpeed + r * (1.4f + rain * 1.1f)).toDouble()).toFloat() *
+            ((3.5f + rain * 4.5f).dp.toPx() * (0.4f + frac))
+        val shimmerAlpha = (0.12f + 0.16f * ((sin((drift * (2.6f + rain * 1.8f) + r * 2.1f).toDouble()).toFloat() + 1f) * 0.5f)) *
+            (1f - frac * 0.44f) * shimmerFactor.coerceIn(0f, 1.2f) * (1f - rain * 0.22f)
 
         drawLine(
             brush = Brush.horizontalGradient(
@@ -114,21 +119,90 @@ internal fun DrawScope.drawShimmeringWaterReflectionContinuous(
         )
     }
 
-    // Soft inverted amber reflection shimmer directly beneath the lit mosque silhouette fading smoothly with twilight
-    val mAlphaScale = mosqueReflectAlpha.coerceIn(0f, 1f)
+    // Soft inverted amber reflection shimmer directly beneath the lit mosque silhouette
+    val mAlphaScale = mosqueReflectAlpha.coerceIn(0f, 1f) * (1f - rain * 0.25f)
     if (mAlphaScale > 0.01f) {
-        val mWave = sin((drift * 1.8f).toDouble()).toFloat() * 1.6.dp.toPx()
+        val mWave = sin((drift * (1.8f + rain * 2.6f)).toDouble()).toFloat() * (1.6f + rain * 2.4f).dp.toPx()
         for (i in 0 until 3) {
             val ry = waterTop + (i + 1) * (waterH / 4.2f)
-            val hw = (6.5f + i * 2.6f).dp.toPx()
+            val hw = (6.5f + i * (2.6f + rain * 2.0f)).dp.toPx()
             val alpha = (0.20f - i * 0.05f).coerceAtLeast(0.05f) * mAlphaScale
+            val jitter = if (rain > 0.1f) sin((drift * 5.2f + i * 2.3f).toDouble()).toFloat() * 3.dp.toPx() * rain else 0f
             drawLine(
                 color = Color(0xFFFFD07A).copy(alpha = alpha),
-                start = Offset(mosqueX - hw + mWave * (i + 1) * 0.4f, ry),
-                end = Offset(mosqueX + hw + mWave * (i + 1) * 0.4f, ry),
+                start = Offset(mosqueX - hw + mWave * (i + 1) * 0.4f + jitter, ry),
+                end = Offset(mosqueX + hw + mWave * (i + 1) * 0.4f + jitter, ry),
                 strokeWidth = 1.1.dp.toPx(),
                 cap = StrokeCap.Round
             )
+        }
+    }
+
+    if (rain > 0.02f) {
+        drawWaterRainImpactRipples(
+            waterTopY = waterTop - 2.dp.toPx(),
+            waterHeight = waterH + 2.dp.toPx(),
+            lightX = sunPos.x,
+            lightColor = pillarColor,
+            drift = drift,
+            rainIntensity = rain
+        )
+    }
+}
+
+/**
+ * Draws perspective-foreshortened elliptical raindrop impact rings & tiny splash crowns
+ * directly across the sea surface where raindrops strike and catch the moon/sun reflection.
+ */
+internal fun DrawScope.drawWaterRainImpactRipples(
+    waterTopY: Float,
+    waterHeight: Float,
+    lightX: Float,
+    lightColor: Color,
+    drift: Float,
+    rainIntensity: Float
+) {
+    val rain = rainIntensity.coerceIn(0f, 1f)
+    if (rain <= 0.02f || waterHeight <= 1f) return
+    val w = size.width
+    val u = ((drift / (2.0 * PI)) % 1.0).toFloat().let { if (it < 0f) it + 1f else it }
+    val ringCount = (5 + (rain * 11).toInt()).coerceAtMost(16)
+
+    for (i in 0 until ringCount) {
+        val sx = ((i * 67 + 13) % 100) / 100f
+        val sy = ((i * 43 + 7) % 100) / 100f
+        val speed = 1.6f + (i % 4) * 0.45f + rain * 0.9f
+        val life = ((u * speed + sy) % 1f).coerceIn(0f, 1f)
+        val rxPos = w * (0.04f + sx * 0.92f)
+        val depthFrac = (0.14f + sy * 0.80f).coerceIn(0f, 1f)
+        val ryPos = waterTopY + depthFrac * waterHeight
+
+        val maxRx = (4.5f + depthFrac * 9.5f).dp.toPx() * (0.85f + rain * 0.35f)
+        val curRx = maxRx * (0.18f + life * 0.82f)
+        val curRy = curRx * (0.20f + depthFrac * 0.14f)
+
+        val distNorm = (kotlin.math.abs(rxPos - lightX) / (w * 0.45f)).coerceIn(0f, 1f)
+        val lightBoost = 1f - distNorm * 0.65f
+        val fade = (1f - life) * sin((life * PI).coerceIn(0.0, PI)).toFloat()
+        val ringAlpha = (0.20f + 0.34f * lightBoost) * fade * (0.55f + rain * 0.45f)
+
+        if (ringAlpha > 0.02f) {
+            val tint = if (distNorm < 0.45f) lightColor else Color(0xFFDCEBFF)
+            drawOval(
+                color = tint.copy(alpha = ringAlpha),
+                topLeft = Offset(rxPos - curRx, ryPos - curRy),
+                size = Size(curRx * 2f, curRy * 2f),
+                style = Stroke(width = (0.75f + (1f - life) * 0.45f).dp.toPx())
+            )
+            // Tiny crisp splash bead at impact birth
+            if (life < 0.24f) {
+                val pop = (1f - life / 0.24f)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.58f * pop * lightBoost * rain),
+                    radius = (0.85f + pop * 0.55f).dp.toPx(),
+                    center = Offset(rxPos, ryPos - (1.8f + pop * 1.4f).dp.toPx())
+                )
+            }
         }
     }
 }

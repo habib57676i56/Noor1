@@ -421,6 +421,14 @@ fun HeroPrayerGlassCard(
                 weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.FOG -> 0.45f
                 else -> 0f
             }
+            val liveRainIntensity = when {
+                !weatherSnapshot.isLiveLoaded -> 0f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM -> 1.0f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN -> 0.68f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE -> 0.34f
+                else -> 0f
+            }
+            val effectiveMoonVisible = liveMoonEnabled && mv > 0.01f
 
             // 2B. Drifting celestial light source anchored directly to the real unbroken East -> Zenith -> West solar arc
             val livingSunPos = skyState.computeSunPosition(
@@ -452,14 +460,19 @@ fun HeroPrayerGlassCard(
                     midColor = skyAtmosphere.second,
                     horizonColor = horizonGlowColor,
                     sunColor = skyState.sunMidColor,
-                    horizonYFrac = 0.892f
+                    horizonYFrac = 0.892f,
+                    rainIntensity = liveRainIntensity,
+                    moonPhaseFraction = lunarPhase.phaseFraction.toFloat(),
+                    moonIllumination = moonIllumination,
+                    drawMoon = effectiveMoonVisible
                 )
             } else {
                 false
             }
 
             if (renderedWithGpuShader) {
-                // Sculpted desert mountains, sanctuary mosque, crest rim-burn & water lantern reflections over GPU sky
+                val activeWaterLightX = if (skyState.sunVisibility >= skyState.moonVisibility) livingSunPos.x else livingMoonPos.x
+                // Sculpted desert mountains, sanctuary mosque, crest rim-burn, rain impact rings & water reflections over GPU sky
                 drawCinematicHorizonOverlay(
                     skyState = skyState.copy(
                         horizonGlow = horizonGlowColor,
@@ -471,7 +484,9 @@ fun HeroPrayerGlassCard(
                     humidityFraction = liveHumidityFrac,
                     isRtl = isRtl,
                     animateMotion = use3dParallax,
-                    adhanGlow = adhanGlow
+                    adhanGlow = adhanGlow,
+                    rainIntensity = liveRainIntensity,
+                    waterLightX = activeWaterLightX
                 )
             } else {
                 // Seamless Canvas fallback (API < 33, emerald fallback mode, or headless tests)
@@ -532,6 +547,7 @@ fun HeroPrayerGlassCard(
                 }
 
                 if (cardGradientEnabled) {
+                    val cloudDimFactor = (1f - liveOvercastFrac * 0.42f).coerceIn(0.45f, 1f)
                     drawLivingSkyAtmosphereContinuous(
                         skyState = skyState.copy(
                             horizonGlow = horizonGlowColor,
@@ -544,7 +560,39 @@ fun HeroPrayerGlassCard(
                         waveY = waveY,
                         isRtl = isRtl,
                         animateMotion = use3dParallax,
-                        adhanGlow = adhanGlow
+                        adhanGlow = adhanGlow,
+                        rainIntensity = liveRainIntensity,
+                        moonBehindClouds = if (effectiveMoonVisible) {
+                            {
+                                val moonCx = livingMoonPos.x
+                                val moonCy = livingMoonPos.y
+                                val moonR = 12.2.dp.toPx()
+                                val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
+                                val skyMoonRadius = size.width * (0.30f + moonIllumination * 0.34f) * breathPulse
+                                val skyMoonAlpha = ((0.02f + moonIllumination * 0.10f) * mv * cloudDimFactor).coerceIn(0f, 0.12f)
+                                drawRect(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFFFFF6DC).copy(alpha = skyMoonAlpha),
+                                            Color(0xFFD6E4FF).copy(alpha = skyMoonAlpha * 0.30f),
+                                            Color.Transparent
+                                        ),
+                                        center = Offset(moonCx, moonCy),
+                                        radius = skyMoonRadius
+                                    )
+                                )
+                                drawLivingAstronomicalMoon(
+                                    center = Offset(moonCx, moonCy),
+                                    radius = moonR,
+                                    phaseFraction = lunarPhase.phaseFraction.toFloat(),
+                                    illumination = moonIllumination,
+                                    isWaxing = lunarPhase.isWaxing,
+                                    breathPulse = breathPulse,
+                                    visibility = mv * (1f - liveOvercastFrac * 0.25f),
+                                    isWhiteDay = isWhiteDayMoon
+                                )
+                            }
+                        } else null
                     )
                 }
             }
@@ -583,28 +631,13 @@ fun HeroPrayerGlassCard(
                 )
             )
 
-            // Living Astronomical Moon (continuous unbroken East -> Zenith -> West night orbit!)
-            if (mv > 0.01f) {
+            // Living Astronomical Moon for classic emerald fallback mode only
+            // (In living sky mode, the Moon lives strictly BEHIND clouds, rain, and overcast!)
+            if (!cardGradientEnabled && effectiveMoonVisible) {
                 val moonCx = livingMoonPos.x
                 val moonCy = livingMoonPos.y
                 val moonR = 12.2.dp.toPx()
                 val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
-
-                // Gentle ambient night-sky glow brightening subtly from Hilal to Badr without washing out the card backdrop
-                val skyMoonRadius = size.width * (0.30f + moonIllumination * 0.34f) * breathPulse
-                val skyMoonAlpha = ((0.02f + moonIllumination * 0.10f) * mv).coerceIn(0f, 0.12f)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFFFF6DC).copy(alpha = skyMoonAlpha),
-                            Color(0xFFD6E4FF).copy(alpha = skyMoonAlpha * 0.30f),
-                            Color.Transparent
-                        ),
-                        center = Offset(moonCx, moonCy),
-                        radius = skyMoonRadius
-                    )
-                )
-
                 drawLivingAstronomicalMoon(
                     center = Offset(moonCx, moonCy),
                     radius = moonR,

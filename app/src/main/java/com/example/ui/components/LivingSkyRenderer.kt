@@ -116,7 +116,9 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
     waveY: Float,
     isRtl: Boolean,
     animateMotion: Boolean,
-    adhanGlow: Float = 0f
+    adhanGlow: Float = 0f,
+    rainIntensity: Float = 0f,
+    moonBehindClouds: (DrawScope.() -> Unit)? = null
 ) {
     val w = size.width
     val h = size.height
@@ -174,7 +176,10 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         )
     }
 
-    // 3. Far seamless drifting volumetric clouds (BEHIND sun rays for natural aerial depth)
+    // 2B. Astronomical Moon rendered strictly BEHIND drifting volumetric clouds & rain veil!
+    moonBehindClouds?.invoke(this)
+
+    // 3. Far seamless drifting volumetric clouds (BEHIND sun rays for natural aerial depth; occludes Moon!)
     drawSeamlessCloudLayer(
         cycleU = (cycleU + 0.12f) % 1f,
         yFraction = skyState.farCloudYFrac,
@@ -183,7 +188,7 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         sunPos = sunPos,
         shadowColor = skyState.farCloudShadow,
         litColor = skyState.farCloudLit,
-        baseAlpha = skyState.farCloudAlpha,
+        baseAlpha = (skyState.farCloudAlpha + rainIntensity * 0.36f).coerceAtMost(0.84f),
         seed = 0
     )
     drawSeamlessCloudLayer(
@@ -194,7 +199,7 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         sunPos = sunPos,
         shadowColor = skyState.farCloudShadow,
         litColor = skyState.farCloudLit,
-        baseAlpha = skyState.farCloudAlpha * 0.90f,
+        baseAlpha = (skyState.farCloudAlpha * 0.90f + rainIntensity * 0.34f).coerceAtMost(0.82f),
         seed = 1
     )
 
@@ -222,7 +227,7 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         )
     }
 
-    // 5. Closer mid-layer volumetric cloud bank catching sunlit rim edges
+    // 5. Closer mid-layer volumetric cloud bank catching sunlit/moonlit rim edges
     drawSeamlessCloudLayer(
         cycleU = (cycleU + 0.34f) % 1f,
         yFraction = skyState.nearCloudYFrac,
@@ -231,7 +236,7 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         sunPos = sunPos,
         shadowColor = skyState.nearCloudShadow,
         litColor = skyState.nearCloudLit,
-        baseAlpha = skyState.nearCloudAlpha,
+        baseAlpha = (skyState.nearCloudAlpha + rainIntensity * 0.38f).coerceAtMost(0.86f),
         seed = 2
     )
 
@@ -245,18 +250,19 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
             sunPos = sunPos,
             shadowColor = skyState.nearCloudLit.copy(alpha = 0.7f),
             litColor = skyState.horizonGlow,
-            baseAlpha = skyState.nearCloudAlpha * 0.72f * skyState.lowCloudAlpha,
+            baseAlpha = (skyState.nearCloudAlpha * 0.72f * skyState.lowCloudAlpha + rainIntensity * 0.24f).coerceAtMost(0.76f),
             seed = 3
         )
     }
 
-    // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette + water shimmer
+    // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette + rain-reactive water shimmer
     drawRealisticHorizonLandscapeContinuous(
         skyState = skyState,
         sunPos = sunPos,
         isRtl = isRtl,
         drift = drift,
-        adhanGlow = adhanGlow
+        adhanGlow = adhanGlow,
+        rainIntensity = rainIntensity
     )
 
     // 8. Graceful soaring distant birds fading smoothly across dawn & golden hour
@@ -422,7 +428,8 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
     sunPos: Offset,
     isRtl: Boolean,
     drift: Float,
-    adhanGlow: Float = 0f
+    adhanGlow: Float = 0f,
+    rainIntensity: Float = 0f
 ) {
     val w = size.width
     val h = size.height
@@ -555,7 +562,7 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
         }
     }
 
-    // 7. Calm shimmering water/marble reflection strip along the lower edge
+    // 7. Calm shimmering water/marble reflection strip along the lower edge (reacts to live rain!)
     drawShimmeringWaterReflectionContinuous(
         baseWaterTint = skyState.waterBaseTint,
         pillarColor = skyState.waterPillarColor,
@@ -564,7 +571,8 @@ private fun DrawScope.drawRealisticHorizonLandscapeContinuous(
         sunPos = sunPos,
         mosqueX = mosqueX,
         horizonGlow = skyState.horizonGlow,
-        drift = drift
+        drift = drift,
+        rainIntensity = rainIntensity
     )
 }
 
@@ -582,7 +590,9 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     humidityFraction: Float,
     isRtl: Boolean,
     animateMotion: Boolean,
-    adhanGlow: Float = 0f
+    adhanGlow: Float = 0f,
+    rainIntensity: Float = 0f,
+    waterLightX: Float = sunPos.x
 ) {
     val w = size.width
     val h = size.height
@@ -724,14 +734,18 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
         size = Size(w, h * 0.043f)
     )
 
-    // Soft inverted golden mosque reflection shimmering gently across the GPU water mirror at dusk/night or Adhan
+    // Soft inverted golden mosque reflection shimmering gently across the GPU water mirror (shatters & jitters in rain!)
+    val clampedRain = rainIntensity.coerceIn(0f, 1f)
     if (effectiveMosqueGlow > 0.04f) {
-        val mScale = effectiveMosqueGlow.coerceIn(0f, 1f)
-        val mWave = sin((drift * 1.8f).toDouble()).toFloat() * 1.6.dp.toPx()
+        val mScale = effectiveMosqueGlow.coerceIn(0f, 1f) * (1f - clampedRain * 0.25f)
+        val mWave = sin((drift * (1.8f + clampedRain * 2.5f)).toDouble()).toFloat() * (1.6f + clampedRain * 2.8f).dp.toPx()
         for (i in 0 until 4) {
             val ry = h * (0.916f + i * 0.019f)
-            val hw = (7.5f + i * 3.0f).dp.toPx()
+            val hw = (7.5f + i * (3.0f + clampedRain * 2.2f)).dp.toPx()
             val alpha = (0.28f - i * 0.055f).coerceAtLeast(0.06f) * mScale
+            val jitter = if (clampedRain > 0.05f) {
+                sin((drift * 5.8f + i * 2.7f).toDouble()).toFloat() * 3.5.dp.toPx() * clampedRain
+            } else 0f
             drawLine(
                 brush = Brush.horizontalGradient(
                     colors = listOf(
@@ -740,15 +754,27 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
                         Color(0xFFFFF2C8).copy(alpha = alpha * 0.9f),
                         Color.Transparent
                     ),
-                    startX = mosqueX - hw + mWave * (i + 1) * 0.35f,
-                    endX = mosqueX + hw + mWave * (i + 1) * 0.35f
+                    startX = mosqueX - hw + mWave * (i + 1) * 0.35f + jitter,
+                    endX = mosqueX + hw + mWave * (i + 1) * 0.35f + jitter
                 ),
-                start = Offset(mosqueX - hw + mWave * (i + 1) * 0.35f, ry),
-                end = Offset(mosqueX + hw + mWave * (i + 1) * 0.35f, ry),
+                start = Offset(mosqueX - hw + mWave * (i + 1) * 0.35f + jitter, ry),
+                end = Offset(mosqueX + hw + mWave * (i + 1) * 0.35f + jitter, ry),
                 strokeWidth = 1.25.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }
+    }
+
+    // Crisp foreground elliptical raindrop impact rings & micro-splash crowns right on the GPU sea surface
+    if (clampedRain > 0.02f) {
+        drawWaterRainImpactRipples(
+            waterTopY = h * 0.900f,
+            waterHeight = h * 0.098f,
+            lightX = waterLightX,
+            lightColor = skyState.waterPillarColor,
+            drift = drift,
+            rainIntensity = clampedRain
+        )
     }
 
     // Distant warm horizon village lights twinkling gently at dusk/night
@@ -1800,20 +1826,20 @@ internal fun DrawScope.drawLiveWeatherAtmosphere(
         condition == com.example.data.weather.WeatherSkyCondition.STORM
     ) {
         val overcastAlpha = when (condition) {
-            com.example.data.weather.WeatherSkyCondition.STORM -> 0.40f
-            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.28f
-            com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.24f
-            else -> 0.16f
+            com.example.data.weather.WeatherSkyCondition.STORM -> 0.52f
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.38f
+            com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.34f
+            else -> 0.22f
         }
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF141E2B).copy(alpha = overcastAlpha),
-                    Color(0xFF1E2D3D).copy(alpha = overcastAlpha * 0.55f),
+                    Color(0xFF101926).copy(alpha = overcastAlpha),
+                    Color(0xFF182535).copy(alpha = overcastAlpha * 0.65f),
                     Color.Transparent
                 ),
                 startY = 0f,
-                endY = h * 0.62f
+                endY = h * 0.68f
             )
         )
     }
