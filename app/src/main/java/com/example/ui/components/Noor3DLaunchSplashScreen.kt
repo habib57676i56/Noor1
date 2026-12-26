@@ -2,14 +2,13 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
@@ -47,10 +46,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -88,74 +89,83 @@ internal data class SplashIconPalette(
 
 internal fun paletteForLauncherIcon(preset: NoorLauncherIconPreset): SplashIconPalette = when (preset) {
     NoorLauncherIconPreset.CLASSIC_EMERALD -> SplashIconPalette(
-        bgTop = Color(0xFF12523F),
-        bgMid = Color(0xFF0A3326),
-        bgDeep = Color(0xFF08261B),
+        bgTop = Color(0xFF104937),
+        bgMid = Color(0xFF07281E),
+        bgDeep = Color(0xFF03140F),
         primaryAccent = Color(0xFFD4AF37),
-        brightAccent = Color(0xFFFCE38A),
-        secondaryGlow = Color(0xFF1A7A5A),
-        badgeBg = Color(0xFF0C382B),
+        brightAccent = Color(0xFFFDE99E),
+        secondaryGlow = Color(0xFF1C8A66),
+        badgeBg = Color(0xFF093125),
         bevelDark = Color(0xFF031912)
     )
     NoorLauncherIconPreset.ROYAL_KAABA -> SplashIconPalette(
-        bgTop = Color(0xFF1F190E),
-        bgMid = Color(0xFF0D0B09),
-        bgDeep = Color(0xFF040304),
+        bgTop = Color(0xFF211A0F),
+        bgMid = Color(0xFF0C0A08),
+        bgDeep = Color(0xFF030203),
         primaryAccent = Color(0xFFD9A73E),
-        brightAccent = Color(0xFFFFE58F),
-        secondaryGlow = Color(0xFF9C721A),
-        badgeBg = Color(0xFF1A150D),
-        bevelDark = Color(0xFF070605)
+        brightAccent = Color(0xFFFFE99E),
+        secondaryGlow = Color(0xFFA6781E),
+        badgeBg = Color(0xFF17120B),
+        bevelDark = Color(0xFF060504)
     )
     NoorLauncherIconPreset.MADINAH_DOME -> SplashIconPalette(
-        bgTop = Color(0xFF0D593D),
-        bgMid = Color(0xFF063020),
-        bgDeep = Color(0xFF02150D),
+        bgTop = Color(0xFF0C5338),
+        bgMid = Color(0xFF052A1B),
+        bgDeep = Color(0xFF02110B),
         primaryAccent = Color(0xFF34D399),
-        brightAccent = Color(0xFFFFF0B8),
+        brightAccent = Color(0xFFFFF2C4),
         secondaryGlow = Color(0xFF10B981),
-        badgeBg = Color(0xFF0A3E2A),
-        bevelDark = Color(0xFF021C11)
+        badgeBg = Color(0xFF083624),
+        bevelDark = Color(0xFF021810)
     )
     NoorLauncherIconPreset.RAMADAN_CRESCENT -> SplashIconPalette(
-        bgTop = Color(0xFF123066),
-        bgMid = Color(0xFF081736),
-        bgDeep = Color(0xFF030A1A),
+        bgTop = Color(0xFF122F64),
+        bgMid = Color(0xFF071530),
+        bgDeep = Color(0xFF020814),
         primaryAccent = Color(0xFFF59E0B),
-        brightAccent = Color(0xFFFDE68A),
+        brightAccent = Color(0xFFFEE9A4),
         secondaryGlow = Color(0xFF38BDF8),
-        badgeBg = Color(0xFF0D214A),
-        bevelDark = Color(0xFF040D21)
+        badgeBg = Color(0xFF0B1E44),
+        bevelDark = Color(0xFF030A1B)
     )
     NoorLauncherIconPreset.IMPERIAL_GOLD -> SplashIconPalette(
-        bgTop = Color(0xFF3E1F5E),
-        bgMid = Color(0xFF231435),
-        bgDeep = Color(0xFF0E0718),
+        bgTop = Color(0xFF3B1C58),
+        bgMid = Color(0xFF1D102D),
+        bgDeep = Color(0xFF0A0512),
         primaryAccent = Color(0xFFF5B727),
-        brightAccent = Color(0xFFFFF3C4),
+        brightAccent = Color(0xFFFFF3CC),
         secondaryGlow = Color(0xFF2DD4BF),
-        badgeBg = Color(0xFF2C1744),
-        bevelDark = Color(0xFF140921)
+        badgeBg = Color(0xFF27133D),
+        bevelDark = Color(0xFF11071C)
     )
     NoorLauncherIconPreset.EMERALD_GOLD_STUDIO -> SplashIconPalette(
-        bgTop = Color(0xFF1D4835),
-        bgMid = Color(0xFF0F3223),
-        bgDeep = Color(0xFF09291C),
+        bgTop = Color(0xFF1A4331),
+        bgMid = Color(0xFF0C2A1E),
+        bgDeep = Color(0xFF061B12),
         primaryAccent = Color(0xFFD9AE48),
-        brightAccent = Color(0xFFFFEEAA),
+        brightAccent = Color(0xFFFFF0B4),
         secondaryGlow = Color(0xFF249468),
-        badgeBg = Color(0xFF123626),
-        bevelDark = Color(0xFF071A12)
+        badgeBg = Color(0xFF0F2F21),
+        bevelDark = Color(0xFF06160F)
     )
 }
 
+private val ArchitecturalEase = CubicBezierEasing(0.18f, 0.88f, 0.22f, 1f)
+private val SilkEase = CubicBezierEasing(0.25f, 0.10f, 0.25f, 1f)
+
 /**
- * Cinematic Multi-Style 3D Launch Splash Overlay for NOOR.
+ * Rare Architectural Launch Entrance for NOOR — "Sacred Astrolabe Aperture".
  *
- * Automatically adapts its visual atmosphere, center app-icon artwork, and signature choreography
- * whenever the Super Admin changes `launcherIconPreset` OR picks one of 6 bespoke Islamic animations
- * (`RUB_EL_HIZB_3D`, `ROYAL_PORTAL_RAYS`, `CELESTIAL_ORBIT`, `MIHRAB_LOTUS_BLOOM`,
- * `IMPERIAL_COIN_FLIP`, `SACRED_MANDALA`).
+ * Choreography:
+ * 1. Deep velvet sanctuary atmosphere opens with a soft rising Fajr horizon bloom and engraved astrolabe meridians.
+ * 2. Live molten-gold geometric strokes (`PathMeasure`) trace interlocking Islamic star geometry & a pointed portal arch,
+ *    with warm luminous pen-nib sparks riding the leading tips of each stroke.
+ * 3. A silent horizontal dawn-light slit expands from the center and parts, unveiling the sculpted launcher medallion
+ *    framed by a precision 72-tick engraved brass compass bezel & dual hairline parallax gimbal rings.
+ * 4. A single calm sacred ripple wave radiates outward as a diagonal liquid-gold sheen sweeps the icon.
+ * 5. Calligraphy title rises above a self-drawing diamond centerline rule, followed by the sincere Dua veil.
+ *
+ * Preserves all 6 `NoorLaunchAnimationStyle` keys, active launcher icon presets, and existing test tags.
  */
 @Composable
 fun Noor3DLaunchSplashOverlay(
@@ -175,201 +185,236 @@ fun Noor3DLaunchSplashOverlay(
     }
     val palette = remember(iconPreset) { paletteForLauncherIcon(iconPreset) }
 
-    val formation = remember { Animatable(0f) }
-    val spin3DY = remember { Animatable(0f) }
+    val traceProgress = remember { Animatable(0f) }       // 0..1 live gold ink geometry drawing
+    val apertureSlit = remember { Animatable(0f) }        // 0..1 horizontal Fajr slit opening
+    val medallionReveal = remember { Animatable(0f) }     // 0..1 icon medallion unveil + lock-in
+    val spin3DY = remember { Animatable(0f) }             // subtle serene perspective settle
     val tilt3DX = remember { Animatable(0f) }
-    val iconTranslateY = remember { Animatable(0f) }
-    val coreRadiance = remember { Animatable(0f) }
-    val sheenProgress = remember { Animatable(-0.6f) }
+    val lockRipple = remember { Animatable(0f) }          // 0..1 single calm expanding sacred ring
+    val coreRadiance = remember { Animatable(0f) }        // 0..1 steady atmospheric sanctuary glow
+    val sheenProgress = remember { Animatable(-0.6f) }    // diagonal metallic glint across icon
     val titleAlpha = remember { Animatable(0f) }
-    val titleOffsetY = remember { Animatable(36f) }
+    val titleOffsetY = remember { Animatable(24f) }
+    val ruleExpand = remember { Animatable(0f) }          // 0..1 centerline gold diamond divider
     val duaAlpha = remember { Animatable(0f) }
     val loadingProgress = remember { Animatable(0f) }
 
-    val infinite = rememberInfiniteTransition(label = "splash_ambient_motion")
-    val orbitAngle by infinite.animateFloat(
+    val infinite = rememberInfiniteTransition(label = "splash_astrolabe_drift")
+    val slowDrift by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7600, easing = LinearEasing),
+            animation = tween(durationMillis = 18000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "orbit_angle"
+        label = "slow_astrolabe_drift"
     )
-    val counterOrbitAngle by infinite.animateFloat(
+    val counterDrift by infinite.animateFloat(
         initialValue = 360f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10400, easing = LinearEasing),
+            animation = tween(durationMillis = 24000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "counter_orbit"
+        label = "counter_astrolabe_drift"
     )
-    val pulseGlow by infinite.animateFloat(
-        initialValue = 0.86f,
-        targetValue = 1.14f,
+    val breath by infinite.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1550, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulse_glow"
+        label = "ambient_breath"
     )
 
     LaunchedEffect(visible, iconPreset.key, effectiveStyle.key) {
         if (!visible) return@LaunchedEffect
 
-        // Reset animatables cleanly for every fresh launch or Admin preview replay
-        formation.snapTo(0f)
+        traceProgress.snapTo(0f)
+        apertureSlit.snapTo(0f)
+        medallionReveal.snapTo(0f)
+        lockRipple.snapTo(0f)
         coreRadiance.snapTo(0f)
         sheenProgress.snapTo(-0.6f)
         titleAlpha.snapTo(0f)
-        titleOffsetY.snapTo(30f)
+        titleOffsetY.snapTo(22f)
+        ruleExpand.snapTo(0f)
         duaAlpha.snapTo(0f)
         loadingProgress.snapTo(0f)
 
-        // Style-specific starting 3D transforms with crisp perspective angles
+        // Serene, dignified perspective angles (subtle luxury — never dizzying)
         when (effectiveStyle) {
             NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP -> {
-                spin3DY.snapTo(-360f)
-                tilt3DX.snapTo(20f)
-                iconTranslateY.snapTo(12f)
+                spin3DY.snapTo(-180f)
+                tilt3DX.snapTo(14f)
             }
             NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> {
-                spin3DY.snapTo(-45f)
-                tilt3DX.snapTo(24f)
-                iconTranslateY.snapTo(76f)
+                spin3DY.snapTo(-22f)
+                tilt3DX.snapTo(12f)
             }
             NoorLaunchAnimationStyle.CELESTIAL_ORBIT -> {
-                spin3DY.snapTo(58f)
-                tilt3DX.snapTo(-22f)
-                iconTranslateY.snapTo(-42f)
+                spin3DY.snapTo(28f)
+                tilt3DX.snapTo(-12f)
             }
             NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> {
-                spin3DY.snapTo(-42f)
-                tilt3DX.snapTo(14f)
-                iconTranslateY.snapTo(26f)
+                spin3DY.snapTo(-18f)
+                tilt3DX.snapTo(10f)
             }
             NoorLaunchAnimationStyle.SACRED_MANDALA -> {
-                spin3DY.snapTo(-75f)
-                tilt3DX.snapTo(-18f)
-                iconTranslateY.snapTo(0f)
+                spin3DY.snapTo(-32f)
+                tilt3DX.snapTo(-10f)
             }
-            else -> { // RUB_EL_HIZB_3D
-                spin3DY.snapTo(-180f)
-                tilt3DX.snapTo(30f)
-                iconTranslateY.snapTo(0f)
+            else -> {
+                spin3DY.snapTo(-36f)
+                tilt3DX.snapTo(14f)
             }
         }
 
-        // Let frame 0 lay out completely before starting the 3D clock so cold-start never swallows the spin
+        // Let frame 0 lay out cleanly so the very first golden ink stroke is visible
         withFrameNanos { }
 
-        val p1 = launch {
-            formation.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 920, easing = FastOutSlowInEasing)
-            )
-        }
-        val p2 = launch {
-            val animSpec = if (effectiveStyle == NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP) {
-                tween<Float>(durationMillis = 1050, easing = FastOutSlowInEasing)
-            } else {
-                spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMediumLow)
+        val jobs = listOf(
+            // Phase 1: Molten-gold geometric ink trace begins immediately
+            launch {
+                traceProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1120, easing = ArchitecturalEase)
+                )
+            },
+            // Phase 2: Horizontal Fajr dawn slit parts quietly from the center
+            launch {
+                delay(180)
+                apertureSlit.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 680, easing = ArchitecturalEase)
+                )
+            },
+            // Phase 3: Sanctuary glow rises steadily
+            launch {
+                delay(140)
+                coreRadiance.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1050, easing = SilkEase)
+                )
+            },
+            // Phase 4: Sculpted icon medallion unveils & aligns in calm 3D perspective
+            launch {
+                delay(290)
+                launch {
+                    medallionReveal.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 820, easing = ArchitecturalEase)
+                    )
+                }
+                launch {
+                    val spinDuration = if (effectiveStyle == NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP) 1100 else 920
+                    spin3DY.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = spinDuration, easing = ArchitecturalEase)
+                    )
+                }
+                launch {
+                    tilt3DX.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(durationMillis = 900, easing = ArchitecturalEase)
+                    )
+                }
+            },
+            // Phase 5: Single calm expanding sacred ripple on lock-in
+            launch {
+                delay(620)
+                lockRipple.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 1050, easing = ArchitecturalEase)
+                )
+            },
+            // Phase 6: Diagonal liquid-gold specular glint across the revealed icon
+            launch {
+                delay(760)
+                sheenProgress.animateTo(
+                    targetValue = 1.6f,
+                    animationSpec = tween(durationMillis = 820, easing = FastOutSlowInEasing)
+                )
+            },
+            // Phase 7: Calligraphy title + self-drawing diamond rule
+            launch {
+                delay(640)
+                launch { titleAlpha.animateTo(1f, tween(580, easing = SilkEase)) }
+                launch { titleOffsetY.animateTo(0f, tween(680, easing = ArchitecturalEase)) }
+                delay(140)
+                ruleExpand.animateTo(1f, tween(560, easing = ArchitecturalEase))
+            },
+            // Phase 8: Sincere Dua veil appears softly
+            launch {
+                delay(960)
+                duaAlpha.animateTo(1f, tween(560, easing = SilkEase))
+            },
+            // Phase 9: Hairline progress indicator completes cleanly (~2.15s total)
+            launch {
+                loadingProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 2080, easing = FastOutSlowInEasing)
+                )
             }
-            spin3DY.animateTo(targetValue = 0f, animationSpec = animSpec)
-        }
-        val p3 = launch {
-            tilt3DX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-        val p3b = launch {
-            iconTranslateY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-        val p4 = launch {
-            delay(220)
-            coreRadiance.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing)
-            )
-        }
-        val p4b = launch {
-            delay(480)
-            sheenProgress.animateTo(
-                targetValue = 1.6f,
-                animationSpec = tween(durationMillis = 740, easing = FastOutSlowInEasing)
-            )
-        }
-        val p5 = launch {
-            delay(480)
-            launch { titleAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
-            launch { titleOffsetY.animateTo(0f, spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)) }
-        }
-        val p6 = launch {
-            delay(760)
-            duaAlpha.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
-        }
-        val p7 = launch {
-            loadingProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 1750, easing = FastOutSlowInEasing)
-            )
-        }
-        p1.join()
-        p2.join()
-        p3.join()
-        p3b.join()
-        p4.join()
-        p4b.join()
-        p5.join()
-        p6.join()
-        p7.join()
-        delay(120)
+        )
+        jobs.forEach { it.join() }
+        delay(180)
         onFinished()
     }
 
-    val backdropScratchPath = remember { Path() }
-    val centerScratchPath = remember { Path() }
+    val scratchPath = remember { Path() }
+    val segmentPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+    val dustSeeds = remember {
+        List(28) { idx ->
+            val angle = (idx * 137.508f) * (PI / 180.0)
+            val radiusFactor = 0.22f + ((idx * 37) % 100) / 145f
+            val speedFactor = 0.55f + ((idx * 19) % 100) / 180f
+            val sizeDp = 0.9f + ((idx * 13) % 100) / 55f
+            Triple(angle, radiusFactor, speedFactor to sizeDp)
+        }
+    }
 
     AnimatedVisibility(
         visible = visible,
-        exit = fadeOut(tween(260, easing = FastOutSlowInEasing)) +
-            scaleOut(targetScale = 1.08f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+        exit = fadeOut(tween(340, easing = FastOutSlowInEasing)) +
+            scaleOut(targetScale = 1.04f, animationSpec = tween(340, easing = FastOutSlowInEasing))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(palette.bgTop, palette.bgMid, palette.bgDeep)
+                        colors = listOf(palette.bgTop, palette.bgMid, palette.bgDeep),
+                        radius = 1650f
                     )
                 )
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
                 ) {
-                    if (formation.value > 0.15f) onFinished()
+                    if (traceProgress.value > 0.15f) onFinished()
                 }
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .testTag("noor_3d_launch_splash"),
             contentAlignment = Alignment.Center
         ) {
-            // Dynamic Style-Specific Atmospheric Background Canvas
+            // Layer 1: Architectural Astrolabe Dome Grid, Dawn Horizon Bloom, Aperture Slit & Suspended Gold Dust
             Canvas(modifier = Modifier.fillMaxSize()) {
-                drawAtmosphericBackdrop(
+                drawRareSanctuaryBackdrop(
                     style = effectiveStyle,
                     palette = palette,
-                    formation = formation.value,
+                    trace = traceProgress.value,
+                    slit = apertureSlit.value,
                     radiance = coreRadiance.value,
-                    orbitAngle = orbitAngle,
-                    counterOrbitAngle = counterOrbitAngle,
-                    pulseGlow = pulseGlow,
-                    scratchPath = backdropScratchPath
+                    ripple = lockRipple.value,
+                    slowDrift = slowDrift,
+                    counterDrift = counterDrift,
+                    breath = breath,
+                    dustSeeds = dustSeeds,
+                    scratchPath = scratchPath
                 )
             }
 
@@ -380,214 +425,167 @@ fun Noor3DLaunchSplashOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // 1. Centerpiece 3D Emblem Stage synced to the active App Launcher Icon & Animation Style
+                // Layer 2: Centerpiece Live-Traced Geometric Portal & Sculpted Astrolabe Medallion
                 Box(
-                    modifier = Modifier.size(252.dp),
+                    modifier = Modifier.size(276.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Levitating 3D floor shadow beneath the suspended medallion
+                    // Ultra-refined tilted hairline brass gimbal rings (quiet, astronomical precision)
                     Canvas(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .size(width = 160.dp, height = 26.dp)
+                            .size(264.dp)
                             .graphicsLayer {
-                                val shadowScale = (0.65f + 0.35f * formation.value) * (1.03f - 0.04f * pulseGlow)
-                                scaleX = shadowScale
-                                scaleY = shadowScale
-                                alpha = 0.58f * formation.value
+                                cameraDistance = 14f * density
+                                rotationX = 72f
+                                rotationY = (spin3DY.value * 0.22f) + 14f
+                                rotationZ = slowDrift * 0.9f
+                                val s = 0.72f + 0.28f * traceProgress.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (coreRadiance.value * 0.85f).coerceIn(0f, 0.85f)
                             }
                     ) {
-                        drawOval(
-                            brush = Brush.radialGradient(
+                        val ringR = size.minDimension * 0.48f
+                        drawCircle(
+                            brush = Brush.sweepGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.55f),
-                                    palette.primaryAccent.copy(alpha = 0.20f),
+                                    Color.Transparent,
+                                    palette.brightAccent.copy(alpha = 0.82f),
+                                    palette.primaryAccent.copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                    palette.secondaryGlow.copy(alpha = 0.55f),
                                     Color.Transparent
-                                ),
-                                center = Offset(size.width / 2f, size.height / 2f),
-                                radius = size.width * 0.52f
-                            )
+                                )
+                            ),
+                            radius = ringR,
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .size(244.dp)
+                            .graphicsLayer {
+                                cameraDistance = 14f * density
+                                rotationX = -68f
+                                rotationY = (-spin3DY.value * 0.18f) - 16f
+                                rotationZ = counterDrift * 0.7f
+                                val s = 0.78f + 0.22f * traceProgress.value
+                                scaleX = s
+                                scaleY = s
+                                alpha = (coreRadiance.value * 0.68f).coerceIn(0f, 0.68f)
+                            }
+                    ) {
+                        val ringR = size.minDimension * 0.47f
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                colors = listOf(
+                                    palette.primaryAccent.copy(alpha = 0.60f),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.48f),
+                                    Color.Transparent,
+                                    palette.brightAccent.copy(alpha = 0.42f)
+                                )
+                            ),
+                            radius = ringR,
+                            style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
 
-                    // Dual 3D Gimbal-Tilted Astrolabe Gyroscopic Orbital Rings in true 3D perspective
-                    Canvas(
-                        modifier = Modifier
-                            .size(242.dp)
-                            .graphicsLayer {
-                                cameraDistance = 12f * density
-                                rotationX = 68f
-                                rotationY = (spin3DY.value * 0.32f) + 18f
-                                rotationZ = orbitAngle * 0.65f
-                                val s = 0.48f + 0.52f * formation.value
-                                scaleX = s
-                                scaleY = s
-                                alpha = (formation.value * 1.25f).coerceIn(0f, 1f)
-                            }
-                    ) {
-                        val ringRadius = size.minDimension * 0.46f
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    palette.brightAccent.copy(alpha = 0.92f),
-                                    palette.primaryAccent.copy(alpha = 0.45f),
-                                    Color.Transparent,
-                                    palette.secondaryGlow.copy(alpha = 0.85f),
-                                    Color.Transparent
-                                )
-                            ),
-                            radius = ringRadius,
-                            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    Canvas(
-                        modifier = Modifier
-                            .size(224.dp)
-                            .graphicsLayer {
-                                cameraDistance = 12f * density
-                                rotationX = -64f
-                                rotationY = (-spin3DY.value * 0.25f) - 20f
-                                rotationZ = counterOrbitAngle * 0.55f
-                                val s = 0.52f + 0.48f * formation.value
-                                scaleX = s
-                                scaleY = s
-                                alpha = (coreRadiance.value * 1.15f).coerceIn(0f, 0.95f)
-                            }
-                    ) {
-                        val ringRadius = size.minDimension * 0.45f
-                        drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(
-                                    palette.primaryAccent.copy(alpha = 0.78f),
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.65f),
-                                    Color.Transparent,
-                                    palette.brightAccent.copy(alpha = 0.60f)
-                                )
-                            ),
-                            radius = ringRadius,
-                            style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
-                    // Orbiting 3D golden geometric stars revolving around the suspended medallion
-                    Canvas(
+                    // Live-Traced Sacred Geometry Frame + 72-Tick Engraved Compass Bezel
+                    Box(
                         modifier = Modifier
                             .size(252.dp)
                             .graphicsLayer {
-                                alpha = (formation.value * 1.25f).coerceIn(0f, 1f)
-                            }
-                    ) {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val orbitR = size.minDimension * 0.45f
-                        for (sIdx in 0 until 6) {
-                            val angleRad = (orbitAngle * 1.25f + sIdx * 60f) * (PI / 180.0)
-                            val sx = cx + (cos(angleRad) * orbitR).toFloat()
-                            val sy = cy + (sin(angleRad) * orbitR * 0.68f).toFloat()
-                            val starSize = (5.5f + (sIdx % 2) * 3f).dp.toPx() * pulseGlow
-                            drawNoorStar(sx, sy, starSize, palette.brightAccent, centerScratchPath)
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(232.dp)
-                            .graphicsLayer {
-                                cameraDistance = 11.5f * density
+                                cameraDistance = 13f * density
                                 rotationY = spin3DY.value
                                 rotationX = tilt3DX.value
-                                translationY = iconTranslateY.value - (4f * (pulseGlow - 1f) * density)
-                                val s = when (effectiveStyle) {
-                                    NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> 0.54f + 0.46f * formation.value
-                                    NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> 0.72f + 0.28f * formation.value
-                                    else -> 0.66f + 0.34f * formation.value
-                                }
-                                scaleX = s
-                                scaleY = s
+                                translationY = -(2.5f * (breath - 1f) * density)
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        // Geometric 3D Frame / Sacred Orbits drawn behind & around the real icon
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawCenterpieceGeometry(
+                            drawRareCenterpieceGeometry(
                                 style = effectiveStyle,
                                 palette = palette,
-                                f = formation.value,
+                                trace = traceProgress.value,
+                                reveal = medallionReveal.value,
                                 glow = coreRadiance.value,
-                                orbitAngle = orbitAngle,
-                                counterOrbitAngle = counterOrbitAngle,
-                                pulseGlow = pulseGlow,
-                                scratchPath = centerScratchPath
+                                slowDrift = slowDrift,
+                                counterDrift = counterDrift,
+                                breath = breath,
+                                scratchPath = scratchPath,
+                                segmentPath = segmentPath,
+                                pathMeasure = pathMeasure
                             )
                         }
 
-                        // Active External Launcher Icon displayed cleanly inside a sculpted 3D Golden Medallion
-                        val iconShape = if (effectiveStyle == NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS ||
+                        // Active Launcher Icon unveiled cleanly inside a sculpted double-beveled medallion
+                        val iconShape = if (
+                            effectiveStyle == NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS ||
                             effectiveStyle == NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM
                         ) {
                             RoundedCornerShape(30.dp)
-                    } else {
-                        CircleShape
-                    }
-                    val iconDiameter = 114.dp
-                    Box(
-                        modifier = Modifier
-                            .size(iconDiameter)
-                            .graphicsLayer {
-                                val revealScale = 0.72f + 0.28f * formation.value
-                                scaleX = revealScale
-                                scaleY = revealScale
-                                alpha = (formation.value * 1.35f).coerceIn(0f, 1f)
-                            }
-                            .clip(iconShape)
-                            .background(palette.bevelDark)
-                            .border(
-                                width = 2.6.dp,
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xFFFFF8DC),
-                                        palette.brightAccent,
-                                        palette.primaryAccent,
-                                        palette.secondaryGlow
-                                    )
-                                ),
-                                shape = iconShape
-                            )
-                            .testTag("splash_active_icon_${iconPreset.key}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = iconPreset.previewDrawableRes),
-                            contentDescription = L10n.pick(lang, iconPreset.labelAr, iconPreset.labelEn),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        // Diagonal Liquid-Gold Specular Sheen Sweep across the Icon
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val sweepX = size.width * sheenProgress.value
-                            if (sheenProgress.value in -0.5f..1.5f) {
-                                drawRect(
+                        } else {
+                            CircleShape
+                        }
+                        val iconDiameter = 112.dp
+                        Box(
+                            modifier = Modifier
+                                .size(iconDiameter)
+                                .graphicsLayer {
+                                    val unveilScale = 0.84f + 0.16f * medallionReveal.value
+                                    scaleX = unveilScale
+                                    scaleY = unveilScale
+                                    alpha = medallionReveal.value.coerceIn(0f, 1f)
+                                }
+                                .clip(iconShape)
+                                .background(palette.bevelDark)
+                                .border(
+                                    width = 1.8.dp,
                                     brush = Brush.linearGradient(
                                         colors = listOf(
-                                            Color.Transparent,
-                                            Color.White.copy(alpha = 0.42f),
-                                            palette.brightAccent.copy(alpha = 0.25f),
-                                            Color.Transparent
-                                        ),
-                                        start = Offset(sweepX - size.width * 0.35f, 0f),
-                                        end = Offset(sweepX + size.width * 0.35f, size.height)
-                                    )
+                                            Color(0xFFFFF8E0),
+                                            palette.brightAccent,
+                                            palette.primaryAccent.copy(alpha = 0.85f),
+                                            palette.secondaryGlow.copy(alpha = 0.7f)
+                                        )
+                                    ),
+                                    shape = iconShape
                                 )
+                                .testTag("splash_active_icon_${iconPreset.key}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = iconPreset.previewDrawableRes),
+                                contentDescription = L10n.pick(lang, iconPreset.labelAr, iconPreset.labelEn),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            // Diagonal liquid-gold specular glint gliding smoothly across the medallion
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val sweepX = size.width * sheenProgress.value
+                                if (sheenProgress.value in -0.5f..1.5f) {
+                                    drawRect(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.White.copy(alpha = 0.36f),
+                                                palette.brightAccent.copy(alpha = 0.22f),
+                                                Color.Transparent
+                                            ),
+                                            start = Offset(sweepX - size.width * 0.32f, 0f),
+                                            end = Offset(sweepX + size.width * 0.32f, size.height)
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
-                    }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // 2. App Name Reveal Beneath the 3D Emblem
+                // Layer 3: Calligraphy Title + Self-Drawing Illuminated Centerline Rule
                 Column(
                     modifier = Modifier.graphicsLayer {
                         alpha = titleAlpha.value
@@ -598,11 +596,56 @@ fun Noor3DLaunchSplashOverlay(
                     Text(
                         text = L10n.pick(lang, appNameAr.ifBlank { "نور" }, appNameEn.ifBlank { "NOOR" }, "NOOR"),
                         fontFamily = AmiriFontFamily,
-                        fontSize = 44.sp,
+                        fontSize = 46.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.brightAccent,
                         textAlign = TextAlign.Center
                     )
+                    // Self-drawing hairline rule parting symmetrically from a central diamond
+                    Canvas(
+                        modifier = Modifier
+                            .width(164.dp)
+                            .height(12.dp)
+                    ) {
+                        val midX = size.width / 2f
+                        val midY = size.height / 2f
+                        val arm = (size.width * 0.44f) * ruleExpand.value
+                        val gap = 7.dp.toPx()
+                        if (arm > gap) {
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    listOf(Color.Transparent, palette.brightAccent.copy(alpha = 0.85f)),
+                                    startX = midX - arm,
+                                    endX = midX - gap
+                                ),
+                                start = Offset(midX - arm, midY),
+                                end = Offset(midX - gap, midY),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                            drawLine(
+                                brush = Brush.horizontalGradient(
+                                    listOf(palette.brightAccent.copy(alpha = 0.85f), Color.Transparent),
+                                    startX = midX + gap,
+                                    endX = midX + arm
+                                ),
+                                start = Offset(midX + gap, midY),
+                                end = Offset(midX + arm, midY),
+                                strokeWidth = 1.dp.toPx()
+                            )
+                        }
+                        if (ruleExpand.value > 0.05f) {
+                            val d = 3.2.dp.toPx() * ruleExpand.value
+                            val diamond = Path().apply {
+                                moveTo(midX, midY - d)
+                                lineTo(midX + d, midY)
+                                lineTo(midX, midY + d)
+                                lineTo(midX - d, midY)
+                                close()
+                            }
+                            drawPath(diamond, color = palette.brightAccent)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = L10n.pick(
                             lang,
@@ -611,43 +654,42 @@ fun Noor3DLaunchSplashOverlay(
                             "Qur'oni Karim · Namoz · Zikr"
                         ),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White.copy(alpha = 0.82f),
-                        letterSpacing = 0.8.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        letterSpacing = 1.0.sp,
                         textAlign = TextAlign.Center
                     )
                 }
 
                 Spacer(modifier = Modifier.height(22.dp))
 
-                // 3. Sincere Dua Footer: "لا تنسونا من صالح دعائكم"
-                Column(
+                // Layer 4: Sincere Dua Veil — "لا تنسونا من صالح دعائكم"
+                Box(
                     modifier = Modifier
                         .alpha(duaAlpha.value)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(palette.badgeBg.copy(alpha = 0.68f))
+                        .background(palette.badgeBg.copy(alpha = 0.56f))
                         .border(
-                            width = 1.dp,
+                            width = 0.9.dp,
                             brush = Brush.horizontalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    palette.brightAccent.copy(alpha = 0.72f),
+                                    palette.brightAccent.copy(alpha = 0.62f),
                                     Color.Transparent
                                 )
                             ),
                             shape = RoundedCornerShape(22.dp)
                         )
-                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 24.dp, vertical = 11.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.brightAccent)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(palette.brightAccent.copy(alpha = 0.9f))
                         )
                         Text(
                             text = L10n.pick(
@@ -659,405 +701,497 @@ fun Noor3DLaunchSplashOverlay(
                             fontFamily = AmiriFontFamily,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFF4CC),
+                            color = Color(0xFFFFF5D4),
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("splash_dua_message")
                         )
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.brightAccent)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(palette.brightAccent.copy(alpha = 0.9f))
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(30.dp))
+                Spacer(modifier = Modifier.height(28.dp))
 
-                // 4. Shimmer Loading Progress Bar matching the active Icon Palette
-                Box(
+                // Layer 5: Whisper-Thin Astrolabe Progress Hairline with Luminous Tip
+                Canvas(
                     modifier = Modifier
-                        .width(176.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.14f))
+                        .width(156.dp)
+                        .height(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(loadingProgress.value.coerceIn(0.05f, 1f))
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(palette.secondaryGlow, palette.primaryAccent, palette.brightAccent)
-                                )
-                            )
+                    val midY = size.height / 2f
+                    val p = loadingProgress.value.coerceIn(0f, 1f)
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.14f),
+                        start = Offset(0f, midY),
+                        end = Offset(size.width, midY),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
+                    if (p > 0.01f) {
+                        val endX = size.width * p
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    palette.secondaryGlow.copy(alpha = 0.5f),
+                                    palette.primaryAccent,
+                                    palette.brightAccent
+                                ),
+                                startX = 0f,
+                                endX = endX
+                            ),
+                            start = Offset(0f, midY),
+                            end = Offset(endX, midY),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.White, palette.brightAccent.copy(alpha = 0.5f), Color.Transparent),
+                                center = Offset(endX, midY),
+                                radius = 5.dp.toPx()
+                            ),
+                            radius = 5.dp.toPx(),
+                            center = Offset(endX, midY)
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = L10n.pick(lang, "اضغط في أي مكان للمتابعة ✕", "Tap anywhere to continue ✕"),
+                    text = L10n.pick(lang, "اضغط في أي مكان للمتابعة", "Tap anywhere to continue"),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.65f)
+                    color = Color.White.copy(alpha = 0.50f),
+                    letterSpacing = 0.4.sp
                 )
             }
         }
     }
 }
 
-private fun DrawScope.drawAtmosphericBackdrop(
+private fun DrawScope.drawRareSanctuaryBackdrop(
     style: NoorLaunchAnimationStyle,
     palette: SplashIconPalette,
-    formation: Float,
+    trace: Float,
+    slit: Float,
     radiance: Float,
-    orbitAngle: Float,
-    counterOrbitAngle: Float,
-    pulseGlow: Float,
+    ripple: Float,
+    slowDrift: Float,
+    counterDrift: Float,
+    breath: Float,
+    dustSeeds: List<Triple<Double, Float, Pair<Float, Float>>>,
     scratchPath: Path
 ) {
     val cx = size.width / 2f
-    val cy = size.height * 0.41f
-    val maxR = size.minDimension * 0.62f
+    val cy = size.height * 0.405f
+    val maxR = size.minDimension * 0.72f
 
-    // Central radiant sanctuary aura
+    // 1. Soft rising Fajr sanctuary bloom behind the emblem
+    val bloomShiftY = cy + (1f - radiance) * 44.dp.toPx()
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                palette.brightAccent.copy(alpha = 0.28f * radiance * pulseGlow),
-                palette.secondaryGlow.copy(alpha = 0.16f * radiance),
+                palette.brightAccent.copy(alpha = 0.22f * radiance * breath),
+                palette.secondaryGlow.copy(alpha = 0.14f * radiance),
+                palette.bgTop.copy(alpha = 0.08f * radiance),
                 Color.Transparent
             ),
-            center = Offset(cx, cy),
-            radius = maxR
+            center = Offset(cx, bloomShiftY),
+            radius = maxR * 1.15f
         ),
-        radius = maxR,
-        center = Offset(cx, cy)
+        radius = maxR * 1.15f,
+        center = Offset(cx, bloomShiftY)
     )
 
-    // 3D Starfield Warp Streaks radiating from depth center during launch expansion
-    val warpCount = 24
-    val maxWarpLen = size.maxDimension * 0.54f
-    for (i in 0 until warpCount) {
-        val baseAngle = (i * 15.0 + orbitAngle * 0.08) * (PI / 180.0)
-        val phase = ((formation * (0.85f + (i % 4) * 0.18f) + (i % 5) * 0.14f) % 1f)
-        val innerDist = maxR * 0.18f + maxWarpLen * phase * 0.72f
-        val outerDist = innerDist + (14f + (i % 3) * 10f).dp.toPx() * (0.4f + 0.6f * formation)
-        val sx = cx + (cos(baseAngle) * innerDist).toFloat()
-        val sy = cy + (sin(baseAngle) * innerDist).toFloat()
-        val ex = cx + (cos(baseAngle) * outerDist).toFloat()
-        val ey = cy + (sin(baseAngle) * outerDist).toFloat()
-        val starAlpha = (0.34f * (1f - phase * 0.55f) * radiance).coerceIn(0f, 0.45f)
-        if (starAlpha > 0.02f) {
+    // 2. Engraved architectural astrolabe dome grid (hairline concentric parallels + tilted meridians)
+    val gridAlpha = (0.095f * (0.35f + 0.65f * radiance))
+    val gridRings = listOf(0.38f, 0.58f, 0.80f, 1.04f)
+    for (factor in gridRings) {
+        drawCircle(
+            color = palette.primaryAccent.copy(alpha = gridAlpha),
+            radius = maxR * factor * (0.90f + 0.10f * trace),
+            center = Offset(cx, cy),
+            style = Stroke(width = 0.8.dp.toPx())
+        )
+    }
+    // 16 subtle architectural compass azimuth lines radiating from sanctuary center
+    rotate(degrees = slowDrift * 0.18f, pivot = Offset(cx, cy)) {
+        val innerAz = maxR * 0.26f
+        val outerAz = maxR * 1.08f * (0.4f + 0.6f * trace)
+        for (i in 0 until 16) {
+            val rad = (i * 22.5) * (PI / 180.0)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
             drawLine(
-                color = if (i % 2 == 0) palette.brightAccent.copy(alpha = starAlpha) else Color.White.copy(alpha = starAlpha * 0.8f),
-                start = Offset(sx, sy),
-                end = Offset(ex, ey),
-                strokeWidth = (1.1f + (i % 2) * 0.7f).dp.toPx(),
-                cap = StrokeCap.Round
+                color = palette.primaryAccent.copy(alpha = if (i % 4 == 0) gridAlpha * 1.55f else gridAlpha * 0.7f),
+                start = Offset(cx + cosA * innerAz, cy + sinA * innerAz),
+                end = Offset(cx + cosA * outerAz, cy + sinA * outerAz),
+                strokeWidth = 0.7.dp.toPx()
             )
         }
     }
 
-    when (style) {
-        NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> {
-            // 12 volumetric rotating golden sanctuary light beams
-            val rayCount = 12
-            val rayLength = size.maxDimension * 0.72f * formation
-            for (i in 0 until rayCount) {
-                val angleDeg = (i * (360f / rayCount)) + orbitAngle * 0.25f
-                rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
-                    scratchPath.reset()
-                    scratchPath.moveTo(cx, cy)
-                    scratchPath.lineTo(cx - 26.dp.toPx(), cy - rayLength)
-                    scratchPath.lineTo(cx + 26.dp.toPx(), cy - rayLength)
-                    scratchPath.close()
-                    drawPath(
-                        path = scratchPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                palette.brightAccent.copy(alpha = 0.14f * radiance),
-                                palette.primaryAccent.copy(alpha = 0.04f * radiance),
-                                Color.Transparent
-                            ),
-                            startY = cy,
-                            endY = cy - rayLength
-                        )
-                    )
-                }
-            }
-        }
-
-        NoorLaunchAnimationStyle.CELESTIAL_ORBIT -> {
-            // Twinkling midnight constellations & shooting orbital arc
-            for (i in 0 until 28) {
-                val angleRad = ((i * 13.7f) + orbitAngle * (if (i % 2 == 0) 0.35f else -0.25f)) * (PI / 180.0)
-                val dist = maxR * (0.26f + (i % 7) * 0.14f) * formation
-                val px = cx + (cos(angleRad) * dist).toFloat()
-                val py = cy + (sin(angleRad) * dist).toFloat()
-                val starSize = (1.6f + (i % 4) * 0.9f).dp.toPx()
-                drawCircle(
-                    color = palette.brightAccent.copy(alpha = (0.28f + (i % 3) * 0.22f) * radiance),
-                    radius = starSize,
-                    center = Offset(px, py)
-                )
-            }
-            for (ring in 1..2) {
-                rotate(degrees = (if (ring == 1) orbitAngle else counterOrbitAngle) * 0.45f, pivot = Offset(cx, cy)) {
+    // 3. Subtle giant 12-petal sacred muqarnas watermark breathing far behind the scene
+    if (style == NoorLaunchAnimationStyle.SACRED_MANDALA || style == NoorLaunchAnimationStyle.RUB_EL_HIZB_3D) {
+        val r = maxR * 0.78f * (0.82f + 0.18f * trace)
+        rotate(degrees = counterDrift * 0.14f, pivot = Offset(cx, cy)) {
+            for (i in 0 until 12) {
+                rotate(degrees = i * 30f, pivot = Offset(cx, cy)) {
                     drawOval(
-                        color = palette.brightAccent.copy(alpha = 0.20f * formation),
-                        topLeft = Offset(cx - maxR * (0.55f + ring * 0.18f), cy - maxR * (0.26f + ring * 0.10f)),
-                        size = Size(maxR * (1.1f + ring * 0.36f), maxR * (0.52f + ring * 0.20f)),
-                        style = Stroke(width = 1.2.dp.toPx())
+                        color = palette.primaryAccent.copy(alpha = 0.055f * radiance),
+                        topLeft = Offset(cx - r * 0.19f, cy - r),
+                        size = Size(r * 0.38f, r),
+                        style = Stroke(width = 0.9.dp.toPx())
                     )
                 }
             }
         }
+    }
 
-        NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> {
-            // Expanding concentric scalloped dome halo ripples
-            for (wave in 1..4) {
-                val waveR = maxR * (0.24f + wave * 0.18f) * (0.65f + 0.35f * formation) * (0.96f + 0.04f * pulseGlow)
-                drawCircle(
-                    color = palette.brightAccent.copy(alpha = (0.22f / wave) * formation),
-                    radius = waveR,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = (2.2f - wave * 0.35f).dp.toPx())
-                )
-            }
-        }
-
-        NoorLaunchAnimationStyle.SACRED_MANDALA -> {
-            // Large faint geometric sacred mandala watermark rotating behind the emblem
-            val petals = 12
-            val r = maxR * 0.72f * formation
-            rotate(degrees = counterOrbitAngle * 0.22f, pivot = Offset(cx, cy)) {
-                for (i in 0 until petals) {
-                    val deg = i * (360f / petals)
-                    rotate(degrees = deg, pivot = Offset(cx, cy)) {
-                        drawOval(
-                            color = palette.primaryAccent.copy(alpha = 0.10f * radiance),
-                            topLeft = Offset(cx - r * 0.22f, cy - r),
-                            size = Size(r * 0.44f, r),
-                            style = Stroke(width = 1.1.dp.toPx())
-                        )
-                    }
-                }
-            }
-        }
-
-        else -> {
-            // RUB_EL_HIZB_3D & IMPERIAL_COIN_FLIP: Concentric geometric halos + orbiting golden stardust
-            for (ring in 1..3) {
-                val r = maxR * (0.36f + ring * 0.19f) * (0.75f + 0.25f * formation)
-                drawCircle(
-                    color = palette.primaryAccent.copy(alpha = (0.16f / ring) * formation),
-                    radius = r,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 1.1.dp.toPx())
-                )
-            }
-            for (i in 0 until 18) {
-                val angleRad = ((i * 20f) + orbitAngle * (if (i % 2 == 0) 0.5f else -0.35f)) * (PI / 180.0)
-                val dist = maxR * (0.28f + (i % 5) * 0.13f) * formation
-                val px = cx + (cos(angleRad) * dist).toFloat()
-                val py = cy + (sin(angleRad) * dist).toFloat()
-                drawCircle(
-                    color = palette.brightAccent.copy(alpha = (0.26f + (i % 3) * 0.18f) * radiance),
-                    radius = (1.5f + (i % 3)).dp.toPx(),
-                    center = Offset(px, py)
+    // 4. Signature volumetric Fajr rays for Royal Portal Rays style (gentle, translucent)
+    if (style == NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS) {
+        val rayLen = size.maxDimension * 0.68f * radiance
+        for (i in 0 until 10) {
+            val deg = i * 36f + slowDrift * 0.15f
+            rotate(degrees = deg, pivot = Offset(cx, cy)) {
+                scratchPath.reset()
+                scratchPath.moveTo(cx, cy)
+                scratchPath.lineTo(cx - 20.dp.toPx(), cy - rayLen)
+                scratchPath.lineTo(cx + 20.dp.toPx(), cy - rayLen)
+                scratchPath.close()
+                drawPath(
+                    path = scratchPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            palette.brightAccent.copy(alpha = 0.09f * radiance),
+                            Color.Transparent
+                        ),
+                        startY = cy,
+                        endY = cy - rayLen
+                    )
                 )
             }
         }
     }
+
+    // 5. Horizontal Fajr Aperture Light Slit — expands from center, then dissolves gracefully into ambient glow
+    if (slit in 0.01f..0.99f) {
+        val slitFade = sin(slit * PI).toFloat().coerceIn(0f, 1f)
+        val slitHalfW = size.width * 0.50f * slit
+        drawLine(
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    palette.brightAccent.copy(alpha = 0.45f * slitFade),
+                    Color.White.copy(alpha = 0.92f * slitFade),
+                    palette.brightAccent.copy(alpha = 0.45f * slitFade),
+                    Color.Transparent
+                ),
+                startX = cx - slitHalfW,
+                endX = cx + slitHalfW
+            ),
+            start = Offset(cx - slitHalfW, cy),
+            end = Offset(cx + slitHalfW, cy),
+            strokeWidth = (1.6f + 1.8f * (1f - slit)).dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    palette.brightAccent.copy(alpha = 0.14f * slitFade),
+                    Color.Transparent
+                ),
+                startY = cy - 42.dp.toPx() * slit,
+                endY = cy + 42.dp.toPx() * slit
+            ),
+            topLeft = Offset(0f, cy - 42.dp.toPx() * slit),
+            size = Size(size.width, 84.dp.toPx() * slit)
+        )
+    }
+
+    // 6. Single serene sacred ripple wave radiating softly upon medallion lock-in
+    if (ripple in 0.01f..0.99f) {
+        val waveAlpha = ((1f - ripple) * 0.34f).coerceIn(0f, 0.34f)
+        val waveR = maxR * (0.24f + 0.88f * ripple)
+        drawCircle(
+            color = palette.brightAccent.copy(alpha = waveAlpha),
+            radius = waveR,
+            center = Offset(cx, cy),
+            style = Stroke(width = (1.9f * (1f - ripple * 0.6f)).dp.toPx())
+        )
+    }
+
+    // 7. Delicate drifting golden dust motes floating in sanctuary light
+    for ((baseAngle, radiusFactor, speedAndSize) in dustSeeds) {
+        val (speedFactor, sizeDp) = speedAndSize
+        val theta = baseAngle + (slowDrift * 0.0045 * speedFactor)
+        val radialDrift = (1f - radiance) * 0.08f
+        val dist = maxR * (radiusFactor - radialDrift)
+        val px = cx + (cos(theta) * dist).toFloat()
+        val py = cy + (sin(theta) * dist * 1.18f).toFloat() - (radiance * 14.dp.toPx() * speedFactor)
+        val twinkle = (0.55f + 0.45f * sin(theta * 5.0)).toFloat()
+        val moteAlpha = (0.14f + 0.34f * twinkle) * radiance
+        if (moteAlpha > 0.02f) {
+            drawCircle(
+                color = if (sizeDp > 1.8f) palette.brightAccent.copy(alpha = moteAlpha) else Color.White.copy(alpha = moteAlpha * 0.8f),
+                radius = sizeDp.dp.toPx(),
+                center = Offset(px, py)
+            )
+        }
+    }
 }
 
-private fun DrawScope.drawCenterpieceGeometry(
+private fun DrawScope.drawRareCenterpieceGeometry(
     style: NoorLaunchAnimationStyle,
     palette: SplashIconPalette,
-    f: Float,
+    trace: Float,
+    reveal: Float,
     glow: Float,
-    orbitAngle: Float,
-    counterOrbitAngle: Float,
-    pulseGlow: Float,
-    scratchPath: Path
+    slowDrift: Float,
+    counterDrift: Float,
+    breath: Float,
+    scratchPath: Path,
+    segmentPath: Path,
+    pathMeasure: PathMeasure
 ) {
     val cx = size.width / 2f
     val cy = size.height / 2f
-    val r = size.minDimension * 0.37f
+    val r = size.minDimension * 0.38f
 
     val goldBrush = Brush.linearGradient(
-        colors = listOf(Color(0xFFFFF5CC), palette.brightAccent, palette.primaryAccent, palette.secondaryGlow),
+        colors = listOf(Color(0xFFFFF8DC), palette.brightAccent, palette.primaryAccent, palette.secondaryGlow),
         start = Offset(cx - r, cy - r),
         end = Offset(cx + r, cy + r)
     )
 
+    // Precision 72-tick engraved brass astrolabe bezel encircling the icon medallion
+    val bezelR = r * 0.86f
+    val tickReveal = ((trace - 0.10f) / 0.78f).coerceIn(0f, 1f)
+    if (tickReveal > 0.02f) {
+        rotate(degrees = slowDrift * 0.25f, pivot = Offset(cx, cy)) {
+            val totalTicks = 72
+            val drawnTicks = (totalTicks * tickReveal).toInt()
+            for (i in 0 until drawnTicks) {
+                val a = (i * (360.0 / totalTicks)) * (PI / 180.0)
+                val isMajor = i % 9 == 0
+                val isMid = i % 3 == 0
+                val inner = bezelR * (if (isMajor) 0.89f else if (isMid) 0.93f else 0.955f)
+                val outer = bezelR * (if (isMajor) 1.02f else 0.995f)
+                drawLine(
+                    color = palette.brightAccent.copy(alpha = if (isMajor) 0.86f else if (isMid) 0.50f else 0.26f),
+                    start = Offset(cx + (cos(a) * inner).toFloat(), cy + (sin(a) * inner).toFloat()),
+                    end = Offset(cx + (cos(a) * outer).toFloat(), cy + (sin(a) * outer).toFloat()),
+                    strokeWidth = (if (isMajor) 1.7f else 0.9f).dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+
+    // Core signature live-traced molten-gold geometric emblem per style
     when (style) {
         NoorLaunchAnimationStyle.ROYAL_PORTAL_RAYS -> {
-            // Pointed Royal Islamic Arch Portal glowing behind the medallion
-            val archW = r * 1.72f * f
-            val archH = r * 2.08f * f
+            // Pointed Royal Islamic Arch traced live from both shoulders to the apex
+            val archW = r * 1.66f
+            val archH = r * 1.98f
             scratchPath.reset()
-            scratchPath.moveTo(cx - archW / 2f, cy + archH * 0.48f)
+            scratchPath.moveTo(cx - archW / 2f, cy + archH * 0.44f)
             scratchPath.lineTo(cx - archW / 2f, cy - archH * 0.08f)
-            scratchPath.quadraticTo(cx - archW * 0.46f, cy - archH * 0.44f, cx, cy - archH * 0.56f)
-            scratchPath.quadraticTo(cx + archW * 0.46f, cy - archH * 0.44f, cx + archW / 2f, cy - archH * 0.08f)
-            scratchPath.lineTo(cx + archW / 2f, cy + archH * 0.48f)
+            scratchPath.quadraticTo(cx - archW * 0.46f, cy - archH * 0.42f, cx, cy - archH * 0.54f)
+            scratchPath.quadraticTo(cx + archW * 0.46f, cy - archH * 0.42f, cx + archW / 2f, cy - archH * 0.08f)
+            scratchPath.lineTo(cx + archW / 2f, cy + archH * 0.44f)
             scratchPath.close()
-            drawPath(path = scratchPath, color = palette.badgeBg.copy(alpha = 0.55f * f))
-            drawPath(path = scratchPath, brush = goldBrush, style = Stroke(width = 2.8.dp.toPx()))
-
-            // Glowing Crown Star at apex of the Royal Portal
-            if (glow > 0.1f) {
-                drawNoorStar(cx, cy - archH * 0.56f, 11.dp.toPx() * glow * pulseGlow, palette.brightAccent, scratchPath)
+            drawPathWithNibTrace(scratchPath, segmentPath, pathMeasure, trace, goldBrush, 2.2.dp.toPx(), palette.brightAccent)
+            if (reveal > 0.25f) {
+                drawNoorStar(cx, cy - archH * 0.54f, 9.5.dp.toPx() * reveal * breath, palette.brightAccent, scratchPath)
             }
         }
 
         NoorLaunchAnimationStyle.CELESTIAL_ORBIT -> {
-            // Sweeping golden crescent arc & orbiting 4-point star satellite
-            val orbitR = r * 1.12f * f
-            rotate(degrees = orbitAngle * 0.7f, pivot = Offset(cx, cy)) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(Color.Transparent, palette.brightAccent, palette.primaryAccent, Color.Transparent),
-                        center = Offset(cx, cy)
-                    ),
-                    startAngle = 15f,
-                    sweepAngle = 240f * f,
-                    useCenter = false,
-                    topLeft = Offset(cx - orbitR, cy - orbitR),
-                    size = Size(orbitR * 2f, orbitR * 2f),
-                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
-            // Orbiting bright star satellite
-            val satRad = (orbitAngle * 1.15f) * (PI / 180.0)
+            // Traced astrolabe orbital arc + luminous satellite star
+            val orbitR = r * 1.06f
+            scratchPath.reset()
+            scratchPath.addOval(Rect(cx - orbitR, cy - orbitR, cx + orbitR, cy + orbitR))
+            drawPathWithNibTrace(scratchPath, segmentPath, pathMeasure, trace, goldBrush, 1.8.dp.toPx(), palette.brightAccent)
+            val satRad = (slowDrift * 1.3f) * (PI / 180.0)
             val satX = cx + (cos(satRad) * orbitR).toFloat()
             val satY = cy + (sin(satRad) * orbitR).toFloat()
-            drawNoorStar(satX, satY, 10.dp.toPx() * glow * pulseGlow, palette.brightAccent, scratchPath)
-
-            // Secondary tilted counter-orbiting halo
-            rotate(degrees = counterOrbitAngle * 0.5f, pivot = Offset(cx, cy)) {
-                drawOval(
-                    color = palette.secondaryGlow.copy(alpha = 0.55f * glow),
-                    topLeft = Offset(cx - r * 1.24f, cy - r * 0.68f),
-                    size = Size(r * 2.48f, r * 1.36f),
-                    style = Stroke(width = 1.8.dp.toPx())
-                )
-            }
+            drawNoorStar(satX, satY, 9.dp.toPx() * glow * breath, palette.brightAccent, scratchPath)
         }
 
         NoorLaunchAnimationStyle.MIHRAB_LOTUS_BLOOM -> {
-            // 8 blooming lotus-arch petals radiating harmoniously around the app icon
-            val petalCount = 8
-            val petalLen = r * 1.15f * f
-            for (i in 0 until petalCount) {
-                val deg = i * (360f / petalCount) + orbitAngle * 0.14f
-                rotate(degrees = deg, pivot = Offset(cx, cy)) {
+            // 8 serene pointed Islamic dome petals tracing open harmoniously
+            val petalLen = r * 1.08f
+            for (i in 0 until 8) {
+                rotate(degrees = i * 45f + slowDrift * 0.12f, pivot = Offset(cx, cy)) {
                     scratchPath.reset()
-                    scratchPath.moveTo(cx, cy - r * 0.45f * f)
-                    scratchPath.quadraticTo(cx + r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - petalLen * 1.12f)
-                    scratchPath.quadraticTo(cx - r * 0.34f * f, cy - petalLen * 0.78f, cx, cy - r * 0.45f * f)
+                    scratchPath.moveTo(cx, cy - r * 0.56f)
+                    scratchPath.quadraticTo(cx + r * 0.26f, cy - petalLen * 0.82f, cx, cy - petalLen * 1.08f)
+                    scratchPath.quadraticTo(cx - r * 0.26f, cy - petalLen * 0.82f, cx, cy - r * 0.56f)
                     scratchPath.close()
-                    drawPath(path = scratchPath, color = palette.secondaryGlow.copy(alpha = 0.22f * glow))
-                    drawPath(path = scratchPath, brush = goldBrush, style = Stroke(width = 1.6.dp.toPx()))
-                }
-            }
-        }
-
-        NoorLaunchAnimationStyle.IMPERIAL_COIN_FLIP -> {
-            // Extruded golden metallic coin rim + radiant starburst rays
-            val coinR = r * 1.06f * f
-            for (step in 5 downTo 1) {
-                drawCircle(
-                    color = palette.primaryAccent.copy(alpha = (0.12f * step) * f),
-                    radius = coinR + step * 2.dp.toPx(),
-                    center = Offset(cx, cy + step * 1.4.dp.toPx()),
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-            }
-            // 16 fine crown ticks around the imperial medallion
-            rotate(degrees = orbitAngle * 0.35f, pivot = Offset(cx, cy)) {
-                for (i in 0 until 16) {
-                    val a = i * (360f / 16f) * (PI / 180.0)
-                    val inner = coinR * 0.92f
-                    val outer = coinR * (if (i % 2 == 0) 1.14f else 1.05f)
-                    drawLine(
-                        color = palette.brightAccent.copy(alpha = 0.72f * glow),
-                        start = Offset(cx + (cos(a) * inner).toFloat(), cy + (sin(a) * inner).toFloat()),
-                        end = Offset(cx + (cos(a) * outer).toFloat(), cy + (sin(a) * outer).toFloat()),
-                        strokeWidth = (if (i % 2 == 0) 2.2f else 1.2f).dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
+                    drawPathWithNibTrace(scratchPath, segmentPath, pathMeasure, trace, goldBrush, 1.4.dp.toPx(), palette.brightAccent)
                 }
             }
         }
 
         NoorLaunchAnimationStyle.SACRED_MANDALA -> {
-            // Dual counter-rotating 12-point Islamic geometric star rings
-            val outerR = r * 1.18f * f
-            val innerR = r * 0.96f * f
-            rotate(degrees = orbitAngle * 0.45f, pivot = Offset(cx, cy)) {
-                drawStarPolygon(cx, cy, outerR, outerR * 0.78f, 12, goldBrush, 2.dp.toPx(), scratchPath)
+            // Dual counter-turning 12-point & 8-point traced Islamic geometric stars
+            val outerR = r * 1.14f
+            val innerR = r * 0.94f
+            rotate(degrees = slowDrift * 0.24f, pivot = Offset(cx, cy)) {
+                buildStarPolygonPath(cx, cy, outerR, outerR * 0.78f, 12, scratchPath)
+                drawPathWithNibTrace(scratchPath, segmentPath, pathMeasure, trace, goldBrush, 1.7.dp.toPx(), palette.brightAccent)
             }
-            rotate(degrees = counterOrbitAngle * 0.55f, pivot = Offset(cx, cy)) {
-                drawStarPolygon(cx, cy, innerR, innerR * 0.76f, 8, Brush.linearGradient(listOf(palette.brightAccent, palette.secondaryGlow)), 1.8.dp.toPx(), scratchPath)
+            rotate(degrees = counterDrift * 0.30f, pivot = Offset(cx, cy)) {
+                buildStarPolygonPath(cx, cy, innerR, innerR * 0.76f, 8, scratchPath)
+                drawPathWithNibTrace(
+                    scratchPath,
+                    segmentPath,
+                    pathMeasure,
+                    ((trace - 0.12f) / 0.88f).coerceIn(0f, 1f),
+                    Brush.linearGradient(listOf(palette.brightAccent, palette.secondaryGlow)),
+                    1.4.dp.toPx(),
+                    palette.brightAccent
+                )
             }
         }
 
         else -> {
-            // RUB_EL_HIZB_3D: Classic 3D interlocking 8-pointed Rub el Hizb + tilted orbital halo
-            val sqSize = r * 1.48f * f
-            val sqTopLeft = Offset(cx - sqSize / 2f, cy - sqSize / 2f)
+            // Signature Live-Traced Interlocking 8-Pointed Rub el Hizb (Khatam) — Museum-Grade Luxury
+            val sqSize = r * 1.44f
+            val half = sqSize / 2f
+            val corner = 14.dp.toPx()
 
-            for (depthStep in 4 downTo 1) {
-                val dy = depthStep * 2.2.dp.toPx()
-                val topLeft = Offset(cx - sqSize / 2f, cy - sqSize / 2f + dy)
-                val shadowColor = palette.bevelDark.copy(alpha = 0.45f * f)
-                rotate(degrees = 45f * f, pivot = Offset(cx, cy + dy)) {
+            // Faint dark sculpted backdrop once trace passes 45%
+            val fillAlpha = ((reveal) * 0.42f).coerceIn(0f, 0.42f)
+            if (fillAlpha > 0.01f) {
+                drawRoundRect(
+                    color = palette.bevelDark.copy(alpha = fillAlpha),
+                    topLeft = Offset(cx - half, cy - half),
+                    size = Size(sqSize, sqSize),
+                    cornerRadius = CornerRadius(corner, corner)
+                )
+                rotate(degrees = 45f, pivot = Offset(cx, cy)) {
                     drawRoundRect(
-                        color = shadowColor,
-                        topLeft = topLeft,
+                        color = palette.bevelDark.copy(alpha = fillAlpha),
+                        topLeft = Offset(cx - half, cy - half),
                         size = Size(sqSize, sqSize),
-                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                        cornerRadius = CornerRadius(corner, corner)
                     )
                 }
             }
 
-            rotate(degrees = orbitAngle * 0.6f, pivot = Offset(cx, cy)) {
-                drawOval(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            palette.brightAccent.copy(alpha = 0.85f * glow),
-                            Color.Transparent,
-                            palette.primaryAccent.copy(alpha = 0.65f * glow),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx, cy)
-                    ),
-                    topLeft = Offset(cx - r * 1.28f, cy - r * 0.66f),
-                    size = Size(r * 2.56f, r * 1.32f),
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+            // First square traced clockwise in liquid gold
+            scratchPath.reset()
+            scratchPath.addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = cx - half,
+                    top = cy - half,
+                    right = cx + half,
+                    bottom = cy + half,
+                    cornerRadius = CornerRadius(corner, corner)
+                )
+            )
+            drawPathWithNibTrace(scratchPath, segmentPath, pathMeasure, trace, goldBrush, 2.2.dp.toPx(), palette.brightAccent)
+
+            // Second interlocking square rotated 45° traced smoothly right behind
+            rotate(degrees = 45f, pivot = Offset(cx, cy)) {
+                drawPathWithNibTrace(
+                    scratchPath,
+                    segmentPath,
+                    pathMeasure,
+                    ((trace - 0.14f) / 0.86f).coerceIn(0f, 1f),
+                    goldBrush,
+                    2.2.dp.toPx(),
+                    palette.brightAccent
                 )
             }
 
-            val bevelFill = Brush.linearGradient(
-                colors = listOf(palette.secondaryGlow, palette.bgTop, palette.bevelDark),
-                start = sqTopLeft,
-                end = Offset(cx + sqSize / 2f, cy + sqSize / 2f)
-            )
-            rotate(degrees = -45f * (1f - f), pivot = Offset(cx, cy)) {
-                drawRoundRect(brush = bevelFill, topLeft = sqTopLeft, size = Size(sqSize, sqSize), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()))
-                drawRoundRect(brush = goldBrush, topLeft = sqTopLeft, size = Size(sqSize, sqSize), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()), style = Stroke(width = 2.8.dp.toPx()))
-            }
-            rotate(degrees = 90f - 45f * f, pivot = Offset(cx, cy)) {
-                drawRoundRect(brush = bevelFill, topLeft = sqTopLeft, size = Size(sqSize, sqSize), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()))
-                drawRoundRect(brush = goldBrush, topLeft = sqTopLeft, size = Size(sqSize, sqSize), cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()), style = Stroke(width = 2.8.dp.toPx()))
+            // 8 delicate cardinal jewel stars softly appearing at the vertices upon lock-in
+            if (reveal > 0.35f) {
+                val starAlpha = ((reveal - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                val starDist = r * 1.07f
+                for (i in 0 until 8) {
+                    val rad = (i * 45.0) * (PI / 180.0)
+                    val sx = cx + (cos(rad) * starDist).toFloat()
+                    val sy = cy + (sin(rad) * starDist).toFloat()
+                    drawCircle(
+                        color = palette.brightAccent.copy(alpha = 0.85f * starAlpha),
+                        radius = (if (i % 2 == 0) 2.2f else 1.5f).dp.toPx(),
+                        center = Offset(sx, sy)
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * Draws a closed geometric [sourcePath] progressively from `0f` to `progress` using [PathMeasure],
+ * with a glowing warm-white calligraphy-nib spark travelling at the leading tip while tracing.
+ */
+private fun DrawScope.drawPathWithNibTrace(
+    sourcePath: Path,
+    segmentPath: Path,
+    pathMeasure: PathMeasure,
+    progress: Float,
+    brush: Brush,
+    strokeWidthPx: Float,
+    sparkColor: Color
+) {
+    if (progress <= 0.005f) return
+    pathMeasure.setPath(sourcePath, forceClosed = false)
+    val totalLength = pathMeasure.length
+    if (totalLength <= 0f) return
+    val stopDist = (totalLength * progress.coerceIn(0f, 1f))
+    segmentPath.reset()
+    pathMeasure.getSegment(0f, stopDist, segmentPath, startWithMoveTo = true)
+    drawPath(
+        path = segmentPath,
+        brush = brush,
+        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
+    )
+    // Leading molten-gold calligraphy nib spark (fades cleanly once the shape closes)
+    if (progress in 0.02f..0.985f) {
+        val pos = pathMeasure.getPosition(stopDist)
+        if (pos != Offset.Unspecified) {
+            val nibR = (strokeWidthPx * 2.9f).coerceAtLeast(5.dp.toPx())
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.White, sparkColor.copy(alpha = 0.72f), Color.Transparent),
+                    center = pos,
+                    radius = nibR
+                ),
+                radius = nibR,
+                center = pos
+            )
+        }
+    }
+}
+
+private fun buildStarPolygonPath(
+    cx: Float,
+    cy: Float,
+    outerR: Float,
+    innerR: Float,
+    points: Int,
+    path: Path
+) {
+    val totalVerts = points * 2
+    path.reset()
+    for (i in 0 until totalVerts) {
+        val rad = (i * (360.0 / totalVerts) - 90.0) * (PI / 180.0)
+        val radius = if (i % 2 == 0) outerR else innerR
+        val x = cx + (cos(rad) * radius).toFloat()
+        val y = cy + (sin(rad) * radius).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
 }
 
 private fun DrawScope.drawNoorStar(
@@ -1083,28 +1217,4 @@ private fun DrawScope.drawNoorStar(
             radius = starR
         )
     )
-}
-
-private fun DrawScope.drawStarPolygon(
-    cx: Float,
-    cy: Float,
-    outerR: Float,
-    innerR: Float,
-    points: Int,
-    brush: Brush,
-    strokeWidthPx: Float,
-    path: Path
-) {
-    if (outerR <= 1f) return
-    val totalVerts = points * 2
-    path.reset()
-    for (i in 0 until totalVerts) {
-        val rad = (i * (360.0 / totalVerts) - 90.0) * (PI / 180.0)
-        val radius = if (i % 2 == 0) outerR else innerR
-        val x = cx + (cos(rad) * radius).toFloat()
-        val y = cy + (sin(rad) * radius).toFloat()
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    drawPath(path = path, brush = brush, style = Stroke(width = strokeWidthPx))
 }

@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,12 +56,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,8 +87,10 @@ import com.example.ui.components.AdhkarLightRippleOverlay
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.components.NoorScreenHeader
 import com.example.ui.components.NoorSkyHarmonyStore
+import com.example.ui.components.RealisticDhikrBeadRow
 import com.example.ui.components.SunsetReadingWarmthOverlay
 import com.example.ui.components.WarmIvoryParchmentCard
+import com.example.ui.components.parchmentAmbientTimeLight
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.theme.AmiriFontFamily
@@ -94,6 +101,8 @@ import com.example.ui.theme.GoldPrimary
 import com.example.ui.theme.IvoryInk
 import com.example.ui.theme.LocalNoorColors
 import com.example.viewmodel.NoorViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun AdhkarDetailScreen(
@@ -119,6 +128,7 @@ fun AdhkarDetailScreen(
     var isAutoScrolling by remember { mutableStateOf(false) }
     var autoScrollSpeed by remember { mutableFloatStateOf(1.0f) }
     val adhkarListState = rememberLazyListState()
+    val listScrollScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
     DisposableEffect(Unit) {
@@ -493,28 +503,75 @@ fun AdhkarDetailScreen(
                     state = adhkarListState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                 if (allCompleted) {
                     item(key = "cat_completed_banner") {
-                        AdhkarCompletedStatusBanner(
-                            collectionTitleAr = category.nameAr,
-                            collectionTitleEn = category.nameEn,
-                            totalCount = totalInCat,
-                            onReplayEffect = { showCompletionCelebration = true }
-                        )
+                        Column {
+                            AdhkarCompletedStatusBanner(
+                                collectionTitleAr = category.nameAr,
+                                collectionTitleEn = category.nameEn,
+                                totalCount = totalInCat,
+                                onReplayEffect = { showCompletionCelebration = true }
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                        }
                     }
                 }
-                items(items, key = { it.id }) { item ->
+                itemsIndexed(items, key = { _, it -> it.id }) { idx, item ->
                     val currentCount = progressMap[item.id]?.currentCount ?: 0
                     val isDone = currentCount >= item.targetCount
                     val isFav = favoriteIds.contains(item.id)
                     val isSpeaking = speakingId == item.id
+                    val isFirst = idx == 0
+                    val isLast = idx == items.lastIndex
+                    val bannerOffset = if (allCompleted) 1 else 0
+                    val segmentShape = RoundedCornerShape(
+                        topStart = if (isFirst) 24.dp else 0.dp,
+                        topEnd = if (isFirst) 24.dp else 0.dp,
+                        bottomStart = if (isLast) 24.dp else 0.dp,
+                        bottomEnd = if (isLast) 24.dp else 0.dp
+                    )
+                    val edgeGold = GoldPrimary.copy(alpha = 0.62f)
+                    val isMorningTone = categoryId == "morning" || categoryId != "evening"
 
-                    LiquidGlassCard(
-                        goldBorder = isDone,
-                        onClick = { viewModel.incrementDhikr(item) },
-                        contentPadding = PaddingValues(16.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(segmentShape)
+                            .parchmentAmbientTimeLight(isMorning = isMorningTone)
+                            .background(if (isDone) EmeraldPrimary.copy(alpha = 0.055f) else Color.Transparent)
+                            .drawBehind {
+                                val stroke = 1.2.dp.toPx()
+                                val half = stroke / 2f
+                                drawLine(edgeGold, Offset(half, 0f), Offset(half, size.height), strokeWidth = stroke)
+                                drawLine(edgeGold, Offset(size.width - half, 0f), Offset(size.width - half, size.height), strokeWidth = stroke)
+                                if (isFirst) {
+                                    drawLine(edgeGold, Offset(0f, half), Offset(size.width, half), strokeWidth = stroke)
+                                }
+                                if (isLast) {
+                                    drawLine(edgeGold, Offset(0f, size.height - half), Offset(size.width, size.height - half), strokeWidth = stroke)
+                                }
+                            }
+                            .clickable {
+                                val willComplete = currentCount + 1 >= item.targetCount
+                                haptics.performHapticFeedback(
+                                    if (willComplete) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                                )
+                                viewModel.incrementDhikr(item)
+                                if (willComplete && idx + 1 < items.size) {
+                                    listScrollScope.launch {
+                                        delay(240)
+                                        adhkarListState.animateScrollToItem(idx + 1 + bannerOffset)
+                                    }
+                                }
+                            }
+                            .padding(
+                                start = 18.dp,
+                                end = 18.dp,
+                                top = if (isFirst) 18.dp else 14.dp,
+                                bottom = if (isLast) 18.dp else 8.dp
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -525,60 +582,112 @@ fun AdhkarDetailScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(if (isDone) Color(0xFF15803D) else noorColors.goldAccent.copy(alpha = 0.18f))
+                                        .background(if (isDone) EmeraldPrimary else EmeraldDeep.copy(alpha = 0.12f))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = "$currentCount / ${item.targetCount}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isDone) Color.White else noorColors.goldAccent
+                                        color = if (isDone) Color.White else EmeraldDeep
                                     )
                                 }
                                 if (isDone) {
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = noorColors.emeraldAccent, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(18.dp))
                                 }
                             }
                             Row {
-                                IconButton(onClick = { viewModel.toggleSpeakDhikr(item) }, modifier = Modifier.size(40.dp)) {
-                                    Icon(if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, contentDescription = "Speak", tint = noorColors.goldAccent)
+                                IconButton(onClick = { viewModel.toggleSpeakDhikr(item) }) {
+                                    Icon(if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp, contentDescription = "Speak", tint = EmeraldPrimary)
                                 }
-                                IconButton(onClick = { copyDhikr(item) }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy")
+                                IconButton(onClick = { copyDhikr(item) }) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = IvoryInk.copy(alpha = 0.65f))
                                 }
-                                IconButton(onClick = { shareDhikr(item) }, modifier = Modifier.size(40.dp)) {
-                                    Icon(Icons.Rounded.Share, contentDescription = "Share")
+                                IconButton(onClick = { shareDhikr(item) }) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "Share", tint = IvoryInk.copy(alpha = 0.65f))
                                 }
-                                IconButton(onClick = { viewModel.toggleFavoriteDhikr(item.id) }, modifier = Modifier.size(40.dp)) {
+                                IconButton(onClick = { viewModel.toggleFavoriteDhikr(item.id) }) {
                                     Icon(
                                         if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         contentDescription = "Favorite",
-                                        tint = if (isFav) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (isFav) Color(0xFFC53030) else IvoryInk.copy(alpha = 0.65f)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = item.textAr,
                             fontFamily = AmiriFontFamily,
-                            fontSize = 22.sp,
-                            lineHeight = 38.sp
+                            fontSize = 23.sp,
+                            lineHeight = 42.sp,
+                            color = IvoryInk,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = L10n.pick(lang, item.meaningAr, item.meaningEn),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = IvoryInk.copy(alpha = 0.80f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = L10n.pick(lang, "${item.sourceAr} · ${item.gradingAr}", "${item.sourceEn} · ${item.gradingEn}"),
                             style = MaterialTheme.typography.labelSmall,
-                            color = noorColors.goldAccent
+                            color = EmeraldDeep.copy(alpha = 0.85f),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        RealisticDhikrBeadRow(
+                            currentCount = currentCount,
+                            targetCount = item.targetCount,
+                            isMorning = isMorningTone
+                        )
+                        if (!isLast) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            androidx.compose.foundation.Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(14.dp)
+                            ) {
+                                val midY = size.height / 2f
+                                val midX = size.width / 2f
+                                val diamond = 3.8.dp.toPx()
+                                val gap = 12.dp.toPx()
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(Color.Transparent, GoldPrimary.copy(alpha = 0.55f))
+                                    ),
+                                    start = Offset(0f, midY),
+                                    end = Offset(midX - gap, midY),
+                                    strokeWidth = 0.9.dp.toPx()
+                                )
+                                drawLine(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(GoldPrimary.copy(alpha = 0.55f), Color.Transparent)
+                                    ),
+                                    start = Offset(midX + gap, midY),
+                                    end = Offset(size.width, midY),
+                                    strokeWidth = 0.9.dp.toPx()
+                                )
+                                val p = Path().apply {
+                                    moveTo(midX, midY - diamond)
+                                    lineTo(midX + diamond, midY)
+                                    lineTo(midX, midY + diamond)
+                                    lineTo(midX - diamond, midY)
+                                    close()
+                                }
+                                drawPath(p, color = if (isDone) EmeraldPrimary.copy(alpha = 0.75f) else GoldPrimary.copy(alpha = 0.72f))
+                                drawCircle(color = GoldPrimary.copy(alpha = 0.4f), radius = 1.6.dp.toPx(), center = Offset(midX - gap + 3.dp.toPx(), midY))
+                                drawCircle(color = GoldPrimary.copy(alpha = 0.4f), radius = 1.6.dp.toPx(), center = Offset(midX + gap - 3.dp.toPx(), midY))
+                            }
+                        }
                     }
                 }
             }

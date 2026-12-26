@@ -67,14 +67,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -82,6 +86,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import com.example.ui.components.AdhkarAutoScrollBar
 import com.example.ui.components.AdhkarLightRippleOverlay
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -186,6 +192,7 @@ private fun DedicatedMorningEveningAdhkarView(
     var isAutoScrolling by remember { mutableStateOf(false) }
     var autoScrollSpeed by remember { mutableFloatStateOf(1.0f) }
     val listState = rememberLazyListState()
+    val scrollScope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
     // Resume from first incomplete item when returning to an in-progress session
@@ -477,50 +484,56 @@ private fun DedicatedMorningEveningAdhkarView(
                             state = listState,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                         if (allCompleted) {
                             item(key = "completed_banner") {
-                                AdhkarCompletedStatusBanner(
-                                    collectionTitleAr = collectionTitleAr,
-                                    collectionTitleEn = collectionTitleEn,
-                                    totalCount = totalCount,
-                                    onReplayEffect = { showCompletionCelebration = true }
-                                )
+                                Column {
+                                    AdhkarCompletedStatusBanner(
+                                        collectionTitleAr = collectionTitleAr,
+                                        collectionTitleEn = collectionTitleEn,
+                                        totalCount = totalCount,
+                                        onReplayEffect = { showCompletionCelebration = true }
+                                    )
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                }
                             }
                         } else {
                             item(key = "session_summary_banner") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(bannerBrush)
-                                        .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Column {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(bannerBrush)
+                                            .border(1.dp, GoldPrimary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isMorning) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
-                                            contentDescription = null,
-                                            tint = GoldBright,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Text(
-                                            text = L10n.pick(
-                                                lang,
-                                                "التقدم: ${(overallProgress * 100).toInt()}% ($completedCount من $totalCount) · يعمل دون إنترنت",
-                                                "Progress: ${(overallProgress * 100).toInt()}% ($completedCount of $totalCount) · Offline Ready"
-                                            ),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isMorning) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                                contentDescription = null,
+                                                tint = GoldBright,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = L10n.pick(
+                                                    lang,
+                                                    "التقدم: ${(overallProgress * 100).toInt()}% ($completedCount من $totalCount) · ينتقل تلقائياً للتالي",
+                                                    "Progress: ${(overallProgress * 100).toInt()}% ($completedCount of $totalCount) · Auto-advances"
+                                                ),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
                             }
                         }
@@ -528,6 +541,15 @@ private fun DedicatedMorningEveningAdhkarView(
                             val prog = progressMap[dhikr.id]?.currentCount ?: 0
                             val isDone = prog >= dhikr.targetCount
                             val isFav = favoriteIds.contains(dhikr.id)
+                            val scrollToNext: () -> Unit = {
+                                if (idx + 1 < items.size) {
+                                    val targetLazyIndex = idx + 2 // item 0 is the banner
+                                    scrollScope.launch {
+                                        delay(240)
+                                        listState.animateScrollToItem(index = targetLazyIndex)
+                                    }
+                                }
+                            }
                             AuthenticParchmentDhikrCard(
                                 dhikr = dhikr,
                                 indexNumber = idx + 1,
@@ -538,8 +560,24 @@ private fun DedicatedMorningEveningAdhkarView(
                                 isSpeaking = speakingId == dhikr.id,
                                 showTranslation = showTranslation,
                                 isMorning = isMorning,
-                                onIncrement = { viewModel.incrementDhikr(dhikr) },
-                                onMarkDone = { viewModel.markDhikrCompleted(dhikr) },
+                                isContinuousScroll = true,
+                                isFirstInScroll = idx == 0,
+                                isLastInScroll = idx == items.lastIndex,
+                                onIncrement = {
+                                    val willComplete = prog + 1 >= dhikr.targetCount
+                                    haptics.performHapticFeedback(
+                                        if (willComplete) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                                    )
+                                    viewModel.incrementDhikr(dhikr)
+                                    if (willComplete) {
+                                        scrollToNext()
+                                    }
+                                },
+                                onMarkDone = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.markDhikrCompleted(dhikr)
+                                    scrollToNext()
+                                },
                                 onToggleFavorite = { viewModel.toggleFavoriteDhikr(dhikr.id) },
                                 onToggleSpeak = { viewModel.toggleSpeakDhikr(dhikr) },
                                 onCopy = {
@@ -678,6 +716,9 @@ private fun AuthenticParchmentDhikrCard(
     isSpeaking: Boolean,
     showTranslation: Boolean,
     isMorning: Boolean = true,
+    isContinuousScroll: Boolean = false,
+    isFirstInScroll: Boolean = true,
+    isLastInScroll: Boolean = true,
     onIncrement: () -> Unit,
     onMarkDone: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -687,18 +728,54 @@ private fun AuthenticParchmentDhikrCard(
 ) {
     val lang = LocalAppLanguage.current
     val remaining = (dhikr.targetCount - currentCount).coerceAtLeast(0)
+    val cardShape = if (isContinuousScroll) {
+        RoundedCornerShape(
+            topStart = if (isFirstInScroll) 24.dp else 0.dp,
+            topEnd = if (isFirstInScroll) 24.dp else 0.dp,
+            bottomStart = if (isLastInScroll) 24.dp else 0.dp,
+            bottomEnd = if (isLastInScroll) 24.dp else 0.dp
+        )
+    } else {
+        RoundedCornerShape(26.dp)
+    }
+    val edgeGold = GoldPrimary.copy(alpha = 0.65f)
+    val completedWash = EmeraldPrimary.copy(alpha = if (isCompleted && isContinuousScroll) 0.055f else 0f)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(cardShape)
             .parchmentAmbientTimeLight(isMorning = isMorning)
-            .border(
-                width = if (isCompleted) 2.dp else 1.2.dp,
-                color = if (isCompleted) EmeraldPrimary else GoldPrimary.copy(alpha = 0.75f),
-                shape = RoundedCornerShape(26.dp)
+            .background(completedWash)
+            .then(
+                if (isContinuousScroll) {
+                    Modifier.drawBehind {
+                        val stroke = 1.2.dp.toPx()
+                        val half = stroke / 2f
+                        // Continuous unbroken side rules so the entire list reads as one illuminated manuscript scroll
+                        drawLine(edgeGold, Offset(half, 0f), Offset(half, size.height), strokeWidth = stroke)
+                        drawLine(edgeGold, Offset(size.width - half, 0f), Offset(size.width - half, size.height), strokeWidth = stroke)
+                        if (isFirstInScroll) {
+                            drawLine(edgeGold, Offset(0f, half), Offset(size.width, half), strokeWidth = stroke)
+                        }
+                        if (isLastInScroll) {
+                            drawLine(edgeGold, Offset(0f, size.height - half), Offset(size.width, size.height - half), strokeWidth = stroke)
+                        }
+                    }
+                } else {
+                    Modifier.border(
+                        width = if (isCompleted) 2.dp else 1.2.dp,
+                        color = if (isCompleted) EmeraldPrimary else GoldPrimary.copy(alpha = 0.75f),
+                        shape = cardShape
+                    )
+                }
             )
-            .padding(18.dp),
+            .padding(
+                start = 18.dp,
+                end = 18.dp,
+                top = if (isContinuousScroll && !isFirstInScroll) 16.dp else 18.dp,
+                bottom = if (isContinuousScroll && !isLastInScroll) 10.dp else 18.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Header Row: Number Badge + Verification Badge + Actions
@@ -872,6 +949,45 @@ private fun AuthenticParchmentDhikrCard(
                         tint = EmeraldDeep
                     )
                 }
+            }
+        }
+        if (isContinuousScroll && !isLastInScroll) {
+            Spacer(modifier = Modifier.height(6.dp))
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+            ) {
+                val midY = size.height / 2f
+                val midX = size.width / 2f
+                val diamond = 3.8.dp.toPx()
+                val gap = 12.dp.toPx()
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, GoldPrimary.copy(alpha = 0.55f))
+                    ),
+                    start = Offset(0f, midY),
+                    end = Offset(midX - gap, midY),
+                    strokeWidth = 0.9.dp.toPx()
+                )
+                drawLine(
+                    brush = Brush.horizontalGradient(
+                        listOf(GoldPrimary.copy(alpha = 0.55f), Color.Transparent)
+                    ),
+                    start = Offset(midX + gap, midY),
+                    end = Offset(size.width, midY),
+                    strokeWidth = 0.9.dp.toPx()
+                )
+                val p = Path().apply {
+                    moveTo(midX, midY - diamond)
+                    lineTo(midX + diamond, midY)
+                    lineTo(midX, midY + diamond)
+                    lineTo(midX - diamond, midY)
+                    close()
+                }
+                drawPath(p, color = if (isCompleted) EmeraldPrimary.copy(alpha = 0.75f) else GoldPrimary.copy(alpha = 0.72f))
+                drawCircle(color = GoldPrimary.copy(alpha = 0.4f), radius = 1.6.dp.toPx(), center = Offset(midX - gap + 3.dp.toPx(), midY))
+                drawCircle(color = GoldPrimary.copy(alpha = 0.4f), radius = 1.6.dp.toPx(), center = Offset(midX + gap - 3.dp.toPx(), midY))
             }
         }
     }

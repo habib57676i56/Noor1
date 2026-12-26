@@ -205,10 +205,12 @@ internal fun MushafPhysicalSpineGutterOverlay(
     isRightPage: Boolean,
     isDarkPaper: Boolean,
     pageNumber: Int = 1,
+    patinaWarmth: Float = 0f,
     showLeafEdgeLabel: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val safePage = pageNumber.coerceIn(1, 604)
+    val safePatina = patinaWarmth.coerceIn(0f, 1f)
     val remainingFrac = ((604 - safePage) / 603f).coerceIn(0f, 1f)
     val readFrac = 1f - remainingFrac
 
@@ -294,6 +296,23 @@ internal fun MushafPhysicalSpineGutterOverlay(
                     close()
                 }
                 drawPath(curlPath, color = spineDark.copy(alpha = if (isDarkPaper) 0.25f else 0.10f))
+                // Real golden reading patina glow warming the outer thumb corner of cherished pages
+                if (safePatina > 0.02f) {
+                    val patinaCenter = Offset(w - stackTotalW, h * 0.68f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFD69A3F).copy(alpha = (if (isDarkPaper) 0.09f else 0.14f) * safePatina),
+                                Color(0xFFC48832).copy(alpha = (if (isDarkPaper) 0.03f else 0.055f) * safePatina),
+                                Color.Transparent
+                            ),
+                            center = patinaCenter,
+                            radius = w * 0.28f
+                        ),
+                        radius = w * 0.28f,
+                        center = patinaCenter
+                    )
+                }
             } else {
                 // RTL left-hand (even / back leaf / ظهر):
                 // Physical RIGHT (x = w) = stitched bound spine crease
@@ -355,6 +374,23 @@ internal fun MushafPhysicalSpineGutterOverlay(
                     close()
                 }
                 drawPath(curlPath, color = spineDark.copy(alpha = if (isDarkPaper) 0.25f else 0.10f))
+                // Real golden reading patina glow warming the outer thumb corner of cherished pages
+                if (safePatina > 0.02f) {
+                    val patinaCenter = Offset(stackTotalW, h * 0.68f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFD69A3F).copy(alpha = (if (isDarkPaper) 0.09f else 0.14f) * safePatina),
+                                Color(0xFFC48832).copy(alpha = (if (isDarkPaper) 0.03f else 0.055f) * safePatina),
+                                Color.Transparent
+                            ),
+                            center = patinaCenter,
+                            radius = w * 0.28f
+                        ),
+                        radius = w * 0.28f,
+                        center = patinaCenter
+                    )
+                }
             }
         }
 

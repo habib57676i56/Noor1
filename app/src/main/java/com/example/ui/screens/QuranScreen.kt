@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -171,6 +172,12 @@ fun QuranScreen(
     var searchQuery by remember { mutableStateOf("") }
     var pageInput by remember { mutableStateOf("1") }
     var showReflectionsJournal by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    LaunchedEffect(context) {
+        MushafReadingPatinaStore.ensureLoaded(context)
+    }
+    val patinaRevision by MushafReadingPatinaStore.revision.collectAsStateWithLifecycle()
 
     LaunchedEffect(searchQuery) {
         viewModel.searchQuranVerses(searchQuery)
@@ -800,8 +807,17 @@ fun QuranScreen(
                 }
             }
 
-            // 6. Revelation & Quick Surah Filter Chips when browsing Surahs
+            // 6. Rare 114-Surah Proportional Skyline + Revelation & Quick Surah Filter Chips
             if (activeTab == 0) {
+                if (searchQuery.isBlank()) {
+                    item {
+                        Quran114SurahHorizonStrip(
+                            currentReadSurahNumber = savedPageMeta.primarySurahNumber,
+                            lang = lang,
+                            onOpenSurah = onOpenSurah
+                        )
+                    }
+                }
                 item {
                     LazyRow(
                         modifier = Modifier
@@ -883,9 +899,16 @@ fun QuranScreen(
                 0 -> {
                     items(filteredSurahs, key = { it.number }) { surah ->
                         val isCurrentReadSurah = surah.number == savedPageMeta.primarySurahNumber
+                        val surahEndPage = remember(surah.number) {
+                            val next = SurahCatalog.findSurah(surah.number + 1)
+                            if (next != null) (next.startPage - 1).coerceAtLeast(surah.startPage) else 604
+                        }
+                        val surahWarmth = remember(surah.number, surahEndPage, patinaRevision) {
+                            MushafReadingPatinaStore.surahWarmth(surah.startPage, surahEndPage)
+                        }
                         LiquidGlassCard(
                             onClick = { onOpenSurah(surah.number) },
-                            goldBorder = isCurrentReadSurah,
+                            goldBorder = isCurrentReadSurah || surahWarmth > 0.35f,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                             modifier = Modifier
                                 .noor3dCardEntrance()
@@ -895,9 +918,17 @@ fun QuranScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                SurahCardPhysicalSpine(
+                                    isMeccan = surah.isMeccan,
+                                    patinaWarmth = surahWarmth
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 OrnamentalSurahBadge(number = surah.number, size = 44.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -924,6 +955,21 @@ fun QuranScreen(
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
+                                        } else if (surahWarmth > 0.12f) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFFD99A3B).copy(alpha = 0.18f),
+                                                border = BorderStroke(0.7.dp, Color(0xFFD99A3B).copy(alpha = 0.55f))
+                                            ) {
+                                                Text(
+                                                    text = L10n.pick(lang, "أثر تلاوة", "Lived in"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 9.5.sp,
+                                                    color = Color(0xFFF3C675),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
                                         }
                                     }
                                     Text(
@@ -936,6 +982,12 @@ fun QuranScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                    SurahVerseLengthHairline(
+                                        verseCount = surah.verseCount,
+                                        isMeccan = surah.isMeccan,
+                                        patinaWarmth = surahWarmth,
+                                        modifier = Modifier.padding(top = 1.dp, end = 6.dp)
                                     )
                                 }
                                 Text(

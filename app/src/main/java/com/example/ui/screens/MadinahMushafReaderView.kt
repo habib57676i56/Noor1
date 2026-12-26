@@ -57,6 +57,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
@@ -707,12 +709,26 @@ fun MadinahMushafReaderView(
     val isCurrentPageBookmarked = currentPageVerses.any { bookmarkedKeys.contains(it.surahNumber to it.numberInSurah) } ||
         bookmarkedKeys.contains(bookmarkSurah to bookmarkAyah)
     val pageTurnHaptic = LocalHapticFeedback.current
+    val paperSoundEnabled by MushafReadingPatinaStore.paperSoundEnabled.collectAsStateWithLifecycle()
+    val patinaRevision by MushafReadingPatinaStore.revision.collectAsStateWithLifecycle()
+    LaunchedEffect(context) {
+        MushafReadingPatinaStore.ensureLoaded(context)
+    }
     var hasSettledInitialPage by remember { mutableStateOf(false) }
     LaunchedEffect(pagerState.settledPage) {
         if (hasSettledInitialPage) {
             pageTurnHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            MushafPaperSoundEngine.playPageTurnWhisper(paperSoundEnabled)
         } else {
             hasSettledInitialPage = true
+        }
+    }
+    // Track genuine dwell reading seconds on the active page so patina grows strictly from real reading
+    LaunchedEffect(pagerState.settledPage) {
+        val activePage = (pagerState.settledPage + 1).coerceIn(1, 604)
+        while (true) {
+            kotlinx.coroutines.delay(5_000L)
+            MushafReadingPatinaStore.recordDwellSeconds(context, activePage, 5)
         }
     }
 
@@ -740,24 +756,25 @@ fun MadinahMushafReaderView(
             ) { pageIndex ->
                 val pageNum = pageIndex + 1
                 val isCurrentPage = pagerState.currentPage == pageIndex
-                val isPagerRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                 val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
                     .coerceIn(-1f, 1f)
                 val absOffset = kotlin.math.abs(pageOffset)
 
-                // Keep upper turning sheet strictly ON TOP of the flat stationary sheet underneath
-                val sheetZIndex = when {
-                    absOffset <= 0.001f -> if (isCurrentPage) 2f else 0f
-                    pageOffset > 0f -> 3f
-                    else -> 1f
-                }
-
                 val pageTurnGraphicsModifier = if (absOffset > 0.001f && zoomScale <= 1.02f) {
                     Modifier.graphicsLayer {
-                        applyRealMushafPageTurn(
-                            pageOffset = pageOffset,
-                            isRtl = isPagerRtl
-                        )
+                        cameraDistance = 12f * density
+                        transformOrigin = if (pageOffset >= 0f) {
+                            TransformOrigin(1.0f, 0.5f)
+                        } else {
+                            TransformOrigin(0.0f, 0.5f)
+                        }
+                        rotationY = -pageOffset * 38f
+                        val curlScaleX = 1f - (absOffset * 0.085f)
+                        val curlScaleY = 1f - (absOffset * 0.045f)
+                        scaleX = curlScaleX
+                        scaleY = curlScaleY
+                        translationY = -absOffset * 6.dp.toPx()
+                        alpha = (1f - absOffset * 0.20f).coerceIn(0.76f, 1f)
                     }
                 } else {
                     Modifier
@@ -766,7 +783,6 @@ fun MadinahMushafReaderView(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .zIndex(sheetZIndex)
                         .then(pageTurnGraphicsModifier)
                 ) {
                     if (isSpreadActive) {
@@ -842,6 +858,7 @@ fun MadinahMushafReaderView(
                                         isRightPage = true,
                                         isDarkPaper = paperStyle.isDark,
                                         pageNumber = rightPage,
+                                        patinaWarmth = remember(rightPage, patinaRevision) { MushafReadingPatinaStore.pageWarmth(rightPage) },
                                         showLeafEdgeLabel = true
                                     )
                                 }
@@ -926,6 +943,7 @@ fun MadinahMushafReaderView(
                                             isRightPage = false,
                                             isDarkPaper = paperStyle.isDark,
                                             pageNumber = leftPage,
+                                            patinaWarmth = remember(leftPage, patinaRevision) { MushafReadingPatinaStore.pageWarmth(leftPage) },
                                             showLeafEdgeLabel = true
                                         )
                                     }
@@ -1003,16 +1021,38 @@ fun MadinahMushafReaderView(
                             isRightPage = meta.isRightPage,
                             isDarkPaper = paperStyle.isDark,
                             pageNumber = pageNum,
+                            patinaWarmth = remember(pageNum, patinaRevision) { MushafReadingPatinaStore.pageWarmth(pageNum) },
                             showLeafEdgeLabel = true
                         )
                     }
 
-                    // Photorealistic physical leaf lip & moving cast shadow during page turning
                     if (absOffset > 0.012f && zoomScale <= 1.02f) {
-                        MushafPageTurnDepthShadow(
-                            pageOffset = pageOffset,
-                            isRtl = isPagerRtl,
-                            isDarkPaper = paperStyle.isDark
+                        val edgeAlpha = (absOffset * 0.42f).coerceIn(0f, 0.42f)
+                        val sheenAlpha = (absOffset * 0.28f).coerceIn(0f, 0.20f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        if (pageOffset > 0f) {
+                                            listOf(
+                                                Color.Black.copy(alpha = edgeAlpha),
+                                                Color(0x301A140C),
+                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
+                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
+                                                Color.Transparent
+                                            )
+                                        } else {
+                                            listOf(
+                                                Color.Transparent,
+                                                GoldBright.copy(alpha = sheenAlpha * 0.6f),
+                                                Color(0xFFFFF7E2).copy(alpha = sheenAlpha),
+                                                Color(0x301A140C),
+                                                Color.Black.copy(alpha = edgeAlpha)
+                                            )
+                                        }
+                                    )
+                                )
                         )
                     }
                 }
@@ -1040,6 +1080,19 @@ fun MadinahMushafReaderView(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 24.dp)
+            )
+        }
+
+        // Tactile 604-page gilded fore-edge thumb riffle scrubber (30 carved Juz notches + reading patina marks)
+        if (!showContextualMenu && zoomScale <= 1.05f && !isOverlayVisible) {
+            MushafForeEdgeThumbRiffle(
+                currentPageNumber = currentPageNumber,
+                isDarkPaper = paperStyle.isDark,
+                paperSoundEnabled = paperSoundEnabled,
+                onJumpToPage = { targetPage ->
+                    val targetIdx = (targetPage - 1).coerceIn(0, MadinahMushafPageCatalog.TOTAL_PAGES - 1)
+                    scope.launch { pagerState.scrollToPage(targetIdx) }
+                }
             )
         }
 
@@ -1205,6 +1258,21 @@ fun MadinahMushafReaderView(
                             color = Color(0xFFB8BDC4),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            MushafReadingPatinaStore.setPaperSoundEnabled(context, !paperSoundEnabled)
+                        },
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .testTag("mushaf_paper_sound_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (paperSoundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = L10n.pick(lang, "صوت تقليب الورق", "Page Turn Sound"),
+                            tint = if (paperSoundEnabled) GoldBright else Color(0xFFB8BDC4)
                         )
                     }
 
