@@ -1308,6 +1308,14 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 NoorAlarmScheduler.saveOfficialSchedules(appCtx, updatedPrefs, verifiedToday.schedule, verifiedTomorrow?.schedule)
                 NoorAlarmScheduler.rescheduleAll(appCtx, updatedPrefs)
             }
+            viewModelScope.launch {
+                com.example.data.weather.LiveWeatherRepository.refreshIfNeeded(
+                    context = getApplication(),
+                    latitude = finalizedCity.latitude,
+                    longitude = finalizedCity.longitude,
+                    force = true
+                )
+            }
 
             val accSuffix = if (finalizedCity.accuracyMeters in 1f..500f) {
                 val m = kotlin.math.round(finalizedCity.accuracyMeters).toInt()

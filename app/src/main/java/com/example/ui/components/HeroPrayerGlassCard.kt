@@ -412,20 +412,33 @@ fun HeroPrayerGlassCard(
             } else {
                 0.45f
             }
+            val cloudOvercastRamp = ((liveCloudCoverFrac - 0.42f) / 0.58f).coerceIn(0f, 1f)
             val liveOvercastFrac = when {
                 !weatherSnapshot.isLiveLoaded -> 0f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM -> 0.85f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN -> 0.65f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.50f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE -> 0.35f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.FOG -> 0.45f
-                else -> 0f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM ->
+                    maxOf(0.85f, cloudOvercastRamp)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN ->
+                    maxOf(0.68f, cloudOvercastRamp)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.SNOW ->
+                    maxOf(0.62f, cloudOvercastRamp)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.CLOUDY ->
+                    maxOf(0.54f, cloudOvercastRamp)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.FOG ->
+                    maxOf(0.48f, cloudOvercastRamp * 0.85f)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE ->
+                    maxOf(0.40f, cloudOvercastRamp)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY ->
+                    (cloudOvercastRamp * 0.42f).coerceIn(0.08f, 0.42f)
+                else -> (cloudOvercastRamp * 0.25f).coerceIn(0f, 0.22f)
             }
             val liveRainIntensity = when {
                 !weatherSnapshot.isLiveLoaded -> 0f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM -> 1.0f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN -> 0.68f
-                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE -> 0.34f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM ->
+                    (0.82f + (weatherSnapshot.precipitationMm.toFloat() / 6f).coerceIn(0f, 0.18f)).coerceIn(0.82f, 1.0f)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN ->
+                    (0.52f + (weatherSnapshot.precipitationMm.toFloat() / 5f).coerceIn(0f, 0.42f)).coerceIn(0.52f, 0.94f)
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.DRIZZLE ->
+                    (0.24f + (weatherSnapshot.precipitationMm.toFloat() / 2f).coerceIn(0f, 0.24f)).coerceIn(0.24f, 0.48f)
                 else -> 0f
             }
             val effectiveMoonVisible = liveMoonEnabled && mv > 0.01f

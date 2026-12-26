@@ -75,6 +75,30 @@ enum class WeatherSkyCondition(val key: String) {
             95, 96, 99 -> STORM
             else -> CLEAR
         }
+
+        /**
+         * Fuses live WMO code with actual measured cloud cover, rain, showers, precipitation, and snowfall
+         * so the prayer card sky accurately matches what the user sees outside right now.
+         */
+        fun resolveLiveCondition(
+            wmoCode: Int,
+            cloudCoverPercent: Int,
+            precipitationMm: Double,
+            rainMm: Double,
+            showersMm: Double,
+            snowfallCm: Double
+        ): WeatherSkyCondition = when {
+            wmoCode in listOf(95, 96, 99) -> STORM
+            snowfallCm > 0.0 || wmoCode in listOf(71, 73, 75, 77, 85, 86) -> SNOW
+            rainMm >= 0.4 || showersMm >= 0.4 || precipitationMm >= 0.6 ||
+                wmoCode in listOf(61, 63, 65, 66, 67, 80, 81, 82) -> RAIN
+            rainMm > 0.05 || showersMm > 0.05 || precipitationMm > 0.1 ||
+                wmoCode in listOf(51, 53, 55, 56, 57) -> DRIZZLE
+            wmoCode == 45 || wmoCode == 48 -> FOG
+            wmoCode == 3 || cloudCoverPercent >= 82 -> CLOUDY
+            wmoCode == 2 || cloudCoverPercent >= 32 -> PARTLY_CLOUDY
+            else -> fromWmoCode(wmoCode)
+        }
     }
 }
 
@@ -93,6 +117,8 @@ data class LiveWeatherSnapshot(
     val humidityPercent: Int? = null,
     val windSpeedKmh: Double? = null,
     val cloudCoverPercent: Int = 0,
+    val precipitationMm: Double = 0.0,
+    val snowfallCm: Double = 0.0,
     val hourlyForecast: List<HourlyWeatherSlot> = emptyList(),
     val locationKey: String = "",
     val fetchedAtMillis: Long = 0L,
@@ -121,10 +147,12 @@ object LiveWeatherRepository {
     private const val KEY_WIND_KMH = "weather_wind_kmh"
     private const val KEY_HAS_WIND = "weather_has_wind"
     private const val KEY_CLOUD = "weather_cloud_pct"
+    private const val KEY_PRECIP_MM = "weather_precip_mm"
+    private const val KEY_SNOW_CM = "weather_snow_cm"
     private const val KEY_HOURLY_JSON = "weather_hourly_json"
     private const val KEY_LOC_KEY = "weather_loc_key"
     private const val KEY_FETCHED_AT = "weather_fetched_at"
-    private const val CACHE_TTL_MS = 25L * 60_000L
+    private const val CACHE_TTL_MS = 8L * 60_000L
 
     private val _state = MutableStateFlow(LiveWeatherSnapshot())
     val state: StateFlow<LiveWeatherSnapshot> = _state.asStateFlow()
@@ -133,7 +161,10 @@ object LiveWeatherRepository {
     private var loadedFromPrefs = false
 
     @Volatile
-    private var inFlight = false
+    private var inFlightKey: String? = null
+
+    fun formatLocationKey(latitude: Double, longitude: Double): String =
+        String.format(Locale.US, "%.2f,%.2f", latitude, longitude)
 
     fun ensureLoaded(context: Context) {
         if (loadedFromPrefs) return
@@ -154,6 +185,8 @@ object LiveWeatherRepository {
                     humidityPercent = if (hasHumidity) sp.getInt(KEY_HUMIDITY, 0) else null,
                     windSpeedKmh = if (hasWind) sp.getFloat(KEY_WIND_KMH, 0f).toDouble() else null,
                     cloudCoverPercent = sp.getInt(KEY_CLOUD, 0),
+                    precipitationMm = sp.getFloat(KEY_PRECIP_MM, 0f).toDouble().coerceAtLeast(0.0),
+                    snowfallCm = sp.getFloat(KEY_SNOW_CM, 0f).toDouble().coerceAtLeast(0.0),
                     hourlyForecast = hourly,
                     locationKey = sp.getString(KEY_LOC_KEY, "") ?: "",
                     fetchedAtMillis = fetchedAt,
@@ -174,11 +207,11 @@ object LiveWeatherRepository {
         longitude: Double,
         force: Boolean = false
     ) {
-        if (latitude.isNaN() || longitude.isNaN()) return
+        if (!latitude.isFinite() || !longitude.isFinite()) return
         if (latitude == 0.0 && longitude == 0.0) return
 
         ensureLoaded(context)
-        val locKey = String.format(Locale.US, "%.1f,%.1f", latitude, longitude)
+        val locKey = formatLocationKey(latitude, longitude)
         val current = _state.value
         val now = System.currentTimeMillis()
         val isFresh = current.isLiveLoaded &&
@@ -186,8 +219,8 @@ object LiveWeatherRepository {
             current.apparentTemperatureC != null &&
             (now - current.fetchedAtMillis) in 0L..CACHE_TTL_MS
 
-        if (!force && (isFresh || inFlight)) return
-        inFlight = true
+        if (!force && (isFresh || inFlightKey == locKey)) return
+        inFlightKey = locKey
 
         try {
             val fetched = withContext(Dispatchers.IO) {
@@ -202,7 +235,9 @@ object LiveWeatherRepository {
                 }
             }
         } finally {
-            inFlight = false
+            if (inFlightKey == locKey) {
+                inFlightKey = null
+            }
         }
     }
 
@@ -216,7 +251,7 @@ object LiveWeatherRepository {
             val lonStr = String.format(Locale.US, "%.4f", longitude)
             val endpoint =
                 "https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr" +
-                    "&current=weather_code,cloud_cover,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+                    "&current=weather_code,is_day,cloud_cover,precipitation,rain,showers,snowfall,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
                     "&hourly=temperature_2m,weather_code&forecast_hours=8&timezone=auto"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -232,12 +267,25 @@ object LiveWeatherRepository {
                 val current = root.optJSONObject("current") ?: return null
                 val wmo = current.optInt("weather_code", 0)
                 val clouds = current.optInt("cloud_cover", 0).coerceIn(0, 100)
+                val precip = (current.optDoubleOrNull("precipitation") ?: 0.0).coerceAtLeast(0.0)
+                val rain = (current.optDoubleOrNull("rain") ?: 0.0).coerceAtLeast(0.0)
+                val showers = (current.optDoubleOrNull("showers") ?: 0.0).coerceAtLeast(0.0)
+                val snowfall = (current.optDoubleOrNull("snowfall") ?: 0.0).coerceAtLeast(0.0)
                 val temp = current.optDoubleOrNull("temperature_2m")
                 val apparent = current.optDoubleOrNull("apparent_temperature")
                 val humidity = if (current.has("relative_humidity_2m") && !current.isNull("relative_humidity_2m")) {
                     current.optInt("relative_humidity_2m").coerceIn(0, 100)
                 } else null
                 val wind = current.optDoubleOrNull("wind_speed_10m")
+
+                val resolvedCondition = WeatherSkyCondition.resolveLiveCondition(
+                    wmoCode = wmo,
+                    cloudCoverPercent = clouds,
+                    precipitationMm = precip,
+                    rainMm = rain,
+                    showersMm = showers,
+                    snowfallCm = snowfall
+                )
 
                 val hourlyList = mutableListOf<HourlyWeatherSlot>()
                 val hourlyObj = root.optJSONObject("hourly")
@@ -263,12 +311,14 @@ object LiveWeatherRepository {
                 }
 
                 LiveWeatherSnapshot(
-                    condition = WeatherSkyCondition.fromWmoCode(wmo),
+                    condition = resolvedCondition,
                     temperatureC = temp,
                     apparentTemperatureC = apparent,
                     humidityPercent = humidity,
                     windSpeedKmh = wind,
                     cloudCoverPercent = clouds,
+                    precipitationMm = maxOf(precip, rain + showers),
+                    snowfallCm = snowfall,
                     hourlyForecast = hourlyList,
                     locationKey = locKey,
                     fetchedAtMillis = System.currentTimeMillis(),
@@ -339,6 +389,8 @@ object LiveWeatherRepository {
                 sp.putFloat(KEY_WIND_KMH, snapshot.windSpeedKmh.toFloat())
             }
             sp.putInt(KEY_CLOUD, snapshot.cloudCoverPercent)
+            sp.putFloat(KEY_PRECIP_MM, snapshot.precipitationMm.toFloat())
+            sp.putFloat(KEY_SNOW_CM, snapshot.snowfallCm.toFloat())
             sp.putString(KEY_HOURLY_JSON, encodeHourly(snapshot.hourlyForecast))
             sp.putString(KEY_LOC_KEY, snapshot.locationKey)
             sp.putLong(KEY_FETCHED_AT, snapshot.fetchedAtMillis)

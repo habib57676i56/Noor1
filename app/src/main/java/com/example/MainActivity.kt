@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         AdminConsoleDesignPrefs.ensureLoaded(this)
         NoorBiometricLockManager.ensureLoaded(this)
+        com.example.data.weather.LiveWeatherRepository.ensureLoaded(this)
         incomingShortcutRoute = intent?.getStringExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE)
         setContent {
             val viewModel: NoorViewModel = viewModel()
@@ -221,6 +222,31 @@ class MainActivity : ComponentActivity() {
                 installedAppVersion = AppVersionGate.resolveInstalledVersion(this@MainActivity)
                 viewModel.refreshGlobalAppConfigFromServer()
                 viewModel.refreshPersistentBarAndWidgets()
+            }
+
+            // Immediately sync live weather & real sky for the user's actual coordinates on cold start and resume
+            // (runs in parallel with the splash screen so the Home prayer card matches outside immediately on open).
+            LaunchedEffect(prefs.latitude, prefs.longitude, prefs.isAutoLocation, resumeRefreshTick) {
+                val quickCoords = com.example.location.LocationHelper.readQuickCachedCoordinates(this@MainActivity)
+                if (prefs.isAutoLocation && quickCoords != null) {
+                    val movedSignificantly =
+                        kotlin.math.abs(quickCoords.first - prefs.latitude) > 0.03 ||
+                            kotlin.math.abs(quickCoords.second - prefs.longitude) > 0.03
+                    if (movedSignificantly || (prefs.latitude == 0.0 && prefs.longitude == 0.0)) {
+                        viewModel.detectLocationAutomatically()
+                    }
+                }
+                val targetCoords = when {
+                    prefs.latitude != 0.0 || prefs.longitude != 0.0 -> prefs.latitude to prefs.longitude
+                    else -> quickCoords
+                }
+                if (targetCoords != null) {
+                    com.example.data.weather.LiveWeatherRepository.refreshIfNeeded(
+                        context = this@MainActivity,
+                        latitude = targetCoords.first,
+                        longitude = targetCoords.second
+                    )
+                }
             }
 
             // Live Super Admin External Android Launcher Icon & Launch Animation Sync:

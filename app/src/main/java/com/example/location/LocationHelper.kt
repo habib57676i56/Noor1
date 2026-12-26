@@ -254,6 +254,19 @@ object LocationHelper {
         return best
     }
 
+    /**
+     * Instant zero-blocking read of the freshest cached device coordinates when permission is already granted.
+     * Used on launch/resume to match live sky & weather immediately without waiting for a GPS lock.
+     */
+    @SuppressLint("MissingPermission")
+    fun readQuickCachedCoordinates(context: Context): Pair<Double, Double>? {
+        if (!hasLocationPermission(context)) return null
+        val loc = readBestLocationManagerFallback(context) ?: return null
+        if (!loc.latitude.isFinite() || !loc.longitude.isFinite()) return null
+        if (loc.latitude == 0.0 && loc.longitude == 0.0) return null
+        return loc.latitude to loc.longitude
+    }
+
     private data class ReverseGeoResult(
         val city: String? = null,
         val country: String? = null,
