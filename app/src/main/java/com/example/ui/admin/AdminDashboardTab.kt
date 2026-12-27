@@ -579,6 +579,23 @@ fun AdminDashboardTab(
                 canSealBaseline = currentRole.canControlGlobalFeatures
             )
         }
+
+        // Rare Instrument 4: Real On-Device Storage & Cache Forensics X-Ray
+        item(key = "admin_storage_forensics_xray") {
+            AdminStorageForensicsXRayCard(
+                canPurgeCache = currentRole.canControlGlobalFeatures
+            )
+        }
+
+        // Rare Instrument 5: Live Multi-Endpoint Network Ping Matrix
+        item(key = "admin_network_ping_matrix") {
+            AdminLiveNetworkPingMatrixCard()
+        }
+
+        // Rare Instrument 6: Live Android Security & Permission Auditor
+        item(key = "admin_security_environment_auditor") {
+            AdminSecurityEnvironmentAuditorCard()
+        }
         } // end Ops section
     }
 }
