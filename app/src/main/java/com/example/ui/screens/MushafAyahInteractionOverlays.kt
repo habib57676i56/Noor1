@@ -441,21 +441,21 @@ fun MushafAyahHighlightOverlay(
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 250, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 340, easing = silkyEase)
                     )
                 }
                 nextRegion != null -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 220, easing = silkyEase)
+                        animationSpec = tween(durationMillis = 300, easing = silkyEase)
                     )
                 }
                 else -> {
                     transitionProgress.snapTo(0f)
                     transitionProgress.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                     )
                 }
             }
@@ -471,14 +471,25 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    // Gentle animated appearance when user taps / selects an Ayah manually
-    val selectionAlphaProgress = remember(layout.pageNumber) { Animatable(1f) }
+    // Silky RTL sweep animation when user taps / long-presses an Ayah manually
+    val selectionSweepProgress = remember(layout.pageNumber) { Animatable(1f) }
+    val selectionBreath = if (selectedAyah != null) {
+        breathTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sel_ayah_breath"
+        )
+    } else null
     LaunchedEffect(selectedAyah?.key, layout.pageNumber) {
         if (selectedAyah != null) {
-            selectionAlphaProgress.snapTo(0f)
-            selectionAlphaProgress.animateTo(
+            selectionSweepProgress.snapTo(0f)
+            selectionSweepProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 240, easing = silkyEase)
+                animationSpec = tween(durationMillis = 340, easing = silkyEase)
             )
         }
     }
@@ -550,7 +561,7 @@ fun MushafAyahHighlightOverlay(
         }
     }
 
-    val cachedSelectionPath = remember(
+    val cachedSelectionRects = remember(
         selectedAyah?.key,
         selectedAyah?.lineRegions,
         selectedAyah?.endMarkerBounds,
@@ -558,10 +569,21 @@ fun MushafAyahHighlightOverlay(
     ) {
         val sel = selectedAyah
         val f = fittedRect
-        if (sel == null || f == null) null
-        else {
-            val rects = buildSeamlessConnectedHighlightRects(sel.lineRegions, sel.endMarkerBounds, f)
-            if (rects.isEmpty()) null else buildUnifiedHighlightPath(rects).takeIf { !it.isEmpty }
+        if (sel == null || f == null) emptyList()
+        else buildSeamlessConnectedHighlightRects(sel.lineRegions, sel.endMarkerBounds, f)
+    }
+
+    val cachedSelectionPath = remember(cachedSelectionRects) {
+        if (cachedSelectionRects.isEmpty()) null
+        else buildUnifiedHighlightPath(cachedSelectionRects).takeIf { !it.isEmpty }
+    }
+
+    val cachedSelectionSlices = remember(cachedSelectionRects) {
+        List(cachedSelectionRects.size) { i ->
+            val r = cachedSelectionRects[i]
+            val top = if (i == 0) r.top - 4f else (cachedSelectionRects[i - 1].bottom + r.top) * 0.5f
+            val bottom = if (i == cachedSelectionRects.lastIndex) r.bottom + 4f else (r.bottom + cachedSelectionRects[i + 1].top) * 0.5f
+            top to bottom
         }
     }
 
@@ -584,6 +606,33 @@ fun MushafAyahHighlightOverlay(
                 ?.takeIf { it.width > 1f && it.height > 1f }
         } else {
             null
+        }
+    }
+
+    // Silky horizontal glide between consecutive words on the SAME line (snaps cleanly on line jump)
+    var prevWordRect by remember(layout.pageNumber) { mutableStateOf<FittedImageRect?>(null) }
+    var activeWordAnimTarget by remember(layout.pageNumber) { mutableStateOf<FittedImageRect?>(null) }
+    val wordGlideProgress = remember(layout.pageNumber) { Animatable(1f) }
+    LaunchedEffect(cachedWordRect, displayedRegion?.key) {
+        val next = cachedWordRect
+        val prev = activeWordAnimTarget
+        if (next == null) {
+            prevWordRect = null
+            activeWordAnimTarget = null
+            return@LaunchedEffect
+        }
+        val sameLine = prev != null &&
+            kotlin.math.abs((prev.top + prev.bottom) * 0.5f - (next.top + next.bottom) * 0.5f) < (next.height * 0.65f)
+        if (sameLine) {
+            prevWordRect = prev
+            activeWordAnimTarget = next
+            wordGlideProgress.snapTo(0f)
+            wordGlideProgress.animateTo(1f, animationSpec = tween(durationMillis = 155, easing = silkyEase))
+        } else {
+            prevWordRect = null
+            activeWordAnimTarget = next
+            wordGlideProgress.snapTo(0f)
+            wordGlideProgress.animateTo(1f, animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing))
         }
     }
 
@@ -745,37 +794,98 @@ fun MushafAyahHighlightOverlay(
             }
         }
 
-        // 2. Verified Word-by-Word Audio Highlight + Crisp Bottom Accent Bar
-        if (cachedWordRect != null) {
-            val wordAlpha = ((baseAlpha + 0.12f).coerceAtMost(0.45f)) * inAlphaScale
+        // 2. Verified Word-by-Word Audio Highlight — silky glide across same line + crisp bottom accent bar
+        if (activeWordAnimTarget != null) {
+            val targetWord = activeWordAnimTarget!!
+            val gp = wordGlideProgress.value.coerceIn(0f, 1f)
+            val prevW = prevWordRect
+            val drawLeft = if (prevW != null) prevW.left + (targetWord.left - prevW.left) * gp else targetWord.left
+            val drawTop = if (prevW != null) prevW.top + (targetWord.top - prevW.top) * gp else targetWord.top
+            val drawWidth = if (prevW != null) prevW.width + (targetWord.width - prevW.width) * gp else targetWord.width
+            val drawHeight = if (prevW != null) prevW.height + (targetWord.height - prevW.height) * gp else targetWord.height
+            val fadeFactor = if (prevW != null) 1f else gp
+            val wordAlpha = ((baseAlpha + 0.12f).coerceAtMost(0.45f)) * inAlphaScale * fadeFactor
             drawRoundRect(
                 color = preset.wordFillColor.copy(alpha = wordAlpha),
-                topLeft = Offset(cachedWordRect.left, cachedWordRect.top),
-                size = Size(cachedWordRect.width, cachedWordRect.height),
+                topLeft = Offset(drawLeft, drawTop),
+                size = Size(drawWidth, drawHeight),
                 cornerRadius = CornerRadius(cornerPx, cornerPx)
             )
             drawLine(
-                color = (if (nightMode) GoldBright else preset.wordFillColor).copy(alpha = (wordAlpha + 0.35f).coerceAtMost(0.90f)),
-                start = Offset(cachedWordRect.left + 2f, cachedWordRect.bottom - 1f),
-                end = Offset(cachedWordRect.right - 2f, cachedWordRect.bottom - 1f),
-                strokeWidth = 2.dp.toPx()
+                color = (if (nightMode) GoldBright else preset.wordFillColor).copy(alpha = (wordAlpha + 0.35f).coerceAtMost(0.92f)),
+                start = Offset(drawLeft + 2f, drawTop + drawHeight - 1f),
+                end = Offset(drawLeft + drawWidth - 2f, drawTop + drawHeight - 1f),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
             )
         }
 
-        // 3. User-Selected Ayah Highlight — pre-cached unified path with smooth fade-in & crisp rim
-        if (cachedSelectionPath != null && selectedAyah != null) {
+        // 3. User-Selected Ayah Highlight — silky RTL sweep + soft breathing golden halo & crisp rim
+        if (cachedSelectionPath != null && cachedSelectionRects.isNotEmpty() && selectedAyah != null) {
             val isSameAsActive = activeRegion != null &&
                 activeRegion.surahNumber == selectedAyah.surahNumber &&
                 activeRegion.ayahNumber == selectedAyah.ayahNumber
             if (!isSameAsActive) {
-                val selP = selectionAlphaProgress.value.coerceIn(0f, 1f)
-                val selectionFill = preset.ayahFillColor.copy(alpha = (if (nightMode) 0.30f else 0.25f) * selP)
-                drawPath(path = cachedSelectionPath, color = selectionFill)
-                drawPath(
-                    path = cachedSelectionPath,
-                    color = preset.wordFillColor.copy(alpha = 0.42f * selP),
-                    style = Stroke(width = 1.3.dp.toPx())
-                )
+                val selP = selectionSweepProgress.value.coerceIn(0f, 1f)
+                val breath = selectionBreath?.value ?: 1f
+                val selFillAlpha = (if (nightMode) 0.30f else 0.25f) * breath
+                if (selP >= 0.995f) {
+                    drawPath(
+                        path = cachedSelectionPath,
+                        color = (if (nightMode) GoldBright else preset.wordFillColor).copy(alpha = 0.14f * breath),
+                        style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawPath(path = cachedSelectionPath, color = preset.ayahFillColor.copy(alpha = selFillAlpha))
+                    drawPath(
+                        path = cachedSelectionPath,
+                        color = preset.wordFillColor.copy(alpha = 0.48f * breath),
+                        style = Stroke(width = 1.35.dp.toPx())
+                    )
+                } else {
+                    val lineCount = cachedSelectionRects.size
+                    val overlap = if (lineCount > 1) 0.30f else 0f
+                    val segDur = (1f + overlap * (lineCount - 1)) / lineCount.toFloat()
+                    val stepStart = (segDur - overlap).coerceAtLeast(0.05f)
+                    clipPath(cachedSelectionPath) {
+                        for (i in cachedSelectionRects.indices) {
+                            val r = cachedSelectionRects[i]
+                            val (sliceTop, sliceBottom) = cachedSelectionSlices[i]
+                            val sStart = (i * stepStart).coerceIn(0f, 0.95f)
+                            val localP = ((selP - sStart) / segDur).coerceIn(0f, 1f)
+                            if (localP <= 0.005f) continue
+                            val easedLocal = localP * localP * (3f - 2f * localP)
+                            val sweepLeft = r.right - (r.right - r.left) * easedLocal
+                            drawRect(
+                                color = preset.ayahFillColor.copy(alpha = selFillAlpha * (0.45f + 0.55f * selP)),
+                                topLeft = Offset(sweepLeft - 1f, sliceTop),
+                                size = Size((r.right - sweepLeft + 3f).coerceAtLeast(1f), (sliceBottom - sliceTop).coerceAtLeast(1f))
+                            )
+                        }
+                        val frontiers = computeSweepFrontiers(cachedSelectionRects, selP)
+                        val beamHalf = (fitted.width * 0.036f).coerceIn(14f, 34f)
+                        val glowColor = if (nightMode) GoldBright else preset.wordFillColor
+                        for (f in frontiers) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        glowColor.copy(alpha = 0.38f * f.edgeStrength),
+                                        Color.Transparent
+                                    ),
+                                    startX = f.x - beamHalf,
+                                    endX = f.x + beamHalf
+                                ),
+                                topLeft = Offset(f.x - beamHalf, f.rect.top - 2f),
+                                size = Size(beamHalf * 2f, f.rect.height + 4f)
+                            )
+                        }
+                    }
+                    drawPath(
+                        path = cachedSelectionPath,
+                        color = preset.wordFillColor.copy(alpha = 0.42f * selP),
+                        style = Stroke(width = 1.3.dp.toPx())
+                    )
+                }
             }
         }
     }

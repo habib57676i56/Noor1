@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -47,11 +48,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -244,6 +247,7 @@ private val MushafNightColorFilter = ColorFilter.colorMatrix(
  *   604-page glyph coordinates synced to `width_1024` Madinah PNGs.
  * - Independent live audio highlight tracking that NEVER interrupts or restarts Sheikh audio.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MadinahMushafReaderView(
     imageManager: MushafPageImageManager,
@@ -1222,7 +1226,7 @@ fun MadinahMushafReaderView(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .heightIn(min = 48.dp)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -1845,7 +1849,7 @@ fun MadinahMushafReaderView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 ) {
                     if (isLiveMicActive) {
@@ -2829,6 +2833,7 @@ fun MadinahMushafEmbeddedPageCard(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MadinahMushafSinglePageCard(
     pageNumber: Int,
@@ -3047,7 +3052,7 @@ private fun MadinahMushafSinglePageCard(
                             Modifier
                         } else {
                             Modifier
-                                .statusBarsPadding()
+                                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         }
                     )
@@ -3286,7 +3291,7 @@ private fun MadinahMushafSinglePageCard(
                             Modifier
                         } else {
                             Modifier
-                                .navigationBarsPadding()
+                                .windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         }
                     )
