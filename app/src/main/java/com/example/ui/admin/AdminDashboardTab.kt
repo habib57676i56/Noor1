@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +102,8 @@ fun AdminDashboardTab(
     val allUsers by adminViewModel.allUsers.collectAsStateWithLifecycle()
     val isUnlocked by adminViewModel.isPrivilegedUnlocked.collectAsStateWithLifecycle()
     val currentRole by adminViewModel.currentRole.collectAsStateWithLifecycle()
+    val globalConfig by adminViewModel.globalConfig.collectAsStateWithLifecycle()
+    var liveCanaryPercents by remember { mutableStateOf(AdminQuantumPrefs.loadCanaryPercents(context)) }
 
     LazyColumn(
         modifier = Modifier
@@ -552,6 +555,29 @@ fun AdminDashboardTab(
                     }
                 }
             }
+        }
+        // Rare Instrument 1: Deterministic SHA-256 Canary Rollout Matrix
+        item(key = "admin_canary_rollout_matrix") {
+            AdminCanaryRolloutMatrixCard(
+                canControlFeatures = currentRole.canControlGlobalFeatures,
+                ownerUid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty(),
+                onRolloutChanged = { liveCanaryPercents = it }
+            )
+        }
+
+        // Rare Instrument 2: Live Choreographer FPS, Heap RAM & Thermal Microscope
+        item(key = "admin_frame_budget_microscope") {
+            AdminFrameBudgetMicroscopeCard()
+        }
+
+        // Rare Instrument 3: Cryptographic Config Drift Seal (SHA-256 Baseline Verifier)
+        item(key = "admin_config_drift_seal") {
+            AdminConfigDriftSealCard(
+                globalConfig = globalConfig,
+                canaryPercents = liveCanaryPercents,
+                errorCount = errorLogs.size,
+                canSealBaseline = currentRole.canControlGlobalFeatures
+            )
         }
         } // end Ops section
     }
