@@ -620,11 +620,13 @@ fun AdminDashboardTab(
             )
         }
 
-        // Rare Instrument 10: Super Admin Royal Gifts & Mission Drop Studio
-        item(key = "admin_rewards_vault_studio") {
-            AdminRewardsVaultStudioCard(
-                adminViewModel = adminViewModel,
-                canManageRewards = currentRole.canControlGlobalFeatures
+        // Ultra-Accurate App Version Adoption & Outdated Users Radar
+        item(key = "admin_app_version_radar") {
+            AdminAppVersionRadarCard(
+                users = allUsers,
+                globalConfig = globalConfig,
+                canMessageUsers = currentRole.canSendAdminMessages,
+                onMessageUser = onMessageUser
             )
         }
         } // end Ops section

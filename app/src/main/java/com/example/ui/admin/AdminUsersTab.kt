@@ -317,6 +317,39 @@ fun AdminUsersTab(
                             )
                         }
 
+                        Spacer(modifier = Modifier.height(5.dp))
+
+                        val normVer = com.example.data.cloud.AppVersionGate.normalizeVersionString(user.appVersion)
+                        val isReportedVer = normVer.isNotBlank() || user.appVersionCode > 0L
+                        val verBadgeText = when {
+                            !isReportedVer -> L10n.pick(lang, "إصدار: قبل التتبع", "Ver: Pre-tracking")
+                            user.appVersionCode > 0L -> "v${normVer.ifBlank { "?" }} · #${user.appVersionCode}"
+                            else -> "v$normVer"
+                        }
+                        val verBadgeColor = if (isReportedVer) AdminPalette.AccentCyan else AdminPalette.TextMuted
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AdminStatusBadge(label = verBadgeText, color = verBadgeColor)
+                            if (user.deviceModel.isNotBlank() || user.osApiLevel > 0L) {
+                                val devText = buildString {
+                                    if (user.deviceModel.isNotBlank()) append(user.deviceModel)
+                                    if (user.osApiLevel > 0L) {
+                                        if (isNotEmpty()) append(" · ")
+                                        append("API ${user.osApiLevel}")
+                                    }
+                                }
+                                Text(
+                                    text = devText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AdminPalette.TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
                         if (currentRole.canManageUsers) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -632,6 +665,28 @@ fun AdminUsersTab(
                     val profileArch = resolveHourArchetype(profileLastMs.takeIf { it > 0L } ?: profileNowMs)
                     val profileVel = computeWorshipVelocityPerDay(target, profileNowMs)
 
+                    val profileNormVer = com.example.data.cloud.AppVersionGate.normalizeVersionString(target.appVersion)
+                    val profileVerLabel = when {
+                        profileNormVer.isBlank() && target.appVersionCode <= 0L ->
+                            L10n.pick(lang, "قبل التتبع (لم يفتح التحديث بعد)", "Pre-tracking (has not opened new build yet)")
+                        target.appVersionCode > 0L -> "v${profileNormVer.ifBlank { "?" }} (#${target.appVersionCode})"
+                        else -> "v$profileNormVer"
+                    }
+                    Text(
+                        text = L10n.pick(lang, "إصدار التطبيق: $profileVerLabel", "App Version: $profileVerLabel"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (profileNormVer.isNotBlank() || target.appVersionCode > 0L) AdminPalette.AccentCyan else AdminPalette.TextMuted
+                    )
+                    if (target.deviceModel.isNotBlank() || target.osApiLevel > 0L) {
+                        Text(
+                            text = L10n.pick(
+                                lang,
+                                "الجهاز والنظام: ${target.deviceModel.ifBlank { "—" }} · API ${target.osApiLevel}",
+                                "Device & OS: ${target.deviceModel.ifBlank { "—" }} · API ${target.osApiLevel}"
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Text("Language: ${target.preferredLanguage}", style = MaterialTheme.typography.bodySmall)
                     Text(
                         text = L10n.pick(

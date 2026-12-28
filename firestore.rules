@@ -63,7 +63,9 @@ service cloud.firestore {
         'uid', 'email', 'displayName', 'role', 'status', 'verified', 'verifiedBadgeLabel',
         'preferredLanguage', 'cityName', 'cityNameAr', 'latitude', 'longitude',
         'adhkarCompleted', 'quranVersesRead',
-        'audioPlays', 'tasbihCount', 'lastActiveAt', 'createdAt', 'updatedAt'
+        'audioPlays', 'tasbihCount',
+        'appVersion', 'appVersionCode', 'deviceModel', 'osApiLevel',
+        'lastActiveAt', 'createdAt', 'updatedAt'
       ])
       && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
       && data.email is string && data.email.size() <= 254
@@ -81,6 +83,10 @@ service cloud.firestore {
       && (!('quranVersesRead' in data) || (data.quranVersesRead is number && data.quranVersesRead >= 0))
       && (!('audioPlays' in data) || (data.audioPlays is number && data.audioPlays >= 0))
       && (!('tasbihCount' in data) || (data.tasbihCount is number && data.tasbihCount >= 0))
+      && (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() <= 32))
+      && (!('appVersionCode' in data) || (data.appVersionCode is number && data.appVersionCode >= 0 && data.appVersionCode <= 10000000))
+      && (!('deviceModel' in data) || (data.deviceModel is string && data.deviceModel.size() <= 64))
+      && (!('osApiLevel' in data) || (data.osApiLevel is number && data.osApiLevel >= 0 && data.osApiLevel <= 200))
       && data.createdAt is timestamp && data.createdAt <= request.time
       && data.updatedAt is timestamp && data.updatedAt <= request.time
       && (!('lastActiveAt' in data) || (data.lastActiveAt is timestamp && data.lastActiveAt <= request.time));

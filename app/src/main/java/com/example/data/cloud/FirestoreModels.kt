@@ -119,6 +119,10 @@ data class UserAccountDoc(
     val quranVersesRead: Long = 0L,
     val audioPlays: Long = 0L,
     val tasbihCount: Long = 0L,
+    val appVersion: String = "",
+    val appVersionCode: Long = 0L,
+    val deviceModel: String = "",
+    val osApiLevel: Long = 0L,
     @ServerTimestamp val lastActiveAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -719,6 +723,27 @@ object AppVersionGate {
         }
         if (candidates.isEmpty()) return NoorPlatformConstants.APP_VERSION_NAME
         return candidates.maxWith { a, b -> compareVersions(a, b) }
+    }
+
+    fun resolveInstalledVersionCode(context: android.content.Context): Long {
+        val pkgCode = runCatching {
+            val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+        }.getOrDefault(0L)
+        return maxOf(pkgCode, com.example.BuildConfig.VERSION_CODE.toLong())
     }
 
     /**

@@ -236,7 +236,11 @@ class NoorCloudRepository(private val appContext: Context) {
             val safeCityAr = cityNameAr.take(100)
             val safeLat = latitude.coerceIn(-90.0, 90.0)
             val safeLon = longitude.coerceIn(-180.0, 180.0)
-            val signature = "${user.uid}|$preferredLanguage|$safeCity|$safeCityAr"
+            val installedVer = AppVersionGate.resolveInstalledVersion(appContext).take(32)
+            val installedVerCode = AppVersionGate.resolveInstalledVersionCode(appContext).coerceAtLeast(0L)
+            val deviceModel = ("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").trim().take(64)
+            val osApiLevel = android.os.Build.VERSION.SDK_INT.toLong()
+            val signature = "${user.uid}|$preferredLanguage|$safeCity|$safeCityAr|$installedVer|$installedVerCode"
             val nowMs = System.currentTimeMillis()
 
             // Try local cache first when throttled & unchanged to save 2–3 Firestore round-trips per app open
@@ -270,6 +274,10 @@ class NoorCloudRepository(private val appContext: Context) {
                     "quranVersesRead" to 0L,
                     "audioPlays" to 0L,
                     "tasbihCount" to 0L,
+                    "appVersion" to installedVer,
+                    "appVersionCode" to installedVerCode,
+                    "deviceModel" to deviceModel,
+                    "osApiLevel" to osApiLevel,
                     "lastActiveAt" to FieldValue.serverTimestamp(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -293,14 +301,21 @@ class NoorCloudRepository(private val appContext: Context) {
                     cityName = safeCity,
                     cityNameAr = safeCityAr,
                     latitude = safeLat,
-                    longitude = safeLon
+                    longitude = safeLon,
+                    appVersion = installedVer,
+                    appVersionCode = installedVerCode,
+                    deviceModel = deviceModel,
+                    osApiLevel = osApiLevel
                 )
             } else {
                 val existing = snap.toObject(UserAccountDoc::class.java)
                     ?: UserAccountDoc(uid = user.uid, email = user.email ?: "", role = if (isOwner) "SUPER_ADMIN" else "USER")
                 val fieldsChanged = existing.preferredLanguage != preferredLanguage ||
                     existing.cityName != safeCity ||
-                    existing.cityNameAr != safeCityAr
+                    existing.cityNameAr != safeCityAr ||
+                    existing.appVersion != installedVer ||
+                    existing.appVersionCode != installedVerCode ||
+                    existing.osApiLevel != osApiLevel
                 if (fieldsChanged || CloudScaleManager.shouldSyncUserProfile(lastProfileSyncAtMs, nowMs, signatureChanged)) {
                     docRef.update(
                         mapOf(
@@ -309,6 +324,10 @@ class NoorCloudRepository(private val appContext: Context) {
                             "cityNameAr" to safeCityAr,
                             "latitude" to safeLat,
                             "longitude" to safeLon,
+                            "appVersion" to installedVer,
+                            "appVersionCode" to installedVerCode,
+                            "deviceModel" to deviceModel,
+                            "osApiLevel" to osApiLevel,
                             "lastActiveAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -325,7 +344,11 @@ class NoorCloudRepository(private val appContext: Context) {
                     cityName = safeCity,
                     cityNameAr = safeCityAr,
                     latitude = safeLat,
-                    longitude = safeLon
+                    longitude = safeLon,
+                    appVersion = installedVer,
+                    appVersionCode = installedVerCode,
+                    deviceModel = deviceModel,
+                    osApiLevel = osApiLevel
                 )
             }
             lastProfileSyncAtMs = nowMs
