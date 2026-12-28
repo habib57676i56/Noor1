@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -225,7 +226,8 @@ fun HomeScreen(
     onOpenSpiritualWrapped: () -> Unit = {},
     onOpenLockScreenCalligraphy: () -> Unit = {},
     onOpenKhushuMode: () -> Unit = {},
-    onOpenLaylatAlQadr: () -> Unit = {}
+    onOpenLaylatAlQadr: () -> Unit = {},
+    onOpenRoyalRewards: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val is24Hour = LocalIs24HourFormat.current
@@ -258,6 +260,8 @@ fun HomeScreen(
     LaunchedEffect(homeContext) {
         NoorLuxuryDesignStore.ensureLoaded(homeContext)
         NoorSkyHarmonyStore.ensureLoaded(homeContext)
+        com.example.domain.rewards.RoyalRewardsVaultEngine.ensureLoaded(homeContext)
+        com.example.data.analytics.AppOpenChronicleTracker.ensureLoaded(homeContext)
     }
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
     val skyHarmonyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()
@@ -1397,6 +1401,84 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                             contentDescription = L10n.pick(lang, "فتح مرصد ليلة القدر", "Open Laylat al-Qadr"),
+                            tint = noorColors.goldAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            item(key = "home_royal_rewards_entry") {
+                val vaultState by com.example.domain.rewards.RoyalRewardsVaultEngine.state.collectAsStateWithLifecycle()
+                val chronicleState by com.example.data.analytics.AppOpenChronicleTracker.snapshot.collectAsStateWithLifecycle()
+                val dawnCount = remember(chronicleState) { (3..5).sumOf { chronicleState.hourCounts[it] } }
+                val readyGiftsCount = remember(statsSummary, dawnCount, chronicleState.totalLifetimeOpens, vaultState) {
+                    com.example.domain.rewards.RoyalRewardsVaultEngine.evaluateMissions(
+                        stats = statsSummary,
+                        dawnOpensCount = dawnCount,
+                        totalOpensCount = chronicleState.totalLifetimeOpens.toInt(),
+                        vault = vaultState
+                    ).count { it.isReadyToOpen }
+                }
+                LiquidGlassCard(
+                    onClick = onOpenRoyalRewards,
+                    goldBorder = readyGiftsCount > 0 || vaultState.adminDrop.enabled,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.testTag("home_royal_rewards_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GoldPrimary.copy(alpha = if (readyGiftsCount > 0) 0.28f else 0.16f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CardGiftcard,
+                                contentDescription = null,
+                                tint = noorColors.goldAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = L10n.pick(lang, "خزانة هدايا نور الملكية", "NOOR Royal Rewards Vault"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when {
+                                    readyGiftsCount > 0 -> L10n.pick(
+                                        lang,
+                                        "لديك $readyGiftsCount هدية ملكية جاهزة للفتح الآن ✨",
+                                        "$readyGiftsCount Royal Gift(s) ready to unbox ✨"
+                                    )
+                                    vaultState.equippedBadgeAr.isNotBlank() -> L10n.pick(
+                                        lang,
+                                        "الوسام الحالي: ${vaultState.equippedBadgeAr} • ثيمات وشهادات نادرة",
+                                        "Active badge: ${vaultState.equippedBadgeEn} • Themes & certificates"
+                                    )
+                                    else -> L10n.pick(
+                                        lang,
+                                        "أكمل المهام لفتح ثيمات وأوسمة وشهادات وبطاقة أجر جارية",
+                                        "Complete missions for rare themes, badges & Sadaqah cards"
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (readyGiftsCount > 0) noorColors.goldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = L10n.pick(lang, "فتح خزانة الهدايا", "Open Royal Rewards Vault"),
                             tint = noorColors.goldAccent,
                             modifier = Modifier.size(20.dp)
                         )

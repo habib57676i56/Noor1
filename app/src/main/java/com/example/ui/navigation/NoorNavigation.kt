@@ -127,6 +127,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.KhushuMosqueModeScreen
 import com.example.ui.screens.MorningAdhkarScreen
 import com.example.ui.screens.companions.LaylatAlQadrScreen
+import com.example.ui.screens.rewards.RoyalRewardsVaultScreen
 import com.example.ui.screens.MosqueFinderScreen
 import com.example.ui.screens.NoorAppGuideScreen
 import com.example.ui.screens.NoorCertificatesStudioScreen
@@ -357,6 +358,7 @@ object NoorRoutes {
     const val FORGOTTEN_SUNNAH = "forgotten_sunnah"
     const val SACRED_SEASONS = "sacred_seasons"
     const val LAYLAT_AL_QADR = "laylat_al_qadr"
+    const val ROYAL_REWARDS_VAULT = "royal_rewards_vault"
     const val TONGUE_GUARD = "tongue_guard"
     const val LIVE_DICTATION_HIFZ = "live_dictation_hifz"
     const val WHITE_DAYS_EVE_PLANNER = "white_days_eve_planner"
@@ -783,6 +785,7 @@ fun NoorAppShell(
                                     onOpenMosques = { navController.navigate(NoorRoutes.MOSQUES) },
                                     onOpenCalendar = { navController.navigate(NoorRoutes.CALENDAR) },
                                     onOpenLaylatAlQadr = { navController.navigate(NoorRoutes.LAYLAT_AL_QADR) },
+                                    onOpenRoyalRewards = { navController.navigate(NoorRoutes.ROYAL_REWARDS_VAULT) },
                                     onOpenStats = { navController.navigate(NoorRoutes.STATS) },
                                     onOpenSettings = { navController.navigate(NoorRoutes.SETTINGS) },
                                     onOpenFounderProfile = { navController.navigate(NoorRoutes.FOUNDER_PROFILE) },
@@ -1097,6 +1100,22 @@ fun NoorAppShell(
                                 LaylatAlQadrScreen(
                                     viewModel = viewModel,
                                     onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(NoorRoutes.ROYAL_REWARDS_VAULT) {
+                                RoyalRewardsVaultScreen(
+                                    viewModel = viewModel,
+                                    onBack = { navController.popBackStack() },
+                                    onNavigateMissionAction = { key ->
+                                        when (key) {
+                                            "quran" -> navigateToTab(NoorRoutes.QURAN)
+                                            "adhkar" -> navigateToTab(NoorRoutes.ADHKAR)
+                                            "tasbih" -> navigateToTab(NoorRoutes.TASBIH)
+                                            "prayers" -> navigateToTab(NoorRoutes.PRAYERS)
+                                            "stats" -> navController.navigate(NoorRoutes.STATS)
+                                            else -> navigateToTab(NoorRoutes.HOME)
+                                        }
+                                    }
                                 )
                             }
                             composable(NoorRoutes.STATS) {

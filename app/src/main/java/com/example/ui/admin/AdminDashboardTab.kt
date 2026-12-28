@@ -619,6 +619,13 @@ fun AdminDashboardTab(
                 canClearHistory = currentRole.canControlGlobalFeatures
             )
         }
+
+        // Rare Instrument 10: Super Admin Royal Gifts & Mission Drop Studio
+        item(key = "admin_rewards_vault_studio") {
+            AdminRewardsVaultStudioCard(
+                canManageRewards = currentRole.canControlGlobalFeatures
+            )
+        }
         } // end Ops section
     }
 }
