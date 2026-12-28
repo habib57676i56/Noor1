@@ -49,9 +49,11 @@ import com.example.domain.rewards.RoyalRewardsVaultEngine
 import com.example.ui.components.Icon
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
+import com.example.viewmodel.AdminViewModel
 
 @Composable
 fun AdminRewardsVaultStudioCard(
+    adminViewModel: AdminViewModel,
     canManageRewards: Boolean
 ) {
     val context = LocalContext.current
@@ -143,6 +145,17 @@ fun AdminRewardsVaultStudioCard(
                 )
             }
 
+            // Explicit anti-freeze / single-document cloud architecture status
+            Text(
+                text = L10n.pick(
+                    lang,
+                    "مزامنة سحابية آمنة: مستند واحد فقط (< 1KB) · سقف الخزانة ${RoyalRewardsVaultEngine.MAX_STORED_CLAIMS} سجلاً لمنع أي تجمد أو امتلاء",
+                    "Safe cloud sync: 1 single doc (< 1KB) · Capped at ${RoyalRewardsVaultEngine.MAX_STORED_CLAIMS} claims (zero bloat/freeze)"
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = AdminPalette.AccentEmerald
+            )
+
             if (canManageRewards) {
                 OutlinedTextField(
                     value = titleDraft,
@@ -202,25 +215,36 @@ fun AdminRewardsVaultStudioCard(
                 Button(
                     onClick = {
                         val goal = if (selectedMetric == MissionMetricKey.INSTANT) 1 else (targetDraft.toIntOrNull()?.coerceAtLeast(1) ?: 1)
-                        RoyalRewardsVaultEngine.publishAdminGiftDrop(
-                            context = context,
-                            config = AdminGiftDropConfig(
-                                enabled = true,
-                                titleAr = titleDraft.ifBlank { "هدية خاصة من نور" },
-                                titleEn = titleDraft.ifBlank { "Special NOOR Gift" },
-                                rewardTitleAr = rewardDraft.ifBlank { "وسام الشرف الملكي" },
-                                rewardTitleEn = rewardDraft.ifBlank { "Royal Honor Badge" },
-                                founderNoteAr = noteDraft.ifBlank { "تقديراً لمداومتك على الخير." },
-                                founderNoteEn = noteDraft.ifBlank { "In appreciation of your dedication." },
-                                metricKey = selectedMetric,
-                                targetValue = goal,
-                                badgeTitleAr = badgeDraft.ifBlank { "ضيف الشرف" },
-                                badgeTitleEn = badgeDraft.ifBlank { "Guest of Honor" }
-                            )
+                        val config = AdminGiftDropConfig(
+                            enabled = true,
+                            id = "cloud_${System.currentTimeMillis() / 1000L}",
+                            titleAr = titleDraft.ifBlank { "هدية خاصة من نور" },
+                            titleEn = titleDraft.ifBlank { "Special NOOR Gift" },
+                            rewardTitleAr = rewardDraft.ifBlank { "وسام الشرف الملكي" },
+                            rewardTitleEn = rewardDraft.ifBlank { "Royal Honor Badge" },
+                            founderNoteAr = noteDraft.ifBlank { "تقديراً لمداومتك على الخير." },
+                            founderNoteEn = noteDraft.ifBlank { "In appreciation of your dedication." },
+                            metricKey = selectedMetric,
+                            targetValue = goal,
+                            badgeTitleAr = badgeDraft.ifBlank { "ضيف الشرف" },
+                            badgeTitleEn = badgeDraft.ifBlank { "Guest of Honor" },
+                            publishedAtMs = System.currentTimeMillis()
+                        )
+                        RoyalRewardsVaultEngine.publishAdminGiftDrop(context = context, config = config)
+                        // Single fixed doc (< 1KB) — never creates duplicate collections or bloats Firestore
+                        adminViewModel.publishAnnouncement(
+                            id = RoyalRewardsVaultEngine.CLOUD_DROP_DOC_ID,
+                            titleAr = config.titleAr,
+                            titleEn = config.titleEn,
+                            bodyAr = "${config.rewardTitleAr} — ${config.founderNoteAr}",
+                            bodyEn = RoyalRewardsVaultEngine.encodeCloudDropPayload(config),
+                            kind = "ISLAMIC_EVENT",
+                            active = true,
+                            scheduledAtMillis = config.publishedAtMs
                         )
                         android.widget.Toast.makeText(
                             context,
-                            L10n.pick(lang, "تم نشر الهدية الملكية بنجاح ✨", "Royal gift drop published ✨"),
+                            L10n.pick(lang, "تم نشر الهدية سحابياً لكل المستخدمين ✨", "Royal gift drop published globally ✨"),
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -267,7 +291,10 @@ fun AdminRewardsVaultStudioCard(
                     }
                     if (vault.adminDrop.enabled) {
                         OutlinedButton(
-                            onClick = { RoyalRewardsVaultEngine.clearAdminGiftDrop(context) },
+                            onClick = {
+                                RoyalRewardsVaultEngine.clearAdminGiftDrop(context)
+                                adminViewModel.deleteAnnouncement(RoyalRewardsVaultEngine.CLOUD_DROP_DOC_ID)
+                            },
                             border = BorderStroke(0.9.dp, AdminPalette.AccentRose.copy(alpha = 0.55f)),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {

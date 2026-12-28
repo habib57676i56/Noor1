@@ -175,6 +175,10 @@ data class MissionProgressSnapshot(
  */
 object RoyalRewardsVaultEngine {
 
+    const val CLOUD_DROP_DOC_ID = "royal_gift_drop_live"
+    const val CLOUD_PAYLOAD_PREFIX = "NOOR_GIFT_V1|"
+    const val MAX_STORED_CLAIMS = 40
+
     private const val PREFS_NAME = "noor_royal_rewards_vault"
     private const val KEY_CLAIMS = "claims_v1"
     private const val KEY_THEME = "equipped_theme_v1"
@@ -410,6 +414,15 @@ object RoyalRewardsVaultEngine {
                 serialCode = generateGiftSerial(mission.id)
             )
             val updatedClaims = current.claims.toMutableMap().apply { put(mission.id, record) }
+            // Anti-bloat invariant: keep all core missions + cap admin-drop history at MAX_STORED_CLAIMS
+            if (updatedClaims.size > MAX_STORED_CLAIMS) {
+                val coreIds = coreMissions.mapTo(mutableSetOf()) { it.id }
+                val prunable = updatedClaims.values
+                    .filter { it.missionId !in coreIds }
+                    .sortedBy { it.claimedAtMs }
+                val overflow = updatedClaims.size - MAX_STORED_CLAIMS
+                prunable.take(overflow).forEach { updatedClaims.remove(it.missionId) }
+            }
             val newTheme = if (mission.unlockThemeKey.isNotBlank() && current.equippedThemeKey == RoyalVaultThemePreset.EMERALD_CLASSIC.key) {
                 mission.unlockThemeKey
             } else current.equippedThemeKey
@@ -460,8 +473,8 @@ object RoyalRewardsVaultEngine {
             ensureLoadedLocked(context.applicationContext)
             val normalized = config.copy(
                 enabled = true,
-                id = "drop_${System.currentTimeMillis() / 1000L}",
-                publishedAtMs = System.currentTimeMillis()
+                id = config.id.ifBlank { "drop_${System.currentTimeMillis() / 1000L}" },
+                publishedAtMs = config.publishedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
             )
             val updated = _state.value.copy(adminDrop = normalized)
             _state.value = updated
@@ -473,6 +486,79 @@ object RoyalRewardsVaultEngine {
         synchronized(lock) {
             ensureLoadedLocked(context.applicationContext)
             val updated = _state.value.copy(adminDrop = AdminGiftDropConfig(enabled = false))
+            _state.value = updated
+            persistLocked(context.applicationContext, updated)
+        }
+    }
+
+    private fun sanitizeToken(raw: String, maxLen: Int): String =
+        raw.replace("|", " ").replace("\n", " ").replace("\r", " ").trim().take(maxLen)
+
+    fun encodeCloudDropPayload(config: AdminGiftDropConfig): String {
+        val dropId = sanitizeToken(config.id.ifBlank { "cloud_${System.currentTimeMillis() / 1000L}" }, 48)
+        return buildString {
+            append(CLOUD_PAYLOAD_PREFIX)
+            append(dropId).append('|')
+            append(config.metricKey.name).append('|')
+            append(config.targetValue.coerceIn(1, 9999)).append('|')
+            append(sanitizeToken(config.badgeTitleAr, 32)).append('|')
+            append(sanitizeToken(config.badgeTitleEn, 32)).append('|')
+            append(sanitizeToken(config.rewardTitleAr, 80)).append('|')
+            append(sanitizeToken(config.rewardTitleEn, 80)).append('|')
+            append(sanitizeToken(config.founderNoteAr, 160)).append('|')
+            append(sanitizeToken(config.founderNoteEn, 160))
+        }.take(1950)
+    }
+
+    fun decodeCloudDropPayload(
+        titleAr: String,
+        titleEn: String,
+        bodyEn: String,
+        publishedAtMs: Long
+    ): AdminGiftDropConfig? {
+        if (!bodyEn.startsWith(CLOUD_PAYLOAD_PREFIX)) return null
+        val parts = bodyEn.removePrefix(CLOUD_PAYLOAD_PREFIX).split("|")
+        if (parts.size < 9) return null
+        val dropId = parts[0].ifBlank { return null }
+        val metric = MissionMetricKey.entries.firstOrNull { it.name == parts[1] } ?: MissionMetricKey.INSTANT
+        val target = parts[2].toIntOrNull()?.coerceIn(1, 9999) ?: 1
+        return AdminGiftDropConfig(
+            enabled = true,
+            id = dropId,
+            titleAr = titleAr.ifBlank { "هدية خاصة من نور" },
+            titleEn = titleEn.ifBlank { "Special NOOR Gift" },
+            metricKey = metric,
+            targetValue = target,
+            badgeTitleAr = parts[3].ifBlank { "ضيف الشرف" },
+            badgeTitleEn = parts[4].ifBlank { "Guest of Honor" },
+            rewardTitleAr = parts[5].ifBlank { "وسام الشرف الملكي" },
+            rewardTitleEn = parts[6].ifBlank { "Royal Honor Badge" },
+            founderNoteAr = parts[7].ifBlank { "تقديراً لمداومتك على الخير." },
+            founderNoteEn = parts[8].ifBlank { "In appreciation of your dedication." },
+            publishedAtMs = publishedAtMs
+        )
+    }
+
+    /**
+     * Syncs the single cloud gift document (<1 KB) into the local vault without
+     * ever blocking the main thread or creating extra Firestore listeners.
+     */
+    fun syncCloudDrop(
+        context: Context,
+        titleAr: String,
+        titleEn: String,
+        bodyEn: String,
+        publishedAtMs: Long
+    ) {
+        val decoded = decodeCloudDropPayload(titleAr, titleEn, bodyEn, publishedAtMs) ?: return
+        synchronized(lock) {
+            ensureLoadedLocked(context.applicationContext)
+            val current = _state.value.adminDrop
+            // Skip disk write when nothing changed (zero unnecessary I/O)
+            if (current.enabled && current.id == decoded.id && current.publishedAtMs == decoded.publishedAtMs) {
+                return
+            }
+            val updated = _state.value.copy(adminDrop = decoded)
             _state.value = updated
             persistLocked(context.applicationContext, updated)
         }

@@ -623,6 +623,7 @@ fun AdminDashboardTab(
         // Rare Instrument 10: Super Admin Royal Gifts & Mission Drop Studio
         item(key = "admin_rewards_vault_studio") {
             AdminRewardsVaultStudioCard(
+                adminViewModel = adminViewModel,
                 canManageRewards = currentRole.canControlGlobalFeatures
             )
         }

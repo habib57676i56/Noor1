@@ -242,7 +242,13 @@ fun HomeScreen(
     val statsSummary by viewModel.statsSummary.collectAsStateWithLifecycle()
     val recentAudio by viewModel.recentAudioTracks.collectAsStateWithLifecycle()
     val globalConfig by viewModel.globalAppConfig.collectAsStateWithLifecycle()
-    val announcements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
+    val rawAnnouncements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
+    val announcements = remember(rawAnnouncements) {
+        rawAnnouncements.filterNot {
+            it.id == com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_DROP_DOC_ID ||
+                it.bodyEn.startsWith(com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_PAYLOAD_PREFIX)
+        }
+    }
     val activeOfficialCompetitions by viewModel.activeOfficialCompetitions.collectAsStateWithLifecycle()
     val activeAdCards by viewModel.activeAdCards.collectAsStateWithLifecycle()
     val unreadMessagesCount by viewModel.unreadAdminMessagesCount.collectAsStateWithLifecycle()
@@ -262,6 +268,23 @@ fun HomeScreen(
         NoorSkyHarmonyStore.ensureLoaded(homeContext)
         com.example.domain.rewards.RoyalRewardsVaultEngine.ensureLoaded(homeContext)
         com.example.data.analytics.AppOpenChronicleTracker.ensureLoaded(homeContext)
+    }
+    LaunchedEffect(rawAnnouncements) {
+        val dropDoc = rawAnnouncements.firstOrNull {
+            it.id == com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_DROP_DOC_ID ||
+                it.bodyEn.startsWith(com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_PAYLOAD_PREFIX)
+        }
+        if (dropDoc != null) {
+            com.example.domain.rewards.RoyalRewardsVaultEngine.syncCloudDrop(
+                context = homeContext,
+                titleAr = dropDoc.titleAr,
+                titleEn = dropDoc.titleEn,
+                bodyEn = dropDoc.bodyEn,
+                publishedAtMs = dropDoc.scheduledAtMillis.takeIf { it > 0L }
+                    ?: dropDoc.createdAt?.toDate()?.time
+                    ?: 0L
+            )
+        }
     }
     val luxuryFx by NoorLuxuryDesignStore.state.collectAsStateWithLifecycle()
     val skyHarmonyCardEnabled by NoorSkyHarmonyStore.cardGradientEnabled.collectAsStateWithLifecycle()

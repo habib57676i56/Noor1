@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +83,13 @@ fun NotificationCenterScreen(
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val noorColors = LocalNoorColors.current
-    val announcements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
+    val rawAnnouncements by viewModel.activeAnnouncements.collectAsStateWithLifecycle()
+    val announcements = remember(rawAnnouncements) {
+        rawAnnouncements.filterNot {
+            it.id == com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_DROP_DOC_ID ||
+                it.bodyEn.startsWith(com.example.domain.rewards.RoyalRewardsVaultEngine.CLOUD_PAYLOAD_PREFIX)
+        }
+    }
     val adminMessages by viewModel.userAdminMessages.collectAsStateWithLifecycle()
     val unreadCount by viewModel.unreadAdminMessagesCount.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
