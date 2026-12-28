@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         AdminConsoleDesignPrefs.ensureLoaded(this)
         NoorBiometricLockManager.ensureLoaded(this)
+        com.example.data.analytics.AppOpenChronicleTracker.ensureLoaded(this)
         com.example.data.weather.LiveWeatherRepository.ensureLoaded(this)
         incomingShortcutRoute = intent?.getStringExtra(NoorShortcutManager.EXTRA_SHORTCUT_ROUTE)
         setContent {
@@ -460,11 +461,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             NoorBiometricLockManager.recordAppBackgrounded(this)
+            com.example.data.analytics.AppOpenChronicleTracker.recordAppBackground(this)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        com.example.data.analytics.AppOpenChronicleTracker.recordAppForeground(this)
         isSystem24HourFormat = DateFormat.is24HourFormat(this)
         installedAppVersion = AppVersionGate.resolveInstalledVersion(this)
         if (NoorBiometricLockManager.shouldRelockOnResume(this)) {

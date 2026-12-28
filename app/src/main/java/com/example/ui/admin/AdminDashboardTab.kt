@@ -596,6 +596,29 @@ fun AdminDashboardTab(
         item(key = "admin_security_environment_auditor") {
             AdminSecurityEnvironmentAuditorCard()
         }
+
+        // Rare Instrument 7: 24-Hour Radial Open Clock Dial & Weekday DNA
+        item(key = "admin_user_open_clock_dial") {
+            AdminUserOpenClockDialCard(
+                users = allUsers,
+                canExport = currentRole.canControlGlobalFeatures
+            )
+        }
+
+        // Rare Instrument 8: Per-User Exact Open Ledger (Day, Hour, Archetype, Cohort & Velocity)
+        item(key = "admin_cloud_user_open_ledger") {
+            AdminCloudUserOpenLedgerCard(
+                users = allUsers,
+                onInspectUser = { onOpenUsersTab() }
+            )
+        }
+
+        // Rare Instrument 9: Live Exact Session Timeline (Every Device Open To The Second)
+        item(key = "admin_exact_session_timeline") {
+            AdminExactSessionTimelineCard(
+                canClearHistory = currentRole.canControlGlobalFeatures
+            )
+        }
         } // end Ops section
     }
 }

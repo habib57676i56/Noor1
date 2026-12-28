@@ -273,6 +273,11 @@ fun AdminUsersTab(
 
                         Spacer(modifier = Modifier.height(6.dp))
 
+                        val lastOpenMs = resolveUserBestLastSeenMs(user)
+                        val userNowMs = System.currentTimeMillis()
+                        val userArchetype = resolveHourArchetype(lastOpenMs.takeIf { it > 0L } ?: userNowMs)
+                        val userVelocity = computeWorshipVelocityPerDay(user, userNowMs)
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             AdminStatusBadge(
                                 label = user.status,
@@ -286,6 +291,29 @@ fun AdminUsersTab(
                                 ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = AdminPalette.TextMuted
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "آخر فتح: ${formatExactDayHour(lastOpenMs, lang, true)} (${formatRelativeTimeAgo(lastOpenMs, userNowMs, lang)})",
+                                    "Last open: ${formatExactDayHour(lastOpenMs, lang, true)} (${formatRelativeTimeAgo(lastOpenMs, userNowMs, lang)})"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = userArchetype.color,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AdminStatusBadge(
+                                label = "${L10n.pick(lang, userArchetype.labelAr, userArchetype.labelEn)} · ${String.format(Locale.US, "%.1f/d", userVelocity)}",
+                                color = userArchetype.color
                             )
                         }
 
@@ -598,7 +626,40 @@ fun AdminUsersTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = AdminPalette.GoldLuxe
                     )
+                    val profileLastMs = resolveUserBestLastSeenMs(target)
+                    val profileJoinMs = target.createdAt?.toDate()?.time ?: 0L
+                    val profileNowMs = System.currentTimeMillis()
+                    val profileArch = resolveHourArchetype(profileLastMs.takeIf { it > 0L } ?: profileNowMs)
+                    val profileVel = computeWorshipVelocityPerDay(target, profileNowMs)
+
                     Text("Language: ${target.preferredLanguage}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "آخر فتح للتطبيق: ${formatExactDayHour(profileLastMs, lang, true)} (${formatRelativeTimeAgo(profileLastMs, profileNowMs, lang)})",
+                            "Last opened: ${formatExactDayHour(profileLastMs, lang, true)} (${formatRelativeTimeAgo(profileLastMs, profileNowMs, lang)})"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = profileArch.color
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "تاريخ وساعة الانضمام: ${formatExactDayHour(profileJoinMs, lang, true)}",
+                            "Joined: ${formatExactDayHour(profileJoinMs, lang, true)}"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AdminPalette.TextSecondary
+                    )
+                    Text(
+                        text = L10n.pick(
+                            lang,
+                            "بصمة الوقت: ${profileArch.labelAr} · سرعة العبادة: ${String.format(Locale.US, "%.1f", profileVel)} / يوم",
+                            "Time archetype: ${profileArch.labelEn} · Velocity: ${String.format(Locale.US, "%.1f", profileVel)} / day"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AdminPalette.AccentCyan
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = L10n.pick(
