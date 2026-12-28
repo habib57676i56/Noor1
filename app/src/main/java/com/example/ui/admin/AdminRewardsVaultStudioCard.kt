@@ -218,6 +218,11 @@ fun AdminRewardsVaultStudioCard(
                                 badgeTitleEn = badgeDraft.ifBlank { "Guest of Honor" }
                             )
                         )
+                        android.widget.Toast.makeText(
+                            context,
+                            L10n.pick(lang, "تم نشر الهدية الملكية بنجاح ✨", "Royal gift drop published ✨"),
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.GoldLuxe, contentColor = Color(0xFF0B0E12)),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_publish_gift_drop_button")

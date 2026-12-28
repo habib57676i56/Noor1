@@ -106,7 +106,7 @@ fun RoyalRewardsVaultScreen(
     }
 
     val activeTheme = vault.activeTheme
-    val dawnOpens = remember(chronicle) { (3..5).sumOf { chronicle.hourCounts[it] } }
+    val dawnOpens = remember(chronicle) { (3..5).sumOf { if (it in chronicle.hourCounts.indices) chronicle.hourCounts[it] else 0 } }
     val allMissions = remember(stats, dawnOpens, chronicle.totalLifetimeOpens, vault) {
         RoyalRewardsVaultEngine.evaluateMissions(
             stats = stats,
@@ -162,12 +162,16 @@ fun RoyalRewardsVaultScreen(
                     isArabic = lang.isRtl
                 )
                 val bmp = NoorCertificateRenderer.renderCertificateBitmap(context, spec)
-                NoorCertificateRenderer.shareImageBitmap(
-                    context = context,
-                    bitmap = bmp,
-                    filePrefix = "noor_royal_reward",
-                    caption = L10n.pick(lang, "$titleAr — عبر تطبيق نور", "$titleEn — via NOOR App")
-                )
+                try {
+                    NoorCertificateRenderer.shareImageBitmap(
+                        context = context,
+                        bitmap = bmp,
+                        filePrefix = "noor_royal_reward",
+                        caption = L10n.pick(lang, "$titleAr — عبر تطبيق نور", "$titleEn — via NOOR App")
+                    )
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
             }
             if (res.isFailure) {
                 Toast.makeText(

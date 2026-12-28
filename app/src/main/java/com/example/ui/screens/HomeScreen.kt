@@ -1411,7 +1411,7 @@ fun HomeScreen(
             item(key = "home_royal_rewards_entry") {
                 val vaultState by com.example.domain.rewards.RoyalRewardsVaultEngine.state.collectAsStateWithLifecycle()
                 val chronicleState by com.example.data.analytics.AppOpenChronicleTracker.snapshot.collectAsStateWithLifecycle()
-                val dawnCount = remember(chronicleState) { (3..5).sumOf { chronicleState.hourCounts[it] } }
+                val dawnCount = remember(chronicleState) { (3..5).sumOf { if (it in chronicleState.hourCounts.indices) chronicleState.hourCounts[it] else 0 } }
                 val readyGiftsCount = remember(statsSummary, dawnCount, chronicleState.totalLifetimeOpens, vaultState) {
                     com.example.domain.rewards.RoyalRewardsVaultEngine.evaluateMissions(
                         stats = statsSummary,
