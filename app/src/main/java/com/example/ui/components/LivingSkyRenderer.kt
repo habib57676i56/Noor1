@@ -1230,56 +1230,75 @@ private fun DrawScope.drawSeamlessCloudLayer(
     val rimBoost = (1f - distNorm) * 0.35f
     val sunIsBelow = sunPos.y > cy
 
-    // Flat perspective base mist ribbon
+    // Soft atmospheric base shadow mist so the cloud sits naturally in the sky
     drawOval(
-        brush = Brush.horizontalGradient(
+        brush = Brush.radialGradient(
             colors = listOf(
-                Color.Transparent,
-                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * (0.72f + rimBoost)),
-                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * (0.58f + rimBoost)),
+                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * (0.44f + rimBoost * 0.5f)),
+                (if (sunIsBelow) litColor else shadowColor).copy(alpha = a * 0.18f),
                 Color.Transparent
             ),
-            startX = cx - cloudWidth * 0.52f,
-            endX = cx + cloudWidth * 0.52f
+            center = Offset(cx, cy + cloudHeight * 0.14f),
+            radius = cloudWidth * 0.56f
         ),
-        topLeft = Offset(cx - cloudWidth * 0.52f, cy - cloudHeight * 0.12f),
-        size = Size(cloudWidth * 1.04f, cloudHeight * 0.56f)
+        topLeft = Offset(cx - cloudWidth * 0.56f, cy - cloudHeight * 0.18f),
+        size = Size(cloudWidth * 1.12f, cloudHeight * 0.68f)
     )
 
-    // Layered organic volumetric puffs (varied asymmetrically by seed)
+    // Layered organic volumetric cumulus puffs using soft radial falloff (zero hard oval seams)
     val puffs = if (seed % 2 == 0) {
         listOf(
-            Triple(-0.34f, 0.08f, 0.68f),
-            Triple(-0.15f, -0.14f, 0.96f),
-            Triple(0.06f, -0.22f, 1.08f),
-            Triple(0.24f, -0.06f, 0.84f),
-            Triple(0.38f, 0.12f, 0.60f)
+            Triple(-0.36f, 0.10f, 0.72f),
+            Triple(-0.22f, -0.06f, 0.90f),
+            Triple(-0.08f, -0.20f, 1.06f),
+            Triple(0.08f, -0.24f, 1.14f),
+            Triple(0.24f, -0.08f, 0.92f),
+            Triple(0.38f, 0.11f, 0.66f)
         )
     } else {
         listOf(
-            Triple(-0.36f, 0.10f, 0.62f),
-            Triple(-0.18f, -0.08f, 0.86f),
-            Triple(0.00f, -0.24f, 1.06f),
-            Triple(0.20f, -0.12f, 0.92f),
-            Triple(0.36f, 0.09f, 0.64f)
+            Triple(-0.37f, 0.11f, 0.66f),
+            Triple(-0.22f, -0.04f, 0.88f),
+            Triple(-0.04f, -0.22f, 1.12f),
+            Triple(0.12f, -0.18f, 1.02f),
+            Triple(0.26f, -0.05f, 0.86f),
+            Triple(0.39f, 0.10f, 0.64f)
         )
     }
 
+    // Pass 1: Soft shaded cloud body
     puffs.forEach { (xOff, yOff, s) ->
         val px = cx + xOff * cloudWidth
-        val py = cy + yOff * cloudHeight
-        val rx = cloudHeight * 1.55f * s
-        val ry = cloudHeight * 0.72f * s
-        val topCol = if (sunIsBelow) shadowColor.copy(alpha = a * 0.86f) else litColor.copy(alpha = a * (0.90f + rimBoost))
-        val botCol = if (sunIsBelow) litColor.copy(alpha = a * (0.92f + rimBoost)) else shadowColor.copy(alpha = a * 0.56f)
-        drawOval(
-            brush = Brush.verticalGradient(
-                colors = listOf(topCol, botCol, Color.Transparent),
-                startY = py - ry,
-                endY = py + ry
+        val py = cy + yOff * cloudHeight + cloudHeight * 0.08f
+        val r = cloudHeight * 1.28f * s
+        val bodyCol = if (sunIsBelow) litColor.copy(alpha = a * (0.48f + rimBoost * 0.4f))
+            else shadowColor.copy(alpha = a * 0.42f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(bodyCol, bodyCol.copy(alpha = bodyCol.alpha * 0.35f), Color.Transparent),
+                center = Offset(px, py),
+                radius = r
             ),
-            topLeft = Offset(px - rx, py - ry),
-            size = Size(rx * 2f, ry * 2f)
+            radius = r,
+            center = Offset(px, py)
+        )
+    }
+
+    // Pass 2: Bright sculpted sunlit billowing crowns biased toward the sun direction
+    val lightBiasX = ((sunPos.x - cx) / w).coerceIn(-1f, 1f) * cloudHeight * 0.24f
+    puffs.forEach { (xOff, yOff, s) ->
+        val px = cx + xOff * cloudWidth + lightBiasX
+        val py = cy + yOff * cloudHeight - cloudHeight * (if (sunIsBelow) -0.06f else 0.10f)
+        val r = cloudHeight * 1.06f * s
+        val crownCol = litColor.copy(alpha = a * (0.58f + rimBoost * 0.55f))
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(crownCol, crownCol.copy(alpha = crownCol.alpha * 0.32f), Color.Transparent),
+                center = Offset(px, py),
+                radius = r
+            ),
+            radius = r,
+            center = Offset(px, py)
         )
     }
 }

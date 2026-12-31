@@ -1811,9 +1811,11 @@ class EcosystemViewModel(application: Application) : AndroidViewModel(applicatio
                 type = "application/json"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, "ملف معرفة ذكاء نور (NOOR Local AI)")
+                clipData = android.content.ClipData.newRawUri("noor_ai_master_knowledge.json", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(sendIntent, "حفظ أو مشاركة ملف ذكاء نور (.json)").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

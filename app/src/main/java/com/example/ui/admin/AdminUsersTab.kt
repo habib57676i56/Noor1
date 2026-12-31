@@ -338,7 +338,7 @@ fun AdminUsersTab(
                                     if (user.deviceModel.isNotBlank()) append(user.deviceModel)
                                     if (user.osApiLevel > 0L) {
                                         if (isNotEmpty()) append(" · ")
-                                        append("API ${user.osApiLevel}")
+                                        append(formatAndroidApiLabel(user.osApiLevel))
                                     }
                                 }
                                 Text(
@@ -678,11 +678,12 @@ fun AdminUsersTab(
                         color = if (profileNormVer.isNotBlank() || target.appVersionCode > 0L) AdminPalette.AccentCyan else AdminPalette.TextMuted
                     )
                     if (target.deviceModel.isNotBlank() || target.osApiLevel > 0L) {
+                        val osText = if (target.osApiLevel > 0L) formatAndroidApiLabel(target.osApiLevel) else "—"
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "الجهاز والنظام: ${target.deviceModel.ifBlank { "—" }} · API ${target.osApiLevel}",
-                                "Device & OS: ${target.deviceModel.ifBlank { "—" }} · API ${target.osApiLevel}"
+                                "الجهاز والنظام: ${target.deviceModel.ifBlank { "—" }} · $osText",
+                                "Device & OS: ${target.deviceModel.ifBlank { "—" }} · $osText"
                             ),
                             style = MaterialTheme.typography.bodySmall
                         )

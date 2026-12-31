@@ -10,12 +10,12 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 37
 
   defaultConfig {
     applicationId = "com.aistudio.noorislamic.slcwho"
     minSdk = 24
-    targetSdk = 36
+    targetSdk = 37
     versionCode = 92
     versionName = "4.2.49"
 

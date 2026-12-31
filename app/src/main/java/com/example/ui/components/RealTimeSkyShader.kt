@@ -70,9 +70,10 @@ internal object RealTimeSkyShaderEngine {
         float fbm4(float2 p) {
             float v = 0.0;
             float a = 0.5;
+            float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
             for (int i = 0; i < 4; i++) {
                 v += a * noise2(p);
-                p = p * 2.04 + float2(17.1, 31.7);
+                p = rot * p * 2.03 + float2(17.1, 31.7);
                 a *= 0.5;
             }
             return v;
@@ -81,9 +82,10 @@ internal object RealTimeSkyShaderEngine {
         float fbm3(float2 p) {
             float v = 0.0;
             float a = 0.5;
+            float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
             for (int i = 0; i < 3; i++) {
                 v += a * noise2(p);
-                p = p * 2.12 + float2(9.3, 14.7);
+                p = rot * p * 2.09 + float2(9.3, 14.7);
                 a *= 0.5;
             }
             return v;
@@ -116,10 +118,10 @@ internal object RealTimeSkyShaderEngine {
             float persp = 1.0 / max(hNorm + 0.20, 0.20);
             float2 cloudUv = float2((uv.x - 0.5) * aspect * persp * 0.62 - driftBase, persp * 0.46 + 2.4);
             float cField = fbm4(cloudUv);
-            float coverBias = mix(0.62, 0.30, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.28, cField);
-            cloudAlpha *= smoothstep(0.0, 0.18, hNorm) * (1.0 - smoothstep(0.86, 1.05, hNorm));
-            cloudAlpha *= (0.46 + uOvercast * 0.44);
+            float coverBias = mix(0.60, 0.34, clamp(uCloudCover, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + 0.25, cField);
+            cloudAlpha *= smoothstep(0.0, 0.16, hNorm) * (1.0 - smoothstep(0.86, 1.05, hNorm));
+            cloudAlpha *= (0.48 + uOvercast * 0.42);
             return clamp(cloudAlpha, 0.0, 0.90);
         }
 
@@ -176,7 +178,7 @@ internal object RealTimeSkyShaderEngine {
                 sky += mix(uSunColor, float3(1.0, 0.92, 0.70), 0.52) * tightCorona;
 
                 // Soft layered organic crepuscular sunbeams fanning through dawn/dusk mist
-                float angle = atan(dSun.y, dSun.x);
+                float angle = atan(dSun.y, dSun.x + 0.00001);
                 float beamA = pow(max(0.0001, sin(angle * 8.0 + uTime * 0.08) * 0.5 + 0.5), 3.4);
                 float beamB = pow(max(0.0001, sin(angle * 15.0 - uTime * 0.05 + 1.4) * 0.5 + 0.5), 4.0);
                 float rays = beamA * 0.65 + beamB * 0.35;
@@ -222,13 +224,14 @@ internal object RealTimeSkyShaderEngine {
                     float2 jOff = (float2(hash21(sCell + 3.1), hash21(sCell + 7.7)) - 0.5) * 0.68;
                     float d = length(sLocal - jOff);
                     float sz = mix(0.045, 0.115, smoothstep(0.88, 0.995, rnd));
-                    float starDot = smoothstep(sz, 0.0, d);
+                    float starDot = 1.0 - smoothstep(0.0, max(0.001, sz), d);
                     float airMass = 1.0 - smoothstep(0.08, 0.85, hNorm);
                     float twFreq = 1.6 + fract(rnd * 17.0) * 2.8 + airMass * 1.8;
                     float twDepth = 0.18 + airMass * 0.38;
                     float twWave = sin(uTime * twFreq + rnd * 62.8);
                     float twinkle = clamp(1.0 - twDepth * 0.5 + twDepth * 0.5 * twWave, 0.32, 1.15);
-                    float altGate = smoothstep(uv.y * 0.88, min(1.0, uv.y * 0.88 + 0.28), uStarVis);
+                    float gateStart = clamp(uv.y * 0.88, 0.0, 0.90);
+                    float altGate = smoothstep(gateStart, min(1.0, gateStart + 0.28), uStarVis);
                     float3 sTint = mix(float3(0.80, 0.90, 1.0), float3(1.0, 0.92, 0.76), fract(rnd * 31.3));
                     float3 chromShift = mix(float3(0.88, 0.94, 1.0), float3(1.0, 0.84, 0.70), clamp(twWave * 0.5 + 0.5, 0.0, 1.0));
                     sTint = mix(sTint, sTint * chromShift, airMass * 0.38);
@@ -249,7 +252,7 @@ internal object RealTimeSkyShaderEngine {
                 if (uDrawMoon > 0.5) {
                     float moonR = 0.056;
                     // Subtle warm-silver corona right around the limb
-                    float innerCorona = exp(-pow(max(0.0, mDist - moonR * 0.85) / 0.036, 2.0)) * (0.20 + uMoonIllum * 0.22) * uMoonVis * (1.0 - uOvercast * 0.45);
+                    float innerCorona = exp(-pow(max(0.0001, mDist - moonR * 0.85) / 0.036, 2.0)) * (0.20 + uMoonIllum * 0.22) * uMoonVis * (1.0 - uOvercast * 0.45);
                     sky += float3(0.95, 0.94, 0.86) * innerCorona;
 
                     if (mDist < moonR * 1.12) {
@@ -305,20 +308,25 @@ internal object RealTimeSkyShaderEngine {
             // 5. Perspective-projected drifting volumetric cumulus cloud deck (physically OCCLUDES Sun, Moon, & Stars!)
             float persp = 1.0 / max(hNorm + 0.20, 0.20);
             float2 cloudUv = float2((uv.x - 0.5) * aspect * persp * 0.62 - driftBase, persp * 0.46 + 2.4);
-            float cField = fbm4(cloudUv);
-            float coverBias = mix(0.62, 0.28, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.26, cField);
+            // Gentle domain warp produces natural billowing cauliflower cumulus outlines instead of flat bands
+            float warpN = fbm3(cloudUv * 0.55 + float2(driftBase * 0.18, 1.3)) - 0.5;
+            float2 warpedCloudUv = cloudUv + float2(warpN * 0.24, warpN * 0.16);
+            float cField = fbm4(warpedCloudUv);
+            float cDetail = fbm3(warpedCloudUv * 2.15 - float2(driftBase * 0.12, 0.7));
+            float sculptedField = clamp(cField * 0.80 + cDetail * 0.28 - 0.04, 0.0, 1.0);
+            float coverBias = mix(0.60, 0.34, clamp(uCloudCover, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + 0.25, sculptedField);
             cloudAlpha *= smoothstep(0.0, 0.16, hNorm) * (1.0 - smoothstep(0.88, 1.06, hNorm));
-            cloudAlpha *= (0.48 + uOvercast * 0.44);
+            cloudAlpha *= (0.50 + uOvercast * 0.42);
 
             if (cloudAlpha > 0.01) {
-                float moonLightMix = smoothstep(-0.02, -0.18, uSolarElev) * clamp(uMoonVis, 0.0, 1.0);
+                float moonLightMix = (1.0 - smoothstep(-0.18, -0.02, uSolarElev)) * clamp(uMoonVis, 0.0, 1.0);
                 float2 activeLightPos = mix(uSunPos, uMoonPos, moonLightMix);
                 float2 dLight = float2((activeLightPos.x - uv.x) * aspect, activeLightPos.y - uv.y);
                 float activeDist = length(dLight);
                 float2 toLight = normalize(dLight + float2(0.0001, 0.0001));
-                float cLight = fbm4(cloudUv + toLight * 0.14);
-                float lightSample = clamp((cField - cLight) * 2.35 + 0.52, 0.0, 1.0);
+                float cLight = fbm4(warpedCloudUv + toLight * 0.14);
+                float lightSample = clamp((sculptedField - cLight) * 2.65 + 0.54, 0.0, 1.0);
                 float sunProx = exp(-sunDist * 1.75);
                 float moonProx = exp(-activeDist * 2.5) * moonLightMix;
 
@@ -332,16 +340,16 @@ internal object RealTimeSkyShaderEngine {
                     cLit = mix(cLit, twFireBelly, lowSolarArc * 0.82);
                 }
                 if (uSolarElev < -0.08) {
-                    float nightMix = smoothstep(-0.08, -0.34, uSolarElev);
+                    float nightMix = 1.0 - smoothstep(-0.34, -0.08, uSolarElev);
                     cShadow = mix(cShadow, uZenithColor * 0.92 + float3(0.02, 0.03, 0.06), nightMix);
                     cLit = mix(cLit, mix(float3(0.36, 0.50, 0.72), float3(0.88, 0.93, 1.0), moonProx), nightMix);
                 }
                 float3 cloudColor = mix(cShadow, cLit, lightSample);
                 // Warm molten golden/coral forward-scattering silver lining + illuminated cloud underbelly near horizon sun
-                float thinEdge = 1.0 - smoothstep(0.24, 0.84, cField);
+                float thinEdge = 1.0 - smoothstep(0.24, 0.84, sculptedField);
                 cloudColor += uSunColor * (sunProx * thinEdge * (0.64 + lowSolarArc * 0.32) * max(uSunVis, lowSolarArc * 0.85) * (1.0 - uOvercast * 0.52));
                 if (lowSolarArc > 0.02) {
-                    float underBelly = smoothstep(0.04, 0.52, uv.y) * clamp(1.0 - cField * 0.75, 0.0, 1.0);
+                    float underBelly = smoothstep(0.04, 0.52, uv.y) * clamp(1.0 - sculptedField * 0.75, 0.0, 1.0);
                     float3 bellyGlow = mix(float3(1.0, 0.34, 0.22), float3(1.0, 0.72, 0.28), sunProx);
                     cloudColor += bellyGlow * (underBelly * lowSolarArc * (0.28 + 0.38 * sunProx) * (1.0 - uOvercast * 0.55));
                 }
@@ -355,7 +363,8 @@ internal object RealTimeSkyShaderEngine {
 
             // 6. Subtle overcast veil for rainy/stormy live weather conditions (dims moon behind thick storm haze)
             if (uOvercast > 0.01) {
-                float3 stormTint = mix(float3(0.18, 0.24, 0.32), float3(0.05, 0.08, 0.14), smoothstep(0.2, -0.3, uSolarElev));
+                float stormNight = 1.0 - smoothstep(-0.3, 0.2, uSolarElev);
+                float3 stormTint = mix(float3(0.18, 0.24, 0.32), float3(0.05, 0.08, 0.14), stormNight);
                 sky = mix(sky, stormTint, uOvercast * 0.44 * smoothstep(0.0, 0.85, 1.0 - uv.y));
             }
 
@@ -534,7 +543,8 @@ internal object RealTimeSkyShaderEngine {
     ): Boolean {
         val shader = (cachedShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(AGSL_SKY_SOURCE).also { cachedShader = it }
-        }.getOrElse {
+        }.getOrElse { err ->
+            android.util.Log.w("RealTimeSkyShader", "AGSL compile failed on API ${Build.VERSION.SDK_INT}", err)
             shaderInitFailed = true
             return false
         }
@@ -568,8 +578,8 @@ internal object RealTimeSkyShaderEngine {
 
             drawScope.drawRect(brush = ShaderBrush(shader))
             true
-        }.getOrElse {
-            shaderInitFailed = true
+        }.getOrElse { err ->
+            android.util.Log.w("RealTimeSkyShader", "AGSL draw skipped on API ${Build.VERSION.SDK_INT}", err)
             false
         }
     }

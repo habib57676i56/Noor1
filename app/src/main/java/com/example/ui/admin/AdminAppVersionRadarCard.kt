@@ -104,6 +104,24 @@ private fun formatVersionTag(normalizedVersion: String, versionCode: Long): Stri
     return if (versionCode > 0L) "v$name · #$versionCode" else "v$name"
 }
 
+internal fun formatAndroidApiLabel(apiLevel: Long): String = when (apiLevel.toInt()) {
+    37 -> "Android 17 (API 37)"
+    36 -> "Android 16 (API 36)"
+    35 -> "Android 15 (API 35)"
+    34 -> "Android 14 (API 34)"
+    33 -> "Android 13 (API 33)"
+    32 -> "Android 12L (API 32)"
+    31 -> "Android 12 (API 31)"
+    30 -> "Android 11 (API 30)"
+    29 -> "Android 10 (API 29)"
+    28 -> "Android 9 (API 28)"
+    27 -> "Android 8.1 (API 27)"
+    26 -> "Android 8.0 (API 26)"
+    25 -> "Android 7.1 (API 25)"
+    24 -> "Android 7.0 (API 24)"
+    else -> "API $apiLevel"
+}
+
 /**
  * Super Admin Ultra-Accurate App Version Adoption & Outdated Users Radar.
  * Zero extra Firestore listeners and zero fabricated versions:
@@ -801,7 +819,7 @@ fun AdminAppVersionRadarCard(
                                     if (u.deviceModel.isNotBlank()) append(u.deviceModel)
                                     if (u.osApiLevel > 0L) {
                                         if (isNotEmpty()) append(" · ")
-                                        append("API ${u.osApiLevel}")
+                                        append(formatAndroidApiLabel(u.osApiLevel))
                                     }
                                 }
                                 Text(

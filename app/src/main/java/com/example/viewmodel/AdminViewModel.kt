@@ -1298,9 +1298,11 @@ class AdminViewModel(application: Application) : AndroidViewModel(application) {
                 type = "application/json"
                 putExtra(android.content.Intent.EXTRA_STREAM, uri)
                 putExtra(android.content.Intent.EXTRA_SUBJECT, "ملف معرفة ذكاء نور (NOOR Local AI)")
+                clipData = android.content.ClipData.newRawUri("noor_ai_master_knowledge.json", uri)
                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = android.content.Intent.createChooser(sendIntent, "حفظ أو مشاركة ملف ذكاء نور (.json)").apply {
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
