@@ -133,10 +133,11 @@ internal object RealTimeSkyShaderEngine {
             float3 sky = mix(uHorizonColor, uMidColor, skyCurveMid);
             sky = mix(sky, uZenithColor, skyCurveTop);
 
-            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity
-            float hazeStrength = (0.14 + uHumidity * 0.18 + uTwilightWeight * 0.20) * (1.0 - uOvercast * 0.32);
-            float hazeBand = exp(-hNorm * (4.8 - uHumidity * 1.3));
-            sky = mix(sky, uHorizonColor * 1.12 + uSunColor * (0.20 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.62));
+            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity (kept deep & crisp at night)
+            float nightHazeScale = 0.34 + 0.66 * max(uSunVis, uTwilightWeight);
+            float hazeStrength = (0.14 + uHumidity * 0.16 + uTwilightWeight * 0.22) * (1.0 - uOvercast * 0.32) * nightHazeScale;
+            float hazeBand = exp(-hNorm * (5.2 - uHumidity * 1.1));
+            sky = mix(sky, uHorizonColor * 1.06 + uSunColor * (0.20 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.56));
 
             // 1B. Photorealistic Sunrise/Sunset Horizon Fire (afterglow ribbon) + Belt of Venus + Earth's Shadow
             float lowSolarArc = (1.0 - smoothstep(0.03, 0.40, abs(uSolarElev))) * smoothstep(-0.22, -0.02, uSolarElev) * (1.0 - uOvercast * 0.65);
@@ -209,11 +210,11 @@ internal object RealTimeSkyShaderEngine {
             if (uStarVis > 0.01 && isReflection < 0.5) {
                 float clearSky = 1.0 - uOvercast * 0.88;
                 float mwCoord = (uv.x * 0.68 + uv.y * 0.73) - 0.62;
-                float mwBand = exp(-mwCoord * mwCoord * 24.0) * uMilkyWayVis * clearSky * smoothstep(0.02, 0.32, hNorm);
-                float mwNoise = fbm3(float2(uv.x * 5.0 + uv.y * 2.2, uv.y * 4.5 - 1.3));
-                float mwDust = smoothstep(0.30, 0.82, mwNoise);
-                float3 mwColor = mix(float3(0.45, 0.62, 0.95), float3(0.95, 0.86, 0.78), smoothstep(0.45, 0.75, mwNoise));
-                sky += mwColor * (mwBand * mwDust * 0.24);
+                float mwBand = exp(-mwCoord * mwCoord * 46.0) * uMilkyWayVis * clearSky * smoothstep(0.08, 0.36, hNorm);
+                float mwNoise = fbm3(float2(uv.x * 6.5 + uv.y * 2.6, uv.y * 5.8 - 1.3));
+                float mwDust = smoothstep(0.42, 0.88, mwNoise);
+                float3 mwColor = mix(float3(0.24, 0.36, 0.66), float3(0.62, 0.68, 0.84), smoothstep(0.55, 0.85, mwNoise));
+                sky += mwColor * (mwBand * mwDust * 0.085);
 
                 float2 sGrid = float2(uv.x * 46.0 * aspect, uv.y * 24.0);
                 float2 sCell = floor(sGrid);

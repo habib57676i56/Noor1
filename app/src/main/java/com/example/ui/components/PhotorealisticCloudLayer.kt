@@ -368,8 +368,9 @@ internal fun DrawScope.drawPhotorealisticLiveClouds(
     val dayShadow = Color(0xFF7B95B5)
     val twLit = blendColors(Color(0xFFFFB270), Color(0xFFFFE096), skyState.goldenHourWeight.coerceIn(0f, 1f))
     val twShadow = Color(0xFF4F345C)
-    val nightLitBase = Color(0xFF425C82)
-    val nightShadow = Color(0xFF0E1729)
+    // Crisp photographic moonlight contrast: deep opaque velvet underside + luminous silver-blue crests!
+    val nightLitBase = blendColors(Color(0xFF6B8CB8), Color(0xFFB5CCF0), (moonIllumination * 0.65f).coerceIn(0f, 0.65f))
+    val nightShadow = Color(0xFF070D1B)
 
     var baseLit = blendColors(nightLitBase, dayLit, dayWeight)
     var baseShadow = blendColors(nightShadow, dayShadow, dayWeight)
@@ -434,19 +435,24 @@ internal fun DrawScope.drawPhotorealisticLiveClouds(
         baseShadow = blendColors(baseShadow, Color(0xFF7CA2D4), lightningGlow * 0.55f)
     }
 
-    // Cirrus color responds to dawn/dusk alpenglow & moonlight
+    // Cirrus color responds to dawn/dusk alpenglow & moonlight (kept crisp & narrow at night so it never smears!)
     val cirrusLit = when {
         twWeight > 0.08f -> blendColors(
             blendColors(Color(0xFFFFFFFF), Color(0xFFFF7A6A), twWeight * 0.72f),
             skyState.horizonGlow,
             0.30f
         )
-        nightWeight > 0.5f -> blendColors(Color(0xFF537099), Color(0xFFDCEAFF), (moonIllumination * 0.55f).coerceIn(0f, 0.55f))
+        nightWeight > 0.5f -> blendColors(Color(0xFF7699C9), Color(0xFFE6F0FF), (moonIllumination * 0.68f).coerceIn(0f, 0.68f))
         else -> Color(0xFFFFFCF7)
     }
-    val cirrusShadow = blendColors(skyState.skyMid, baseShadow, 0.42f)
+    val cirrusShadow = if (nightWeight > 0.5f) {
+        Color(0xFF0A1429)
+    } else {
+        blendColors(skyState.skyMid, baseShadow, 0.42f)
+    }
 
-    // True per-location cloud density gates — clear skies STAY genuinely clear!
+    // True per-location cloud density gates — clear skies (0–8%) stay genuinely clear,
+    // while scattered/moderate clouds (12–50%+) render as sharp unmistakable real formations!
     val effectiveCover = when {
         isStorm -> max(cover, 0.95f)
         isRain -> max(cover, 0.88f)
@@ -457,12 +463,12 @@ internal fun DrawScope.drawPhotorealisticLiveClouds(
     }
 
     // Individual layer density ramps tuned directly to measured Open-Meteo cloudCoverPercent
-    val cirrusDensity = smoothstepF(0.03f, 0.35f, effectiveCover) * (if (isFog) 0.38f else 0.72f)
-    val heroCloudDensity = smoothstepF(0.10f, 0.48f, effectiveCover)
-    val secondCloudDensity = smoothstepF(0.24f, 0.66f, effectiveCover)
-    val midBackDensity = smoothstepF(0.36f, 0.76f, effectiveCover)
-    val overcastDeckDensity = smoothstepF(0.55f, 0.90f, effectiveCover).let { max(it, overcast) }
-    val lowHorizonDensity = smoothstepF(0.22f, 0.75f, effectiveCover) * (if (isRain || isFog || isDrizzle) 1.0f else 0.72f)
+    val cirrusDensity = smoothstepF(0.05f, 0.36f, effectiveCover) * (if (isFog) 0.34f else if (nightWeight > 0.5f) 0.44f else 0.66f)
+    val heroCloudDensity = smoothstepF(0.08f, 0.34f, effectiveCover)
+    val secondCloudDensity = smoothstepF(0.20f, 0.52f, effectiveCover)
+    val midBackDensity = smoothstepF(0.34f, 0.70f, effectiveCover)
+    val overcastDeckDensity = smoothstepF(0.54f, 0.88f, effectiveCover).let { max(it, overcast) }
+    val lowHorizonDensity = smoothstepF(0.18f, 0.62f, effectiveCover) * (if (isRain || isFog || isDrizzle) 1.0f else 0.78f)
 
     // Heavy weather lowers the cloud base slightly for authentic atmospheric weight
     val ceilingDropY = when {
@@ -734,18 +740,18 @@ internal fun DrawScope.drawPhotorealisticLiveClouds(
     // 8. Soft translucent forward-scatter glow around the active Moon/Sun when behind light/moderate clouds
     if (overcast < 0.82f && effectiveCover > 0.14f && !isFog) {
         if (moonVisible && skyState.moonVisibility > 0.12f && nightWeight > 0.20f) {
-            val haloAlpha = (0.09f + moonIllumination * 0.13f) * skyState.moonVisibility * effectiveCover * fadeAlpha
+            val haloAlpha = (0.06f + moonIllumination * 0.08f) * skyState.moonVisibility * effectiveCover * fadeAlpha
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFEAF3FF).copy(alpha = haloAlpha.coerceIn(0f, 0.24f)),
-                        Color(0xFF8CB4EE).copy(alpha = (haloAlpha * 0.38f).coerceIn(0f, 0.11f)),
+                        Color(0xFFEAF3FF).copy(alpha = haloAlpha.coerceIn(0f, 0.14f)),
+                        Color(0xFF8CB4EE).copy(alpha = (haloAlpha * 0.34f).coerceIn(0f, 0.07f)),
                         Color.Transparent
                     ),
                     center = moonPos,
-                    radius = w * 0.24f
+                    radius = w * 0.17f
                 ),
-                radius = w * 0.24f,
+                radius = w * 0.17f,
                 center = moonPos,
                 blendMode = BlendMode.Screen
             )
