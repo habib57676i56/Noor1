@@ -49,6 +49,7 @@ internal object RealTimeSkyShaderEngine {
         uniform float uRainIntensity;
         uniform float uTwilightWeight;
         uniform float uOvercast;
+        uniform float uUseExternalClouds;
 
         float hash21(float2 p) {
             p = fract(p * float2(123.34, 456.21));
@@ -70,10 +71,9 @@ internal object RealTimeSkyShaderEngine {
         float fbm4(float2 p) {
             float v = 0.0;
             float a = 0.5;
-            float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
             for (int i = 0; i < 4; i++) {
                 v += a * noise2(p);
-                p = rot * p * 2.03 + float2(17.1, 31.7);
+                p = float2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) * 2.03 + float2(17.1, 31.7);
                 a *= 0.5;
             }
             return v;
@@ -82,10 +82,9 @@ internal object RealTimeSkyShaderEngine {
         float fbm3(float2 p) {
             float v = 0.0;
             float a = 0.5;
-            float2x2 rot = float2x2(0.80, 0.60, -0.60, 0.80);
             for (int i = 0; i < 3; i++) {
                 v += a * noise2(p);
-                p = rot * p * 2.09 + float2(9.3, 14.7);
+                p = float2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) * 2.09 + float2(9.3, 14.7);
                 a *= 0.5;
             }
             return v;
@@ -288,7 +287,8 @@ internal object RealTimeSkyShaderEngine {
                 }
             }
 
-            // 4. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
+            // 4. High-altitude wispy cirrus streaks (skipped when real photographed cloud layers render externally!)
+            if (uUseExternalClouds < 0.5) {
             float driftBase = uTime * (0.012 + clamp(uWindSpeed, 0.0, 50.0) * 0.0014);
             float2 cirrusUv = float2(uv.x * aspect * 2.2 - driftBase * 0.45, uv.y * 7.5 + 1.2);
             float cirrusMask = fbm3(cirrusUv) * smoothstep(0.20, 0.94, hNorm);
@@ -359,6 +359,7 @@ internal object RealTimeSkyShaderEngine {
                 // Higher max opacity during overcast/rain so thick clouds genuinely conceal the moon
                 float maxCloudOp = mix(0.88, 0.96, uOvercast);
                 sky = mix(sky, cloudColor, clamp(cloudAlpha * (1.0 + uOvercast * 0.35), 0.0, maxCloudOp));
+            }
             }
 
             // 6. Subtle overcast veil for rainy/stormy live weather conditions (dims moon behind thick storm haze)
@@ -491,7 +492,8 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float = 0f,
         moonPhaseFraction: Float = 0.5f,
         moonIllumination: Float = 1f,
-        drawMoon: Boolean = true
+        drawMoon: Boolean = true,
+        useExternalClouds: Boolean = false
     ): Boolean {
         if (!isSupported()) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -513,7 +515,8 @@ internal object RealTimeSkyShaderEngine {
                 rainIntensity = rainIntensity,
                 moonPhaseFraction = moonPhaseFraction,
                 moonIllumination = moonIllumination,
-                drawMoon = drawMoon
+                drawMoon = drawMoon,
+                useExternalClouds = useExternalClouds
             )
         } else {
             false
@@ -539,7 +542,8 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float,
         moonPhaseFraction: Float,
         moonIllumination: Float,
-        drawMoon: Boolean
+        drawMoon: Boolean,
+        useExternalClouds: Boolean
     ): Boolean {
         val shader = (cachedShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(AGSL_SKY_SOURCE).also { cachedShader = it }
@@ -575,6 +579,7 @@ internal object RealTimeSkyShaderEngine {
             shader.setFloatUniform("uRainIntensity", rainIntensity.coerceIn(0f, 1f))
             shader.setFloatUniform("uTwilightWeight", skyState.twilightWeight.coerceIn(0f, 1f))
             shader.setFloatUniform("uOvercast", overcastFraction.coerceIn(0f, 1f))
+            shader.setFloatUniform("uUseExternalClouds", if (useExternalClouds) 1f else 0f)
 
             drawScope.drawRect(brush = ShaderBrush(shader))
             true
