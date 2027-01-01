@@ -20,6 +20,27 @@ data class LunarPhaseSnapshot(
     val daysToNextFullMoon: Double
 )
 
+enum class EclipseKind {
+    NONE,
+    PENUMBRAL_LUNAR,
+    PARTIAL_LUNAR,
+    TOTAL_LUNAR,
+    PARTIAL_SOLAR,
+    ANNULAR_SOLAR,
+    TOTAL_SOLAR
+}
+
+data class LiveEclipseState(
+    val kind: EclipseKind = EclipseKind.NONE,
+    val magnitude: Float = 0f,     // 0.0 (none) .. 1.0 (peak totality / maximum eclipse)
+    val progress: Float = 0.5f     // 0.0 (ingress) .. 0.5 (mid-eclipse) .. 1.0 (egress)
+) {
+    val isLunar: Boolean get() = kind == EclipseKind.PENUMBRAL_LUNAR || kind == EclipseKind.PARTIAL_LUNAR || kind == EclipseKind.TOTAL_LUNAR
+    val isSolar: Boolean get() = kind == EclipseKind.PARTIAL_SOLAR || kind == EclipseKind.ANNULAR_SOLAR || kind == EclipseKind.TOTAL_SOLAR
+    val isActive: Boolean get() = kind != EclipseKind.NONE && magnitude > 0.01f
+    val isAnnularSolar: Boolean get() = kind == EclipseKind.ANNULAR_SOLAR
+}
+
 /**
  * Pure Kotlin Astronomical Crescent & Lunar Phase Engine.
  * Calculates Moon Age, Illumination %, Waxing/Waning state, and the 28 Classical Arabic Lunar Mansions
@@ -80,6 +101,7 @@ object LunarAstronomyEngine {
             age < 15.8 -> Triple("بدر مكتمل", "Full Moon", "To'lin oy (Badr)")
             age < 21.1 -> Triple("أحدب متناقص", "Waning Gibbous", "Kamayayotgan qavariq oy")
             age < 23.1 -> Triple("تربيع أخير", "Last Quarter", "Oxirgi chorak")
+            age >= 26.0 -> Triple("هلال العرجون القديم", "Old Crescent (Urjun)", "Eski ingichka hilol")
             else -> Triple("هلال متناقص", "Waning Crescent", "Kamayayotgan hilol")
         }
 
@@ -131,5 +153,65 @@ object LunarAstronomyEngine {
         ageDays < 0.8 -> "Hozir yangi oy (Mahoq) — hilol hali ko'rinmaydi."
         ageDays in 13.5..16.0 -> "To'lin oy (Ayyomul-biyz) kechasi — osmon ${100 - cloudCoverPercent}% tiniq."
         else -> "Bugun kechasi osmon tiniqligi ${100 - cloudCoverPercent}%."
+    }
+
+    private data class VerifiedEclipsePeak(
+        val year: Int,
+        val month: Int,
+        val day: Int,
+        val hourUtc: Int,
+        val minuteUtc: Int,
+        val halfDurationMinutes: Double,
+        val kind: EclipseKind,
+        val maxMagnitude: Float
+    )
+
+    // Verified NASA Five Millennium Canon UTC mid-eclipse peaks (2026–2029)
+    private val verifiedEclipses: List<VerifiedEclipsePeak> = listOf(
+        VerifiedEclipsePeak(2026, 3, 3, 11, 33, 169.0, EclipseKind.TOTAL_LUNAR, 1.0f),
+        VerifiedEclipsePeak(2026, 8, 12, 17, 46, 128.0, EclipseKind.TOTAL_SOLAR, 1.0f),
+        VerifiedEclipsePeak(2026, 8, 28, 4, 13, 166.0, EclipseKind.PARTIAL_LUNAR, 0.93f),
+        VerifiedEclipsePeak(2027, 2, 6, 16, 0, 125.0, EclipseKind.ANNULAR_SOLAR, 0.93f),
+        VerifiedEclipsePeak(2027, 2, 20, 23, 12, 120.0, EclipseKind.PENUMBRAL_LUNAR, 0.35f),
+        VerifiedEclipsePeak(2027, 7, 18, 16, 3, 115.0, EclipseKind.PENUMBRAL_LUNAR, 0.28f),
+        VerifiedEclipsePeak(2027, 8, 2, 10, 7, 132.0, EclipseKind.TOTAL_SOLAR, 1.0f),
+        VerifiedEclipsePeak(2027, 8, 17, 7, 13, 110.0, EclipseKind.PENUMBRAL_LUNAR, 0.25f),
+        VerifiedEclipsePeak(2028, 1, 12, 4, 13, 128.0, EclipseKind.PARTIAL_LUNAR, 0.45f),
+        VerifiedEclipsePeak(2028, 1, 26, 15, 8, 124.0, EclipseKind.ANNULAR_SOLAR, 0.92f),
+        VerifiedEclipsePeak(2028, 7, 6, 18, 19, 132.0, EclipseKind.PARTIAL_LUNAR, 0.39f),
+        VerifiedEclipsePeak(2028, 7, 22, 2, 56, 125.0, EclipseKind.TOTAL_SOLAR, 1.0f),
+        VerifiedEclipsePeak(2028, 12, 31, 16, 52, 162.0, EclipseKind.TOTAL_LUNAR, 1.0f),
+        VerifiedEclipsePeak(2029, 6, 26, 3, 22, 168.0, EclipseKind.TOTAL_LUNAR, 1.0f),
+        VerifiedEclipsePeak(2029, 12, 20, 22, 42, 165.0, EclipseKind.TOTAL_LUNAR, 1.0f)
+    )
+
+    /**
+     * Evaluates whether a real astronomical Solar or Lunar eclipse is actively in progress
+     * at the provided UTC epoch timestamp. Returns [EclipseKind.NONE] outside real eclipse windows.
+     */
+    fun computeLiveEclipse(epochMillis: Long): LiveEclipseState {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        for (ev in verifiedEclipses) {
+            cal.set(ev.year, ev.month - 1, ev.day, ev.hourUtc, ev.minuteUtc, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            val dtMinutes = (epochMillis - cal.timeInMillis) / 60_000.0
+            if (kotlin.math.abs(dtMinutes) <= ev.halfDurationMinutes) {
+                val norm = (dtMinutes / ev.halfDurationMinutes).toFloat().coerceIn(-1f, 1f)
+                val progress = ((norm + 1f) * 0.5f).coerceIn(0f, 1f)
+                // Smooth realistic cosine ingress -> totality plateau -> egress curve
+                val magRaw = cos(norm * (PI * 0.5)).toFloat().coerceIn(0f, 1f)
+                val easedMag = if (ev.kind == EclipseKind.TOTAL_LUNAR || ev.kind == EclipseKind.TOTAL_SOLAR) {
+                    (magRaw * 1.18f).coerceIn(0f, 1f)
+                } else {
+                    magRaw
+                }
+                return LiveEclipseState(
+                    kind = ev.kind,
+                    magnitude = (easedMag * ev.maxMagnitude).coerceIn(0f, 1f),
+                    progress = progress
+                )
+            }
+        }
+        return LiveEclipseState()
     }
 }

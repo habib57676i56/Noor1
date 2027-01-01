@@ -253,6 +253,9 @@ fun HeroPrayerGlassCard(
     val lunarPhase = remember(currentMinuteBucket) {
         LunarAstronomyEngine.computeLunarPhase(liveNowMillis)
     }
+    val liveEclipse = remember(currentMinuteBucket) {
+        LunarAstronomyEngine.computeLiveEclipse(liveNowMillis)
+    }
     val hijriNow = remember(currentMinuteBucket / 60L, hijriAdjustmentDays, timezoneId) {
         val tz = runCatching { java.util.TimeZone.getTimeZone(timezoneId) }.getOrDefault(java.util.TimeZone.getDefault())
         val cal = java.util.Calendar.getInstance(tz)
@@ -496,7 +499,12 @@ fun HeroPrayerGlassCard(
                     drawMoon = effectiveMoonVisible,
                     stormIntensity = liveStormIntensity,
                     stormFlash = thunderStrike.flashIntensity,
-                    strikeXNorm = thunderStrike.strikeXNorm
+                    strikeXNorm = thunderStrike.strikeXNorm,
+                    lunarEclipseMag = if (liveEclipse.isLunar) liveEclipse.magnitude else 0f,
+                    lunarEclipseProgress = if (liveEclipse.isLunar) liveEclipse.progress else 0.5f,
+                    solarEclipseMag = if (liveEclipse.isSolar) liveEclipse.magnitude else 0f,
+                    solarEclipseProgress = if (liveEclipse.isSolar) liveEclipse.progress else 0.5f,
+                    solarEclipseAnnular = liveEclipse.isAnnularSolar
                 )
             } else {
                 false
@@ -613,6 +621,8 @@ fun HeroPrayerGlassCard(
                                         radius = skyMoonRadius
                                     )
                                 )
+                                val moonHNormFallback = ((size.height * 0.892f - moonCy) / (size.height * 0.892f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val lowMoonRedFallback = (1f - ((moonHNormFallback - 0.06f) / 0.22f).coerceIn(0f, 1f)) * 0.78f
                                 drawLivingAstronomicalMoon(
                                     center = Offset(moonCx, moonCy),
                                     radius = moonR,
@@ -621,7 +631,10 @@ fun HeroPrayerGlassCard(
                                     isWaxing = lunarPhase.isWaxing,
                                     breathPulse = breathPulse,
                                     visibility = mv * (1f - liveOvercastFrac * 0.25f),
-                                    isWhiteDay = isWhiteDayMoon
+                                    isWhiteDay = isWhiteDayMoon,
+                                    lunarEclipseMag = if (liveEclipse.isLunar) liveEclipse.magnitude else 0f,
+                                    lunarEclipseProgress = if (liveEclipse.isLunar) liveEclipse.progress else 0.5f,
+                                    lowMoonRedTint = lowMoonRedFallback
                                 )
                             }
                         } else null
@@ -673,6 +686,8 @@ fun HeroPrayerGlassCard(
                 val moonCy = livingMoonPos.y
                 val moonR = 12.2.dp.toPx()
                 val breathPulse = 1f + 0.055f * sin((ambientOrbit * 1.2f).toDouble()).toFloat()
+                val moonHNormEmerald = ((size.height * 0.892f - moonCy) / (size.height * 0.892f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val lowMoonRedEmerald = (1f - ((moonHNormEmerald - 0.06f) / 0.22f).coerceIn(0f, 1f)) * 0.78f
                 drawLivingAstronomicalMoon(
                     center = Offset(moonCx, moonCy),
                     radius = moonR,
@@ -681,7 +696,10 @@ fun HeroPrayerGlassCard(
                     isWaxing = lunarPhase.isWaxing,
                     breathPulse = breathPulse,
                     visibility = mv,
-                    isWhiteDay = isWhiteDayMoon
+                    isWhiteDay = isWhiteDayMoon,
+                    lunarEclipseMag = if (liveEclipse.isLunar) liveEclipse.magnitude else 0f,
+                    lunarEclipseProgress = if (liveEclipse.isLunar) liveEclipse.progress else 0.5f,
+                    lowMoonRedTint = lowMoonRedEmerald
                 )
             }
 
@@ -997,15 +1015,31 @@ fun HeroPrayerGlassCard(
                     }
 
                     if (moonTargetVisible) {
+                        val moonShortLabelAr = when {
+                            liveEclipse.isActive && liveEclipse.isLunar -> "خسوف القمر"
+                            liveEclipse.isActive && liveEclipse.isSolar -> "كسوف الشمس"
+                            lunarPhase.ageDays in 26.0..28.3 -> "العرجون القديم"
+                            else -> lunarPhase.phaseNameAr.substringBefore(" ")
+                        }
+                        val moonShortLabelEn = when {
+                            liveEclipse.isActive && liveEclipse.isLunar -> "Lunar Eclipse"
+                            liveEclipse.isActive && liveEclipse.isSolar -> "Solar Eclipse"
+                            else -> "${hijriNow.day} $hijriMonthLabel · ${lunarPhase.illuminationPercent.roundToInt()}%"
+                        }
                         Text(
                             text = L10n.pick(
                                 lang,
-                                "☾ ${lunarPhase.phaseNameAr.substringBefore(" ")} · ${hijriNow.day} $hijriMonthLabel",
-                                "☾ ${hijriNow.day} $hijriMonthLabel · ${lunarPhase.illuminationPercent.roundToInt()}%"
+                                "☾ $moonShortLabelAr · ${hijriNow.day} $hijriMonthLabel",
+                                "☾ $moonShortLabelEn"
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isWhiteDayMoon) Color(0xFFFFF1B8) else accentPrimary.copy(alpha = 0.96f),
+                            color = when {
+                                liveEclipse.isActive && liveEclipse.isLunar -> Color(0xFFFFB496)
+                                liveEclipse.isActive && liveEclipse.isSolar -> Color(0xFFFFE0A3)
+                                isWhiteDayMoon -> Color(0xFFFFF1B8)
+                                else -> accentPrimary.copy(alpha = 0.96f)
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
@@ -1453,16 +1487,30 @@ private fun DrawScope.drawLivingAstronomicalMoon(
     isWaxing: Boolean,
     breathPulse: Float,
     visibility: Float = 1f,
-    isWhiteDay: Boolean = false
+    isWhiteDay: Boolean = false,
+    lunarEclipseMag: Float = 0f,
+    lunarEclipseProgress: Float = 0.5f,
+    lowMoonRedTint: Float = 0f
 ) {
     val vis = visibility.coerceIn(0f, 1f)
     if (vis <= 0.01f) return
     val safeIllum = illumination.coerceIn(0f, 1f)
-    val haloTint = if (isWhiteDay) Color(0xFFFFF2C2) else Color(0xFFFFF8DF)
-    val coronaOuterTint = Color(0xFFDCEBFF)
-    val surfacePeak = Color(0xFFFFFEF8)
-    val surfaceMid = Color(0xFFF6ECCF)
-    val surfaceEdge = Color(0xFFD4C59F)
+    val redWeight = maxOf(lowMoonRedTint.coerceIn(0f, 1f), lunarEclipseMag.coerceIn(0f, 1f) * 0.95f)
+    val isThinCrescent = safeIllum < 0.22f
+    val haloTint = when {
+        redWeight > 0.25f -> Color(0xFFFF8C5A)
+        isThinCrescent -> Color(0xFFFFEAC0)
+        isWhiteDay -> Color(0xFFFFF2C2)
+        else -> Color(0xFFFFF8DF)
+    }
+    val coronaOuterTint = if (redWeight > 0.25f) Color(0xFFB53B1E) else Color(0xFFDCEBFF)
+    val surfacePeak = when {
+        redWeight > 0.25f -> Color(0xFFFFD8BA)
+        isThinCrescent -> Color(0xFFFFF8E2)
+        else -> Color(0xFFFFFEF8)
+    }
+    val surfaceMid = if (redWeight > 0.25f) Color(0xFFE07D4F) else Color(0xFFF6ECCF)
+    val surfaceEdge = if (redWeight > 0.25f) Color(0xFF9C361C) else Color(0xFFD4C59F)
 
     // 1. Subtle multi-stage atmospheric moonlight halo (boosted softly on the White Days 13–15!)
     val whiteDayBoost = if (isWhiteDay) 1.18f else 1f
@@ -1689,11 +1737,34 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                     radius = radius * 0.18f,
                     center = tycho
                 )
+
+                // Curved Earth umbra shadow during real Blood Moon Lunar Eclipse (Canvas fallback)
+                if (lunarEclipseMag > 0.01f) {
+                    val ecMag = lunarEclipseMag.coerceIn(0f, 1f)
+                    val umbraCx = center.x + (1.90f - lunarEclipseProgress.coerceIn(0f, 1f) * 3.80f) * radius
+                    val umbraCy = center.y + 0.08f * radius
+                    val umbraR = radius * (1.15f + ecMag * 0.55f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF4A0D07).copy(alpha = 0.90f * ecMag * vis),
+                                Color(0xFFB63210).copy(alpha = 0.72f * ecMag * vis),
+                                Color(0xFFE06424).copy(alpha = 0.30f * ecMag * vis),
+                                Color.Transparent
+                            ),
+                            center = Offset(umbraCx, umbraCy),
+                            radius = umbraR
+                        ),
+                        radius = umbraR,
+                        center = Offset(umbraCx, umbraCy)
+                    )
+                }
             }
 
-            // Soft feathered spherical penumbra falloff across the shadow terminator for genuine 3D volume
+            // Soft feathered spherical penumbra falloff across the shadow terminator (lighter on razor-thin old crescents)
             if (safeIllum < 0.96f) {
-                val penumbraAlpha = (0.30f * (1f - safeIllum) * vis).coerceIn(0f, 0.32f)
+                val penumbraScale = if (isThinCrescent) 0.14f else 0.30f
+                val penumbraAlpha = (penumbraScale * (1f - safeIllum) * vis).coerceIn(0f, 0.32f)
                 drawCircle(
                     brush = Brush.horizontalGradient(
                         colors = if (isWaxing) {
