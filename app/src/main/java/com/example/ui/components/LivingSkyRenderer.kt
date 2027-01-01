@@ -599,22 +599,25 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     val drift = if (animateMotion) ambientOrbit else 0f
 
     // 1. Far misty desert mountain range with sculptural depth shading (framed cleanly below the rising/setting solar disk!)
-    val farRidge = Path().apply {
-        moveTo(0f, h * 0.90f)
-        lineTo(0f, h * 0.848f)
+    val farCrest = Path().apply {
+        moveTo(0f, h * 0.848f)
         cubicTo(w * 0.11f, h * 0.805f, w * 0.21f, h * 0.788f, w * 0.30f, h * 0.832f)
         cubicTo(w * 0.40f, h * 0.858f, w * 0.50f, h * 0.806f, w * 0.62f, h * 0.824f)
         cubicTo(w * 0.74f, h * 0.846f, w * 0.84f, h * 0.790f, w * 0.93f, h * 0.822f)
         cubicTo(w * 0.97f, h * 0.836f, w * 0.99f, h * 0.832f, w, h * 0.838f)
+    }
+    val farRidge = Path().apply {
+        addPath(farCrest)
         lineTo(w, h * 0.90f)
+        lineTo(0f, h * 0.90f)
         close()
     }
     drawPath(
         path = farRidge,
         brush = Brush.verticalGradient(
             colors = listOf(
-                skyState.farMountainColor.copy(alpha = 0.78f),
-                skyState.midMountainColor.copy(alpha = 0.88f)
+                skyState.farMountainColor.copy(alpha = 0.86f),
+                skyState.midMountainColor.copy(alpha = 0.94f)
             ),
             startY = h * 0.78f,
             endY = h * 0.90f
@@ -628,8 +631,8 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFFFE59E).copy(alpha = 0.40f * spillScale),
-                    spillColor.copy(alpha = 0.22f * spillScale),
+                    Color(0xFFFFE59E).copy(alpha = 0.34f * spillScale),
+                    spillColor.copy(alpha = 0.18f * spillScale),
                     Color.Transparent
                 ),
                 center = Offset(sunPos.x, h * 0.80f),
@@ -639,22 +642,22 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
             center = Offset(sunPos.x, h * 0.80f)
         )
         drawPath(
-            path = farRidge,
+            path = farCrest,
             brush = Brush.horizontalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Transparent,
-                    ((sunPos.x / w) - 0.18f).coerceIn(0.04f, 0.80f) to spillColor.copy(alpha = 0.14f * spillScale),
-                    (sunPos.x / w).coerceIn(0.10f, 0.90f) to Color(0xFFFFF4CE).copy(alpha = 0.68f * spillScale),
-                    ((sunPos.x / w) + 0.18f).coerceIn(0.20f, 0.96f) to spillColor.copy(alpha = 0.14f * spillScale),
+                    ((sunPos.x / w) - 0.18f).coerceIn(0.04f, 0.80f) to spillColor.copy(alpha = 0.12f * spillScale),
+                    (sunPos.x / w).coerceIn(0.10f, 0.90f) to Color(0xFFFFF4CE).copy(alpha = 0.56f * spillScale),
+                    ((sunPos.x / w) + 0.18f).coerceIn(0.20f, 0.96f) to spillColor.copy(alpha = 0.12f * spillScale),
                     1.0f to Color.Transparent
                 )
             ),
-            style = Stroke(width = 1.25.dp.toPx())
+            style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
         )
     }
 
     // 2. Soft valley mist ribbon responding subtly to live humidity telemetry
-    val mistAlpha = (skyState.valleyMistAlpha + humidityFraction * 0.10f).coerceIn(0.05f, 0.30f)
+    val mistAlpha = (skyState.valleyMistAlpha + humidityFraction * 0.08f).coerceIn(0.04f, 0.22f)
     val mistShift = sin((drift * 0.45f).toDouble()).toFloat() * w * 0.04f
     drawRect(
         brush = Brush.verticalGradient(
@@ -663,28 +666,31 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
                 skyState.horizonGlow.copy(alpha = mistAlpha),
                 Color.Transparent
             ),
-            startY = h * 0.73f,
+            startY = h * 0.74f,
             endY = h * 0.89f
         ),
-        topLeft = Offset(mistShift - w * 0.04f, h * 0.73f),
-        size = Size(w * 1.08f, h * 0.16f)
+        topLeft = Offset(mistShift - w * 0.04f, h * 0.74f),
+        size = Size(w * 1.08f, h * 0.15f)
     )
 
     // 3. Sculpted shoreline ridge flanking the open mosque & water mirror corridor
-    val midRidge = Path().apply {
-        moveTo(0f, h * 0.905f)
-        lineTo(0f, h * 0.862f)
+    val midCrest = Path().apply {
+        moveTo(0f, h * 0.862f)
         cubicTo(w * 0.18f, h * 0.818f, w * 0.34f, h * 0.882f, w * 0.50f, h * 0.866f)
         cubicTo(w * 0.68f, h * 0.848f, w * 0.85f, h * 0.818f, w, h * 0.858f)
+    }
+    val midRidge = Path().apply {
+        addPath(midCrest)
         lineTo(w, h * 0.905f)
+        lineTo(0f, h * 0.905f)
         close()
     }
     drawPath(
         path = midRidge,
         brush = Brush.verticalGradient(
             colors = listOf(
-                skyState.midMountainColor.copy(alpha = 0.86f),
-                skyState.frontMountainColor.copy(alpha = 0.94f)
+                skyState.midMountainColor.copy(alpha = 0.92f),
+                skyState.frontMountainColor.copy(alpha = 0.98f)
             ),
             startY = h * 0.81f,
             endY = h * 0.91f
@@ -692,17 +698,17 @@ internal fun DrawScope.drawCinematicHorizonOverlay(
     )
     val rimCenter = (sunPos.x / w).coerceIn(0.18f, 0.82f)
     drawPath(
-        path = midRidge,
+        path = midCrest,
         brush = Brush.horizontalGradient(
             colorStops = arrayOf(
                 0.0f to Color.Transparent,
                 (rimCenter - 0.22f).coerceAtLeast(0.05f) to skyState.accentPrimary.copy(alpha = 0.08f),
-                rimCenter to Color(0xFFFFF4D2).copy(alpha = 0.16f + 0.24f * skyState.sunVisibility),
+                rimCenter to Color(0xFFFFF4D2).copy(alpha = 0.14f + 0.22f * skyState.sunVisibility),
                 (rimCenter + 0.22f).coerceAtMost(0.95f) to skyState.accentPrimary.copy(alpha = 0.08f),
                 1.0f to Color.Transparent
             )
         ),
-        style = Stroke(width = 1.0.dp.toPx())
+        style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round)
     )
 
     // 4. Minimalist Islamic Sanctuary Mosque silhouette standing along the water edge

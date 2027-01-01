@@ -50,43 +50,60 @@ internal object RealTimeSkyShaderEngine {
         uniform float uTwilightWeight;
         uniform float uOvercast;
 
+        // fp16-safe tiny-constant hash (zero overflow at high fragCoord; used ONLY for pinpoint stars, raindrop seeds & dither)
         float hash21(float2 p) {
-            p = fract(p * float2(123.34, 456.21));
-            p += dot(p, p + 45.32);
-            return fract(p.x * p.y);
+            float3 p3 = fract(float3(p.x, p.y, p.x) * float3(0.1031, 0.1030, 0.0973));
+            p3 += dot(p3, float3(p3.y, p3.z, p3.x) + 33.33);
+            return fract((p3.x + p3.y) * p3.z);
+        }
+
+        // 100% gridless C-infinity smooth analytic basis (ZERO floor/fract/cells/triangles/seams on ANY GPU or fp16 precision!)
+        float trigNoise(float2 p) {
+            return (
+                0.48 * sin(p.x) * cos(p.y) +
+                0.28 * sin(p.x * 1.43 - p.y * 1.17 + 1.9) +
+                0.24 * cos(p.x * 0.79 + p.y * 1.61 - 0.7)
+            ) * 0.5 + 0.5;
         }
 
         float noise2(float2 p) {
-            float2 i = floor(p);
-            float2 f = fract(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = hash21(i);
-            float b = hash21(i + float2(1.0, 0.0));
-            float c = hash21(i + float2(0.0, 1.0));
-            float d = hash21(i + float2(1.0, 1.0));
-            return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+            return trigNoise(p);
         }
 
         float fbm4(float2 p) {
             float v = 0.0;
-            float a = 0.5;
+            float a = 0.52;
+            float norm = 0.0;
             for (int i = 0; i < 4; i++) {
-                v += a * noise2(p);
-                p = float2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) * 2.03 + float2(17.1, 31.7);
-                a *= 0.5;
+                v += a * trigNoise(p);
+                norm += a;
+                float fi = float(i);
+                float2 w = p + float2(
+                    0.55 * sin(p.y * 1.18 + 1.1 + fi * 0.9),
+                    0.55 * cos(p.x * 1.14 - 0.8 + fi * 1.4)
+                );
+                p = float2(0.78 * w.x - 0.62 * w.y, 0.62 * w.x + 0.78 * w.y) * 1.97 + float2(2.31, 1.77);
+                a *= 0.50;
             }
-            return v;
+            return v / max(norm, 0.0001);
         }
 
         float fbm3(float2 p) {
             float v = 0.0;
-            float a = 0.5;
+            float a = 0.52;
+            float norm = 0.0;
             for (int i = 0; i < 3; i++) {
-                v += a * noise2(p);
-                p = float2(0.80 * p.x - 0.60 * p.y, 0.60 * p.x + 0.80 * p.y) * 2.09 + float2(9.3, 14.7);
-                a *= 0.5;
+                v += a * trigNoise(p);
+                norm += a;
+                float fi = float(i);
+                float2 w = p + float2(
+                    0.50 * sin(p.y * 1.21 + 0.7 + fi * 0.8),
+                    0.50 * cos(p.x * 1.16 - 0.6 + fi * 1.2)
+                );
+                p = float2(0.78 * w.x - 0.62 * w.y, 0.62 * w.x + 0.78 * w.y) * 1.97 + float2(1.93, 2.41);
+                a *= 0.50;
             }
-            return v;
+            return v / max(norm, 0.0001);
         }
 
         // Single procedural cell layer of expanding concentric raindrop impact ripples on water
@@ -112,13 +129,15 @@ internal object RealTimeSkyShaderEngine {
         // Evaluates the cloud opacity at any sky UV so moonlight/sunlight water reflections accurately dim under drifting clouds
         float sampleCloudOpacityAt(float2 uv, float aspect) {
             float hNorm = clamp((uHorizonY - uv.y) / max(uHorizonY, 0.01), 0.0, 1.0);
-            float driftBase = uTime * (0.012 + clamp(uWindSpeed, 0.0, 50.0) * 0.0014);
-            float persp = 1.0 / max(hNorm + 0.20, 0.20);
-            float2 cloudUv = float2((uv.x - 0.5) * aspect * persp * 0.62 - driftBase, persp * 0.46 + 2.4);
-            float cField = fbm4(cloudUv);
-            float coverBias = mix(0.60, 0.34, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.25, cField);
-            cloudAlpha *= smoothstep(0.0, 0.16, hNorm) * (1.0 - smoothstep(0.86, 1.05, hNorm));
+            float driftBase = uTime * (0.045 + clamp(uWindSpeed, 0.0, 50.0) * 0.0045);
+            float yScale = pow(max(hNorm, 0.01), 0.65);
+            float2 cloudUv = float2(uv.x * aspect * 2.55 - driftBase + 1.2, yScale * 3.15 + 0.7);
+            float warpN = fbm3(cloudUv * 0.52 + float2(driftBase * 0.14, 0.8)) - 0.5;
+            float2 warped = cloudUv + float2(warpN * 0.95, warpN * 0.65);
+            float cField = fbm4(warped);
+            float coverBias = mix(0.60, 0.40, clamp(uCloudCover, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + 0.18, cField);
+            cloudAlpha *= smoothstep(0.03, 0.22, hNorm) * (1.0 - smoothstep(0.88, 1.05, hNorm));
             cloudAlpha *= (0.48 + uOvercast * 0.42);
             return clamp(cloudAlpha, 0.0, 0.90);
         }
@@ -209,10 +228,10 @@ internal object RealTimeSkyShaderEngine {
                 float clearSky = 1.0 - uOvercast * 0.88;
                 float mwCoord = (uv.x * 0.68 + uv.y * 0.73) - 0.62;
                 float mwBand = exp(-mwCoord * mwCoord * 36.0) * uMilkyWayVis * clearSky * smoothstep(0.06, 0.34, hNorm);
-                float mwNoise = fbm3(float2(uv.x * 5.6 + uv.y * 2.4, uv.y * 5.0 - 1.3));
-                float mwDust = smoothstep(0.38, 0.86, mwNoise);
+                float mwNoise = fbm3(float2(uv.x * 3.8 + uv.y * 1.9, uv.y * 3.4 - 1.1));
+                float mwDust = smoothstep(0.42, 0.84, mwNoise);
                 float3 mwColor = mix(float3(0.30, 0.44, 0.76), float3(0.72, 0.74, 0.84), smoothstep(0.50, 0.82, mwNoise));
-                sky += mwColor * (mwBand * mwDust * 0.095);
+                sky += mwColor * (mwBand * mwDust * 0.085);
 
                 float2 sGrid = float2(uv.x * 46.0 * aspect, uv.y * 24.0);
                 float2 sCell = floor(sGrid);
@@ -304,10 +323,10 @@ internal object RealTimeSkyShaderEngine {
             }
 
             // 4. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
-            float driftBase = uTime * (0.012 + clamp(uWindSpeed, 0.0, 50.0) * 0.0014);
-            float2 cirrusUv = float2(uv.x * aspect * 2.2 - driftBase * 0.45, uv.y * 7.5 + 1.2);
-            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.20, 0.94, hNorm);
-            cirrusMask = smoothstep(0.50 - uCloudCover * 0.20, 0.85, cirrusMask) * (0.34 + lowSolarArc * 0.20 + uOvercast * 0.16);
+            float driftBase = uTime * (0.045 + clamp(uWindSpeed, 0.0, 50.0) * 0.0045);
+            float2 cirrusUv = float2(uv.x * aspect * 2.6 - driftBase * 0.48 + 0.5, uv.y * 5.8 + 1.2);
+            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.24, 0.94, hNorm);
+            cirrusMask = smoothstep(0.56 - uCloudCover * 0.16, 0.82, cirrusMask) * (0.28 + lowSolarArc * 0.20 + uOvercast * 0.14);
             float3 cirrusCol = mix(uHorizonColor, uSunColor, 0.42 + uTwilightWeight * 0.38);
             // Alpenglow ignites high cirrus wisps fiery rose-coral & apricot-gold at dawn/dusk!
             if (lowSolarArc > 0.02) {
@@ -320,19 +339,18 @@ internal object RealTimeSkyShaderEngine {
             }
             sky = mix(sky, cirrusCol, cirrusMask * (0.48 + 0.52 * max(max(uSunVis, lowSolarArc * 0.9), uMoonVis * 0.72)));
 
-            // 5. Perspective-projected drifting volumetric cumulus cloud deck (physically OCCLUDES Sun, Moon, & Stars!)
-            float persp = 1.0 / max(hNorm + 0.20, 0.20);
-            float2 cloudUv = float2((uv.x - 0.5) * aspect * persp * 0.62 - driftBase, persp * 0.46 + 2.4);
-            // Gentle domain warp produces natural billowing cauliflower cumulus outlines instead of flat bands
-            float warpN = fbm3(cloudUv * 0.55 + float2(driftBase * 0.18, 1.3)) - 0.5;
-            float2 warpedCloudUv = cloudUv + float2(warpN * 0.24, warpN * 0.16);
+            // 5. Soft horizontally-layered billowing volumetric cumulus deck (zero radial wedges, zero triangles, zero seams!)
+            float yScale = pow(max(hNorm, 0.01), 0.65);
+            float2 cloudUv = float2(uv.x * aspect * 2.55 - driftBase + 1.2, yScale * 3.15 + 0.7);
+            float warpN = fbm3(cloudUv * 0.52 + float2(driftBase * 0.14, 0.8)) - 0.5;
+            float2 warpedCloudUv = cloudUv + float2(warpN * 0.95, warpN * 0.65);
             float cField = fbm4(warpedCloudUv);
-            float cDetail = fbm3(warpedCloudUv * 2.15 - float2(driftBase * 0.12, 0.7));
-            float sculptedField = clamp(cField * 0.80 + cDetail * 0.28 - 0.04, 0.0, 1.0);
-            float coverBias = mix(0.60, 0.34, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.25, sculptedField);
-            cloudAlpha *= smoothstep(0.0, 0.16, hNorm) * (1.0 - smoothstep(0.88, 1.06, hNorm));
-            cloudAlpha *= (0.50 + uOvercast * 0.42);
+            float cDetail = fbm3(warpedCloudUv * 2.05 - float2(driftBase * 0.12, 0.9));
+            float sculptedField = clamp(cField * 0.74 + cDetail * 0.26, 0.0, 1.0);
+            float coverBias = mix(0.60, 0.40, clamp(uCloudCover, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + 0.18, sculptedField);
+            cloudAlpha *= smoothstep(0.03, 0.22, hNorm) * (1.0 - smoothstep(0.88, 1.06, hNorm));
+            cloudAlpha *= (0.48 + uOvercast * 0.44);
 
             if (cloudAlpha > 0.01) {
                 float moonLightMix = (1.0 - smoothstep(-0.18, -0.02, uSolarElev)) * clamp(uMoonVis, 0.0, 1.0);
@@ -447,7 +465,7 @@ internal object RealTimeSkyShaderEngine {
                 // Natural Cox-Munk glitter path: widens and shatters dramatically under rain-roughened capillary waves
                 float waveA = sin(uv.y * (195.0 + rainAmt * 70.0) - uTime * (2.6 * windFactor + rainAmt * 1.4) + sin(uv.x * (38.0 + rainAmt * 35.0) + uTime * 0.9));
                 float waveB = sin(uv.y * 340.0 + uTime * (1.9 * windFactor + rainAmt * 1.5) - uv.x * (62.0 + rainAmt * 42.0));
-                float glintNoise = noise2(float2(uv.x * (58.0 + rainAmt * 36.0) + uTime * 0.35 * windFactor, uv.y * (145.0 + rainAmt * 60.0) - uTime * (1.8 + rainAmt * 1.6)));
+                float glintNoise = trigNoise(float2(uv.x * (42.0 + rainAmt * 26.0) + 0.6 * sin(uv.y * 65.0) + uTime * 0.85 * windFactor, uv.y * (95.0 + rainAmt * 42.0) - uTime * (2.2 + rainAmt * 1.8)));
                 float glitterCrests = pow(max(0.0001, clamp((waveA * 0.45 + waveB * 0.30 + glintNoise * 0.55) * 0.78 + 0.22, 0.0, 1.0)), mix(3.2, 2.2, rainAmt));
                 float ribbonSpread = mix(mix(22.0, 7.5, depth), mix(12.5, 4.4, depth), rainAmt);
                 float baseRibbon = exp(-pillarDist * ribbonSpread) * (1.0 - depth * 0.34);
@@ -468,7 +486,7 @@ internal object RealTimeSkyShaderEngine {
                     float3 ringHighlight = mix(float3(0.68, 0.78, 0.90), glintCore, clamp(exp(-pillarDist * 6.0) * lightStrength, 0.0, 1.0));
                     col += ringHighlight * (rainCrest * 0.44 * ambientSkyBoost);
                     // Subtle sea-surface rain spray mist hovering right at the shoreline edge
-                    float spray = exp(-depth * 8.5) * rainAmt * (0.14 + 0.08 * noise2(float2(uv.x * 18.0 - uTime * 0.9, uTime * 0.5)));
+                    float spray = exp(-depth * 8.5) * rainAmt * (0.14 + 0.08 * trigNoise(float2(uv.x * 18.0 - uTime * 0.9, uTime * 0.5)));
                     col = mix(col, mix(float3(0.55, 0.66, 0.78), pColor, 0.25 * lightStrength), spray);
                 }
 
