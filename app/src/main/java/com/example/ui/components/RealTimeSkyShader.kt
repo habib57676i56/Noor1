@@ -208,11 +208,11 @@ internal object RealTimeSkyShaderEngine {
             if (uStarVis > 0.01 && isReflection < 0.5) {
                 float clearSky = 1.0 - uOvercast * 0.88;
                 float mwCoord = (uv.x * 0.68 + uv.y * 0.73) - 0.62;
-                float mwBand = exp(-mwCoord * mwCoord * 24.0) * uMilkyWayVis * clearSky * smoothstep(0.02, 0.32, hNorm);
-                float mwNoise = fbm3(float2(uv.x * 5.0 + uv.y * 2.2, uv.y * 4.5 - 1.3));
-                float mwDust = smoothstep(0.30, 0.82, mwNoise);
-                float3 mwColor = mix(float3(0.45, 0.62, 0.95), float3(0.95, 0.86, 0.78), smoothstep(0.45, 0.75, mwNoise));
-                sky += mwColor * (mwBand * mwDust * 0.24);
+                float mwBand = exp(-mwCoord * mwCoord * 36.0) * uMilkyWayVis * clearSky * smoothstep(0.06, 0.34, hNorm);
+                float mwNoise = fbm3(float2(uv.x * 5.6 + uv.y * 2.4, uv.y * 5.0 - 1.3));
+                float mwDust = smoothstep(0.38, 0.86, mwNoise);
+                float3 mwColor = mix(float3(0.30, 0.44, 0.76), float3(0.72, 0.74, 0.84), smoothstep(0.50, 0.82, mwNoise));
+                sky += mwColor * (mwBand * mwDust * 0.095);
 
                 float2 sGrid = float2(uv.x * 46.0 * aspect, uv.y * 24.0);
                 float2 sCell = floor(sGrid);
@@ -252,20 +252,20 @@ internal object RealTimeSkyShaderEngine {
                 // Asymmetric glow on crescent/quarter/gibbous (ZERO white donut halo around dark side!), symmetric 360° on Full Moon
                 float dirGlowWeight = mix(litSideBias, 1.0, fullWeight);
 
-                // Soft atmospheric moonlight aureole
-                float mGlow = exp(-mDist * 3.4) * (0.06 + uMoonIllum * 0.14) * mix(0.36, 1.0, dirGlowWeight) * uMoonVis * moonClear;
+                // Soft atmospheric moonlight aureole (zero blinding white blowout!)
+                float mGlow = exp(-mDist * 3.8) * (0.04 + uMoonIllum * 0.09) * mix(0.42, 1.0, dirGlowWeight) * uMoonVis * moonClear;
                 sky += float3(0.76, 0.86, 1.0) * mGlow;
 
                 if (uDrawMoon > 0.5) {
                     float moonR = 0.056;
-                    // Smooth Gaussian corona hugging strictly outside the sunlit lunar limb (zero clamped ring discontinuity!)
-                    float coronaDelta = (mDist - moonR * 0.99) / 0.036;
-                    float coronaMask = smoothstep(moonR * 0.88, moonR * 1.03, mDist);
-                    float innerCorona = exp(-(coronaDelta * coronaDelta)) * coronaMask * dirGlowWeight * smoothstep(0.02, 0.15, uMoonIllum) * (0.08 + uMoonIllum * 0.28) * uMoonVis * (1.0 - uOvercast * 0.45);
-                    sky += float3(0.95, 0.94, 0.88) * innerCorona;
+                    // Smooth Gaussian corona hugging gently outside the sunlit lunar limb (zero ring discontinuity!)
+                    float coronaDelta = (mDist - moonR * 1.01) / 0.042;
+                    float coronaMask = smoothstep(moonR * 0.92, moonR * 1.08, mDist);
+                    float innerCorona = exp(-(coronaDelta * coronaDelta)) * coronaMask * dirGlowWeight * smoothstep(0.02, 0.16, uMoonIllum) * (0.05 + uMoonIllum * 0.14) * uMoonVis * (1.0 - uOvercast * 0.45);
+                    sky += float3(0.94, 0.95, 0.92) * innerCorona;
 
                     if (mDist < moonR * 1.12) {
-                        float edge = 1.0 - smoothstep(moonR * 0.92, moonR * 1.02, mDist);
+                        float edge = 1.0 - smoothstep(moonR * 0.90, moonR * 1.02, mDist);
                         float2 lUv = dMoon / moonR;
                         float r2 = dot(lUv, lUv);
                         float nz = sqrt(max(0.0, 1.0 - r2));
@@ -274,29 +274,29 @@ internal object RealTimeSkyShaderEngine {
                         // Exact synodic phase sun vector: 0.0=New, 0.25=FirstQ(right lit), 0.5=Full, 0.75=LastQ(left lit)
                         float3 sunDir = normalize(float3(sin(phaseAng), 0.09, -cos(phaseAng)));
                         float ndl = dot(normal, sunDir);
-                        float lit = smoothstep(-0.06, 0.18, ndl);
+                        // Silky feathered lunar terminator avoids any sharp phase crack across the sphere
+                        float lit = smoothstep(-0.08, 0.24, ndl);
                         // Gentle realistic soft brightness roll-off across lit lunar surface
-                        float shade = pow(max(0.0001, clamp(ndl, 0.0, 1.0)), 0.34);
+                        float shade = pow(max(0.0001, clamp(ndl, 0.0, 1.0)), 0.36);
 
                         // Procedural near-side lunar maria (basalt plains) + highland contrast
                         float mariaN = fbm3(lUv * 2.15 + float2(1.4, -0.8));
                         float mariaDetail = fbm3(lUv * 5.2 + float2(-2.1, 3.3));
                         float mariaMask = smoothstep(0.42, 0.68, mariaN) * (0.65 + 0.35 * mariaDetail);
-                        float3 highlandCol = float3(0.99, 0.96, 0.87);
-                        float3 mariaCol = float3(0.68, 0.65, 0.58);
-                        float3 litAlbedo = mix(highlandCol, mariaCol, mariaMask * 0.52);
+                        float3 highlandCol = float3(0.98, 0.96, 0.89);
+                        float3 mariaCol = float3(0.70, 0.68, 0.62);
+                        float3 litAlbedo = mix(highlandCol, mariaCol, mariaMask * 0.48);
 
                         // Soft limb darkening on sunlit hemisphere
-                        float limb = pow(max(0.0001, nz), 0.26);
-                        float3 litSide = litAlbedo * (0.78 + 0.26 * shade) * (0.74 + 0.26 * limb);
+                        float limb = pow(max(0.0001, nz), 0.28);
+                        float3 litSide = litAlbedo * (0.76 + 0.24 * shade) * (0.76 + 0.24 * limb);
 
-                        // Real atmospheric optics: unlit side blends smoothly into twilight/dawn sky with subtle Da Vinci Earthshine
-                        // instead of stamping a harsh black cookie cutout!
-                        float3 earthshineTint = mix(float3(0.14, 0.22, 0.38), float3(0.24, 0.34, 0.52), limb) * (0.86 - mariaMask * 0.20);
+                        // Delicate barely-there Earthshine so the unlit side melts seamlessly into the real sky
+                        float3 earthshineTint = mix(sky * 1.04, float3(0.20, 0.29, 0.46), 0.35) * (0.92 - mariaMask * 0.14);
                         float skyLum = dot(sky, float3(0.299, 0.587, 0.114));
-                        float earthshineOp = mix(0.58, 0.10, clamp(skyLum * 2.8, 0.0, 1.0));
+                        float earthshineOp = mix(0.24, 0.05, clamp(skyLum * 2.6, 0.0, 1.0));
                         float moonBlendOp = edge * uMoonVis * (1.0 - uOvercast * 0.15);
-                        float3 darkMerged = mix(sky, earthshineTint, earthshineOp * moonBlendOp * (1.0 - isReflection * 0.55));
+                        float3 darkMerged = mix(sky, earthshineTint, earthshineOp * moonBlendOp * (1.0 - isReflection * 0.70));
                         float3 litMerged = mix(sky, litSide, moonBlendOp);
                         sky = mix(darkMerged, litMerged, lit);
                     }
@@ -315,8 +315,8 @@ internal object RealTimeSkyShaderEngine {
                 cirrusCol = mix(cirrusCol, alpenglow, lowSolarArc * 0.78);
             }
             if (uSolarElev < -0.12) {
-                float moonCirrusProx = exp(-mDist * 2.6) * uMoonVis;
-                cirrusCol = mix(float3(0.28, 0.42, 0.66), float3(0.84, 0.91, 1.0), moonCirrusProx * 0.78);
+                float moonCirrusProx = exp(-mDist * 3.0) * uMoonVis * (0.35 + 0.65 * uMoonIllum);
+                cirrusCol = mix(float3(0.20, 0.31, 0.52), float3(0.68, 0.78, 0.92), moonCirrusProx * 0.42);
             }
             sky = mix(sky, cirrusCol, cirrusMask * (0.48 + 0.52 * max(max(uSunVis, lowSolarArc * 0.9), uMoonVis * 0.72)));
 
@@ -368,9 +368,9 @@ internal object RealTimeSkyShaderEngine {
                     float3 bellyGlow = mix(float3(1.0, 0.34, 0.22), float3(1.0, 0.72, 0.28), sunProx);
                     cloudColor += bellyGlow * (underBelly * lowSolarArc * (0.28 + 0.38 * sunProx) * (1.0 - uOvercast * 0.55));
                 }
-                // Authentic translucent silver-blue moonlight halo lighting the thin edges of night clouds drifting across the moon!
-                float moonSilverBacklit = exp(-mDist * 4.2) * uMoonVis * (0.36 + 0.42 * thinEdge) * (1.0 - uOvercast * 0.48);
-                cloudColor += float3(0.82, 0.90, 1.0) * (moonProx * thinEdge * 0.44 * (1.0 - uOvercast * 0.55) + moonSilverBacklit);
+                // Subtle translucent silver-blue moonlight lining on thin edges of night clouds (no blinding white blowout!)
+                float moonSilverBacklit = exp(-mDist * 4.8) * uMoonVis * uMoonIllum * (0.06 + 0.14 * thinEdge) * (1.0 - uOvercast * 0.55);
+                cloudColor += float3(0.76, 0.86, 1.0) * (moonProx * thinEdge * 0.18 * (1.0 - uOvercast * 0.58) + moonSilverBacklit);
                 // Higher max opacity during overcast/rain so thick clouds genuinely conceal the moon
                 float maxCloudOp = mix(0.88, 0.96, uOvercast);
                 sky = mix(sky, cloudColor, clamp(cloudAlpha * (1.0 + uOvercast * 0.35), 0.0, maxCloudOp));

@@ -698,13 +698,13 @@ fun HeroPrayerGlassCard(
                 }
             }
 
-            // Rotating Holographic Islamic Celestial Seal & Twin Orbit Halo behind the glass
-            if (use3dParallax) {
+            // Rotating Holographic Islamic Celestial Seal & Twin Orbit Halo (classic emerald card mode only — keeps living sky & moon unobstructed!)
+            if (use3dParallax && !cardGradientEnabled) {
                 val sealCx = size.width * (0.78f + waveX * 0.02f)
                 val sealCy = size.height * (0.50f + waveY * 0.02f)
                 val sealR = size.minDimension * 0.44f
                 val sealRotDeg = (ambientOrbit * (180.0 / PI)).toFloat() * 0.5f
-                val sealAlpha = if (cardGradientEnabled) 0.055f else 0.095f
+                val sealAlpha = 0.095f
                 rotate(degrees = sealRotDeg, pivot = Offset(sealCx, sealCy)) {
                     drawRubElHizb(
                         cx = sealCx,
