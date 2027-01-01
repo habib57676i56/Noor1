@@ -166,18 +166,11 @@ fun HeroPrayerGlassCard(
         staticZeroOrbit
     }
 
-    // Monotonic smooth frame clock for real-time drifting clouds, GPU atmospheric sky & water ripples (NEVER loops or jumps)
+    // Monotonic smooth frame clock for the GPU atmospheric sky shader so clouds & water ripples NEVER loop or jump
     val useGpuSkyShader = remember { RealTimeSkyShaderEngine.isSupported() }
-    val realCloudTextures = rememberPhotorealisticCloudTextures()
-    val cloudScratch = remember { CloudLayerScratch() }
-    val cloudFadeState = animateFloatAsState(
-        targetValue = if (realCloudTextures != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 520),
-        label = "photoreal_clouds_fade"
-    )
     val shaderTimeSeconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(cardGradientEnabled, use3dParallax) {
-        if (cardGradientEnabled && use3dParallax) {
+    LaunchedEffect(useGpuSkyShader, cardGradientEnabled, use3dParallax) {
+        if (useGpuSkyShader && cardGradientEnabled && use3dParallax) {
             var startNanos = -1L
             while (true) {
                 withFrameNanos { frameNanos ->
@@ -407,7 +400,7 @@ fun HeroPrayerGlassCard(
             val liveCloudCoverFrac = if (weatherSnapshot.isLiveLoaded) {
                 (weatherSnapshot.cloudCoverPercent / 100f).coerceIn(0f, 1f)
             } else {
-                0.28f
+                0.34f
             }
             val liveWindKmh = if (weatherSnapshot.isLiveLoaded) {
                 (weatherSnapshot.windSpeedKmh ?: 9.0).toFloat().coerceIn(0f, 55f)
@@ -465,7 +458,6 @@ fun HeroPrayerGlassCard(
             )
 
             // 2C. Try Cinematic Hybrid GPU Atmospheric Sky Shader (Android 13+ AGSL RuntimeShader)
-            val hasRealClouds = realCloudTextures != null
             val renderedWithGpuShader = if (cardGradientEnabled && useGpuSkyShader) {
                 RealTimeSkyShaderEngine.drawGpuAtmosphericSky(
                     drawScope = this,
@@ -485,44 +477,15 @@ fun HeroPrayerGlassCard(
                     rainIntensity = liveRainIntensity,
                     moonPhaseFraction = lunarPhase.phaseFraction.toFloat(),
                     moonIllumination = moonIllumination,
-                    drawMoon = effectiveMoonVisible,
-                    useExternalClouds = hasRealClouds
+                    drawMoon = effectiveMoonVisible
                 )
             } else {
                 false
             }
 
             if (renderedWithGpuShader) {
-                // Real photographed multi-layer drifting cumulus & cirrus clouds occluding Sun, Moon & Stars!
-                if (realCloudTextures != null) {
-                    drawPhotorealisticLiveClouds(
-                        textures = realCloudTextures,
-                        scratch = cloudScratch,
-                        skyState = skyState.copy(
-                            horizonGlow = horizonGlowColor,
-                            orbGlow = orbGlowColor,
-                            accentPrimary = accentPrimary,
-                            skyTop = skyAtmosphere.first,
-                            skyMid = skyAtmosphere.second,
-                            skyBottom = skyAtmosphere.third
-                        ),
-                        sunPos = livingSunPos,
-                        moonPos = livingMoonPos,
-                        moonVisible = effectiveMoonVisible,
-                        moonIllumination = moonIllumination,
-                        timeSeconds = shaderTimeSeconds.floatValue,
-                        weatherCondition = if (weatherSnapshot.isLiveLoaded) weatherSnapshot.condition else com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY,
-                        cloudCoverFraction = liveCloudCoverFrac,
-                        windSpeedKmh = liveWindKmh,
-                        humidityFraction = liveHumidityFrac,
-                        overcastFraction = liveOvercastFrac,
-                        rainIntensity = liveRainIntensity,
-                        fadeAlpha = cloudFadeState.value,
-                        animateMotion = use3dParallax
-                    )
-                }
                 val activeWaterLightX = if (skyState.sunVisibility >= skyState.moonVisibility) livingSunPos.x else livingMoonPos.x
-                // Sculpted desert mountains, sanctuary mosque, crest rim-burn, rain impact rings & water reflections over GPU sky + real clouds
+                // Sculpted desert mountains, sanctuary mosque, crest rim-burn, rain impact rings & water reflections over GPU sky
                 drawCinematicHorizonOverlay(
                     skyState = skyState.copy(
                         horizonGlow = horizonGlowColor,
@@ -640,36 +603,6 @@ fun HeroPrayerGlassCard(
                                     breathPulse = breathPulse,
                                     visibility = mv * (1f - liveOvercastFrac * 0.25f),
                                     isWhiteDay = isWhiteDayMoon
-                                )
-                            }
-                        } else null,
-                        drawProceduralClouds = realCloudTextures == null,
-                        cloudsBehindHorizon = if (realCloudTextures != null) {
-                            {
-                                drawPhotorealisticLiveClouds(
-                                    textures = realCloudTextures,
-                                    scratch = cloudScratch,
-                                    skyState = skyState.copy(
-                                        horizonGlow = horizonGlowColor,
-                                        orbGlow = orbGlowColor,
-                                        accentPrimary = accentPrimary,
-                                        skyTop = skyAtmosphere.first,
-                                        skyMid = skyAtmosphere.second,
-                                        skyBottom = skyAtmosphere.third
-                                    ),
-                                    sunPos = livingSunPos,
-                                    moonPos = livingMoonPos,
-                                    moonVisible = effectiveMoonVisible,
-                                    moonIllumination = moonIllumination,
-                                    timeSeconds = shaderTimeSeconds.floatValue,
-                                    weatherCondition = if (weatherSnapshot.isLiveLoaded) weatherSnapshot.condition else com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY,
-                                    cloudCoverFraction = liveCloudCoverFrac,
-                                    windSpeedKmh = liveWindKmh,
-                                    humidityFraction = liveHumidityFrac,
-                                    overcastFraction = liveOvercastFrac,
-                                    rainIntensity = liveRainIntensity,
-                                    fadeAlpha = cloudFadeState.value,
-                                    animateMotion = use3dParallax
                                 )
                             }
                         } else null
@@ -1537,8 +1470,11 @@ private fun DrawScope.drawLivingAstronomicalMoon(
         isWhiteDay = isWhiteDay
     )
 
-    val innerCoronaR = radius * (1.18f + safeIllum * 0.48f) * breathPulse
-    val innerCoronaAlpha = ((0.06f + safeIllum * 0.26f) * vis).coerceIn(0f, 0.33f)
+    val litBiasDir = if (isWaxing) 1f else -1f
+    val phaseGlowScale = (0.30f + safeIllum * 0.70f).coerceIn(0.30f, 1f)
+    val coronaOffset = radius * (1f - safeIllum) * 0.34f * litBiasDir
+    val innerCoronaR = radius * (1.14f + safeIllum * 0.44f) * breathPulse
+    val innerCoronaAlpha = ((0.05f + safeIllum * 0.24f) * vis * phaseGlowScale).coerceIn(0f, 0.30f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
@@ -1546,11 +1482,11 @@ private fun DrawScope.drawLivingAstronomicalMoon(
                 surfaceMid.copy(alpha = innerCoronaAlpha * 0.32f),
                 Color.Transparent
             ),
-            center = center,
+            center = Offset(center.x + coronaOffset, center.y),
             radius = innerCoronaR
         ),
         radius = innerCoronaR,
-        center = center
+        center = Offset(center.x + coronaOffset, center.y)
     )
 
     val moonClipPath = Path().apply {
@@ -1573,12 +1509,12 @@ private fun DrawScope.drawLivingAstronomicalMoon(
     )
 
     clipPath(moonClipPath) {
-        // 2. Dark hemisphere with authentic Da Vinci Earthshine + ghostly shadowed maria
+        // 2. Subtle translucent Da Vinci Earthshine (avoids harsh opaque black cookie on twilight skies)
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF2F446E).copy(alpha = 0.80f * vis),
-                    Color(0xFF101C34).copy(alpha = 0.94f * vis)
+                    Color(0xFF2F446E).copy(alpha = 0.28f * vis),
+                    Color(0xFF152544).copy(alpha = 0.44f * vis)
                 ),
                 center = Offset(center.x - radius * 0.18f, center.y - radius * 0.18f),
                 radius = radius * 1.48f

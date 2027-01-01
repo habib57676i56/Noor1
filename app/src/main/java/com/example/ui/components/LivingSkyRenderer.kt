@@ -118,9 +118,7 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
     animateMotion: Boolean,
     adhanGlow: Float = 0f,
     rainIntensity: Float = 0f,
-    moonBehindClouds: (DrawScope.() -> Unit)? = null,
-    drawProceduralClouds: Boolean = true,
-    cloudsBehindHorizon: (DrawScope.() -> Unit)? = null
+    moonBehindClouds: (DrawScope.() -> Unit)? = null
 ) {
     val w = size.width
     val h = size.height
@@ -153,61 +151,57 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         )
     }
 
-    // 2. High-altitude wispy cirrus cloud streaks (only when no external photo clouds are provided)
-    if (drawProceduralClouds) {
-        val cirrusSpecs = listOf(
-            Triple(0.18f, 0.14f, 0.34f),
-            Triple(0.72f, 0.11f, 0.28f),
-            Triple(0.45f, 0.28f, 0.24f)
+    // 2. High-altitude wispy cirrus cloud streaks
+    val cirrusSpecs = listOf(
+        Triple(0.18f, 0.14f, 0.34f),
+        Triple(0.72f, 0.11f, 0.28f),
+        Triple(0.45f, 0.28f, 0.24f)
+    )
+    cirrusSpecs.forEachIndexed { idx, (baseX, yFrac, wFrac) ->
+        val shift = if (animateMotion) sin((cycleU * 2.0 * PI + idx * 2.1)).toFloat() * 0.06f else 0f
+        val cx = w * (baseX + shift)
+        val cy = h * yFrac
+        val rw = w * wFrac
+        val rh = 5.5.dp.toPx()
+        val nearSunBoost = (1f - (abs(cx - sunPos.x) / w).coerceIn(0f, 1f)) * 0.08f * skyState.sunVisibility
+        val c = skyState.cirrusTint.copy(alpha = (skyState.cirrusTint.alpha + nearSunBoost).coerceAtMost(0.30f))
+        drawOval(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, c, c.copy(alpha = c.alpha * 0.85f), Color.Transparent),
+                startX = cx - rw * 0.5f,
+                endX = cx + rw * 0.5f
+            ),
+            topLeft = Offset(cx - rw * 0.5f, cy - rh * 0.5f),
+            size = Size(rw, rh)
         )
-        cirrusSpecs.forEachIndexed { idx, (baseX, yFrac, wFrac) ->
-            val shift = if (animateMotion) sin((cycleU * 2.0 * PI + idx * 2.1)).toFloat() * 0.06f else 0f
-            val cx = w * (baseX + shift)
-            val cy = h * yFrac
-            val rw = w * wFrac
-            val rh = 5.5.dp.toPx()
-            val nearSunBoost = (1f - (abs(cx - sunPos.x) / w).coerceIn(0f, 1f)) * 0.08f * skyState.sunVisibility
-            val c = skyState.cirrusTint.copy(alpha = (skyState.cirrusTint.alpha + nearSunBoost).coerceAtMost(0.30f))
-            drawOval(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, c, c.copy(alpha = c.alpha * 0.85f), Color.Transparent),
-                    startX = cx - rw * 0.5f,
-                    endX = cx + rw * 0.5f
-                ),
-                topLeft = Offset(cx - rw * 0.5f, cy - rh * 0.5f),
-                size = Size(rw, rh)
-            )
-        }
     }
 
     // 2B. Astronomical Moon rendered strictly BEHIND drifting volumetric clouds & rain veil!
     moonBehindClouds?.invoke(this)
 
     // 3. Far seamless drifting volumetric clouds (BEHIND sun rays for natural aerial depth; occludes Moon!)
-    if (drawProceduralClouds) {
-        drawSeamlessCloudLayer(
-            cycleU = (cycleU + 0.12f) % 1f,
-            yFraction = skyState.farCloudYFrac,
-            cloudWidth = w * 0.46f,
-            cloudHeight = 26.dp.toPx(),
-            sunPos = sunPos,
-            shadowColor = skyState.farCloudShadow,
-            litColor = skyState.farCloudLit,
-            baseAlpha = (skyState.farCloudAlpha + rainIntensity * 0.36f).coerceAtMost(0.84f),
-            seed = 0
-        )
-        drawSeamlessCloudLayer(
-            cycleU = (cycleU + 0.62f) % 1f,
-            yFraction = (skyState.farCloudYFrac + 0.11f).coerceAtMost(0.62f),
-            cloudWidth = w * 0.38f,
-            cloudHeight = 22.dp.toPx(),
-            sunPos = sunPos,
-            shadowColor = skyState.farCloudShadow,
-            litColor = skyState.farCloudLit,
-            baseAlpha = (skyState.farCloudAlpha * 0.90f + rainIntensity * 0.34f).coerceAtMost(0.82f),
-            seed = 1
-        )
-    }
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU + 0.12f) % 1f,
+        yFraction = skyState.farCloudYFrac,
+        cloudWidth = w * 0.46f,
+        cloudHeight = 26.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = skyState.farCloudShadow,
+        litColor = skyState.farCloudLit,
+        baseAlpha = (skyState.farCloudAlpha + rainIntensity * 0.36f).coerceAtMost(0.84f),
+        seed = 0
+    )
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU + 0.62f) % 1f,
+        yFraction = (skyState.farCloudYFrac + 0.11f).coerceAtMost(0.62f),
+        cloudWidth = w * 0.38f,
+        cloudHeight = 22.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = skyState.farCloudShadow,
+        litColor = skyState.farCloudLit,
+        baseAlpha = (skyState.farCloudAlpha * 0.90f + rainIntensity * 0.34f).coerceAtMost(0.82f),
+        seed = 1
+    )
 
     // 4. Feathered Crepuscular God-Rays + 5-Layer Photorealistic Sun (smooth fade & orbit angle!)
     if (skyState.sunVisibility > 0.01f) {
@@ -233,37 +227,32 @@ internal fun DrawScope.drawLivingSkyAtmosphereContinuous(
         )
     }
 
-    // 5. External real photographic clouds (drifting smoothly IN FRONT of sun, moon, & stars, BEHIND mountains!)
-    if (cloudsBehindHorizon != null) {
-        cloudsBehindHorizon.invoke(this)
-    } else if (drawProceduralClouds) {
-        // Closer mid-layer volumetric cloud bank catching sunlit/moonlit rim edges
-        drawSeamlessCloudLayer(
-            cycleU = (cycleU + 0.34f) % 1f,
-            yFraction = skyState.nearCloudYFrac,
-            cloudWidth = w * 0.44f,
-            cloudHeight = 20.dp.toPx(),
-            sunPos = sunPos,
-            shadowColor = skyState.nearCloudShadow,
-            litColor = skyState.nearCloudLit,
-            baseAlpha = (skyState.nearCloudAlpha + rainIntensity * 0.38f).coerceAtMost(0.86f),
-            seed = 2
-        )
+    // 5. Closer mid-layer volumetric cloud bank catching sunlit/moonlit rim edges
+    drawSeamlessCloudLayer(
+        cycleU = (cycleU + 0.34f) % 1f,
+        yFraction = skyState.nearCloudYFrac,
+        cloudWidth = w * 0.44f,
+        cloudHeight = 20.dp.toPx(),
+        sunPos = sunPos,
+        shadowColor = skyState.nearCloudShadow,
+        litColor = skyState.nearCloudLit,
+        baseAlpha = (skyState.nearCloudAlpha + rainIntensity * 0.38f).coerceAtMost(0.86f),
+        seed = 2
+    )
 
-        // 6. Soft drifting sunlit horizon clouds hugging the distant valley (fade in/out smoothly)
-        if (skyState.lowCloudAlpha > 0.02f) {
-            drawSeamlessCloudLayer(
-                cycleU = (cycleU + 0.81f) % 1f,
-                yFraction = 0.77f,
-                cloudWidth = w * 0.52f,
-                cloudHeight = 14.dp.toPx(),
-                sunPos = sunPos,
-                shadowColor = skyState.nearCloudLit.copy(alpha = 0.7f),
-                litColor = skyState.horizonGlow,
-                baseAlpha = (skyState.nearCloudAlpha * 0.72f * skyState.lowCloudAlpha + rainIntensity * 0.24f).coerceAtMost(0.76f),
-                seed = 3
-            )
-        }
+    // 6. Soft drifting sunlit horizon clouds hugging the distant valley (fade in/out smoothly)
+    if (skyState.lowCloudAlpha > 0.02f) {
+        drawSeamlessCloudLayer(
+            cycleU = (cycleU + 0.81f) % 1f,
+            yFraction = 0.77f,
+            cloudWidth = w * 0.52f,
+            cloudHeight = 14.dp.toPx(),
+            sunPos = sunPos,
+            shadowColor = skyState.nearCloudLit.copy(alpha = 0.7f),
+            litColor = skyState.horizonGlow,
+            baseAlpha = (skyState.nearCloudAlpha * 0.72f * skyState.lowCloudAlpha + rainIntensity * 0.24f).coerceAtMost(0.76f),
+            seed = 3
+        )
     }
 
     // 7. Three-layer aerial-perspective horizon ridges + valley mist + distant mosque silhouette + rain-reactive water shimmer
@@ -1881,8 +1870,8 @@ internal fun DrawScope.drawLiveWeatherAtmosphere(
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xFFE4ECF2).copy(alpha = 0.13f),
-                    Color(0xFFCFDCE6).copy(alpha = 0.19f),
+                    Color(0xFFE4ECF2).copy(alpha = 0.24f),
+                    Color(0xFFCFDCE6).copy(alpha = 0.30f),
                     Color.Transparent
                 ),
                 startY = h * 0.34f,

@@ -49,7 +49,6 @@ internal object RealTimeSkyShaderEngine {
         uniform float uRainIntensity;
         uniform float uTwilightWeight;
         uniform float uOvercast;
-        uniform float uUseExternalClouds;
 
         float hash21(float2 p) {
             p = fract(p * float2(123.34, 456.21));
@@ -133,11 +132,10 @@ internal object RealTimeSkyShaderEngine {
             float3 sky = mix(uHorizonColor, uMidColor, skyCurveMid);
             sky = mix(sky, uZenithColor, skyCurveTop);
 
-            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity (kept deep & crisp at night)
-            float nightHazeScale = 0.34 + 0.66 * max(uSunVis, uTwilightWeight);
-            float hazeStrength = (0.14 + uHumidity * 0.16 + uTwilightWeight * 0.22) * (1.0 - uOvercast * 0.32) * nightHazeScale;
-            float hazeBand = exp(-hNorm * (5.2 - uHumidity * 1.1));
-            sky = mix(sky, uHorizonColor * 1.06 + uSunColor * (0.20 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.56));
+            // Soft horizon aerial-perspective scattering glow boosted gently by real humidity
+            float hazeStrength = (0.14 + uHumidity * 0.18 + uTwilightWeight * 0.20) * (1.0 - uOvercast * 0.32);
+            float hazeBand = exp(-hNorm * (4.8 - uHumidity * 1.3));
+            sky = mix(sky, uHorizonColor * 1.12 + uSunColor * (0.20 * uTwilightWeight), clamp(hazeBand * hazeStrength, 0.0, 0.62));
 
             // 1B. Photorealistic Sunrise/Sunset Horizon Fire (afterglow ribbon) + Belt of Venus + Earth's Shadow
             float lowSolarArc = (1.0 - smoothstep(0.03, 0.40, abs(uSolarElev))) * smoothstep(-0.22, -0.02, uSolarElev) * (1.0 - uOvercast * 0.65);
@@ -210,11 +208,11 @@ internal object RealTimeSkyShaderEngine {
             if (uStarVis > 0.01 && isReflection < 0.5) {
                 float clearSky = 1.0 - uOvercast * 0.88;
                 float mwCoord = (uv.x * 0.68 + uv.y * 0.73) - 0.62;
-                float mwBand = exp(-mwCoord * mwCoord * 46.0) * uMilkyWayVis * clearSky * smoothstep(0.08, 0.36, hNorm);
-                float mwNoise = fbm3(float2(uv.x * 6.5 + uv.y * 2.6, uv.y * 5.8 - 1.3));
-                float mwDust = smoothstep(0.42, 0.88, mwNoise);
-                float3 mwColor = mix(float3(0.24, 0.36, 0.66), float3(0.62, 0.68, 0.84), smoothstep(0.55, 0.85, mwNoise));
-                sky += mwColor * (mwBand * mwDust * 0.085);
+                float mwBand = exp(-mwCoord * mwCoord * 24.0) * uMilkyWayVis * clearSky * smoothstep(0.02, 0.32, hNorm);
+                float mwNoise = fbm3(float2(uv.x * 5.0 + uv.y * 2.2, uv.y * 4.5 - 1.3));
+                float mwDust = smoothstep(0.30, 0.82, mwNoise);
+                float3 mwColor = mix(float3(0.45, 0.62, 0.95), float3(0.95, 0.86, 0.78), smoothstep(0.45, 0.75, mwNoise));
+                sky += mwColor * (mwBand * mwDust * 0.24);
 
                 float2 sGrid = float2(uv.x * 46.0 * aspect, uv.y * 24.0);
                 float2 sCell = floor(sGrid);
@@ -245,30 +243,40 @@ internal object RealTimeSkyShaderEngine {
             float mDist = length(dMoon);
             if (uMoonVis > 0.01) {
                 float moonClear = 1.0 - uOvercast * 0.58;
-                // Wide atmospheric moonlight aureole
-                float mGlow = exp(-mDist * 3.2) * (0.12 + uMoonIllum * 0.12) * uMoonVis * moonClear;
+                float phaseAng = uMoonPhase * 6.2831853;
+                float fullWeight = smoothstep(0.68, 0.96, uMoonIllum);
+                // Screen-space sunlit direction matches normal.y flip (-lUv.y)
+                float2 sun2d = normalize(float2(sin(phaseAng), -0.09));
+                float2 moonDir = dMoon / max(mDist, 0.0001);
+                float litSideBias = smoothstep(-0.32, 0.68, dot(moonDir, sun2d));
+                // Asymmetric glow on crescent/quarter/gibbous (ZERO white donut halo around dark side!), symmetric 360° on Full Moon
+                float dirGlowWeight = mix(litSideBias, 1.0, fullWeight);
+
+                // Soft atmospheric moonlight aureole
+                float mGlow = exp(-mDist * 3.4) * (0.06 + uMoonIllum * 0.14) * mix(0.36, 1.0, dirGlowWeight) * uMoonVis * moonClear;
                 sky += float3(0.76, 0.86, 1.0) * mGlow;
 
                 if (uDrawMoon > 0.5) {
                     float moonR = 0.056;
-                    // Subtle warm-silver corona right around the limb
-                    float innerCorona = exp(-pow(max(0.0001, mDist - moonR * 0.85) / 0.036, 2.0)) * (0.20 + uMoonIllum * 0.22) * uMoonVis * (1.0 - uOvercast * 0.45);
-                    sky += float3(0.95, 0.94, 0.86) * innerCorona;
+                    // Smooth Gaussian corona hugging strictly outside the sunlit lunar limb (zero clamped ring discontinuity!)
+                    float coronaDelta = (mDist - moonR * 0.99) / 0.036;
+                    float coronaMask = smoothstep(moonR * 0.88, moonR * 1.03, mDist);
+                    float innerCorona = exp(-(coronaDelta * coronaDelta)) * coronaMask * dirGlowWeight * smoothstep(0.02, 0.15, uMoonIllum) * (0.08 + uMoonIllum * 0.28) * uMoonVis * (1.0 - uOvercast * 0.45);
+                    sky += float3(0.95, 0.94, 0.88) * innerCorona;
 
                     if (mDist < moonR * 1.12) {
-                        float edge = 1.0 - smoothstep(moonR * 0.91, moonR * 1.03, mDist);
+                        float edge = 1.0 - smoothstep(moonR * 0.92, moonR * 1.02, mDist);
                         float2 lUv = dMoon / moonR;
                         float r2 = dot(lUv, lUv);
                         float nz = sqrt(max(0.0, 1.0 - r2));
                         float3 normal = float3(lUv.x, -lUv.y, nz);
 
                         // Exact synodic phase sun vector: 0.0=New, 0.25=FirstQ(right lit), 0.5=Full, 0.75=LastQ(left lit)
-                        float phaseAng = uMoonPhase * 6.2831853;
                         float3 sunDir = normalize(float3(sin(phaseAng), 0.09, -cos(phaseAng)));
                         float ndl = dot(normal, sunDir);
-                        float lit = smoothstep(-0.04, 0.14, ndl);
+                        float lit = smoothstep(-0.06, 0.18, ndl);
                         // Gentle realistic soft brightness roll-off across lit lunar surface
-                        float shade = pow(max(0.0001, clamp(ndl, 0.0, 1.0)), 0.32);
+                        float shade = pow(max(0.0001, clamp(ndl, 0.0, 1.0)), 0.34);
 
                         // Procedural near-side lunar maria (basalt plains) + highland contrast
                         float mariaN = fbm3(lUv * 2.15 + float2(1.4, -0.8));
@@ -278,18 +286,24 @@ internal object RealTimeSkyShaderEngine {
                         float3 mariaCol = float3(0.68, 0.65, 0.58);
                         float3 litAlbedo = mix(highlandCol, mariaCol, mariaMask * 0.52);
 
-                        // Soft limb darkening on sunlit sphere + cool Da Vinci Earthshine on dark side
-                        float limb = pow(max(0.0001, nz), 0.24);
-                        float3 darkSide = mix(float3(0.06, 0.11, 0.20), float3(0.14, 0.22, 0.38), limb) * (0.85 - mariaMask * 0.25);
-                        float3 litSide = litAlbedo * (0.78 + 0.28 * shade) * (0.72 + 0.28 * limb);
-                        float3 moonCol = mix(darkSide, litSide, lit);
-                        sky = mix(sky, moonCol, edge * uMoonVis * (1.0 - uOvercast * 0.15));
+                        // Soft limb darkening on sunlit hemisphere
+                        float limb = pow(max(0.0001, nz), 0.26);
+                        float3 litSide = litAlbedo * (0.78 + 0.26 * shade) * (0.74 + 0.26 * limb);
+
+                        // Real atmospheric optics: unlit side blends smoothly into twilight/dawn sky with subtle Da Vinci Earthshine
+                        // instead of stamping a harsh black cookie cutout!
+                        float3 earthshineTint = mix(float3(0.14, 0.22, 0.38), float3(0.24, 0.34, 0.52), limb) * (0.86 - mariaMask * 0.20);
+                        float skyLum = dot(sky, float3(0.299, 0.587, 0.114));
+                        float earthshineOp = mix(0.58, 0.10, clamp(skyLum * 2.8, 0.0, 1.0));
+                        float moonBlendOp = edge * uMoonVis * (1.0 - uOvercast * 0.15);
+                        float3 darkMerged = mix(sky, earthshineTint, earthshineOp * moonBlendOp * (1.0 - isReflection * 0.55));
+                        float3 litMerged = mix(sky, litSide, moonBlendOp);
+                        sky = mix(darkMerged, litMerged, lit);
                     }
                 }
             }
 
-            // 4. High-altitude wispy cirrus streaks (skipped when real photographed cloud layers render externally!)
-            if (uUseExternalClouds < 0.5) {
+            // 4. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
             float driftBase = uTime * (0.012 + clamp(uWindSpeed, 0.0, 50.0) * 0.0014);
             float2 cirrusUv = float2(uv.x * aspect * 2.2 - driftBase * 0.45, uv.y * 7.5 + 1.2);
             float cirrusMask = fbm3(cirrusUv) * smoothstep(0.20, 0.94, hNorm);
@@ -361,7 +375,6 @@ internal object RealTimeSkyShaderEngine {
                 float maxCloudOp = mix(0.88, 0.96, uOvercast);
                 sky = mix(sky, cloudColor, clamp(cloudAlpha * (1.0 + uOvercast * 0.35), 0.0, maxCloudOp));
             }
-            }
 
             // 6. Subtle overcast veil for rainy/stormy live weather conditions (dims moon behind thick storm haze)
             if (uOvercast > 0.01) {
@@ -380,7 +393,9 @@ internal object RealTimeSkyShaderEngine {
 
             if (uv.y <= uHorizonY) {
                 float3 skyCol = renderSkyColumn(uv, aspect, 0.0);
-                return half4(clamp(skyCol, 0.0, 1.0), 1.0);
+                // Ultra-subtle screen-space dither eliminates 8-bit gradient banding lines across twilight skies
+                float dither = (hash21(fragCoord) - 0.5) * 0.0045;
+                return half4(clamp(skyCol + dither, 0.0, 1.0), 1.0);
             } else {
                 // Real-time perspective water surface reacting to BOTH wind AND live rainfall!
                 float depth = clamp((uv.y - uHorizonY) / max(1.0 - uHorizonY, 0.01), 0.0, 1.0);
@@ -457,7 +472,8 @@ internal object RealTimeSkyShaderEngine {
                     col = mix(col, mix(float3(0.55, 0.66, 0.78), pColor, 0.25 * lightStrength), spray);
                 }
 
-                return half4(clamp(col, 0.0, 1.0), 1.0);
+                float wDither = (hash21(fragCoord + 17.3) - 0.5) * 0.0040;
+                return half4(clamp(col + wDither, 0.0, 1.0), 1.0);
             }
         }
     """
@@ -493,8 +509,7 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float = 0f,
         moonPhaseFraction: Float = 0.5f,
         moonIllumination: Float = 1f,
-        drawMoon: Boolean = true,
-        useExternalClouds: Boolean = false
+        drawMoon: Boolean = true
     ): Boolean {
         if (!isSupported()) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -516,8 +531,7 @@ internal object RealTimeSkyShaderEngine {
                 rainIntensity = rainIntensity,
                 moonPhaseFraction = moonPhaseFraction,
                 moonIllumination = moonIllumination,
-                drawMoon = drawMoon,
-                useExternalClouds = useExternalClouds
+                drawMoon = drawMoon
             )
         } else {
             false
@@ -543,8 +557,7 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float,
         moonPhaseFraction: Float,
         moonIllumination: Float,
-        drawMoon: Boolean,
-        useExternalClouds: Boolean
+        drawMoon: Boolean
     ): Boolean {
         val shader = (cachedShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(AGSL_SKY_SOURCE).also { cachedShader = it }
@@ -580,7 +593,6 @@ internal object RealTimeSkyShaderEngine {
             shader.setFloatUniform("uRainIntensity", rainIntensity.coerceIn(0f, 1f))
             shader.setFloatUniform("uTwilightWeight", skyState.twilightWeight.coerceIn(0f, 1f))
             shader.setFloatUniform("uOvercast", overcastFraction.coerceIn(0f, 1f))
-            shader.setFloatUniform("uUseExternalClouds", if (useExternalClouds) 1f else 0f)
 
             drawScope.drawRect(brush = ShaderBrush(shader))
             true
