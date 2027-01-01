@@ -49,6 +49,9 @@ internal object RealTimeSkyShaderEngine {
         uniform float uRainIntensity;
         uniform float uTwilightWeight;
         uniform float uOvercast;
+        uniform float uStormIntensity;
+        uniform float uStormFlash;
+        uniform float uStrikeX;
 
         // fp16-safe tiny-constant hash (zero overflow at high fragCoord; used ONLY for pinpoint stars, raindrop seeds & dither)
         float hash21(float2 p) {
@@ -126,20 +129,24 @@ internal object RealTimeSkyShaderEngine {
             return float3(grad, max(0.0, wave));
         }
 
-        // Evaluates the cloud opacity at any sky UV so moonlight/sunlight water reflections accurately dim under drifting clouds
+        // Evaluates the foreground cloud opacity at any sky UV so moonlight/sunlight water reflections accurately dim under drifting clouds
         float sampleCloudOpacityAt(float2 uv, float aspect) {
             float hNorm = clamp((uHorizonY - uv.y) / max(uHorizonY, 0.01), 0.0, 1.0);
-            float driftBase = uTime * (0.045 + clamp(uWindSpeed, 0.0, 50.0) * 0.0045);
-            float yScale = pow(max(hNorm, 0.01), 0.65);
-            float2 cloudUv = float2(uv.x * aspect * 2.55 - driftBase + 1.2, yScale * 3.15 + 0.7);
-            float warpN = fbm3(cloudUv * 0.52 + float2(driftBase * 0.14, 0.8)) - 0.5;
-            float2 warped = cloudUv + float2(warpN * 0.95, warpN * 0.65);
+            float driftBase = uTime * (0.042 + clamp(uWindSpeed, 0.0, 50.0) * 0.0046 + uStormIntensity * 0.024);
+            float yScale = pow(max(hNorm, 0.01), 0.72);
+            float2 cloudUv = float2(uv.x * aspect * 2.45 - driftBase + 1.2, yScale * 3.05 + 0.65);
+            float warpN = fbm3(cloudUv * 0.56 + float2(driftBase * 0.14, 0.8)) - 0.5;
+            float2 warped = cloudUv + float2(warpN * 1.02, warpN * 0.62);
             float cField = fbm4(warped);
-            float coverBias = mix(0.60, 0.40, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.18, cField);
-            cloudAlpha *= smoothstep(0.03, 0.22, hNorm) * (1.0 - smoothstep(0.88, 1.05, hNorm));
-            cloudAlpha *= (0.48 + uOvercast * 0.42);
-            return clamp(cloudAlpha, 0.0, 0.90);
+            float cDetail = fbm3(warped * 2.55 - float2(driftBase * 0.14, 0.9));
+            float cauli = 1.0 - abs(cDetail * 2.0 - 1.0);
+            float sculpted = clamp(cField * 0.62 + cDetail * 0.22 + cauli * 0.16, 0.0, 1.0);
+            float coverBias = mix(0.62, 0.36, clamp(uCloudCover, 0.0, 1.0));
+            float edgeSoft = mix(0.125, 0.155, clamp(uOvercast, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + edgeSoft, sculpted);
+            cloudAlpha *= smoothstep(0.06, 0.24, hNorm) * (1.0 - smoothstep(0.88, 1.05, hNorm));
+            cloudAlpha *= (0.58 + uOvercast * 0.38);
+            return clamp(cloudAlpha, 0.0, 0.95);
         }
 
         float3 renderSkyColumn(float2 uv, float aspect, float isReflection) {
@@ -322,13 +329,13 @@ internal object RealTimeSkyShaderEngine {
                 }
             }
 
-            // 4. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
-            float driftBase = uTime * (0.045 + clamp(uWindSpeed, 0.0, 50.0) * 0.0045);
-            float2 cirrusUv = float2(uv.x * aspect * 2.6 - driftBase * 0.48 + 0.5, uv.y * 5.8 + 1.2);
-            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.24, 0.94, hNorm);
-            cirrusMask = smoothstep(0.56 - uCloudCover * 0.16, 0.82, cirrusMask) * (0.28 + lowSolarArc * 0.20 + uOvercast * 0.14);
+            // 4A. High-altitude wispy cirrus streaks catching alpenglow rose-gold sunlight (passes IN FRONT of Moon & stars!)
+            float driftBase = uTime * (0.042 + clamp(uWindSpeed, 0.0, 50.0) * 0.0046 + uStormIntensity * 0.024);
+            float2 cirrusWarp = float2(0.0, fbm3(float2(uv.x * aspect * 1.6 - driftBase * 0.22, uv.y * 2.8)) - 0.5);
+            float2 cirrusUv = float2(uv.x * aspect * 2.85 - driftBase * 0.42 + 0.5, uv.y * 6.4 + 1.2) + cirrusWarp * 0.55;
+            float cirrusMask = fbm3(cirrusUv) * smoothstep(0.24, 0.95, hNorm);
+            cirrusMask = smoothstep(0.58 - uCloudCover * 0.15, 0.82, cirrusMask) * (0.26 + lowSolarArc * 0.22 + uOvercast * 0.10) * (1.0 - uStormIntensity * 0.55);
             float3 cirrusCol = mix(uHorizonColor, uSunColor, 0.42 + uTwilightWeight * 0.38);
-            // Alpenglow ignites high cirrus wisps fiery rose-coral & apricot-gold at dawn/dusk!
             if (lowSolarArc > 0.02) {
                 float3 alpenglow = mix(float3(1.0, 0.44, 0.42), float3(1.0, 0.78, 0.38), exp(-sunDist * 1.6));
                 cirrusCol = mix(cirrusCol, alpenglow, lowSolarArc * 0.78);
@@ -339,66 +346,150 @@ internal object RealTimeSkyShaderEngine {
             }
             sky = mix(sky, cirrusCol, cirrusMask * (0.48 + 0.52 * max(max(uSunVis, lowSolarArc * 0.9), uMoonVis * 0.72)));
 
-            // 5. Soft horizontally-layered billowing volumetric cumulus deck (zero radial wedges, zero triangles, zero seams!)
-            float yScale = pow(max(hNorm, 0.01), 0.65);
-            float2 cloudUv = float2(uv.x * aspect * 2.55 - driftBase + 1.2, yScale * 3.15 + 0.7);
-            float warpN = fbm3(cloudUv * 0.52 + float2(driftBase * 0.14, 0.8)) - 0.5;
-            float2 warpedCloudUv = cloudUv + float2(warpN * 0.95, warpN * 0.65);
-            float cField = fbm4(warpedCloudUv);
-            float cDetail = fbm3(warpedCloudUv * 2.05 - float2(driftBase * 0.12, 0.9));
-            float sculptedField = clamp(cField * 0.74 + cDetail * 0.26, 0.0, 1.0);
-            float coverBias = mix(0.60, 0.40, clamp(uCloudCover, 0.0, 1.0));
-            float cloudAlpha = smoothstep(coverBias, coverBias + 0.18, sculptedField);
-            cloudAlpha *= smoothstep(0.03, 0.22, hNorm) * (1.0 - smoothstep(0.88, 1.06, hNorm));
-            cloudAlpha *= (0.48 + uOvercast * 0.44);
+            // 4B. Far background cloud shelf drifting slower (~54% speed) with soft aerial perspective for true 3D depth
+            float moonLightMixShared = (1.0 - smoothstep(-0.18, -0.02, uSolarElev)) * clamp(uMoonVis, 0.0, 1.0);
+            float2 activeLightPos = mix(uSunPos, uMoonPos, moonLightMixShared);
+            float2 dLight = float2((activeLightPos.x - uv.x) * aspect, activeLightPos.y - uv.y);
+            float activeDist = length(dLight);
+            float2 toLight = normalize(dLight + float2(0.0001, 0.0001));
+            float sunProx = exp(-sunDist * 1.75);
+            float moonProx = exp(-activeDist * 2.5) * moonLightMixShared;
+            float rainDarkMix = clamp(uRainIntensity * 0.75 + uStormIntensity * 0.85, 0.0, 1.0);
+            float stormFlashActive = clamp(uStormIntensity * uStormFlash, 0.0, 1.0);
+            float2 strikeVec = float2((uv.x - uStrikeX) * aspect, uv.y - 0.27);
+            float strikeDist2 = dot(strikeVec, strikeVec);
+            float sheetBurst = exp(-strikeDist2 * 9.5) * stormFlashActive;
 
-            if (cloudAlpha > 0.01) {
-                float moonLightMix = (1.0 - smoothstep(-0.18, -0.02, uSolarElev)) * clamp(uMoonVis, 0.0, 1.0);
-                float2 activeLightPos = mix(uSunPos, uMoonPos, moonLightMix);
-                float2 dLight = float2((activeLightPos.x - uv.x) * aspect, activeLightPos.y - uv.y);
-                float activeDist = length(dLight);
-                float2 toLight = normalize(dLight + float2(0.0001, 0.0001));
-                float cLight = fbm4(warpedCloudUv + toLight * 0.14);
-                float lightSample = clamp((sculptedField - cLight) * 2.65 + 0.54, 0.0, 1.0);
-                float sunProx = exp(-sunDist * 1.75);
-                float moonProx = exp(-activeDist * 2.5) * moonLightMix;
-
-                float3 cShadow = mix(uMidColor * 0.48, float3(0.14, 0.19, 0.28), uOvercast * 0.78);
-                float3 cLit = mix(float3(1.0, 0.99, 0.96), uSunColor, clamp(0.28 + uTwilightWeight * 0.72, 0.0, 1.0));
+            float farYScale = pow(max(hNorm, 0.01), 0.78);
+            float2 farUv = float2(uv.x * aspect * 3.10 - driftBase * 0.54 + 4.3, farYScale * 3.65 + 2.1);
+            float farWarp = fbm3(farUv * 0.50 + float2(driftBase * 0.08, 1.6)) - 0.5;
+            float2 farWarpedUv = farUv + float2(farWarp * 0.82, farWarp * 0.48);
+            float farField = fbm3(farWarpedUv);
+            float farBias = mix(0.64, 0.39, clamp(uCloudCover, 0.0, 1.0));
+            float farAlpha = smoothstep(farBias, farBias + 0.20, farField);
+            farAlpha *= smoothstep(0.05, 0.28, hNorm) * (1.0 - smoothstep(0.84, 1.02, hNorm));
+            farAlpha *= (0.42 + uOvercast * 0.22);
+            if (farAlpha > 0.01) {
+                float farLight = clamp((farField - fbm3(farWarpedUv + toLight * 0.16 + float2(0.0, -0.10))) * 2.2 + 0.56, 0.0, 1.0);
+                float3 farShadow = mix(uMidColor * 0.72, float3(0.16, 0.21, 0.29), rainDarkMix * 0.80);
+                float3 farLit = mix(mix(uHorizonColor, float3(0.96, 0.96, 0.98), 0.48), float3(0.32, 0.38, 0.48), rainDarkMix * 0.78);
                 if (lowSolarArc > 0.02) {
-                    // Authentic dramatic sunset/sunrise cloud palette: cool plum-violet tops, blazing coral-gold underbellies!
-                    float3 twShadow = mix(float3(0.24, 0.12, 0.28), float3(0.46, 0.18, 0.30), sunProx * 0.65);
-                    float3 twFireBelly = mix(float3(1.0, 0.40, 0.22), float3(1.0, 0.80, 0.36), clamp(sunProx * 1.2, 0.0, 1.0));
-                    cShadow = mix(cShadow, twShadow, lowSolarArc * 0.72);
-                    cLit = mix(cLit, twFireBelly, lowSolarArc * 0.82);
+                    farShadow = mix(farShadow, float3(0.34, 0.20, 0.34), lowSolarArc * 0.58);
+                    farLit = mix(farLit, mix(float3(1.0, 0.56, 0.38), float3(1.0, 0.80, 0.48), sunProx), lowSolarArc * 0.65);
                 }
                 if (uSolarElev < -0.08) {
                     float nightMix = 1.0 - smoothstep(-0.34, -0.08, uSolarElev);
-                    cShadow = mix(cShadow, uZenithColor * 0.92 + float3(0.02, 0.03, 0.06), nightMix);
-                    cLit = mix(cLit, mix(float3(0.36, 0.50, 0.72), float3(0.88, 0.93, 1.0), moonProx), nightMix);
+                    farShadow = mix(farShadow, uZenithColor * 0.98 + float3(0.02, 0.03, 0.06), nightMix * 0.88);
+                    farLit = mix(farLit, mix(float3(0.28, 0.40, 0.60), float3(0.68, 0.78, 0.94), moonProx), nightMix * 0.85);
                 }
-                float3 cloudColor = mix(cShadow, cLit, lightSample);
-                // Warm molten golden/coral forward-scattering silver lining + illuminated cloud underbelly near horizon sun
-                float thinEdge = 1.0 - smoothstep(0.24, 0.84, sculptedField);
-                cloudColor += uSunColor * (sunProx * thinEdge * (0.64 + lowSolarArc * 0.32) * max(uSunVis, lowSolarArc * 0.85) * (1.0 - uOvercast * 0.52));
-                if (lowSolarArc > 0.02) {
-                    float underBelly = smoothstep(0.04, 0.52, uv.y) * clamp(1.0 - sculptedField * 0.75, 0.0, 1.0);
-                    float3 bellyGlow = mix(float3(1.0, 0.34, 0.22), float3(1.0, 0.72, 0.28), sunProx);
-                    cloudColor += bellyGlow * (underBelly * lowSolarArc * (0.28 + 0.38 * sunProx) * (1.0 - uOvercast * 0.55));
-                }
-                // Subtle translucent silver-blue moonlight lining on thin edges of night clouds (no blinding white blowout!)
-                float moonSilverBacklit = exp(-mDist * 4.8) * uMoonVis * uMoonIllum * (0.06 + 0.14 * thinEdge) * (1.0 - uOvercast * 0.55);
-                cloudColor += float3(0.76, 0.86, 1.0) * (moonProx * thinEdge * 0.18 * (1.0 - uOvercast * 0.58) + moonSilverBacklit);
-                // Higher max opacity during overcast/rain so thick clouds genuinely conceal the moon
-                float maxCloudOp = mix(0.88, 0.96, uOvercast);
-                sky = mix(sky, cloudColor, clamp(cloudAlpha * (1.0 + uOvercast * 0.35), 0.0, maxCloudOp));
+                float3 farCol = mix(farShadow, farLit, farLight);
+                farCol += float3(0.76, 0.85, 1.0) * (sheetBurst * 0.52 * smoothstep(0.12, 0.70, farAlpha));
+                sky = mix(sky, farCol, clamp(farAlpha, 0.0, 0.62));
             }
 
-            // 6. Subtle overcast veil for rainy/stormy live weather conditions (dims moon behind thick storm haze)
+            // 5. Foreground sculpted cauliflower cumulus & towering storm cumulonimbus (100% gridless C-infinity volumetric math)
+            float yScale = pow(max(hNorm, 0.01), 0.72);
+            float2 cloudUv = float2(uv.x * aspect * 2.45 - driftBase + 1.2, yScale * 3.05 + 0.65);
+            float warpN = fbm3(cloudUv * 0.56 + float2(driftBase * 0.14, 0.8)) - 0.5;
+            float2 warpedCloudUv = cloudUv + float2(warpN * 1.02, warpN * 0.62);
+            float cField = fbm4(warpedCloudUv);
+            float cDetail = fbm3(warpedCloudUv * 2.55 - float2(driftBase * 0.14, 0.9));
+            float cauli = 1.0 - abs(cDetail * 2.0 - 1.0);
+            float sculptedField = clamp(cField * 0.62 + cDetail * 0.22 + cauli * 0.16, 0.0, 1.0);
+            float coverBias = mix(0.62, 0.36, clamp(uCloudCover, 0.0, 1.0));
+            float edgeSoft = mix(0.125, 0.155, clamp(uOvercast, 0.0, 1.0));
+            float cloudAlpha = smoothstep(coverBias, coverBias + edgeSoft, sculptedField);
+            cloudAlpha *= smoothstep(0.06, 0.24, hNorm) * (1.0 - smoothstep(0.88, 1.05, hNorm));
+            cloudAlpha *= (0.58 + uOvercast * 0.38);
+
+            // Subtle diagonal rain curtain / virga shafts dropping below thickest live rain & storm clouds
+            if (uRainIntensity > 0.22 && hNorm < 0.56) {
+                float virgaBand = smoothstep(0.0, 0.26, hNorm) * (1.0 - smoothstep(0.24, 0.56, hNorm));
+                float virgaX = uv.x * aspect * 7.8 + hNorm * 1.65 - driftBase * 0.95;
+                float virgaPattern = smoothstep(0.36, 0.78, fbm3(float2(virgaX, hNorm * 1.6 + uTime * 0.28)));
+                float virgaOp = virgaBand * virgaPattern * clamp((uRainIntensity - 0.18) * 0.42 + uStormIntensity * 0.14, 0.0, 0.34);
+                float3 virgaCol = mix(float3(0.24, 0.30, 0.38), float3(0.07, 0.10, 0.15), 1.0 - smoothstep(-0.22, 0.14, uSolarElev));
+                sky = mix(sky, virgaCol, virgaOp);
+            }
+
+            if (cloudAlpha > 0.01) {
+                // Strong directional 3D self-shadowing: sample toward active light + slight upward sky-dome bias for plump crowns
+                float2 lightStep = toLight * 0.28 + float2(0.0, -0.18);
+                float cLightMacro = fbm4(warpedCloudUv + lightStep);
+                float cLightFine = fbm3((warpedCloudUv + lightStep * 0.75) * 2.55 - float2(driftBase * 0.14, 0.9));
+                float cLight = cLightMacro * 0.72 + cLightFine * 0.28;
+                float crownLift = smoothstep(0.18, 0.66, hNorm) * 0.22;
+                float lightSample = clamp((sculptedField - cLight) * 3.15 + 0.44 + crownLift, 0.0, 1.0);
+                // Deep interior ambient occlusion along thick shaded bellies
+                float bellyAO = smoothstep(0.0, 0.48, hNorm) * 0.18 + 0.82;
+
+                // Weather-adaptive color ramps: bright crisp sunlit cotton -> pewter rain -> brooding charcoal-indigo storm
+                float3 clearShadow = mix(uMidColor * 0.56, float3(0.46, 0.56, 0.72), 0.35);
+                float3 clearLit = mix(float3(1.0, 0.99, 0.97), uSunColor, clamp(0.16 + uTwilightWeight * 0.72, 0.0, 1.0));
+                float3 rainShadow = float3(0.14, 0.18, 0.25);
+                float3 rainLit = float3(0.46, 0.52, 0.60);
+                float3 stormShadow = float3(0.055, 0.072, 0.115);
+                float3 stormLit = float3(0.21, 0.26, 0.34);
+
+                float3 cShadow = mix(clearShadow, rainShadow, clamp(uRainIntensity * 0.85 + uOvercast * 0.42, 0.0, 1.0));
+                float3 cLit = mix(clearLit, rainLit, clamp(uRainIntensity * 0.85 + uOvercast * 0.46, 0.0, 1.0));
+                cShadow = mix(cShadow, stormShadow, clamp(uStormIntensity * 0.92, 0.0, 1.0));
+                cLit = mix(cLit, stormLit, clamp(uStormIntensity * 0.90, 0.0, 1.0));
+
+                if (lowSolarArc > 0.02) {
+                    float twAtten = 1.0 - rainDarkMix * 0.65;
+                    float3 twShadow = mix(float3(0.24, 0.12, 0.28), float3(0.46, 0.18, 0.30), sunProx * 0.65);
+                    float3 twFireBelly = mix(float3(1.0, 0.40, 0.22), float3(1.0, 0.80, 0.36), clamp(sunProx * 1.2, 0.0, 1.0));
+                    cShadow = mix(cShadow, twShadow, lowSolarArc * 0.72 * twAtten);
+                    cLit = mix(cLit, twFireBelly, lowSolarArc * 0.84 * twAtten);
+                }
+                if (uSolarElev < -0.08) {
+                    float nightMix = 1.0 - smoothstep(-0.34, -0.08, uSolarElev);
+                    float3 nightShadow = mix(uZenithColor * 0.88 + float3(0.02, 0.03, 0.06), float3(0.03, 0.04, 0.07), uStormIntensity);
+                    float3 nightLit = mix(float3(0.32, 0.45, 0.66), float3(0.84, 0.91, 1.0), moonProx * (1.0 - uStormIntensity * 0.65));
+                    cShadow = mix(cShadow, nightShadow, nightMix);
+                    cLit = mix(cLit, nightLit, nightMix);
+                }
+
+                float3 cloudColor = mix(cShadow * bellyAO, cLit, lightSample);
+
+                // Beer-Lambert sunlit silver lining on thin outer cauliflower crests
+                float thinEdge = 1.0 - smoothstep(0.28, 0.82, sculptedField);
+                float silverPow = exp(-sunDist * 2.0) * thinEdge * (0.68 + lowSolarArc * 0.34) * max(uSunVis, lowSolarArc * 0.85) * (1.0 - rainDarkMix * 0.72);
+                cloudColor += mix(uSunColor, float3(1.0, 0.96, 0.88), 0.35) * silverPow;
+
+                if (lowSolarArc > 0.02) {
+                    float underBelly = smoothstep(0.04, 0.50, uv.y) * clamp(1.0 - sculptedField * 0.72, 0.0, 1.0);
+                    float3 bellyGlow = mix(float3(1.0, 0.34, 0.22), float3(1.0, 0.72, 0.28), sunProx);
+                    cloudColor += bellyGlow * (underBelly * lowSolarArc * (0.28 + 0.38 * sunProx) * (1.0 - rainDarkMix * 0.72));
+                }
+
+                // Delicate silver-blue moonlight lining on thin night cloud edges (no blowout)
+                float moonSilverBacklit = exp(-mDist * 4.8) * uMoonVis * uMoonIllum * (0.06 + 0.14 * thinEdge) * (1.0 - uOvercast * 0.55);
+                cloudColor += float3(0.76, 0.86, 1.0) * (moonProx * thinEdge * 0.18 * (1.0 - uOvercast * 0.58) + moonSilverBacklit);
+
+                // Internal volumetric sheet-lightning scattering bursting from INSIDE the thick storm deck!
+                if (stormFlashActive > 0.01) {
+                    float thickMask = smoothstep(0.16, 0.74, cloudAlpha);
+                    float internalCore = exp(-strikeDist2 * 14.0) * (0.55 + 0.45 * cauli);
+                    float wideBounce = exp(-strikeDist2 * 3.8) * thinEdge * 0.65;
+                    cloudColor += mix(float3(0.68, 0.82, 1.0), float3(0.95, 0.98, 1.0), clamp(internalCore, 0.0, 1.0))
+                        * ((internalCore * 1.15 + wideBounce * 0.42) * thickMask * stormFlashActive);
+                }
+
+                float maxCloudOp = mix(0.90, 0.97, clamp(uOvercast + uStormIntensity * 0.2, 0.0, 1.0));
+                sky = mix(sky, cloudColor, clamp(cloudAlpha * (1.0 + uOvercast * 0.32), 0.0, maxCloudOp));
+            }
+
+            // 6. Subtle overcast haze + synchronized ambient lightning lift during live thunderstorms
             if (uOvercast > 0.01) {
                 float stormNight = 1.0 - smoothstep(-0.3, 0.2, uSolarElev);
                 float3 stormTint = mix(float3(0.18, 0.24, 0.32), float3(0.05, 0.08, 0.14), stormNight);
-                sky = mix(sky, stormTint, uOvercast * 0.44 * smoothstep(0.0, 0.85, 1.0 - uv.y));
+                sky = mix(sky, stormTint, uOvercast * 0.40 * smoothstep(0.0, 0.85, 1.0 - uv.y));
+            }
+            if (stormFlashActive > 0.01) {
+                float ambientStrike = exp(-strikeDist2 * 2.2) * stormFlashActive * 0.26 + stormFlashActive * 0.09;
+                sky += float3(0.76, 0.87, 1.0) * ambientStrike;
             }
 
             return sky;
@@ -490,6 +581,15 @@ internal object RealTimeSkyShaderEngine {
                     col = mix(col, mix(float3(0.55, 0.66, 0.78), pColor, 0.25 * lightStrength), spray);
                 }
 
+                // Synchronized electric water mirror reflection directly below live thunderstorm lightning strikes
+                float waterFlash = clamp(uStormIntensity * uStormFlash, 0.0, 1.0);
+                if (waterFlash > 0.01) {
+                    float strikeDX = abs(uv.x + rippleX * 1.8 - uStrikeX);
+                    float strikeRibbon = exp(-strikeDX * mix(16.0, 6.2, depth)) * (0.85 - depth * 0.22);
+                    col += mix(float3(0.66, 0.82, 1.0), float3(0.96, 0.99, 1.0), clamp(glitterCrests, 0.0, 1.0))
+                        * ((strikeRibbon * (0.48 + 0.55 * glitterCrests) + 0.14 * (1.0 - depth)) * waterFlash);
+                }
+
                 float wDither = (hash21(fragCoord + 17.3) - 0.5) * 0.0040;
                 return half4(clamp(col + wDither, 0.0, 1.0), 1.0);
             }
@@ -527,7 +627,10 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float = 0f,
         moonPhaseFraction: Float = 0.5f,
         moonIllumination: Float = 1f,
-        drawMoon: Boolean = true
+        drawMoon: Boolean = true,
+        stormIntensity: Float = 0f,
+        stormFlash: Float = 0f,
+        strikeXNorm: Float = 0.5f
     ): Boolean {
         if (!isSupported()) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -549,7 +652,10 @@ internal object RealTimeSkyShaderEngine {
                 rainIntensity = rainIntensity,
                 moonPhaseFraction = moonPhaseFraction,
                 moonIllumination = moonIllumination,
-                drawMoon = drawMoon
+                drawMoon = drawMoon,
+                stormIntensity = stormIntensity,
+                stormFlash = stormFlash,
+                strikeXNorm = strikeXNorm
             )
         } else {
             false
@@ -575,7 +681,10 @@ internal object RealTimeSkyShaderEngine {
         rainIntensity: Float,
         moonPhaseFraction: Float,
         moonIllumination: Float,
-        drawMoon: Boolean
+        drawMoon: Boolean,
+        stormIntensity: Float,
+        stormFlash: Float,
+        strikeXNorm: Float
     ): Boolean {
         val shader = (cachedShader as? RuntimeShader) ?: runCatching {
             RuntimeShader(AGSL_SKY_SOURCE).also { cachedShader = it }
@@ -611,6 +720,9 @@ internal object RealTimeSkyShaderEngine {
             shader.setFloatUniform("uRainIntensity", rainIntensity.coerceIn(0f, 1f))
             shader.setFloatUniform("uTwilightWeight", skyState.twilightWeight.coerceIn(0f, 1f))
             shader.setFloatUniform("uOvercast", overcastFraction.coerceIn(0f, 1f))
+            shader.setFloatUniform("uStormIntensity", stormIntensity.coerceIn(0f, 1f))
+            shader.setFloatUniform("uStormFlash", stormFlash.coerceIn(0f, 1f))
+            shader.setFloatUniform("uStrikeX", strikeXNorm.coerceIn(0.10f, 0.90f))
 
             drawScope.drawRect(brush = ShaderBrush(shader))
             true

@@ -441,6 +441,22 @@ fun HeroPrayerGlassCard(
                     (0.24f + (weatherSnapshot.precipitationMm.toFloat() / 2f).coerceIn(0f, 0.24f)).coerceIn(0.24f, 0.48f)
                 else -> 0f
             }
+            val liveStormIntensity = if (
+                weatherSnapshot.isLiveLoaded &&
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM
+            ) {
+                (0.78f + (weatherSnapshot.precipitationMm.toFloat() / 6f).coerceIn(0f, 0.22f)).coerceIn(0.78f, 1.0f)
+            } else {
+                0f
+            }
+            val thunderStrike = if (liveStormIntensity > 0.01f && use3dParallax) {
+                computeThunderStrikeState(
+                    timeSeconds = shaderTimeSeconds.floatValue,
+                    stormIntensity = liveStormIntensity
+                )
+            } else {
+                ThunderStrikeState()
+            }
             val effectiveMoonVisible = liveMoonEnabled && mv > 0.01f
 
             // 2B. Drifting celestial light source anchored directly to the real unbroken East -> Zenith -> West solar arc
@@ -477,7 +493,10 @@ fun HeroPrayerGlassCard(
                     rainIntensity = liveRainIntensity,
                     moonPhaseFraction = lunarPhase.phaseFraction.toFloat(),
                     moonIllumination = moonIllumination,
-                    drawMoon = effectiveMoonVisible
+                    drawMoon = effectiveMoonVisible,
+                    stormIntensity = liveStormIntensity,
+                    stormFlash = thunderStrike.flashIntensity,
+                    strikeXNorm = thunderStrike.strikeXNorm
                 )
             } else {
                 false
@@ -610,12 +629,15 @@ fun HeroPrayerGlassCard(
                 }
             }
 
-            // 2D-1. Real Live Weather Atmosphere Overlay (rain, glass condensation beads, snow, lightning, fog)
+            // 2D-1. Real Live Weather Atmosphere Overlay (rain, glass condensation beads, snow, synchronized lightning bolts, fog)
             if (cardGradientEnabled && weatherSnapshot.isLiveLoaded) {
                 drawLiveWeatherAtmosphere(
                     condition = weatherSnapshot.condition,
                     ambientOrbit = ambientOrbit,
-                    animateMotion = use3dParallax
+                    animateMotion = use3dParallax,
+                    timeSeconds = shaderTimeSeconds.floatValue,
+                    stormIntensity = liveStormIntensity,
+                    strikeState = thunderStrike
                 )
             }
 

@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
@@ -13,6 +14,8 @@ import com.example.domain.model.PrayerName
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.sin
 
 /**
@@ -1827,13 +1830,199 @@ internal fun DrawScope.drawLivingNightStarfield(
 }
 
 /**
+ * Synchronized deterministic thunderstorm strike state shared by both the GPU sky shader
+ * (internal cloud sheet-lightning + water mirror flash) and Canvas overlay (jagged branching bolts).
+ *
+ * Strictly inactive (flashIntensity = 0f) when stormIntensity <= 0.01f.
+ */
+internal data class ThunderStrikeState(
+    val flashIntensity: Float = 0f,
+    val boltAlpha: Float = 0f,
+    val strikeXNorm: Float = 0.45f,
+    val strikeSeed: Int = 0
+)
+
+private fun strikeHash(n: Int): Float {
+    val s = sin(n * 127.1 + 311.7) * 43758.5453123
+    return (s - floor(s)).toFloat()
+}
+
+internal fun computeThunderStrikeState(
+    timeSeconds: Float,
+    stormIntensity: Float
+): ThunderStrikeState {
+    if (stormIntensity <= 0.01f || timeSeconds.isNaN()) return ThunderStrikeState()
+    // Irregular organic storm cycle (~5.6s base window, strikes shift position & timing per cycle)
+    val cycleLen = 5.6f
+    val tSafe = timeSeconds.coerceAtLeast(0f)
+    val cycleIdx = floor((tSafe / cycleLen).toDouble()).toInt()
+    val localT = tSafe - cycleIdx * cycleLen
+
+    val hX = strikeHash(cycleIdx * 17 + 3)
+    val hDelay = strikeHash(cycleIdx * 29 + 7)
+    // Strike occurs inside [1.0s .. 2.8s] of each cycle, keeping realistic calm suspense between flashes
+    val strikeOffset = 1.0f + hDelay * 1.8f
+    val dt = localT - strikeOffset
+    // Keep lightning strictly in natural scenic sky band away from extreme edges
+    val strikeX = 0.16f + hX * 0.68f
+
+    if (dt < 0f || dt > 0.68f) {
+        return ThunderStrikeState(
+            flashIntensity = 0f,
+            boltAlpha = 0f,
+            strikeXNorm = strikeX,
+            strikeSeed = cycleIdx
+        )
+    }
+
+    // Authentic double-strike flicker: sharp initial discharge + rapid secondary restrike + exponential decay
+    val mainFlash = exp((-dt * 11.5f).toDouble()).toFloat() * (if (dt < 0.03f) dt / 0.03f else 1f)
+    val dt2 = dt - 0.145f
+    val restrike = if (dt2 >= 0f) {
+        exp((-dt2 * 13.0f).toDouble()).toFloat() * (if (dt2 < 0.02f) dt2 / 0.02f else 1f) * 0.82f
+    } else 0f
+    val rawFlash = maxOf(mainFlash, restrike).coerceIn(0f, 1f)
+
+    // Crisp bolt silhouette is sharpest during the two peak leader strokes
+    val boltMain = if (dt in 0f..0.11f) (1f - dt / 0.11f).coerceIn(0f, 1f) else 0f
+    val boltSecond = if (dt2 in 0f..0.16f) (1f - dt2 / 0.16f).coerceIn(0f, 1f) * 0.90f else 0f
+    val boltAlpha = (maxOf(boltMain, boltSecond) * stormIntensity.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+
+    return ThunderStrikeState(
+        flashIntensity = (rawFlash * stormIntensity.coerceIn(0f, 1f)).coerceIn(0f, 1f),
+        boltAlpha = boltAlpha,
+        strikeXNorm = strikeX,
+        strikeSeed = cycleIdx
+    )
+}
+
+/**
+ * Draws a jagged multi-branching procedural lightning bolt descending from the storm cloud deck
+ * with an origin bloom inside the clouds, layered atmospheric glow halo, and crisp ice-white core.
+ */
+private fun DrawScope.drawProceduralLightningBolt(
+    strike: ThunderStrikeState,
+    w: Float,
+    h: Float
+) {
+    val alpha = strike.boltAlpha
+    if (alpha <= 0.02f) return
+
+    val seed = strike.strikeSeed
+    val startX = w * strike.strikeXNorm
+    val startY = h * (0.14f + strikeHash(seed * 41 + 11) * 0.08f)
+    val endY = h * 0.84f
+    val segments = 11
+    val dy = (endY - startY) / segments
+    val jitterScale = w * 0.042f
+
+    val trunkPoints = ArrayList<Offset>(segments + 1)
+    var curX = startX
+    trunkPoints.add(Offset(curX, startY))
+    for (i in 1..segments) {
+        val frac = i.toFloat() / segments
+        val lateral = (strikeHash(seed * 131 + i * 19) - 0.5f) * 2f * jitterScale * (0.65f + 0.35f * (1f - frac))
+        curX = (curX + lateral).coerceIn(w * 0.08f, w * 0.92f)
+        val curY = startY + i * dy
+        trunkPoints.add(Offset(curX, curY))
+    }
+
+    val trunkPath = Path().apply {
+        moveTo(trunkPoints[0].x, trunkPoints[0].y)
+        for (i in 1 until trunkPoints.size) {
+            lineTo(trunkPoints[i].x, trunkPoints[i].y)
+        }
+    }
+
+    // Origin luminous scatter nestled inside the storm cloud belly
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFF3F8FF).copy(alpha = 0.72f * alpha),
+                Color(0xFF9AC2FF).copy(alpha = 0.36f * alpha),
+                Color.Transparent
+            ),
+            center = Offset(startX, startY),
+            radius = w * 0.14f
+        ),
+        radius = w * 0.14f,
+        center = Offset(startX, startY)
+    )
+
+    // Side branches splitting naturally off upper/middle trunk nodes
+    val branchIndices = intArrayOf(2, 4, 7)
+    branchIndices.forEachIndexed { bIdx, nodeIdx ->
+        if (nodeIdx >= trunkPoints.size - 1) return@forEachIndexed
+        val branchSeed = seed * 97 + bIdx * 53 + 17
+        val origin = trunkPoints[nodeIdx]
+        val dir = if (strikeHash(branchSeed) >= 0.5f) 1f else -1f
+        val bSteps = 4 + (bIdx % 2)
+        val bPath = Path().apply {
+            moveTo(origin.x, origin.y)
+            var bx = origin.x
+            var by = origin.y
+            for (s in 1..bSteps) {
+                bx += dir * (w * 0.015f + strikeHash(branchSeed + s * 11) * w * 0.022f)
+                by += dy * (0.68f + strikeHash(branchSeed + s * 23) * 0.42f)
+                lineTo(bx, by)
+            }
+        }
+        drawPath(
+            path = bPath,
+            color = Color(0xFF88B4FF).copy(alpha = 0.34f * alpha),
+            style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = bPath,
+            color = Color(0xFFECF5FF).copy(alpha = 0.78f * alpha),
+            style = Stroke(width = 0.95.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+
+    // Layered main lightning bolt: wide violet-blue glow -> electric cyan halo -> incandescent white core
+    drawPath(
+        path = trunkPath,
+        color = Color(0xFF7CA7FF).copy(alpha = 0.24f * alpha),
+        style = Stroke(width = 9.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(
+        path = trunkPath,
+        color = Color(0xFFBBD8FF).copy(alpha = 0.56f * alpha),
+        style = Stroke(width = 3.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(
+        path = trunkPath,
+        color = Color(0xFFFAFDFF).copy(alpha = 0.96f * alpha),
+        style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+
+    // Subtle localized electric shimmer on the water directly beneath the bolt
+    val waterTopY = h * 0.892f
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFD6E8FF).copy(alpha = 0.26f * alpha),
+                Color.Transparent
+            ),
+            center = Offset(trunkPoints.last().x, waterTopY + h * 0.04f),
+            radius = w * 0.22f
+        ),
+        topLeft = Offset(0f, waterTopY),
+        size = Size(w, h - waterTopY)
+    )
+}
+
+/**
  * Renders live weather atmosphere strictly inside the Canvas draw phase (zero extra recompositions)
  * driven directly by real Open-Meteo WMO conditions for the user's actual coordinates.
  */
 internal fun DrawScope.drawLiveWeatherAtmosphere(
     condition: com.example.data.weather.WeatherSkyCondition,
     ambientOrbit: Float,
-    animateMotion: Boolean
+    animateMotion: Boolean,
+    timeSeconds: Float = 0f,
+    stormIntensity: Float = 0f,
+    strikeState: ThunderStrikeState? = null
 ) {
     if (condition == com.example.data.weather.WeatherSkyCondition.CLEAR ||
         condition == com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY
@@ -1851,20 +2040,20 @@ internal fun DrawScope.drawLiveWeatherAtmosphere(
         condition == com.example.data.weather.WeatherSkyCondition.STORM
     ) {
         val overcastAlpha = when (condition) {
-            com.example.data.weather.WeatherSkyCondition.STORM -> 0.52f
-            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.38f
-            com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.34f
-            else -> 0.22f
+            com.example.data.weather.WeatherSkyCondition.STORM -> 0.48f
+            com.example.data.weather.WeatherSkyCondition.RAIN -> 0.34f
+            com.example.data.weather.WeatherSkyCondition.CLOUDY -> 0.30f
+            else -> 0.20f
         }
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFF101926).copy(alpha = overcastAlpha),
-                    Color(0xFF182535).copy(alpha = overcastAlpha * 0.65f),
+                    Color(0xFF0E1622).copy(alpha = overcastAlpha),
+                    Color(0xFF152130).copy(alpha = overcastAlpha * 0.62f),
                     Color.Transparent
                 ),
                 startY = 0f,
-                endY = h * 0.68f
+                endY = h * 0.66f
             )
         )
     }
@@ -1889,16 +2078,24 @@ internal fun DrawScope.drawLiveWeatherAtmosphere(
         return
     }
 
-    // 3. Delicate sheet-lightning atmospheric flash on thunderstorms
+    // 3. Synchronized realistic thunderstorm lightning (jagged branching bolts + directional sky flash)
     if (condition == com.example.data.weather.WeatherSkyCondition.STORM && animateMotion) {
-        val flash = when {
-            u in 0.42f..0.445f -> sin(((u - 0.42f) / 0.025f) * PI).toFloat() * 0.34f
-            u in 0.46f..0.476f -> sin(((u - 0.46f) / 0.016f) * PI).toFloat() * 0.22f
-            else -> 0f
+        val effectiveStorm = if (stormIntensity > 0.01f) stormIntensity else 0.90f
+        val activeStrike = strikeState ?: computeThunderStrikeState(timeSeconds, effectiveStorm)
+        if (activeStrike.flashIntensity > 0.01f) {
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFE6F1FF).copy(alpha = 0.26f * activeStrike.flashIntensity),
+                        Color(0xFFB5D2FF).copy(alpha = 0.11f * activeStrike.flashIntensity),
+                        Color.Transparent
+                    ),
+                    center = Offset(w * activeStrike.strikeXNorm, h * 0.24f),
+                    radius = w * 0.85f
+                )
+            )
         }
-        if (flash > 0.01f) {
-            drawRect(color = Color(0xFFDCEBFF).copy(alpha = flash))
-        }
+        drawProceduralLightningBolt(strike = activeStrike, w = w, h = h)
     }
 
     // 4. Translucent slanted rain streaks (drizzle / rain / storm)
