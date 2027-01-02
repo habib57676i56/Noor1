@@ -280,6 +280,7 @@ fun MadinahMushafReaderView(
     savedLastReadPage: Int = 1,
     onJumpToLastReadPage: () -> Unit = {},
     jumpToPageRequest: Pair<Int, Int>? = null,
+    initialHighlightAyah: Pair<Int, Int>? = null,
     highlightStyle: MushafHighlightStyle,
     bookmarkedKeys: Set<Pair<Int, Int>>,
     loadPageVerses: suspend (Int) -> List<QuranVerse>,
@@ -352,6 +353,7 @@ fun MadinahMushafReaderView(
 
     // Interactive Ayah Selection & Contextual Action Menu State (single active selection at a time)
     var selectedAyah by remember { mutableStateOf<AyahPageRegion?>(null) }
+    var searchHighlightAyah by remember(initialHighlightAyah) { mutableStateOf(initialHighlightAyah) }
     var showContextualMenu by remember { mutableStateOf(false) }
     var currentPageVerses by remember { mutableStateOf<List<QuranVerse>>(emptyList()) }
 
@@ -497,6 +499,7 @@ fun MadinahMushafReaderView(
     LaunchedEffect(activeRecitedAyah) {
         if (activeRecitedAyah != null) {
             selectedAyah = null
+            searchHighlightAyah = null
             showContextualMenu = false
         }
     }
@@ -632,6 +635,9 @@ fun MadinahMushafReaderView(
         selectedAyah = null
         showContextualMenu = false
         val isUserNav = hasEmittedInitialPage
+        if (isUserNav) {
+            searchHighlightAyah = null
+        }
         hasEmittedInitialPage = true
         onPageChanged(currentPageNumber, currentMeta.primarySurahNumber, isUserNav)
     }
@@ -825,6 +831,7 @@ fun MadinahMushafReaderView(
                                         activeRecitedAyah = activeRecitedAyah,
                                         activeWordPosition = activeWordPosition,
                                         selectedAyah = if (isCurrentPage) selectedAyah?.takeIf { it.pageNumber == rightPage } else null,
+                                        highlightedSearchAyah = if (isCurrentPage) searchHighlightAyah else null,
                                         highlightStyle = highlightStyle,
                                         nightInvertEnabled = nightInvertEnabled,
                                         paperStyle = paperStyle,
@@ -843,14 +850,16 @@ fun MadinahMushafReaderView(
                                         onSingleTapPage = {
                                             if (showOverflowMenu) {
                                                 showOverflowMenu = false
-                                            } else if (showContextualMenu || selectedAyah != null) {
+                                            } else if (showContextualMenu || selectedAyah != null || searchHighlightAyah != null) {
                                                 showContextualMenu = false
                                                 selectedAyah = null
+                                                searchHighlightAyah = null
                                             } else {
                                                 onToggleOverlay()
                                             }
                                         },
                                         onAyahLongPressed = { hit ->
+                                            searchHighlightAyah = null
                                             selectedAyah = hit
                                             showContextualMenu = true
                                         },
@@ -910,6 +919,7 @@ fun MadinahMushafReaderView(
                                             activeRecitedAyah = activeRecitedAyah,
                                             activeWordPosition = activeWordPosition,
                                             selectedAyah = if (isCurrentPage) selectedAyah?.takeIf { it.pageNumber == leftPage } else null,
+                                            highlightedSearchAyah = if (isCurrentPage) searchHighlightAyah else null,
                                             highlightStyle = highlightStyle,
                                             nightInvertEnabled = nightInvertEnabled,
                                             paperStyle = paperStyle,
@@ -928,14 +938,16 @@ fun MadinahMushafReaderView(
                                             onSingleTapPage = {
                                                 if (showOverflowMenu) {
                                                     showOverflowMenu = false
-                                                } else if (showContextualMenu || selectedAyah != null) {
+                                                } else if (showContextualMenu || selectedAyah != null || searchHighlightAyah != null) {
                                                     showContextualMenu = false
                                                     selectedAyah = null
+                                                    searchHighlightAyah = null
                                                 } else {
                                                     onToggleOverlay()
                                                 }
                                             },
                                             onAyahLongPressed = { hit ->
+                                                searchHighlightAyah = null
                                                 selectedAyah = hit
                                                 showContextualMenu = true
                                             },
@@ -979,6 +991,7 @@ fun MadinahMushafReaderView(
                             activeRecitedAyah = activeRecitedAyah,
                             activeWordPosition = activeWordPosition,
                             selectedAyah = if (isCurrentPage) selectedAyah else null,
+                            highlightedSearchAyah = if (isCurrentPage) searchHighlightAyah else null,
                             highlightStyle = highlightStyle,
                             nightInvertEnabled = nightInvertEnabled,
                             paperStyle = paperStyle,
@@ -1007,14 +1020,16 @@ fun MadinahMushafReaderView(
                             onSingleTapPage = {
                                 if (showOverflowMenu) {
                                     showOverflowMenu = false
-                                } else if (showContextualMenu || selectedAyah != null) {
+                                } else if (showContextualMenu || selectedAyah != null || searchHighlightAyah != null) {
                                     showContextualMenu = false
                                     selectedAyah = null
+                                    searchHighlightAyah = null
                                 } else {
                                     onToggleOverlay()
                                 }
                             },
                             onAyahLongPressed = { hit ->
+                                searchHighlightAyah = null
                                 selectedAyah = hit
                                 showContextualMenu = true
                             },
@@ -2849,6 +2864,7 @@ private fun MadinahMushafSinglePageCard(
     activeRecitedAyah: Pair<Int, Int>?,
     activeWordPosition: Int?,
     selectedAyah: AyahPageRegion?,
+    highlightedSearchAyah: Pair<Int, Int>? = null,
     highlightStyle: MushafHighlightStyle,
     nightInvertEnabled: Boolean,
     paperStyle: MushafPaperStyle = resolveMushafPaperStyle(QuranReadingTheme.LIGHT, nightInvertEnabled),
@@ -3201,6 +3217,14 @@ private fun MadinahMushafSinglePageCard(
                                     modifier = sharedTransform
                                 )
 
+                                val searchHighlightRegion = remember(pageLayout, highlightedSearchAyah) {
+                                    val pair = highlightedSearchAyah ?: return@remember null
+                                    val layout = pageLayout ?: return@remember null
+                                    if (!layout.hasVerifiedCoordinates) return@remember null
+                                    layout.findAyah(pair.first, pair.second)
+                                }
+                                val effectiveSelectedAyah = selectedAyah ?: searchHighlightRegion
+
                                 // Layer 1B: Khashoo Focus Spotlight scrim gently dimming non-active lines
                                 if (focusSpotlightEnabled) {
                                     MushafFocusSpotlightOverlay(
@@ -3208,7 +3232,7 @@ private fun MadinahMushafSinglePageCard(
                                         imageWidth = safeBitmap.width,
                                         imageHeight = safeBitmap.height,
                                         activeRecitedAyah = activeRecitedAyah,
-                                        selectedAyah = selectedAyah,
+                                        selectedAyah = effectiveSelectedAyah,
                                         focusSpotlightEnabled = true,
                                         nightMode = effectiveIsDark,
                                         modifier = sharedTransform
@@ -3222,7 +3246,7 @@ private fun MadinahMushafSinglePageCard(
                                     imageHeight = safeBitmap.height,
                                     activeRecitedAyah = activeRecitedAyah,
                                     activeWordPosition = activeWordPosition,
-                                    selectedAyah = selectedAyah,
+                                    selectedAyah = effectiveSelectedAyah,
                                     highlightStyle = highlightStyle,
                                     nightMode = effectiveIsDark,
                                     modifier = sharedTransform

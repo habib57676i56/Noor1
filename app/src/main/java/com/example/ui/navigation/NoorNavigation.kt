@@ -1749,7 +1749,17 @@ fun NoorAppShell(
                             composable(NoorRoutes.GLOBAL_QURAN_SEARCH) {
                                 GlobalQuranSearchScreen(
                                     onBack = { navController.popBackStack() },
-                                    onOpenSurah = { surah -> navController.navigate(NoorRoutes.quranReader(surah)) }
+                                    onOpenSurah = { surah -> navController.navigate(NoorRoutes.quranReader(surah)) },
+                                    onOpenPageAt = { surah, page, ayah ->
+                                        navController.navigate(
+                                            NoorRoutes.quranReader(
+                                                surahNumber = surah.coerceIn(1, 114),
+                                                openLastRead = false,
+                                                targetPage = if (page in 1..604) page else -1,
+                                                targetAyah = if (ayah > 0) ayah else -1
+                                            )
+                                        )
+                                    }
                                 )
                             }
                             composable(NoorRoutes.LIVE_HADITH) {

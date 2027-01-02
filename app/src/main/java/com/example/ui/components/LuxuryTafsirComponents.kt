@@ -645,6 +645,7 @@ fun LuxuryTafsirVerseCard(
     isBookmarked: Boolean,
     isPlaying: Boolean,
     isLiveTracked: Boolean,
+    isSearchHighlighted: Boolean = false,
     isMemorizeMode: Boolean,
     isRevealed: Boolean,
     showTafsir: Boolean,
@@ -658,7 +659,7 @@ fun LuxuryTafsirVerseCard(
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguageOrDefault(palette)
-    val isHighlighted = isPlaying || isLiveTracked
+    val isHighlighted = isPlaying || isLiveTracked || isSearchHighlighted
 
     val availableTabs = remember(
         showTafsir, showEnglish, verse.tafsirAr, verse.wordMeaningsAr,
@@ -745,6 +746,21 @@ fun LuxuryTafsirVerseCard(
                                 ) {
                                     Text(
                                         text = L10n.pick(lang, "تتبع مباشر", "Live"),
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.accentGold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else if (isSearchHighlighted) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.accentGold.copy(alpha = 0.24f),
+                                    border = BorderStroke(1.dp, palette.accentGold)
+                                ) {
+                                    Text(
+                                        text = L10n.pick(lang, "نتيجة البحث", "Search Match"),
                                         fontFamily = CairoFontFamily,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,

@@ -88,7 +88,8 @@ private val quickTopicsRu = listOf("терпение", "милость", "пок
 @Composable
 fun GlobalQuranSearchScreen(
     onBack: () -> Unit,
-    onOpenSurah: (Int) -> Unit
+    onOpenSurah: (Int) -> Unit,
+    onOpenPageAt: ((surahNumber: Int, pageNumber: Int, ayahNumber: Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -168,14 +169,34 @@ fun GlobalQuranSearchScreen(
             searching = true
             searchError = null
             hasSearched = true
+            if (searchEdition == "quran-simple-clean") {
+                val offlineHits = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.data.local.catalog.OfflineQuranFullIndex.search(context, clean, limit = 60).map { ov ->
+                        val sMeta = com.example.data.local.catalog.SurahCatalog.findSurah(ov.surahNumber)
+                        QuranSearchHit(
+                            globalAyahNumber = ov.globalNumber,
+                            surahNumber = ov.surahNumber,
+                            surahNameAr = sMeta.nameAr,
+                            surahNameEn = sMeta.nameEn,
+                            ayahNumberInSurah = ov.ayahNumber,
+                            matchedText = ov.textUthmani,
+                            pageNumber = ov.pageNumber,
+                            juzNumber = ov.juzNumber
+                        )
+                    }
+                }
+                hits = offlineHits
+                searching = false
+                return@launch
+            }
             NoorLiveOnlineService.searchFullQuran(clean, searchEdition)
                 .onSuccess { hits = it }
                 .onFailure {
                     hits = emptyList()
                     searchError = L10n.pick(
                         lang,
-                        "تعذّر البحث المباشر — تأكد من الاتصال بالإنترنت أو جرّب كلمة أخرى",
-                        "Live search failed — check your internet connection or try another word",
+                        "تعذّر البحث في الترجمة — تأكد من الاتصال بالإنترنت أو ابحث بالعربية دون نت",
+                        "Live translation search failed — check internet or switch to Arabic for offline search",
                         "Jonli qidiruv amalga oshmadi — internetni tekshiring"
                     )
                 }
@@ -443,10 +464,17 @@ fun GlobalQuranSearchScreen(
                 context.startActivity(Intent.createChooser(share, "NOOR"))
             },
             onOpenInMushaf = {
-                val target = bundle.surahNumber
+                val targetSurah = bundle.surahNumber
+                val targetAyah = bundle.ayahNumber
+                val targetPage = com.example.data.local.catalog.OfflineQuranFullIndex
+                    .getPageNumberForAyah(context, targetSurah, targetAyah) ?: -1
                 stopAudio()
                 activeTafsir = null
-                onOpenSurah(target)
+                if (onOpenPageAt != null) {
+                    onOpenPageAt(targetSurah, targetPage, targetAyah)
+                } else {
+                    onOpenSurah(targetSurah)
+                }
             },
             onDismiss = {
                 stopAudio()

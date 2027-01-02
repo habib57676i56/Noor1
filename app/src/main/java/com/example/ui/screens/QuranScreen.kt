@@ -217,11 +217,21 @@ fun QuranScreen(
     val isLiveSearching by viewModel.quranLiveSearchLoading.collectAsStateWithLifecycle()
     val liveSearchFailed by viewModel.quranLiveSearchError.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
     val openTarget: (Int, Int, Int) -> Unit = { surahNum, pageNum, ayahNum ->
-        if (onOpenPageAt != null) {
-            onOpenPageAt(surahNum.coerceIn(1, 114), pageNum, ayahNum)
+        val safeSurah = surahNum.coerceIn(1, 114)
+        val resolvedPage = if (pageNum in 1..604) {
+            pageNum
+        } else if (ayahNum > 0) {
+            com.example.data.local.catalog.OfflineQuranFullIndex
+                .getPageNumberForAyah(context, safeSurah, ayahNum) ?: pageNum
         } else {
-            onOpenSurah(surahNum.coerceIn(1, 114))
+            pageNum
+        }
+        if (onOpenPageAt != null) {
+            onOpenPageAt(safeSurah, resolvedPage, ayahNum)
+        } else {
+            onOpenSurah(safeSurah)
         }
     }
 
@@ -232,7 +242,6 @@ fun QuranScreen(
     var pageInput by remember { mutableStateOf("1") }
     var showReflectionsJournal by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
     LaunchedEffect(context) {
         MushafReadingPatinaStore.ensureLoaded(context)
     }
@@ -686,16 +695,27 @@ fun QuranScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = L10n.pick(
-                                    lang,
-                                    "الآيات المطابقة (${unifiedVerseResults.size})",
-                                    "Matching Ayahs (${unifiedVerseResults.size})"
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = noorColors.goldAccent
-                            )
+                            Column {
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "الآيات المطابقة (${unifiedVerseResults.size})",
+                                        "Matching Ayahs (${unifiedVerseResults.size})"
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = noorColors.goldAccent
+                                )
+                                Text(
+                                    text = L10n.pick(
+                                        lang,
+                                        "يعمل دون إنترنت · اضغط على أي آية للانتقال إليها وتظليلها",
+                                        "Works offline · Tap any ayah to jump & highlight it"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             TextButton(
                                 onClick = onOpenGlobalQuranSearch,
                                 modifier = Modifier

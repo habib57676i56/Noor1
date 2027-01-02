@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import com.example.data.local.catalog.OfflineQuranFullIndex
 import com.example.data.local.catalog.SurahCatalog
 import com.example.data.local.db.AdhkarFavoriteEntity
 import com.example.data.local.db.AdhkarProgressEntity
@@ -294,6 +295,29 @@ class NoorRepository(
         }
 
         if (isDeviceDefinitelyOffline()) {
+            val offlineSurah = appContext?.let { OfflineQuranFullIndex.getSurahVerses(it, surahNumber) }.orEmpty()
+            if (offlineSurah.isNotEmpty()) {
+                return@withContext SurahLoadResult.Success(
+                    verses = offlineSurah.map { ov ->
+                        val asbab = SurahCatalog.getAsbab(ov.surahNumber, ov.ayahNumber)
+                        QuranVerse(
+                            surahNumber = ov.surahNumber,
+                            numberInSurah = ov.ayahNumber,
+                            globalNumber = ov.globalNumber,
+                            textUthmani = ov.textUthmani,
+                            tafsirAr = "",
+                            audioUrl = SurahCatalog.audioUrlForAyah(ov.surahNumber, ov.ayahNumber, reciter),
+                            translationEn = "",
+                            pageNumber = ov.pageNumber,
+                            juzNumber = ov.juzNumber,
+                            hizbQuarter = ov.hizbQuarter,
+                            asbabAlNuzulAr = asbab?.let { "${it.reasonAr} (${it.sourceAr})" } ?: "",
+                            asbabAlNuzulEn = asbab?.let { "${it.reasonEn} (${it.sourceEn})" } ?: ""
+                        )
+                    },
+                    isOfflineCached = true
+                )
+            }
             return@withContext SurahLoadResult.Error(
                 messageAr = "لا يتوفر اتصال بالإنترنت لتحميل هذه السورة لأول مرة. السور المحفوظة متاحة دائماً دون إنترنت.",
                 messageEn = "No internet connection to download this Surah for the first time. Previously opened & bundled Surahs work fully offline."
@@ -353,6 +377,29 @@ class NoorRepository(
                 )
             }
         } catch (_: Exception) {
+            val offlineSurah = appContext?.let { OfflineQuranFullIndex.getSurahVerses(it, surahNumber) }.orEmpty()
+            if (offlineSurah.isNotEmpty()) {
+                return@withContext SurahLoadResult.Success(
+                    verses = offlineSurah.map { ov ->
+                        val asbab = SurahCatalog.getAsbab(ov.surahNumber, ov.ayahNumber)
+                        QuranVerse(
+                            surahNumber = ov.surahNumber,
+                            numberInSurah = ov.ayahNumber,
+                            globalNumber = ov.globalNumber,
+                            textUthmani = ov.textUthmani,
+                            tafsirAr = "",
+                            audioUrl = SurahCatalog.audioUrlForAyah(ov.surahNumber, ov.ayahNumber, reciter),
+                            translationEn = "",
+                            pageNumber = ov.pageNumber,
+                            juzNumber = ov.juzNumber,
+                            hizbQuarter = ov.hizbQuarter,
+                            asbabAlNuzulAr = asbab?.let { "${it.reasonAr} (${it.sourceAr})" } ?: "",
+                            asbabAlNuzulEn = asbab?.let { "${it.reasonEn} (${it.sourceEn})" } ?: ""
+                        )
+                    },
+                    isOfflineCached = true
+                )
+            }
             SurahLoadResult.Error(
                 messageAr = "لا يتوفر اتصال بالإنترنت لتحميل هذه السورة لأول مرة. السور المحفوظة متاحة دائماً دون إنترنت.",
                 messageEn = "No internet connection to download this Surah for the first time. Previously opened & bundled Surahs work fully offline."
@@ -377,16 +424,39 @@ class NoorRepository(
                 }
             }
 
-            // 1. Search all cached verses in Room using Arabic normalization
+            // 1. Search the bundled 100% offline full-Quran index (all 6,236 verified Uthmani verses)
+            val ctx = appContext
+            if (ctx != null && isArabic && normalizedQuery.isNotEmpty()) {
+                val fullHits = OfflineQuranFullIndex.search(ctx, trimmed, limit = 80)
+                for (v in fullHits) {
+                    val key = v.surahNumber to v.ayahNumber
+                    results[key] = QuranVerseCacheEntity(
+                        surahNumber = v.surahNumber,
+                        numberInSurah = v.ayahNumber,
+                        globalNumber = v.globalNumber,
+                        textUthmani = v.textUthmani,
+                        tafsirAr = "",
+                        translationEn = "",
+                        pageNumber = v.pageNumber,
+                        juzNumber = v.juzNumber,
+                        hizbQuarter = v.hizbQuarter
+                    )
+                }
+                if (results.isNotEmpty()) {
+                    return@withContext results.values.toList()
+                }
+            }
+
+            // 2. Search all cached verses in Room (covers English translations and any extra cached rows)
             val cached = runCatching { dao.getAllCachedVerses() }.getOrDefault(emptyList())
             for (entity in cached) {
                 if (matchesVerse(entity.textUthmani, entity.translationEn)) {
                     results.putIfAbsent(entity.surahNumber to entity.numberInSurah, entity)
-                    if (results.size >= 60) return@withContext results.values.toList()
+                    if (results.size >= 80) return@withContext results.values.toList()
                 }
             }
 
-            // 2. Also include bundled offline Surahs so key Surahs work on first launch offline
+            // 3. Also include bundled offline Surahs so key translations work on first launch offline
             for (surahNum in SurahCatalog.bundledSurahNumbers.sorted()) {
                 val bundled = SurahCatalog.getBundledSurahVerses(surahNum, QuranReciter.ALAFASY).orEmpty()
                 for (v in bundled) {
@@ -403,7 +473,7 @@ class NoorRepository(
                             juzNumber = v.juzNumber,
                             hizbQuarter = v.hizbQuarter
                         )
-                        if (results.size >= 60) return@withContext results.values.toList()
+                        if (results.size >= 80) return@withContext results.values.toList()
                     }
                 }
             }

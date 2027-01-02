@@ -2085,29 +2085,34 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Immediate normalized offline search across cached Room + bundled Surahs
+        val isArabic = QuranSearchNormalizer.containsArabic(clean)
+        if (isArabic) {
+            // Instant 100% offline search across all 6,236 verified Uthmani verses
+            _quranLiveSearchResults.value = emptyList()
+            _quranLiveSearchLoading.value = false
+            _quranLiveSearchError.value = false
+            viewModelScope.launch {
+                _verseSearchResults.value = repo.searchVersesOffline(clean)
+            }
+            return
+        }
+
+        // Immediate offline check for cached/bundled English translations
         viewModelScope.launch {
             _verseSearchResults.value = repo.searchVersesOffline(clean)
         }
 
-        // Debounced live full-Quran word search across all 6,236 verses
+        // Debounced live full-Quran translation search (English / Uzbek / Russian)
         quranLiveSearchJob = viewModelScope.launch {
             _quranLiveSearchLoading.value = true
             _quranLiveSearchError.value = false
             delay(320L)
-            val isArabic = QuranSearchNormalizer.containsArabic(clean)
             val edition = when {
-                isArabic -> "quran-simple-clean"
                 preferences.value.language == com.example.domain.model.AppLanguage.UZBEK -> "uz.sodik"
                 preferences.value.language == com.example.domain.model.AppLanguage.RUSSIAN -> "ru.kuliev"
                 else -> "en.sahih"
             }
-            val apiQuery = if (isArabic) {
-                QuranSearchNormalizer.normalize(clean).ifBlank { clean }
-            } else {
-                clean
-            }
-            val result = NoorLiveOnlineService.searchFullQuran(apiQuery, edition)
+            val result = NoorLiveOnlineService.searchFullQuran(clean, edition)
             result.onSuccess { hits ->
                 _quranLiveSearchResults.value = hits
                 _quranLiveSearchError.value = false

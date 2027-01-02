@@ -263,13 +263,17 @@ fun QuranReaderScreen(
     var isTopControlsCollapsed by rememberSaveable { mutableStateOf(false) }
     var showMoreReaderOptions by rememberSaveable { mutableStateOf(false) }
     var activeMushafPage by remember(surahNumber, openAtLastReadPage, targetPage, targetAyah) {
-        mutableIntStateOf(
-            when {
-                targetPage in 1..604 -> targetPage
-                openAtLastReadPage -> prefs.lastReadPage.coerceIn(1, 604)
-                else -> surahMeta.startPage
-            }
-        )
+        val resolvedTargetPage = when {
+            targetPage in 1..604 -> targetPage
+            targetAyah > 0 -> com.example.data.local.catalog.OfflineQuranFullIndex
+                .getPageNumberForAyah(context, surahNumber, targetAyah) ?: surahMeta.startPage
+            openAtLastReadPage -> prefs.lastReadPage.coerceIn(1, 604)
+            else -> surahMeta.startPage
+        }
+        mutableIntStateOf(resolvedTargetPage.coerceIn(1, 604))
+    }
+    var activeSearchHighlightAyah by remember(surahNumber, targetPage, targetAyah) {
+        mutableStateOf(if (targetAyah > 0) targetAyah else null)
     }
     var jumpToPageNonce by remember { mutableIntStateOf(0) }
     var jumpToPageRequest by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -588,6 +592,11 @@ fun QuranReaderScreen(
 
     // Unified synchronized Ayah (Sheikh audio follow-along OR live microphone tracking)
     val activeSyncedAyah: Int? = activeAudioAyah ?: activeLiveAyah
+    LaunchedEffect(activeSyncedAyah) {
+        if (activeSyncedAyah != null) {
+            activeSearchHighlightAyah = null
+        }
+    }
 
     CompositionLocalProvider(LocalContentColor provides primaryInk) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -635,11 +644,17 @@ fun QuranReaderScreen(
                     activeSyncedVersePage = activeSyncedVerseObj?.pageNumber
                 )
                 val initialPageForSurah = remember(surahNumber, openAtLastReadPage, targetPage, targetAyah) {
+                    val offlinePage = if (targetPage !in 1..604 && targetAyah > 0) {
+                        com.example.data.local.catalog.OfflineQuranFullIndex
+                            .getPageNumberForAyah(context, surahNumber, targetAyah) ?: -1
+                    } else {
+                        targetPage
+                    }
                     resolveInitialMushafPage(
                         surahNumber = surahNumber,
                         openAtLastReadPage = openAtLastReadPage,
                         lastReadPage = prefs.lastReadPage,
-                        targetPage = targetPage
+                        targetPage = offlinePage
                     )
                 }
                 val bookmarkedPairs = remember(bookmarks) {
@@ -747,6 +762,7 @@ fun QuranReaderScreen(
                         activeMushafPage = targetPage
                     },
                     jumpToPageRequest = jumpToPageRequest,
+                    initialHighlightAyah = activeSearchHighlightAyah?.let { surahNumber to it },
                     highlightStyle = highlightStyle,
                     bookmarkedKeys = bookmarkedPairs,
                     loadPageVerses = { pageNum -> viewModel.loadVersesForMushafPage(pageNum) },
@@ -1528,10 +1544,18 @@ fun QuranReaderScreen(
                             QuranReadingTheme.AUTO -> autoMushafPageBg
                         }
                         items(groupedByPage.entries.toList(), key = { "page_${it.key}" }) { (pageNum, pageVerses) ->
-                            val hasTrackedOnPage = activeSyncedAyah != null &&
-                                pageVerses.any { it.numberInSurah == activeSyncedAyah }
+                            val effectiveHighlightedAyah = activeSyncedAyah ?: activeSearchHighlightAyah
+                            val isSearchMatchOnPage = activeSyncedAyah == null &&
+                                activeSearchHighlightAyah != null &&
+                                pageVerses.any { it.numberInSurah == activeSearchHighlightAyah }
+                            val hasTrackedOnPage = effectiveHighlightedAyah != null &&
+                                pageVerses.any { it.numberInSurah == effectiveHighlightedAyah }
                             val animatedTrackedColor by animateColorAsState(
-                                targetValue = if (hasTrackedOnPage) GoldPrimary.copy(alpha = 0.30f) else Color.Transparent,
+                                targetValue = when {
+                                    isSearchMatchOnPage -> GoldPrimary.copy(alpha = 0.36f)
+                                    hasTrackedOnPage -> GoldPrimary.copy(alpha = 0.30f)
+                                    else -> Color.Transparent
+                                },
                                 animationSpec = tween(durationMillis = 320),
                                 label = "text_mushaf_ayah_bg"
                             )
@@ -1541,10 +1565,10 @@ fun QuranReaderScreen(
                                 label = "text_mushaf_page_border"
                             )
 
-                            val annotatedPage = remember(pageVerses, activeSyncedAyah, primaryInk, animatedTrackedColor) {
+                            val annotatedPage = remember(pageVerses, effectiveHighlightedAyah, primaryInk, animatedTrackedColor) {
                                 buildAnnotatedString {
                                     pageVerses.forEachIndexed { idx, v ->
-                                        val isTracked = activeSyncedAyah == v.numberInSurah
+                                        val isTracked = effectiveHighlightedAyah == v.numberInSurah
                                         if (isTracked) {
                                             withStyle(
                                                 SpanStyle(
@@ -1595,13 +1619,19 @@ fun QuranReaderScreen(
                                             lang,
                                             "صفحة $pageNum · الجزء ${pageVerses.first().juzNumber}" +
                                                 if (hasTrackedOnPage) {
-                                                    if (activeAudioAyah != null) " · متابعة التلاوة: آية $activeSyncedAyah"
-                                                    else " · تتبع مباشر: آية $activeSyncedAyah"
+                                                    when {
+                                                        activeAudioAyah != null -> " · متابعة التلاوة: آية $activeSyncedAyah"
+                                                        isSearchMatchOnPage -> " · نتيجة البحث: آية $effectiveHighlightedAyah"
+                                                        else -> " · تتبع مباشر: آية $activeSyncedAyah"
+                                                    }
                                                 } else "",
                                             "Page $pageNum · Juz ${pageVerses.first().juzNumber}" +
                                                 if (hasTrackedOnPage) {
-                                                    if (activeAudioAyah != null) " · Audio Follow: Ayah $activeSyncedAyah"
-                                                    else " · Live Sync: Ayah $activeSyncedAyah"
+                                                    when {
+                                                        activeAudioAyah != null -> " · Audio Follow: Ayah $activeSyncedAyah"
+                                                        isSearchMatchOnPage -> " · Search Match: Ayah $effectiveHighlightedAyah"
+                                                        else -> " · Live Sync: Ayah $activeSyncedAyah"
+                                                    }
                                                 } else ""
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
@@ -1619,8 +1649,9 @@ fun QuranReaderScreen(
                                 audioState.playingSurah == verse.surahNumber &&
                                 audioState.playingAyah == verse.numberInSurah
                             val isLiveTracked = activeSyncedAyah == verse.numberInSurah
+                            val isSearchMatch = activeSyncedAyah == null && activeSearchHighlightAyah == verse.numberInSurah
                             val isMemorizeMode = prefs.quranDisplayMode == QuranDisplayMode.MEMORIZE
-                            val isRevealed = !isMemorizeMode || (revealedInMemorize[verse.numberInSurah] == true) || isLiveTracked
+                            val isRevealed = !isMemorizeMode || (revealedInMemorize[verse.numberInSurah] == true) || isLiveTracked || isSearchMatch
 
                             if (isStudyMode) {
                                 LuxuryTafsirVerseCard(
@@ -1631,6 +1662,7 @@ fun QuranReaderScreen(
                                     isBookmarked = isBookmarked,
                                     isPlaying = isPlayingVerse && audioState.isPlaying,
                                     isLiveTracked = isLiveTracked,
+                                    isSearchHighlighted = isSearchMatch,
                                     isMemorizeMode = false,
                                     isRevealed = true,
                                     showTafsir = showTafsir,
@@ -1640,6 +1672,7 @@ fun QuranReaderScreen(
                                         if (isPlayingVerse) {
                                             viewModel.toggleAudioPauseResume()
                                         } else {
+                                            activeSearchHighlightAyah = null
                                             viewModel.playQuranVerse(verse, state.verses, repeatPerAyah)
                                         }
                                     },
@@ -1673,6 +1706,9 @@ fun QuranReaderScreen(
                                         context.startActivity(Intent.createChooser(shareIntent, "NOOR"))
                                     },
                                     onSavePosition = {
+                                        if (activeSearchHighlightAyah != verse.numberInSurah) {
+                                            activeSearchHighlightAyah = null
+                                        }
                                         lastVisibleAyah = verse.numberInSurah
                                         viewModel.saveLastRead(verse.surahNumber, verse.numberInSurah)
                                     }
@@ -1686,6 +1722,7 @@ fun QuranReaderScreen(
                                     isBookmarked = isBookmarked,
                                     isPlaying = isPlayingVerse && audioState.isPlaying,
                                     isLiveTracked = isLiveTracked,
+                                    isSearchHighlighted = isSearchMatch,
                                     isMemorizeMode = isMemorizeMode,
                                     isRevealed = isRevealed,
                                     showTafsir = false,
@@ -1697,6 +1734,7 @@ fun QuranReaderScreen(
                                         if (isPlayingVerse) {
                                             viewModel.toggleAudioPauseResume()
                                         } else {
+                                            activeSearchHighlightAyah = null
                                             viewModel.playQuranVerse(verse, state.verses, repeatPerAyah)
                                         }
                                     },
@@ -1704,6 +1742,9 @@ fun QuranReaderScreen(
                                         viewModel.toggleBookmark(verse.surahNumber, verse.numberInSurah, verse.textUthmani)
                                     },
                                     onSavePosition = {
+                                        if (activeSearchHighlightAyah != verse.numberInSurah) {
+                                            activeSearchHighlightAyah = null
+                                        }
                                         lastVisibleAyah = verse.numberInSurah
                                         viewModel.saveLastRead(verse.surahNumber, verse.numberInSurah)
                                     }
@@ -2142,6 +2183,7 @@ private fun VerseCard(
     isBookmarked: Boolean,
     isPlaying: Boolean,
     isLiveTracked: Boolean,
+    isSearchHighlighted: Boolean = false,
     isMemorizeMode: Boolean,
     isRevealed: Boolean,
     showTafsir: Boolean,
@@ -2155,7 +2197,7 @@ private fun VerseCard(
     val noorColors = LocalNoorColors.current
 
     LiquidGlassCard(
-        goldBorder = isPlaying || isLiveTracked,
+        goldBorder = isPlaying || isLiveTracked || isSearchHighlighted,
         onClick = {
             if (isMemorizeMode) onToggleReveal() else onSavePosition()
         },
@@ -2173,7 +2215,7 @@ private fun VerseCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(GoldPrimary.copy(alpha = if (isLiveTracked) 0.35f else 0.2f))
+                        .background(GoldPrimary.copy(alpha = if (isLiveTracked || isSearchHighlighted) 0.38f else 0.2f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -2194,6 +2236,21 @@ private fun VerseCard(
                     ) {
                         Text(
                             text = L10n.pick(lang, "تتبع مباشر", "Live Sync"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                    }
+                } else if (isSearchHighlighted) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(GoldPrimary.copy(alpha = 0.28f))
+                            .border(1.dp, GoldBright, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = L10n.pick(lang, "نتيجة البحث", "Search Match"),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = noorColors.goldAccent
