@@ -86,7 +86,8 @@ enum class WeatherSkyCondition(val key: String) {
             precipitationMm: Double,
             rainMm: Double,
             showersMm: Double,
-            snowfallCm: Double
+            snowfallCm: Double,
+            visualCloudCoverPercent: Int = cloudCoverPercent
         ): WeatherSkyCondition = when {
             wmoCode in listOf(95, 96, 99) -> STORM
             snowfallCm > 0.0 || wmoCode in listOf(71, 73, 75, 77, 85, 86) -> SNOW
@@ -95,9 +96,35 @@ enum class WeatherSkyCondition(val key: String) {
             rainMm > 0.05 || showersMm > 0.05 || precipitationMm > 0.1 ||
                 wmoCode in listOf(51, 53, 55, 56, 57) -> DRIZZLE
             wmoCode == 45 || wmoCode == 48 -> FOG
-            wmoCode == 3 || cloudCoverPercent >= 82 -> CLOUDY
-            wmoCode == 2 || cloudCoverPercent >= 32 -> PARTLY_CLOUDY
+            wmoCode == 3 -> CLOUDY
+            wmoCode == 2 -> if (visualCloudCoverPercent >= 88) CLOUDY else PARTLY_CLOUDY
+            // Trust WMO 0/1 (Clear / Mainly Clear) unless dense low/mid cloud cover is genuinely present.
+            // Raw total cloud_cover includes invisible thin high-altitude cirrus that makes clear skies look falsely cloudy.
+            wmoCode == 0 || wmoCode == 1 -> when {
+                visualCloudCoverPercent >= 86 -> CLOUDY
+                visualCloudCoverPercent >= 56 -> PARTLY_CLOUDY
+                else -> CLEAR
+            }
+            visualCloudCoverPercent >= 85 -> CLOUDY
+            visualCloudCoverPercent >= 42 -> PARTLY_CLOUDY
             else -> fromWmoCode(wmoCode)
+        }
+
+        /** Computes visually opaque cloud cover from Open-Meteo layer breakdown (low/mid heavy, high cirrus light). */
+        fun computeVisualCloudCover(
+            totalCloudCover: Int,
+            lowCloudCover: Int?,
+            midCloudCover: Int?,
+            highCloudCover: Int?
+        ): Int {
+            if (lowCloudCover == null && midCloudCover == null && highCloudCover == null) {
+                return totalCloudCover.coerceIn(0, 100)
+            }
+            val low = (lowCloudCover ?: 0).coerceIn(0, 100)
+            val mid = (midCloudCover ?: 0).coerceIn(0, 100)
+            val high = (highCloudCover ?: 0).coerceIn(0, 100)
+            val weighted = (low * 0.95 + mid * 0.78 + high * 0.14).roundToInt()
+            return maxOf(low, (mid * 0.90).roundToInt(), weighted).coerceIn(0, 100)
         }
     }
 }
@@ -117,6 +144,7 @@ data class LiveWeatherSnapshot(
     val humidityPercent: Int? = null,
     val windSpeedKmh: Double? = null,
     val cloudCoverPercent: Int = 0,
+    val visualCloudCoverPercent: Int = 0,
     val precipitationMm: Double = 0.0,
     val snowfallCm: Double = 0.0,
     val hourlyForecast: List<HourlyWeatherSlot> = emptyList(),
@@ -147,18 +175,24 @@ object LiveWeatherRepository {
     private const val KEY_WIND_KMH = "weather_wind_kmh"
     private const val KEY_HAS_WIND = "weather_has_wind"
     private const val KEY_CLOUD = "weather_cloud_pct"
+    private const val KEY_VISUAL_CLOUD = "weather_visual_cloud_pct"
     private const val KEY_PRECIP_MM = "weather_precip_mm"
     private const val KEY_SNOW_CM = "weather_snow_cm"
     private const val KEY_HOURLY_JSON = "weather_hourly_json"
     private const val KEY_LOC_KEY = "weather_loc_key"
     private const val KEY_FETCHED_AT = "weather_fetched_at"
-    private const val CACHE_TTL_MS = 8L * 60_000L
+    private const val KEY_SCHEMA_VERSION = "weather_condition_schema"
+    private const val CURRENT_SCHEMA_VERSION = 2
+    private const val CACHE_TTL_MS = 5L * 60_000L
 
     private val _state = MutableStateFlow(LiveWeatherSnapshot())
     val state: StateFlow<LiveWeatherSnapshot> = _state.asStateFlow()
 
     @Volatile
     private var loadedFromPrefs = false
+
+    @Volatile
+    private var loadedSchemaVersion = 0
 
     @Volatile
     private var inFlightKey: String? = null
@@ -178,13 +212,17 @@ object LiveWeatherRepository {
                 val hasHumidity = sp.getBoolean(KEY_HAS_HUMIDITY, false)
                 val hasWind = sp.getBoolean(KEY_HAS_WIND, false)
                 val hourly = decodeHourly(sp.getString(KEY_HOURLY_JSON, null))
+                val totalCloud = sp.getInt(KEY_CLOUD, 0)
+                val visualCloud = sp.getInt(KEY_VISUAL_CLOUD, totalCloud)
+                loadedSchemaVersion = sp.getInt(KEY_SCHEMA_VERSION, 0)
                 _state.value = LiveWeatherSnapshot(
                     condition = WeatherSkyCondition.fromKey(sp.getString(KEY_CONDITION, "clear")),
                     temperatureC = if (hasTemp) sp.getFloat(KEY_TEMP_C, 0f).toDouble() else null,
                     apparentTemperatureC = if (hasApparent) sp.getFloat(KEY_APPARENT_C, 0f).toDouble() else null,
                     humidityPercent = if (hasHumidity) sp.getInt(KEY_HUMIDITY, 0) else null,
                     windSpeedKmh = if (hasWind) sp.getFloat(KEY_WIND_KMH, 0f).toDouble() else null,
-                    cloudCoverPercent = sp.getInt(KEY_CLOUD, 0),
+                    cloudCoverPercent = totalCloud,
+                    visualCloudCoverPercent = visualCloud,
                     precipitationMm = sp.getFloat(KEY_PRECIP_MM, 0f).toDouble().coerceAtLeast(0.0),
                     snowfallCm = sp.getFloat(KEY_SNOW_CM, 0f).toDouble().coerceAtLeast(0.0),
                     hourlyForecast = hourly,
@@ -215,6 +253,7 @@ object LiveWeatherRepository {
         val current = _state.value
         val now = System.currentTimeMillis()
         val isFresh = current.isLiveLoaded &&
+            loadedSchemaVersion >= CURRENT_SCHEMA_VERSION &&
             current.locationKey == locKey &&
             current.apparentTemperatureC != null &&
             (now - current.fetchedAtMillis) in 0L..CACHE_TTL_MS
@@ -227,6 +266,7 @@ object LiveWeatherRepository {
                 fetchFromOpenMeteo(latitude, longitude, locKey)
             }
             if (fetched != null) {
+                loadedSchemaVersion = CURRENT_SCHEMA_VERSION
                 _state.value = fetched
                 persist(context, fetched)
                 runCatching {
@@ -251,7 +291,7 @@ object LiveWeatherRepository {
             val lonStr = String.format(Locale.US, "%.4f", longitude)
             val endpoint =
                 "https://api.open-meteo.com/v1/forecast?latitude=$latStr&longitude=$lonStr" +
-                    "&current=weather_code,is_day,cloud_cover,precipitation,rain,showers,snowfall,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+                    "&current=weather_code,is_day,cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation,rain,showers,snowfall,temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
                     "&hourly=temperature_2m,weather_code&forecast_hours=8&timezone=auto"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -267,6 +307,15 @@ object LiveWeatherRepository {
                 val current = root.optJSONObject("current") ?: return null
                 val wmo = current.optInt("weather_code", 0)
                 val clouds = current.optInt("cloud_cover", 0).coerceIn(0, 100)
+                val lowClouds = current.optIntOrNull("cloud_cover_low")?.coerceIn(0, 100)
+                val midClouds = current.optIntOrNull("cloud_cover_mid")?.coerceIn(0, 100)
+                val highClouds = current.optIntOrNull("cloud_cover_high")?.coerceIn(0, 100)
+                val visualClouds = WeatherSkyCondition.computeVisualCloudCover(
+                    totalCloudCover = clouds,
+                    lowCloudCover = lowClouds,
+                    midCloudCover = midClouds,
+                    highCloudCover = highClouds
+                )
                 val precip = (current.optDoubleOrNull("precipitation") ?: 0.0).coerceAtLeast(0.0)
                 val rain = (current.optDoubleOrNull("rain") ?: 0.0).coerceAtLeast(0.0)
                 val showers = (current.optDoubleOrNull("showers") ?: 0.0).coerceAtLeast(0.0)
@@ -284,7 +333,8 @@ object LiveWeatherRepository {
                     precipitationMm = precip,
                     rainMm = rain,
                     showersMm = showers,
-                    snowfallCm = snowfall
+                    snowfallCm = snowfall,
+                    visualCloudCoverPercent = visualClouds
                 )
 
                 val hourlyList = mutableListOf<HourlyWeatherSlot>()
@@ -317,6 +367,7 @@ object LiveWeatherRepository {
                     humidityPercent = humidity,
                     windSpeedKmh = wind,
                     cloudCoverPercent = clouds,
+                    visualCloudCoverPercent = visualClouds,
                     precipitationMm = maxOf(precip, rain + showers),
                     snowfallCm = snowfall,
                     hourlyForecast = hourlyList,
@@ -334,6 +385,11 @@ object LiveWeatherRepository {
         if (!has(key) || isNull(key)) return null
         val v = optDouble(key)
         return if (v.isNaN()) null else v
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? {
+        if (!has(key) || isNull(key)) return null
+        return optInt(key)
     }
 
     private fun encodeHourly(list: List<HourlyWeatherSlot>): String {
@@ -389,11 +445,13 @@ object LiveWeatherRepository {
                 sp.putFloat(KEY_WIND_KMH, snapshot.windSpeedKmh.toFloat())
             }
             sp.putInt(KEY_CLOUD, snapshot.cloudCoverPercent)
+            sp.putInt(KEY_VISUAL_CLOUD, snapshot.visualCloudCoverPercent)
             sp.putFloat(KEY_PRECIP_MM, snapshot.precipitationMm.toFloat())
             sp.putFloat(KEY_SNOW_CM, snapshot.snowfallCm.toFloat())
             sp.putString(KEY_HOURLY_JSON, encodeHourly(snapshot.hourlyForecast))
             sp.putString(KEY_LOC_KEY, snapshot.locationKey)
             sp.putLong(KEY_FETCHED_AT, snapshot.fetchedAtMillis)
+            sp.putInt(KEY_SCHEMA_VERSION, CURRENT_SCHEMA_VERSION)
         }
     }
 }

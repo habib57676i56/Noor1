@@ -60,7 +60,9 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import com.example.ui.components.Icon
@@ -130,6 +132,9 @@ import com.example.data.quran.MushafHighlightStyle
 import com.example.data.quran.MushafPageLayout
 import com.example.data.quran.NormalizedRect
 import com.example.data.quran.WordLinguisticAnalysis
+import com.example.data.remote.AyahMultiTafsirBundle
+import com.example.data.remote.NoorLiveOnlineService
+import com.example.domain.model.AppLanguage
 import com.example.ui.components.IslamicRosetteOrnament
 import com.example.ui.i18n.L10n
 import com.example.ui.i18n.LocalAppLanguage
@@ -1000,6 +1005,8 @@ fun MushafFocusSpotlightOverlay(
 fun MushafAyahContextualMenu(
     selectedAyah: AyahPageRegion,
     ayahTextUthmani: String,
+    cachedTafsirAr: String = "",
+    cachedTranslationEn: String = "",
     isBookmarked: Boolean,
     placeAboveAyah: Boolean,
     nightMode: Boolean,
@@ -1105,6 +1112,19 @@ fun MushafAyahContextualMenu(
                         )
                     }
                 }
+
+                // Inline Multilingual Tafsir (Arabic · O'zbek · English · Русский) immediately visible on long-press!
+                MultilingualAyahTafsirPanel(
+                    surahNumber = selectedAyah.surahNumber,
+                    ayahNumber = selectedAyah.ayahNumber,
+                    cachedTafsirAr = cachedTafsirAr,
+                    cachedTranslationEn = cachedTranslationEn,
+                    nightMode = nightMode,
+                    ink = ink,
+                    mutedInk = mutedInk,
+                    compact = true,
+                    onExpandFullTafsir = onOpenTafsir
+                )
 
                 // Primary Actions: Start Reading from here | Listen + 1-Tap Repeat Count (x1/x3/x5/x7) | Memorize
                 Row(
@@ -1369,6 +1389,7 @@ private fun ContextualMiniActionChip(
 fun AyahLinguisticAnalysisSheet(
     analysis: AyahLinguisticAnalysis,
     initialTab: LinguisticSheetTab,
+    cachedTranslationEn: String = "",
     onImportLinguisticPack: () -> Unit,
     onPlayAyah: () -> Unit,
     onDismiss: () -> Unit
@@ -1578,41 +1599,325 @@ fun AyahLinguisticAnalysisSheet(
                         }
 
                         else -> {
-                            // TAFSIR TAB (strictly separated from I'rab/Sarf)
+                            // TAFSIR TAB (Arabic · O'zbek · English · Русский with live multi-edition fetch & offline fallback)
                             item {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = GoldPrimary, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = L10n.pick(lang, "التفسير الميسّر", "Tafsir Al-Muyassar"),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                        Text(
-                                            text = analysis.tafsirMuyassarAr.ifBlank {
-                                                L10n.pick(
-                                                    lang,
-                                                    "التفسير الميسر لهذه الآية غير محفوظ محلياً بعد. افتح السورة أثناء الاتصال بالإنترنت لحفظه دون إنترنت.",
-                                                    "Tafsir Al-Muyassar for this Ayah is not cached offline yet. Open this Surah once online to cache it."
-                                                )
-                                            },
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            lineHeight = 24.sp
-                                        )
-                                    }
+                                val isDark = MaterialTheme.colorScheme.surface.let {
+                                    (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f
                                 }
+                                MultilingualAyahTafsirPanel(
+                                    surahNumber = analysis.surahNumber,
+                                    ayahNumber = analysis.ayahNumber,
+                                    cachedTafsirAr = analysis.tafsirMuyassarAr,
+                                    cachedTranslationEn = cachedTranslationEn,
+                                    nightMode = isDark,
+                                    ink = MaterialTheme.colorScheme.onSurface,
+                                    mutedInk = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    compact = false
+                                )
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class MushafTafsirLanguage(val chipLabel: String) {
+    ARABIC("العربية"),
+    UZBEK("O‘zbek"),
+    ENGLISH("English"),
+    RUSSIAN("Русский");
+
+    companion object {
+        fun fromAppLanguage(lang: AppLanguage): MushafTafsirLanguage = when (lang) {
+            AppLanguage.ARABIC -> ARABIC
+            AppLanguage.UZBEK -> UZBEK
+            AppLanguage.ENGLISH -> ENGLISH
+            AppLanguage.RUSSIAN -> RUSSIAN
+        }
+    }
+}
+
+private object MushafMultiTafsirMemoryCache {
+    private const val MAX_ENTRIES = 80
+    private val map = object : LinkedHashMap<String, AyahMultiTafsirBundle>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AyahMultiTafsirBundle>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun get(surah: Int, ayah: Int): AyahMultiTafsirBundle? = map["$surah:$ayah"]
+
+    @Synchronized
+    fun put(surah: Int, ayah: Int, bundle: AyahMultiTafsirBundle) {
+        map["$surah:$ayah"] = bundle
+    }
+}
+
+/**
+ * Reusable inline Tafsir & Translation panel displaying verified Arabic (Al-Muyassar / Al-Jalalayn),
+ * Uzbek (Shayx Muhammad Sodiq), English (Sahih International), and Russian (Elmir Kuliev).
+ */
+@Composable
+private fun MultilingualAyahTafsirPanel(
+    surahNumber: Int,
+    ayahNumber: Int,
+    cachedTafsirAr: String,
+    cachedTranslationEn: String,
+    nightMode: Boolean,
+    ink: Color,
+    mutedInk: Color,
+    compact: Boolean,
+    onExpandFullTafsir: (() -> Unit)? = null
+) {
+    val appLang = LocalAppLanguage.current
+    var selectedTafsirLang by remember(surahNumber, ayahNumber, appLang) {
+        mutableStateOf(MushafTafsirLanguage.fromAppLanguage(appLang))
+    }
+    var bundle by remember(surahNumber, ayahNumber) {
+        mutableStateOf(MushafMultiTafsirMemoryCache.get(surahNumber, ayahNumber))
+    }
+    var loading by remember(surahNumber, ayahNumber) { mutableStateOf(bundle == null) }
+    var failedOnline by remember(surahNumber, ayahNumber) { mutableStateOf(false) }
+
+    LaunchedEffect(surahNumber, ayahNumber) {
+        val cached = MushafMultiTafsirMemoryCache.get(surahNumber, ayahNumber)
+        if (cached != null) {
+            bundle = cached
+            loading = false
+            failedOnline = false
+            return@LaunchedEffect
+        }
+        loading = true
+        failedOnline = false
+        NoorLiveOnlineService.fetchAyahMultiTafsir(surahNumber, ayahNumber)
+            .onSuccess { fetched ->
+                MushafMultiTafsirMemoryCache.put(surahNumber, ayahNumber, fetched)
+                bundle = fetched
+                failedOnline = false
+            }
+            .onFailure {
+                failedOnline = true
+            }
+        loading = false
+    }
+
+    val panelBg = if (nightMode) Color(0xFF102A21) else Color(0xFFF6EFE0)
+    val panelBorder = if (nightMode) GoldBright.copy(alpha = 0.28f) else GoldPrimary.copy(alpha = 0.36f)
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = panelBg,
+        border = BorderStroke(1.dp, panelBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(if (compact) "mushaf_inline_tafsir_panel" else "mushaf_sheet_tafsir_panel")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoStories,
+                        contentDescription = null,
+                        tint = if (nightMode) GoldBright else GoldPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = when (selectedTafsirLang) {
+                            MushafTafsirLanguage.ARABIC -> "التفسير الميسّر"
+                            MushafTafsirLanguage.UZBEK -> "O‘zbekcha tafsir · Shayx Muhammad Sodiq"
+                            MushafTafsirLanguage.ENGLISH -> "English · Sahih International"
+                            MushafTafsirLanguage.RUSSIAN -> "Русский · Эльмир Кулиев"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (nightMode) GoldBright else EmeraldDeep,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = GoldPrimary
+                    )
+                } else if (compact && onExpandFullTafsir != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onExpandFullTafsir)
+                            .padding(horizontal = 6.dp)
+                            .testTag("mushaf_inline_tafsir_more")
+                    ) {
+                        Text(
+                            text = L10n.pick(appLang, "المزيد", "More", "Batafsil", "Подробнее"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (nightMode) GoldBright else EmeraldPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // 4-Language Selector Chips (Arabic · Uzbek · English · Russian) with >=48dp touch targets
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MushafTafsirLanguage.entries.forEach { tLang ->
+                    val isSelected = selectedTafsirLang == tLang
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = when {
+                            isSelected && nightMode -> GoldBright.copy(alpha = 0.22f)
+                            isSelected -> EmeraldPrimary
+                            nightMode -> Color(0xFF17382D)
+                            else -> Color(0xFFEBE1CC)
+                        },
+                        border = if (isSelected) {
+                            BorderStroke(1.dp, if (nightMode) GoldBright else EmeraldPrimary)
+                        } else null,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { selectedTafsirLang = tLang }
+                            .testTag("mushaf_tafsir_lang_${tLang.name.lowercase()}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = tLang.chipLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = when {
+                                    isSelected && nightMode -> GoldBright
+                                    isSelected -> Color.White
+                                    else -> ink
+                                },
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            val currentText = when (selectedTafsirLang) {
+                MushafTafsirLanguage.ARABIC -> bundle?.tafsirMuyassarAr?.ifBlank { cachedTafsirAr } ?: cachedTafsirAr
+                MushafTafsirLanguage.UZBEK -> bundle?.uzbekSodik.orEmpty()
+                MushafTafsirLanguage.ENGLISH -> bundle?.englishSahih?.ifBlank { cachedTranslationEn } ?: cachedTranslationEn
+                MushafTafsirLanguage.RUSSIAN -> bundle?.russianKuliev.orEmpty()
+            }
+            val jalalaynText = if (!compact && selectedTafsirLang == MushafTafsirLanguage.ARABIC) {
+                bundle?.tafsirJalalaynAr.orEmpty()
+            } else {
+                ""
+            }
+            val textDir = if (selectedTafsirLang == MushafTafsirLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
+            val textAlign = if (selectedTafsirLang == MushafTafsirLanguage.ARABIC) TextAlign.Right else TextAlign.Left
+
+            val bodyModifier = if (compact) {
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 38.dp, max = 128.dp)
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            CompositionLocalProvider(LocalLayoutDirection provides textDir) {
+                Column(
+                    modifier = bodyModifier,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (currentText.isNotBlank()) {
+                        Text(
+                            text = currentText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ink,
+                            lineHeight = if (compact) 21.sp else 24.sp,
+                            textAlign = textAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (jalalaynText.isNotBlank()) {
+                            HorizontalDivider(color = panelBorder)
+                            Text(
+                                text = "تفسير الجلالين",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (nightMode) GoldBright else EmeraldDeep
+                            )
+                            Text(
+                                text = jalalaynText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ink,
+                                lineHeight = 24.sp,
+                                textAlign = TextAlign.Right,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else if (loading) {
+                        Text(
+                            text = when (selectedTafsirLang) {
+                                MushafTafsirLanguage.ARABIC -> "جاري تحميل التفسير..."
+                                MushafTafsirLanguage.UZBEK -> "Tafsir yuklanmoqda..."
+                                MushafTafsirLanguage.ENGLISH -> "Loading Tafsir..."
+                                MushafTafsirLanguage.RUSSIAN -> "Загрузка тафсира..."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedInk,
+                            textAlign = textAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (failedOnline) {
+                        Text(
+                            text = when (selectedTafsirLang) {
+                                MushafTafsirLanguage.ARABIC -> "التفسير الميسّر لهذه الآية يحتاج اتصالاً بالإنترنت لتحميله أول مرة."
+                                MushafTafsirLanguage.UZBEK -> "O‘zbekcha tafsirni yuklash uchun internetga ulaning."
+                                MushafTafsirLanguage.ENGLISH -> "Connect to the internet to load the English translation."
+                                MushafTafsirLanguage.RUSSIAN -> "Подключитесь к интернету, чтобы загрузить русский перевод."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedInk,
+                            textAlign = textAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            text = L10n.pick(
+                                appLang,
+                                "لا يتوفر نص لهذا التفسير حالياً.",
+                                "No Tafsir text available for this Ayah right now.",
+                                "Bu oyat uchun tafsir topilmadi.",
+                                "Текст тафсира для этого аята сейчас недоступен."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedInk,
+                            textAlign = textAlign,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

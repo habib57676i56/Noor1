@@ -400,10 +400,11 @@ fun HeroPrayerGlassCard(
             val adhanGlow = adhanGlowState.value.coerceIn(0f, 1f)
 
             // 2A. Live weather telemetry feeding real cloud density, wind drift, humidity haze & overcast darkening
-            val liveCloudCoverFrac = if (weatherSnapshot.isLiveLoaded) {
-                (weatherSnapshot.cloudCoverPercent / 100f).coerceIn(0f, 1f)
-            } else {
-                0.34f
+            val liveCloudCoverFrac = when {
+                !weatherSnapshot.isLiveLoaded -> 0.04f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.CLEAR ->
+                    (weatherSnapshot.visualCloudCoverPercent / 100f).coerceIn(0f, 0.22f)
+                else -> (weatherSnapshot.visualCloudCoverPercent / 100f).coerceIn(0f, 1f)
             }
             val liveWindKmh = if (weatherSnapshot.isLiveLoaded) {
                 (weatherSnapshot.windSpeedKmh ?: 9.0).toFloat().coerceIn(0f, 55f)
@@ -418,6 +419,7 @@ fun HeroPrayerGlassCard(
             val cloudOvercastRamp = ((liveCloudCoverFrac - 0.42f) / 0.58f).coerceIn(0f, 1f)
             val liveOvercastFrac = when {
                 !weatherSnapshot.isLiveLoaded -> 0f
+                weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.CLEAR -> 0f
                 weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.STORM ->
                     maxOf(0.85f, cloudOvercastRamp)
                 weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.RAIN ->
@@ -432,7 +434,7 @@ fun HeroPrayerGlassCard(
                     maxOf(0.40f, cloudOvercastRamp)
                 weatherSnapshot.condition == com.example.data.weather.WeatherSkyCondition.PARTLY_CLOUDY ->
                     (cloudOvercastRamp * 0.42f).coerceIn(0.08f, 0.42f)
-                else -> (cloudOvercastRamp * 0.25f).coerceIn(0f, 0.22f)
+                else -> 0f
             }
             val liveRainIntensity = when {
                 !weatherSnapshot.isLiveLoaded -> 0f
@@ -602,6 +604,7 @@ fun HeroPrayerGlassCard(
                         animateMotion = use3dParallax,
                         adhanGlow = adhanGlow,
                         rainIntensity = liveRainIntensity,
+                        cloudCoverFraction = liveCloudCoverFrac,
                         moonBehindClouds = if (effectiveMoonVisible) {
                             {
                                 val moonCx = livingMoonPos.x

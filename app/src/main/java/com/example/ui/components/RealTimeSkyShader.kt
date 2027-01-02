@@ -193,9 +193,11 @@ internal object RealTimeSkyShaderEngine {
             float wx = (gnoise(float2(px * 0.72 + 2.1, py * 0.72 + 1.4)) - 0.5) * 0.44;
             float wy = (gnoise(float2(px * 0.72 + 6.7, py * 0.72 + 4.2)) - 0.5) * 0.28;
             float field = cloudFbm4(float2(px + wx, py + wy));
-            float thresh = mix(0.68, 0.34, clamp(uCloudCover, 0.0, 1.0));
+            float cloudPresence = smoothstep(0.06, 0.24, clamp(uCloudCover, 0.0, 1.0));
+            if (cloudPresence <= 0.004) return 0.0;
+            float thresh = mix(0.82, 0.34, clamp(uCloudCover, 0.0, 1.0));
             float softness = mix(0.11, 0.16, clamp(uOvercast, 0.0, 1.0));
-            float d = smoothstep(thresh, thresh + softness, field);
+            float d = smoothstep(thresh, thresh + softness, field) * cloudPresence;
             d *= smoothstep(0.06, 0.24, hNorm) * (1.0 - smoothstep(0.76, 0.98, hNorm));
             return clamp(d * (0.88 + 0.10 * clamp(uOvercast, 0.0, 1.0)), 0.0, 0.96);
         }
@@ -454,10 +456,11 @@ internal object RealTimeSkyShaderEngine {
             float strikeDist2 = dot(strikeVec, strikeVec);
             float sunProx = exp(-sunDist * 1.75);
 
-            if (uStormIntensity < 0.55) {
+            float cirrusPresence = smoothstep(0.05, 0.30, clamp(uCloudCover, 0.0, 1.0));
+            if (uStormIntensity < 0.55 && cirrusPresence > 0.005) {
                 float2 cirrusUv = float2(uv.x * aspect * 2.4 - driftBase * 0.34 - 0.25, uv.y * 7.5 + 1.5);
                 float cWisp = cloudFbm4(cirrusUv) * smoothstep(0.32, 0.92, hNorm);
-                float cMask = smoothstep(0.62 - uCloudCover * 0.08, 0.84, cWisp) * (0.24 + 0.14 * (1.0 - uOvercast)) * (1.0 - uStormIntensity);
+                float cMask = smoothstep(0.66 - uCloudCover * 0.10, 0.85, cWisp) * cirrusPresence * (0.24 + 0.14 * (1.0 - uOvercast)) * (1.0 - uStormIntensity);
                 float3 cirrusCol = mix(uHorizonColor, float3(1.0, 0.98, 0.95), 0.52);
                 if (lowSolarArc > 0.02) {
                     float3 alpenglow = mix(float3(1.0, 0.44, 0.42), float3(1.0, 0.78, 0.38), exp(-sunDist * 1.6));
@@ -492,9 +495,10 @@ internal object RealTimeSkyShaderEngine {
             float edgeTuft = isReflection < 0.5 ? cloudFbm4(cCoord * 2.35 + float2(9.3, -4.1)) : baseMacro;
             float sculptedField = baseMacro * 0.78 + edgeTuft * 0.22;
 
-            float thresh = mix(0.68, 0.34, clamp(uCloudCover, 0.0, 1.0));
+            float cumulusPresence = smoothstep(0.06, 0.24, clamp(uCloudCover, 0.0, 1.0));
+            float thresh = mix(0.82, 0.34, clamp(uCloudCover, 0.0, 1.0));
             float softness = mix(0.11, 0.16, clamp(uOvercast, 0.0, 1.0));
-            float cloudAlpha = smoothstep(thresh, thresh + softness, sculptedField);
+            float cloudAlpha = smoothstep(thresh, thresh + softness, sculptedField) * cumulusPresence;
             cloudAlpha *= smoothstep(0.06, 0.24, hNorm) * (1.0 - smoothstep(0.76, 0.98, hNorm));
 
             if (cloudAlpha > 0.005) {

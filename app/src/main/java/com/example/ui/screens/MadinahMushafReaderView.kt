@@ -1147,6 +1147,8 @@ fun MadinahMushafReaderView(
                 MushafAyahContextualMenu(
                     selectedAyah = activeSelected,
                     ayahTextUthmani = selectedVerse?.textUthmani.orEmpty(),
+                    cachedTafsirAr = selectedVerse?.tafsirAr.orEmpty(),
+                    cachedTranslationEn = selectedVerse?.translationEn.orEmpty(),
                     isBookmarked = bookmarkedKeys.contains(activeSelected.surahNumber to activeSelected.ayahNumber),
                     placeAboveAyah = placeAbove,
                     nightMode = nightInvertEnabled,
@@ -2151,9 +2153,11 @@ fun MadinahMushafReaderView(
 
     // Structured RTL Linguistic Analysis Sheet (I'rab, Sarf, Tafsir)
     activeLinguisticAnalysis?.let { analysis ->
+        val matchedVerse = resolveVerseFor(analysis.surahNumber, analysis.ayahNumber)
         AyahLinguisticAnalysisSheet(
             analysis = analysis,
             initialTab = activeLinguisticTab,
+            cachedTranslationEn = matchedVerse?.translationEn.orEmpty(),
             onImportLinguisticPack = {
                 linguisticPackImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             },

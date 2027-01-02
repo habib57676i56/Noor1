@@ -213,7 +213,7 @@ fun LiveWeatherAndMoonSheet(
                 WeatherMetricTile(
                     icon = Icons.Rounded.Cloud,
                     label = L10n.pick(lang, "الغيوم", "Clouds"),
-                    value = "${snapshot.cloudCoverPercent}%",
+                    value = "${snapshot.visualCloudCoverPercent}%",
                     modifier = Modifier.weight(1f)
                 )
             }
