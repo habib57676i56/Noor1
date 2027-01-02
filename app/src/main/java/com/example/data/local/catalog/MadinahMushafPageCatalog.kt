@@ -110,6 +110,54 @@ object MadinahMushafPageCatalog {
         return start..end
     }
 
+    /**
+     * Exact starting Surah, Ayah, and page range for each of the 30 Ajza
+     * according to the King Fahd Complex Madinah Mushaf (Hafs 'an 'Asim).
+     */
+    data class JuzStartInfo(
+        val juzNumber: Int,
+        val surahNumber: Int,
+        val ayahNumber: Int,
+        val startPage: Int,
+        val endPage: Int
+    )
+
+    val JUZ_START_INFOS: List<JuzStartInfo> = listOf(
+        JuzStartInfo(1, 1, 1, 1, 21),
+        JuzStartInfo(2, 2, 142, 22, 41),
+        JuzStartInfo(3, 2, 253, 42, 61),
+        JuzStartInfo(4, 3, 93, 62, 81),
+        JuzStartInfo(5, 4, 24, 82, 101),
+        JuzStartInfo(6, 4, 148, 102, 120),
+        JuzStartInfo(7, 5, 82, 121, 141),
+        JuzStartInfo(8, 6, 111, 142, 161),
+        JuzStartInfo(9, 7, 88, 162, 181),
+        JuzStartInfo(10, 8, 41, 182, 200),
+        JuzStartInfo(11, 9, 93, 201, 221),
+        JuzStartInfo(12, 11, 6, 222, 241),
+        JuzStartInfo(13, 12, 53, 242, 261),
+        JuzStartInfo(14, 15, 1, 262, 281),
+        JuzStartInfo(15, 17, 1, 282, 301),
+        JuzStartInfo(16, 18, 75, 302, 321),
+        JuzStartInfo(17, 21, 1, 322, 341),
+        JuzStartInfo(18, 23, 1, 342, 361),
+        JuzStartInfo(19, 25, 21, 362, 381),
+        JuzStartInfo(20, 27, 56, 382, 401),
+        JuzStartInfo(21, 29, 46, 402, 421),
+        JuzStartInfo(22, 33, 31, 422, 441),
+        JuzStartInfo(23, 36, 28, 442, 461),
+        JuzStartInfo(24, 39, 32, 462, 481),
+        JuzStartInfo(25, 41, 47, 482, 501),
+        JuzStartInfo(26, 46, 1, 502, 521),
+        JuzStartInfo(27, 51, 31, 522, 541),
+        JuzStartInfo(28, 58, 1, 542, 561),
+        JuzStartInfo(29, 67, 1, 562, 581),
+        JuzStartInfo(30, 78, 1, 582, 604)
+    )
+
+    fun juzStartInfo(juzNumber: Int): JuzStartInfo =
+        JUZ_START_INFOS[(juzNumber.coerceIn(1, 30)) - 1]
+
     fun pagesForSurah(surahNumber: Int): IntRange {
         val s = surahNumber.coerceIn(1, 114)
         val surah = SurahCatalog.findSurah(s)

@@ -72,7 +72,9 @@ data class QuranSearchHit(
     val surahNameEn: String,
     val ayahNumberInSurah: Int,
     val globalAyahNumber: Int,
-    val matchedText: String
+    val matchedText: String,
+    val pageNumber: Int = -1,
+    val juzNumber: Int = -1
 )
 
 data class AyahMultiTafsirBundle(
@@ -288,7 +290,9 @@ object NoorLiveOnlineService {
                 surahNameEn = surah.optString("englishName", ""),
                 ayahNumberInSurah = item.optInt("numberInSurah", 1),
                 globalAyahNumber = item.optInt("number", 1),
-                matchedText = item.optString("text", "")
+                matchedText = item.optString("text", ""),
+                pageNumber = item.optInt("page", -1),
+                juzNumber = item.optInt("juz", -1)
             )
         }
         return results

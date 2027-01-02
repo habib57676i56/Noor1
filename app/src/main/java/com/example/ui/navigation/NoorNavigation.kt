@@ -267,7 +267,7 @@ object NoorRoutes {
     const val CONTACT_SUPPORT = "contact_support"
     const val NOTIFICATIONS = "notifications"
     const val ADMIN_CENTER = "admin_center"
-    const val QURAN_READER = "quran_reader/{surahNumber}?openLastRead={openLastRead}"
+    const val QURAN_READER = "quran_reader/{surahNumber}?openLastRead={openLastRead}&targetPage={targetPage}&targetAyah={targetAyah}"
     const val CAR_NIGHT_LISTENING = "car_night_listening"
     const val QURAN_TOPICS = "quran_topics"
     const val ADHKAR_DETAIL = "adhkar_detail/{categoryId}"
@@ -376,8 +376,12 @@ object NoorRoutes {
     const val DAILY_MICRO_QUIZ = "daily_micro_quiz"
     const val SKY_FLIGHT_QIBLA = "sky_flight_qibla"
 
-    fun quranReader(surahNumber: Int, openLastRead: Boolean = false) =
-        "quran_reader/$surahNumber?openLastRead=$openLastRead"
+    fun quranReader(
+        surahNumber: Int,
+        openLastRead: Boolean = false,
+        targetPage: Int = -1,
+        targetAyah: Int = -1
+    ) = "quran_reader/$surahNumber?openLastRead=$openLastRead&targetPage=$targetPage&targetAyah=$targetAyah"
     fun adhkarDetail(categoryId: String) = "adhkar_detail/$categoryId"
     fun hifzAiTarget(surahNumber: Int, ayahNumber: Int) = "hifz_ai/$surahNumber/$ayahNumber"
 }
@@ -859,6 +863,19 @@ fun NoorAppShell(
                                             launchSingleTop = true
                                         }
                                     },
+                                    onOpenPageAt = { surah, page, ayah ->
+                                        viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
+                                        navController.navigate(
+                                            NoorRoutes.quranReader(
+                                                surahNumber = surah.coerceIn(1, 114),
+                                                openLastRead = false,
+                                                targetPage = if (page in 1..604) page else -1,
+                                                targetAyah = if (ayah > 0) ayah else -1
+                                            )
+                                        ) {
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onOpenLastReadPage = {
                                         val savedPage = prefs.lastReadPage.coerceIn(1, 604)
                                         val pageMeta = com.example.data.local.catalog.MadinahMushafPageCatalog.pageMeta(savedPage)
@@ -903,6 +920,19 @@ fun NoorAppShell(
                                     onOpenSurah = { surah ->
                                         viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
                                         navController.navigate(NoorRoutes.quranReader(surah.coerceIn(1, 114), openLastRead = false)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenPageAt = { surah, page, ayah ->
+                                        viewModel.setQuranDisplayMode(com.example.domain.model.QuranDisplayMode.MUSHAF)
+                                        navController.navigate(
+                                            NoorRoutes.quranReader(
+                                                surahNumber = surah.coerceIn(1, 114),
+                                                openLastRead = false,
+                                                targetPage = if (page in 1..604) page else -1,
+                                                targetAyah = if (ayah > 0) ayah else -1
+                                            )
+                                        ) {
                                             launchSingleTop = true
                                         }
                                     },
@@ -951,11 +981,21 @@ fun NoorAppShell(
                                     navArgument("openLastRead") {
                                         type = NavType.BoolType
                                         defaultValue = false
+                                    },
+                                    navArgument("targetPage") {
+                                        type = NavType.IntType
+                                        defaultValue = -1
+                                    },
+                                    navArgument("targetAyah") {
+                                        type = NavType.IntType
+                                        defaultValue = -1
                                     }
                                 )
                             ) { entry ->
                                 val surahNum = entry.arguments?.getInt("surahNumber") ?: 1
                                 val openLastRead = entry.arguments?.getBoolean("openLastRead") ?: false
+                                val targetPage = entry.arguments?.getInt("targetPage") ?: -1
+                                val targetAyah = entry.arguments?.getInt("targetAyah") ?: -1
                                 QuranReaderScreen(
                                     surahNumber = surahNum,
                                     viewModel = viewModel,
@@ -970,13 +1010,15 @@ fun NoorAppShell(
                                             launchSingleTop = true
                                         }
                                     },
-                                    onOpenInMemorization = { targetSurah, targetAyah ->
-                                        navController.navigate(NoorRoutes.hifzAiTarget(targetSurah, targetAyah))
+                                    onOpenInMemorization = { targetSurah, targetAyahHifz ->
+                                        navController.navigate(NoorRoutes.hifzAiTarget(targetSurah, targetAyahHifz))
                                     },
                                     ecosystemViewModel = ecosystemViewModel,
                                     onFullScreenChanged = { isMushafFullScreen = it },
                                     onSystemBarsHiddenChanged = { hideSystemBarsInReader = it },
                                     openAtLastReadPage = openLastRead,
+                                    targetPage = targetPage,
+                                    targetAyah = targetAyah,
                                     showBackButton = true,
                                     onOpenSurahIndex = {
                                         if (!navController.popBackStack()) {

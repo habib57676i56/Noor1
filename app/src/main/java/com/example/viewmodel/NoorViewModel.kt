@@ -58,6 +58,9 @@ import com.example.data.local.db.QuranVerseCacheEntity
 import com.example.data.local.db.TasbihSessionEntity
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.db.HifzPlanEntity
+import com.example.data.remote.NoorLiveOnlineService
+import com.example.data.remote.QuranSearchHit
+import com.example.domain.quran.QuranSearchNormalizer
 import com.example.data.local.prefs.UserPreferences
 import com.example.data.quran.AyahWordTimings
 import com.example.data.quran.CustomReciterItem
@@ -689,6 +692,17 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _verseSearchResults = MutableStateFlow<List<QuranVerseCacheEntity>>(emptyList())
     val verseSearchResults: StateFlow<List<QuranVerseCacheEntity>> = _verseSearchResults.asStateFlow()
+
+    private val _quranLiveSearchResults = MutableStateFlow<List<QuranSearchHit>>(emptyList())
+    val quranLiveSearchResults: StateFlow<List<QuranSearchHit>> = _quranLiveSearchResults.asStateFlow()
+
+    private val _quranLiveSearchLoading = MutableStateFlow(false)
+    val quranLiveSearchLoading: StateFlow<Boolean> = _quranLiveSearchLoading.asStateFlow()
+
+    private val _quranLiveSearchError = MutableStateFlow(false)
+    val quranLiveSearchError: StateFlow<Boolean> = _quranLiveSearchError.asStateFlow()
+
+    private var quranLiveSearchJob: kotlinx.coroutines.Job? = null
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -1861,8 +1875,49 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun searchQuranVerses(query: String) = viewModelScope.launch {
-        _verseSearchResults.value = repo.searchVersesOffline(query)
+    fun searchQuranVerses(query: String) {
+        val clean = query.trim()
+        quranLiveSearchJob?.cancel()
+        if (clean.length < 2) {
+            _verseSearchResults.value = emptyList()
+            _quranLiveSearchResults.value = emptyList()
+            _quranLiveSearchLoading.value = false
+            _quranLiveSearchError.value = false
+            return
+        }
+
+        // Immediate normalized offline search across cached Room + bundled Surahs
+        viewModelScope.launch {
+            _verseSearchResults.value = repo.searchVersesOffline(clean)
+        }
+
+        // Debounced live full-Quran word search across all 6,236 verses
+        quranLiveSearchJob = viewModelScope.launch {
+            _quranLiveSearchLoading.value = true
+            _quranLiveSearchError.value = false
+            delay(320L)
+            val isArabic = QuranSearchNormalizer.containsArabic(clean)
+            val edition = when {
+                isArabic -> "quran-simple-clean"
+                preferences.value.language == com.example.domain.model.AppLanguage.UZBEK -> "uz.sodik"
+                preferences.value.language == com.example.domain.model.AppLanguage.RUSSIAN -> "ru.kuliev"
+                else -> "en.sahih"
+            }
+            val apiQuery = if (isArabic) {
+                QuranSearchNormalizer.normalize(clean).ifBlank { clean }
+            } else {
+                clean
+            }
+            val result = NoorLiveOnlineService.searchFullQuran(apiQuery, edition)
+            result.onSuccess { hits ->
+                _quranLiveSearchResults.value = hits
+                _quranLiveSearchError.value = false
+            }.onFailure {
+                _quranLiveSearchResults.value = emptyList()
+                _quranLiveSearchError.value = true
+            }
+            _quranLiveSearchLoading.value = false
+        }
     }
 
     fun saveLastRead(surahNumber: Int, ayahNumber: Int, pageNumber: Int? = null) = viewModelScope.launch {

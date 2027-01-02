@@ -215,6 +215,9 @@ object SurahCatalog {
      * Verified bundled offline Uthmani text, Al-Muyassar Tafsir, English Sahih International meaning,
      * and concise Arabic word meanings so key Surahs work instantaneously offline on first launch.
      */
+    val bundledSurahNumbers: Set<Int>
+        get() = bundledSurahs.keys
+
     fun getBundledSurahVerses(surahNumber: Int, reciter: QuranReciter): List<QuranVerse>? {
         val raw = bundledSurahs[surahNumber] ?: return null
         val meta = findSurah(surahNumber)

@@ -36,6 +36,7 @@ import com.example.domain.model.QuranReadingTheme
 import com.example.domain.model.QuranReciter
 import com.example.domain.model.QuranVerse
 import com.example.domain.model.ThemeMode
+import com.example.domain.quran.QuranSearchNormalizer
 import com.example.security.NoorCryptoVault
 import com.example.security.NoorSecurityGuard
 import kotlinx.coroutines.Dispatchers
@@ -335,7 +336,53 @@ class NoorRepository(
 
     suspend fun searchVersesOffline(query: String): List<QuranVerseCacheEntity> =
         withContext(Dispatchers.IO) {
-            if (query.trim().length < 2) emptyList() else dao.searchCachedVerses(query.trim())
+            val trimmed = query.trim()
+            if (trimmed.length < 2) return@withContext emptyList()
+            val normalizedQuery = QuranSearchNormalizer.normalize(trimmed)
+            val isArabic = QuranSearchNormalizer.containsArabic(trimmed)
+            val results = LinkedHashMap<Pair<Int, Int>, QuranVerseCacheEntity>()
+
+            fun matchesVerse(uthmani: String, translationEn: String): Boolean {
+                return if (isArabic && normalizedQuery.isNotEmpty()) {
+                    QuranSearchNormalizer.normalize(uthmani).contains(normalizedQuery)
+                } else {
+                    uthmani.contains(trimmed, ignoreCase = true) ||
+                        translationEn.contains(trimmed, ignoreCase = true)
+                }
+            }
+
+            // 1. Search all cached verses in Room using Arabic normalization
+            val cached = runCatching { dao.getAllCachedVerses() }.getOrDefault(emptyList())
+            for (entity in cached) {
+                if (matchesVerse(entity.textUthmani, entity.translationEn)) {
+                    results.putIfAbsent(entity.surahNumber to entity.numberInSurah, entity)
+                    if (results.size >= 60) return@withContext results.values.toList()
+                }
+            }
+
+            // 2. Also include bundled offline Surahs so key Surahs work on first launch offline
+            for (surahNum in SurahCatalog.bundledSurahNumbers.sorted()) {
+                val bundled = SurahCatalog.getBundledSurahVerses(surahNum, QuranReciter.ALAFASY).orEmpty()
+                for (v in bundled) {
+                    val key = v.surahNumber to v.numberInSurah
+                    if (!results.containsKey(key) && matchesVerse(v.textUthmani, v.translationEn)) {
+                        results[key] = QuranVerseCacheEntity(
+                            surahNumber = v.surahNumber,
+                            numberInSurah = v.numberInSurah,
+                            globalNumber = v.globalNumber,
+                            textUthmani = v.textUthmani,
+                            tafsirAr = v.tafsirAr,
+                            translationEn = v.translationEn,
+                            pageNumber = v.pageNumber,
+                            juzNumber = v.juzNumber,
+                            hizbQuarter = v.hizbQuarter
+                        )
+                        if (results.size >= 60) return@withContext results.values.toList()
+                    }
+                }
+            }
+
+            results.values.toList()
         }
 
     suspend fun toggleBookmark(

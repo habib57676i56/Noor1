@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NightsStay
@@ -54,12 +55,14 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,6 +82,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +93,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.catalog.MadinahMushafPageCatalog
 import com.example.data.local.catalog.SurahCatalog
 import com.example.domain.model.QuranReciter
+import com.example.domain.quran.QuranSearchNormalizer
 import com.example.ui.components.AudioWaveformVisualizer
 import com.example.ui.components.AyahReflectionsJournalDialog
 import com.example.ui.components.Icon
@@ -126,10 +132,52 @@ private enum class SurahFilterMode(val key: String) {
     SHORT("short")
 }
 
+private data class QuranWordSearchResult(
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val pageNumber: Int,
+    val juzNumber: Int,
+    val text: String,
+    val isLiveMatch: Boolean
+)
+
+private data class QuranQuickPageSpec(
+    val pageNumber: Int,
+    val surahNumber: Int,
+    val ayahNumber: Int,
+    val label: String
+)
+
+private fun buildHighlightedVerseText(
+    text: String,
+    query: String,
+    highlightColor: Color,
+    highlightBackground: Color
+) = buildAnnotatedString {
+    append(text)
+    val ranges = QuranSearchNormalizer.findMatchRanges(text, query)
+    for (range in ranges) {
+        val safeStart = range.first.coerceIn(0, text.length)
+        val safeEnd = (range.last + 1).coerceIn(safeStart, text.length)
+        if (safeEnd > safeStart) {
+            addStyle(
+                style = SpanStyle(
+                    color = highlightColor,
+                    background = highlightBackground,
+                    fontWeight = FontWeight.Bold
+                ),
+                start = safeStart,
+                end = safeEnd
+            )
+        }
+    }
+}
+
 @Composable
 fun QuranScreen(
     viewModel: NoorViewModel,
     onOpenSurah: (Int) -> Unit,
+    onOpenPageAt: ((surahNumber: Int, pageNumber: Int, ayahNumber: Int) -> Unit)? = null,
     onOpenLastReadPage: (() -> Unit)? = null,
     onOpenAudioLibrary: () -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -165,8 +213,19 @@ fun QuranScreen(
     val audioState by viewModel.audioState.collectAsStateWithLifecycle()
     val bookmarks by viewModel.quranBookmarks.collectAsStateWithLifecycle()
     val verseResults by viewModel.verseSearchResults.collectAsStateWithLifecycle()
+    val liveVerseResults by viewModel.quranLiveSearchResults.collectAsStateWithLifecycle()
+    val isLiveSearching by viewModel.quranLiveSearchLoading.collectAsStateWithLifecycle()
+    val liveSearchFailed by viewModel.quranLiveSearchError.collectAsStateWithLifecycle()
 
-    // 0: Surahs, 1: Juz & Hizb, 2: Mushaf Pages, 3: Bookmarks
+    val openTarget: (Int, Int, Int) -> Unit = { surahNum, pageNum, ayahNum ->
+        if (onOpenPageAt != null) {
+            onOpenPageAt(surahNum.coerceIn(1, 114), pageNum, ayahNum)
+        } else {
+            onOpenSurah(surahNum.coerceIn(1, 114))
+        }
+    }
+
+    // 0: Surahs, 1: Juz, 2: Mushaf Pages, 3: Bookmarks
     var activeTab by remember { mutableIntStateOf(0) }
     var surahFilter by remember { mutableStateOf(SurahFilterMode.ALL) }
     var searchQuery by remember { mutableStateOf("") }
@@ -183,20 +242,58 @@ fun QuranScreen(
         viewModel.searchQuranVerses(searchQuery)
     }
 
-    val filteredSurahs = remember(searchQuery, surahFilter) {
-        val q = searchQuery.trim()
+    val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
+    val normalizedQuery = remember(trimmedQuery) { QuranSearchNormalizer.normalize(trimmedQuery) }
+
+    val filteredSurahs = remember(trimmedQuery, normalizedQuery, surahFilter) {
         val byFilter = when (surahFilter) {
             SurahFilterMode.ALL -> SurahCatalog.allSurahs
             SurahFilterMode.MECCAN -> SurahCatalog.allSurahs.filter { it.isMeccan }
             SurahFilterMode.MEDINAN -> SurahCatalog.allSurahs.filter { !it.isMeccan }
             SurahFilterMode.SHORT -> SurahCatalog.allSurahs.filter { it.number >= 78 }
         }
-        if (q.isEmpty()) byFilter
-        else byFilter.filter {
-            it.nameAr.contains(q, ignoreCase = true) ||
-                it.nameEn.contains(q, ignoreCase = true) ||
-                it.meaningEn.contains(q, ignoreCase = true) ||
-                it.number.toString() == q
+        if (trimmedQuery.isEmpty()) byFilter
+        else byFilter.filter { surah ->
+            surah.number.toString() == trimmedQuery ||
+                surah.nameAr.contains(trimmedQuery, ignoreCase = true) ||
+                (normalizedQuery.isNotEmpty() && QuranSearchNormalizer.normalize(surah.nameAr).contains(normalizedQuery)) ||
+                surah.nameEn.contains(trimmedQuery, ignoreCase = true) ||
+                surah.meaningEn.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+
+    val unifiedVerseResults = remember(trimmedQuery, verseResults, liveVerseResults) {
+        if (trimmedQuery.length < 2) {
+            emptyList()
+        } else {
+            val map = LinkedHashMap<Pair<Int, Int>, QuranWordSearchResult>()
+            // Prefer live full-Quran matches (6,236 verses) first
+            for (hit in liveVerseResults) {
+                val key = hit.surahNumber to hit.ayahNumberInSurah
+                map[key] = QuranWordSearchResult(
+                    surahNumber = hit.surahNumber,
+                    ayahNumber = hit.ayahNumberInSurah,
+                    pageNumber = hit.pageNumber,
+                    juzNumber = hit.juzNumber,
+                    text = hit.matchedText,
+                    isLiveMatch = true
+                )
+            }
+            // Merge normalized offline cached & bundled verses (fills gaps & works offline)
+            for (v in verseResults) {
+                val key = v.surahNumber to v.numberInSurah
+                if (!map.containsKey(key)) {
+                    map[key] = QuranWordSearchResult(
+                        surahNumber = v.surahNumber,
+                        ayahNumber = v.numberInSurah,
+                        pageNumber = v.pageNumber,
+                        juzNumber = v.juzNumber,
+                        text = v.textUthmani,
+                        isLiveMatch = false
+                    )
+                }
+            }
+            map.values.toList()
         }
     }
 
@@ -206,15 +303,14 @@ fun QuranScreen(
     val savedPageMeta = remember(savedPage) {
         MadinahMushafPageCatalog.pageMeta(savedPage)
     }
-    val surahsByJuz = remember { SurahCatalog.allSurahs.groupBy { it.startJuz } }
     val quickPages = remember(lang) {
         listOf(
-            1 to L10n.pick(lang, "الفاتحة (ص ١)", "Al-Fatiha (p.1)"),
-            255 to L10n.pick(lang, "آية الكرسي (ص ٤٢)", "Ayat Al-Kursi (p.42)"),
-            293 to L10n.pick(lang, "الكهف (ص ٢٩٣)", "Al-Kahf (p.293)"),
-            440 to L10n.pick(lang, "يس (ص ٤٤٠)", "Ya-Sin (p.440)"),
-            562 to L10n.pick(lang, "الملك (ص ٥٦٢)", "Al-Mulk (p.562)"),
-            582 to L10n.pick(lang, "جزء عمّ (ص ٥٨٢)", "Juz Amma (p.582)")
+            QuranQuickPageSpec(1, 1, 1, L10n.pick(lang, "الفاتحة (ص ١)", "Al-Fatiha (p.1)")),
+            QuranQuickPageSpec(42, 2, 255, L10n.pick(lang, "آية الكرسي (ص ٤٢)", "Ayat Al-Kursi (p.42)")),
+            QuranQuickPageSpec(293, 18, 1, L10n.pick(lang, "الكهف (ص ٢٩٣)", "Al-Kahf (p.293)")),
+            QuranQuickPageSpec(440, 36, 1, L10n.pick(lang, "يس (ص ٤٤٠)", "Ya-Sin (p.440)")),
+            QuranQuickPageSpec(562, 67, 1, L10n.pick(lang, "الملك (ص ٥٦٢)", "Al-Mulk (p.562)")),
+            QuranQuickPageSpec(582, 78, 1, L10n.pick(lang, "جزء عمّ (ص ٥٨٢)", "Juz Amma (p.582)"))
         )
     }
 
@@ -438,19 +534,38 @@ fun QuranScreen(
                 }
             }
 
-            // 2. Search Field
+            // 2. Search Field (Surah names, numbers, and words across all 6,236 Quran verses)
             item {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quran_search_input"),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("quran_search_clear_btn")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = L10n.pick(lang, "مسح البحث", "Clear search")
+                                )
+                            }
+                        }
+                    },
                     placeholder = {
                         Text(
-                            L10n.pick(lang, "ابحث عن سورة أو رقم أو آية محفوظة...", "Search Surah, number, or cached Ayah..."),
-                            style = MaterialTheme.typography.bodyMedium
+                            L10n.pick(lang, "ابحث عن سورة أو كلمة في القرآن الكريم...", "Search Surah or any word in Quran..."),
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 )
@@ -535,35 +650,173 @@ fun QuranScreen(
                 }
             }
 
-            // Cached Verse Search Matches
-            if (searchQuery.trim().length >= 2 && verseResults.isNotEmpty()) {
-                item {
-                    Text(
-                        text = L10n.pick(lang, "نتائج الآيات (${verseResults.size})", "Matching Ayahs (${verseResults.size})"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = noorColors.goldAccent
-                    )
+            // Live + Normalized Offline Quran Word Search Results (works across all tabs)
+            if (trimmedQuery.length >= 2) {
+                if (isLiveSearching) {
+                    item(key = "quran_word_search_loading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = noorColors.goldAccent
+                            )
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "جاري البحث عن \"$trimmedQuery\" في جميع آيات القرآن...",
+                                    "Searching \"$trimmedQuery\" across all 6,236 ayahs..."
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
-                items(verseResults.take(10), key = { "v_${it.surahNumber}_${it.numberInSurah}" }) { v ->
-                    val sMeta = SurahCatalog.findSurah(v.surahNumber)
-                    LiquidGlassCard(
-                        onClick = { onOpenSurah(v.surahNumber) },
-                        contentPadding = PaddingValues(14.dp)
-                    ) {
-                        Text(
-                            text = L10n.pick(lang, "سورة ${sMeta.nameAr} · الآية ${v.numberInSurah}", "${sMeta.nameEn} · Ayah ${v.numberInSurah}"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = noorColors.goldAccent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = v.textUthmani,
-                            fontFamily = AmiriFontFamily,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+
+                if (unifiedVerseResults.isNotEmpty()) {
+                    item(key = "quran_word_search_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "الآيات المطابقة (${unifiedVerseResults.size})",
+                                    "Matching Ayahs (${unifiedVerseResults.size})"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
+                            )
+                            TextButton(
+                                onClick = onOpenGlobalQuranSearch,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("quran_open_global_search_btn")
+                            ) {
+                                Text(
+                                    text = L10n.pick(lang, "مع التفاسير", "With Tafsir"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldPrimary
+                                )
+                            }
+                        }
+                    }
+                    items(
+                        unifiedVerseResults.take(30),
+                        key = { "v_${it.surahNumber}_${it.ayahNumber}" }
+                    ) { v ->
+                        val sMeta = SurahCatalog.findSurah(v.surahNumber)
+                        val highlighted = remember(v.text, trimmedQuery, noorColors.goldAccent) {
+                            buildHighlightedVerseText(
+                                text = v.text,
+                                query = trimmedQuery,
+                                highlightColor = noorColors.goldAccent,
+                                highlightBackground = GoldPrimary.copy(alpha = 0.22f)
+                            )
+                        }
+                        LiquidGlassCard(
+                            onClick = { openTarget(v.surahNumber, v.pageNumber, v.ayahNumber) },
+                            contentPadding = PaddingValues(14.dp),
+                            modifier = Modifier.testTag("quran_search_verse_${v.surahNumber}_${v.ayahNumber}")
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = L10n.pick(
+                                            lang,
+                                            "سورة ${sMeta.nameAr} · الآية ${v.ayahNumber}",
+                                            "${sMeta.nameEn} · Ayah ${v.ayahNumber}"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = noorColors.goldAccent,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (v.pageNumber in 1..604) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = EmeraldPrimary.copy(alpha = 0.18f),
+                                            border = BorderStroke(0.8.dp, EmeraldPrimary.copy(alpha = 0.45f))
+                                        ) {
+                                            Text(
+                                                text = L10n.pick(lang, "ص ${v.pageNumber}", "p.${v.pageNumber}"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EmeraldPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = highlighted,
+                                    fontFamily = if (QuranSearchNormalizer.containsArabic(v.text)) AmiriFontFamily else null,
+                                    fontSize = if (QuranSearchNormalizer.containsArabic(v.text)) 19.sp else 14.sp,
+                                    lineHeight = if (QuranSearchNormalizer.containsArabic(v.text)) 32.sp else 20.sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (activeTab == 0 && filteredSurahs.isNotEmpty()) {
+                        item(key = "quran_surah_matches_header") {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "السور المطابقة (${filteredSurahs.size})",
+                                    "Matching Surahs (${filteredSurahs.size})"
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                    }
+                } else if (!isLiveSearching && liveSearchFailed) {
+                    item(key = "quran_word_search_offline") {
+                        LiquidGlassCard(contentPadding = PaddingValues(14.dp)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "لم يتم العثور على \"$trimmedQuery\" في الآيات المحفوظة محلياً. اتصل بالإنترنت للبحث في جميع آيات القرآن (٦٢٣٦ آية).",
+                                    "No offline match for \"$trimmedQuery\". Connect to search all 6,236 Quran verses."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else if (!isLiveSearching && filteredSurahs.isEmpty()) {
+                    item(key = "quran_word_search_empty") {
+                        LiquidGlassCard(contentPadding = PaddingValues(14.dp)) {
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "لا توجد نتائج مطابقة للكلمة \"$trimmedQuery\".",
+                                    "No matching Surahs or Ayahs found for \"$trimmedQuery\"."
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -661,17 +914,20 @@ fun QuranScreen(
                 }
 
                 1 -> {
-                    items((1..30).toList(), key = { it }) { juz ->
-                        val surahsInJuz = surahsByJuz[juz].orEmpty()
-                        val firstSurah = surahsInJuz.firstOrNull() ?: SurahCatalog.findSurah(1)
-                        val startHizb = (juz - 1) * 2 + 1
-                        val startPage = MadinahMushafPageCatalog.JUZ_START_PAGES[(juz - 1).coerceIn(0, 29)]
+                    items((1..30).toList(), key = { "juz_$it" }) { juz ->
+                        val info = MadinahMushafPageCatalog.juzStartInfo(juz)
+                        val startSurah = SurahCatalog.findSurah(info.surahNumber)
                         val isCurrentJuz = juz == savedPageMeta.juzNumber
                         LiquidGlassCard(
-                            onClick = { onOpenSurah(firstSurah.number) },
+                            onClick = {
+                                openTarget(info.surahNumber, info.startPage, info.ayahNumber)
+                            },
                             goldBorder = isCurrentJuz,
-                            contentPadding = PaddingValues(14.dp),
-                            modifier = Modifier.noor3dCardEntrance()
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .noor3dCardEntrance()
+                                .testTag("juz_item_$juz")
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -679,23 +935,79 @@ fun QuranScreen(
                             ) {
                                 OrnamentalSurahBadge(number = juz, size = 44.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = L10n.pick(lang, "الجزء $juz", "Juz $juz"),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isCurrentJuz) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = GoldBright.copy(alpha = 0.22f),
+                                                border = BorderStroke(0.8.dp, GoldBright)
+                                            ) {
+                                                Text(
+                                                    text = L10n.pick(lang, "قراءتك", "Reading"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = GoldBright,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        text = L10n.pick(lang, "الجزء $juz · الحزب $startHizb - ${startHizb + 1}", "Juz $juz · Hizb $startHizb - ${startHizb + 1}"),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                                        text = L10n.pick(
+                                            lang,
+                                            "يبدأ من سورة ${startSurah.nameAr} · الآية ${info.ayahNumber}",
+                                            "Starts at ${startSurah.nameEn} · Ayah ${info.ayahNumber}"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = L10n.pick(
                                             lang,
-                                            "يبدأ من سورة ${firstSurah.nameAr} · ص $startPage · ٤ أرباع لكل حزب",
-                                            "Starts at ${firstSurah.nameEn} · Page $startPage · 8 Rub sections"
+                                            "الصفحات: ${info.startPage} — ${info.endPage}",
+                                            "Pages: ${info.startPage} — ${info.endPage}"
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = noorColors.goldAccent.copy(alpha = 0.9f),
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
-                                Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = noorColors.goldAccent)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = EmeraldPrimary.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.8.dp, GoldPrimary.copy(alpha = 0.40f))
+                                ) {
+                                    Text(
+                                        text = L10n.pick(lang, "ص ${info.startPage}", "p.${info.startPage}"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = noorColors.goldAccent,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.MenuBook,
+                                    contentDescription = L10n.pick(lang, "فتح الجزء $juz", "Open Juz $juz"),
+                                    tint = noorColors.goldAccent
+                                )
                             }
                         }
                     }
@@ -726,8 +1038,8 @@ fun QuranScreen(
                                 Button(
                                     onClick = {
                                         val page = pageInput.toIntOrNull()?.coerceIn(1, 604) ?: 1
-                                        val targetSurah = SurahCatalog.findSurahByPage(page)
-                                        onOpenSurah(targetSurah.number)
+                                        val targetMeta = MadinahMushafPageCatalog.pageMeta(page)
+                                        openTarget(targetMeta.primarySurahNumber, page, -1)
                                     },
                                     modifier = Modifier.height(52.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
@@ -736,17 +1048,21 @@ fun QuranScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
-                            quickPages.forEach { (pNum, label) ->
+                            quickPages.forEach { spec ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onOpenSurah(SurahCatalog.findSurahByPage(pNum).number) }
+                                        .clickable {
+                                            openTarget(spec.surahNumber, spec.pageNumber, spec.ayahNumber)
+                                        }
                                         .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    Text("p.$pNum", style = MaterialTheme.typography.labelMedium, color = noorColors.goldAccent)
+                                    Text(spec.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text("p.${spec.pageNumber}", style = MaterialTheme.typography.labelMedium, color = noorColors.goldAccent)
                                 }
                             }
                         }
@@ -767,7 +1083,7 @@ fun QuranScreen(
                     } else {
                         items(bookmarks, key = { "${it.surahNumber}_${it.ayahNumber}" }) { bm ->
                             LiquidGlassCard(
-                                onClick = { onOpenSurah(bm.surahNumber) },
+                                onClick = { openTarget(bm.surahNumber, -1, bm.ayahNumber) },
                                 contentPadding = PaddingValues(14.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {

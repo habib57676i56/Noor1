@@ -100,6 +100,9 @@ interface NoorDao {
     @Query("SELECT * FROM quran_verses_cache WHERE textUthmani LIKE '%' || :query || '%' OR translationEn LIKE '%' || :query || '%' LIMIT 50")
     suspend fun searchCachedVerses(query: String): List<QuranVerseCacheEntity>
 
+    @Query("SELECT * FROM quran_verses_cache ORDER BY surahNumber ASC, numberInSurah ASC")
+    suspend fun getAllCachedVerses(): List<QuranVerseCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuranVerses(verses: List<QuranVerseCacheEntity>)
 

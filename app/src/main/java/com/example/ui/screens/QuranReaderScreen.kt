@@ -158,11 +158,12 @@ private tailrec fun Context.findHostActivity(): Activity? = when (this) {
 internal fun resolveInitialMushafPage(
     surahNumber: Int,
     openAtLastReadPage: Boolean,
-    lastReadPage: Int
-): Int = if (openAtLastReadPage) {
-    lastReadPage.coerceIn(1, 604)
-} else {
-    SurahCatalog.findSurah(surahNumber.coerceIn(1, 114)).startPage.coerceIn(1, 604)
+    lastReadPage: Int,
+    targetPage: Int = -1
+): Int = when {
+    targetPage in 1..604 -> targetPage
+    openAtLastReadPage -> lastReadPage.coerceIn(1, 604)
+    else -> SurahCatalog.findSurah(surahNumber.coerceIn(1, 114)).startPage.coerceIn(1, 604)
 }
 
 internal fun resolveMushafNightTheme(
@@ -205,6 +206,8 @@ fun QuranReaderScreen(
     onFullScreenChanged: (Boolean) -> Unit = {},
     onSystemBarsHiddenChanged: (Boolean) -> Unit = {},
     openAtLastReadPage: Boolean = false,
+    targetPage: Int = -1,
+    targetAyah: Int = -1,
     showBackButton: Boolean = true,
     onOpenSurahIndex: (() -> Unit)? = null,
     onOpenCarNightMode: () -> Unit = {}
@@ -259,12 +262,12 @@ fun QuranReaderScreen(
     // Collapsible Top Controls Bar + Imperative "Last Read Page" Jump Request
     var isTopControlsCollapsed by rememberSaveable { mutableStateOf(false) }
     var showMoreReaderOptions by rememberSaveable { mutableStateOf(false) }
-    var activeMushafPage by remember(surahNumber, openAtLastReadPage) {
+    var activeMushafPage by remember(surahNumber, openAtLastReadPage, targetPage, targetAyah) {
         mutableIntStateOf(
-            if (openAtLastReadPage) {
-                prefs.lastReadPage.coerceIn(1, 604)
-            } else {
-                surahMeta.startPage
+            when {
+                targetPage in 1..604 -> targetPage
+                openAtLastReadPage -> prefs.lastReadPage.coerceIn(1, 604)
+                else -> surahMeta.startPage
             }
         )
     }
@@ -279,18 +282,19 @@ fun QuranReaderScreen(
 
     // Integrated In-Reader "My Recitation & Memorization" Panel (distinct from Sheikh Listening)
     var showRecitationPanel by rememberSaveable { mutableStateOf(false) }
-    var lastVisibleAyah by remember(surahNumber, openAtLastReadPage, isMushafImageMode) {
+    var lastVisibleAyah by remember(surahNumber, openAtLastReadPage, targetPage, targetAyah, isMushafImageMode) {
         mutableIntStateOf(
-            if ((openAtLastReadPage || !isMushafImageMode) && prefs.lastReadSurah == surahNumber) {
-                prefs.lastReadAyah.coerceAtLeast(1)
-            } else {
-                1
+            when {
+                targetAyah > 0 -> targetAyah
+                (openAtLastReadPage || !isMushafImageMode) && prefs.lastReadSurah == surahNumber ->
+                    prefs.lastReadAyah.coerceAtLeast(1)
+                else -> 1
             }
         )
     }
-    var recitationTargetAyah by remember(surahNumber) { mutableIntStateOf(lastVisibleAyah) }
-    var restoredInitialPositionForSurah by remember(surahNumber) { mutableStateOf(false) }
-    var userHasInteractedWithSurah by remember(surahNumber) { mutableStateOf(false) }
+    var recitationTargetAyah by remember(surahNumber, targetAyah) { mutableIntStateOf(lastVisibleAyah) }
+    var restoredInitialPositionForSurah by remember(surahNumber, targetPage, targetAyah) { mutableStateOf(false) }
+    var userHasInteractedWithSurah by remember(surahNumber, targetPage, targetAyah) { mutableStateOf(false) }
 
     // Intelligent Auto-Scrolling state (persists seamlessly across Surah transitions!)
     var autoScrollMode by rememberSaveable { mutableStateOf(AutoScrollMode.STOPPED) }
@@ -369,18 +373,22 @@ fun QuranReaderScreen(
     // Sync Surah verses into the on-device QuranVerseTrackerEngine & restore last-read position
     val headerItemsOffset = if (surahNumber != 1 && surahNumber != 9) 1 else 0
 
-    LaunchedEffect(readerState, surahNumber) {
+    LaunchedEffect(readerState, surahNumber, targetPage, targetAyah) {
         val st = readerState
         if (st is SurahReaderState.Ready && st.surahNumber == surahNumber) {
-            val savedAyah = if (openAtLastReadPage && prefs.lastReadSurah == surahNumber) {
-                prefs.lastReadAyah.coerceAtLeast(1)
-            } else if (!openAtLastReadPage && isMushafImageMode) {
-                val targetPage = surahMeta.startPage
-                st.verses.firstOrNull { it.pageNumber == targetPage }?.numberInSurah ?: 1
-            } else if (prefs.lastReadSurah == surahNumber) {
-                prefs.lastReadAyah.coerceAtLeast(1)
-            } else {
-                1
+            val savedAyah = when {
+                targetAyah > 0 -> targetAyah.coerceAtMost(st.verses.size.coerceAtLeast(1))
+                targetPage in 1..604 ->
+                    st.verses.firstOrNull { it.pageNumber == targetPage }?.numberInSurah ?: 1
+                openAtLastReadPage && prefs.lastReadSurah == surahNumber ->
+                    prefs.lastReadAyah.coerceAtLeast(1)
+                !openAtLastReadPage && isMushafImageMode -> {
+                    val p = surahMeta.startPage
+                    st.verses.firstOrNull { it.pageNumber == p }?.numberInSurah ?: 1
+                }
+                prefs.lastReadSurah == surahNumber ->
+                    prefs.lastReadAyah.coerceAtLeast(1)
+                else -> 1
             }
             if (!restoredInitialPositionForSurah) {
                 lastVisibleAyah = savedAyah
@@ -390,6 +398,16 @@ fun QuranReaderScreen(
 
             if (!restoredInitialPositionForSurah) {
                 restoredInitialPositionForSurah = true
+                // If an exact ayah was requested without a known page (e.g., search hit / bookmark),
+                // jump the Madinah Mushaf pager directly to that ayah's verified page once loaded.
+                if (targetPage !in 1..604 && targetAyah > 0 && isMushafImageMode) {
+                    val ayahPage = st.verses.firstOrNull { it.numberInSurah == savedAyah }?.pageNumber
+                    if (ayahPage != null && ayahPage in 1..604 && ayahPage != activeMushafPage) {
+                        jumpToPageNonce++
+                        jumpToPageRequest = jumpToPageNonce to ayahPage
+                        activeMushafPage = ayahPage
+                    }
+                }
                 if (savedAyah > 1 && !(prefs.quranDisplayMode == QuranDisplayMode.MUSHAF && effectiveMushafImageMode)) {
                     val targetIdx = if (prefs.quranDisplayMode == QuranDisplayMode.MUSHAF) {
                         val pages = st.verses.groupBy { it.pageNumber }.entries.toList()
@@ -616,11 +634,12 @@ fun QuranReaderScreen(
                     liveRecitation = liveRecitation,
                     activeSyncedVersePage = activeSyncedVerseObj?.pageNumber
                 )
-                val initialPageForSurah = remember(surahNumber, openAtLastReadPage) {
+                val initialPageForSurah = remember(surahNumber, openAtLastReadPage, targetPage, targetAyah) {
                     resolveInitialMushafPage(
                         surahNumber = surahNumber,
                         openAtLastReadPage = openAtLastReadPage,
-                        lastReadPage = prefs.lastReadPage
+                        lastReadPage = prefs.lastReadPage,
+                        targetPage = targetPage
                     )
                 }
                 val bookmarkedPairs = remember(bookmarks) {
@@ -648,7 +667,7 @@ fun QuranReaderScreen(
                     }
                 }
 
-                androidx.compose.runtime.key(surahNumber, openAtLastReadPage) {
+                androidx.compose.runtime.key(surahNumber, openAtLastReadPage, targetPage, targetAyah) {
                     MadinahMushafReaderView(
                         imageManager = viewModel.mushafPageImageManager,
                         coordinateRepository = viewModel.mushafCoordinateRepository,
