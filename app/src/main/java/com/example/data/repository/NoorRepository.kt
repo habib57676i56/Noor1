@@ -116,6 +116,32 @@ class NoorRepository(
         dao.upsertDailyActivity(updated)
     }
 
+    suspend fun getAllDailyActivitiesOnce(): List<DailyActivityEntity> =
+        dao.getAllDailyActivitiesOnce()
+
+    /**
+     * Non-destructively merges cloud-restored prayer completion masks into Room daily_activity_log.
+     * Local Tasbih, Adhkar, and Quran counters are preserved intact.
+     */
+    suspend fun mergeCloudPrayerDays(days: Map<String, Int>) {
+        days.forEach { (dateKey, mask) ->
+            if (dateKey.length != 10) return@forEach
+            val safeMask = mask and 31
+            if (safeMask == 0) return@forEach
+            val current = dao.getDailyActivityOnce(dateKey) ?: DailyActivityEntity(dateKey = dateKey)
+            val merged = current.copy(
+                fajrPrayed = current.fajrPrayed || (safeMask and (1 shl 0)) != 0,
+                dhuhrPrayed = current.dhuhrPrayed || (safeMask and (1 shl 1)) != 0,
+                asrPrayed = current.asrPrayed || (safeMask and (1 shl 2)) != 0,
+                maghribPrayed = current.maghribPrayed || (safeMask and (1 shl 3)) != 0,
+                ishaPrayed = current.ishaPrayed || (safeMask and (1 shl 4)) != 0
+            )
+            if (merged != current) {
+                dao.upsertDailyActivity(merged)
+            }
+        }
+    }
+
     // --- Tasbih & Custom Dhikr Persistence ---
     suspend fun recordTasbihTap(
         presetId: String,

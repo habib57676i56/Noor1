@@ -591,6 +591,26 @@ service cloud.firestore {
       && newData.updatedAt is timestamp && newData.updatedAt <= request.time;
     }
 
+    function isValidWorshipStreak(data, userId) {
+      return data.keys().hasOnly([
+        'userId', 'currentPrayerStreak', 'bestPrayerStreak', 'lastPrayerActiveDay',
+        'sunnahDayKey', 'sunnahCompletedMask', 'sunnahStreakDays', 'sunnahBestStreakDays',
+        'sunnahLifetimeActs', 'sunnahLastFullDay', 'recentPrayerDays', 'updatedAt'
+      ])
+      && data.userId is string && data.userId == userId
+      && data.currentPrayerStreak is int && data.currentPrayerStreak >= 0 && data.currentPrayerStreak <= 100000
+      && data.bestPrayerStreak is int && data.bestPrayerStreak >= 0 && data.bestPrayerStreak <= 100000
+      && data.lastPrayerActiveDay is string && data.lastPrayerActiveDay.size() <= 16
+      && data.sunnahDayKey is string && data.sunnahDayKey.size() <= 16
+      && data.sunnahCompletedMask is int && data.sunnahCompletedMask >= 0 && data.sunnahCompletedMask <= 31
+      && data.sunnahStreakDays is int && data.sunnahStreakDays >= 0 && data.sunnahStreakDays <= 100000
+      && data.sunnahBestStreakDays is int && data.sunnahBestStreakDays >= 0 && data.sunnahBestStreakDays <= 100000
+      && data.sunnahLifetimeActs is int && data.sunnahLifetimeActs >= 0 && data.sunnahLifetimeActs <= 1000000
+      && data.sunnahLastFullDay is string && data.sunnahLastFullDay.size() <= 16
+      && data.recentPrayerDays is map && data.recentPrayerDays.size() <= 366
+      && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Match Rules
     // -------------------------------------------------------------------------
@@ -602,6 +622,13 @@ service cloud.firestore {
       allow update: if (isOwner(userId) && isValidUserSelfUpdate(request.resource.data, resource.data))
         || (isAdmin() && isValidUserAdminUpdate(request.resource.data, resource.data));
       allow delete: if isSuperAdmin() && resource.data.email != "mustafa20090520@gmail.com";
+    }
+
+    match /users/{userId}/worship_streak/{docId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId) && docId == 'state' && isValidWorshipStreak(request.resource.data, userId);
+      allow delete: if isSuperAdmin();
     }
 
     match /admins/{adminUid} {

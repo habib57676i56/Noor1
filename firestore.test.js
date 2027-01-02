@@ -955,6 +955,99 @@ test("competitions are admin-managed and competition_entries enforce phone+email
   await assertSucceeds(ownerDb.collection("competition_leaderboard").doc("entry_u2_batch").delete());
 });
 
+test("WorshipStreakState: private owner-only Duolingo prayer & Sunnah flame backup", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const user1Db = testEnv.authenticatedContext("user_1", {
+    email: "user1@example.com",
+    email_verified: true,
+  }).firestore();
+  const user2Db = testEnv.authenticatedContext("user_2", {
+    email: "user2@example.com",
+    email_verified: true,
+  }).firestore();
+  const ownerDb = testEnv.authenticatedContext("owner_uid", {
+    email: "mustafa20090520@gmail.com",
+    email_verified: true,
+  }).firestore();
+
+  const validPayload = {
+    userId: "user_1",
+    currentPrayerStreak: 12,
+    bestPrayerStreak: 21,
+    lastPrayerActiveDay: "2027-01-01",
+    sunnahDayKey: "2027-01-01",
+    sunnahCompletedMask: 31,
+    sunnahStreakDays: 7,
+    sunnahBestStreakDays: 14,
+    sunnahLifetimeActs: 95,
+    sunnahLastFullDay: "2027-01-01",
+    recentPrayerDays: { "2026-12-31": 31, "2027-01-01": 15 },
+    updatedAt: serverTimestamp(),
+  };
+
+  // Owner can create, read, and update docId == 'state'
+  await assertSucceeds(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").set(validPayload)
+  );
+  await assertSucceeds(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").get()
+  );
+  await assertSucceeds(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").update({
+      currentPrayerStreak: 13,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Unauthenticated & cross-user reads/writes/lists are strictly denied
+  await assertFails(
+    unauthDb.collection("users").doc("user_1").collection("worship_streak").doc("state").get()
+  );
+  await assertFails(
+    user2Db.collection("users").doc("user_1").collection("worship_streak").doc("state").get()
+  );
+  await assertFails(
+    user2Db.collection("users").doc("user_1").collection("worship_streak").doc("state").set({
+      ...validPayload,
+      userId: "user_2",
+    })
+  );
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").get()
+  );
+
+  // Invalid docId, spoofed userId, and out-of-range fields are denied
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("other").set(validPayload)
+  );
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").set({
+      ...validPayload,
+      userId: "user_2",
+    })
+  );
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").set({
+      ...validPayload,
+      sunnahCompletedMask: 99,
+    })
+  );
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").set({
+      ...validPayload,
+      currentPrayerStreak: -1,
+    })
+  );
+
+  // Regular user cannot delete; super admin can
+  await assertFails(
+    user1Db.collection("users").doc("user_1").collection("worship_streak").doc("state").delete()
+  );
+  await assertSucceeds(
+    ownerDb.collection("users").doc("user_1").collection("worship_streak").doc("state").delete()
+  );
+});
+
 
 
 

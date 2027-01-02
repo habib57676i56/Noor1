@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LockClock
@@ -90,6 +91,8 @@ fun StatsScreen(
     val dashboard by viewModel.prayerDashboard.collectAsStateWithLifecycle()
     val todayActivity by viewModel.todayActivity.collectAsStateWithLifecycle()
     val customRoutines by viewModel.customRoutines.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val isCloudStreakSynced by viewModel.isCloudStreakSynced.collectAsStateWithLifecycle()
     val noorColors = LocalNoorColors.current
     val todayKey = remember { viewModel.todayDateKey() }
 
@@ -368,49 +371,129 @@ fun StatsScreen(
         // Streak Hero Card
         item {
             LiquidGlassCard(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .testTag("stats_streak_hero_card"),
                 strong = true
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(noorColors.goldAccent.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = null,
+                                    tint = if (stats.currentStreakDays > 0) GoldBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column {
+                                Text(
+                                    text = L10n.pick(lang, "شعلة العبادة المتتالية", "Consecutive Worship Flame"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = L10n.pick(lang, "أحب الأعمال إلى الله أدومها وإن قلّ", "The most beloved deeds to Allah are consistent"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${stats.currentStreakDays}",
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
                             modifier = Modifier
-                                .size(54.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(noorColors.goldAccent.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(noorColors.emeraldAccent.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = noorColors.goldAccent,
-                                modifier = Modifier.size(30.dp)
+                            Text(
+                                text = L10n.pick(
+                                    lang,
+                                    "أفضل سلسلة: ${stats.bestStreakDays} يوم",
+                                    "Best streak: ${stats.bestStreakDays}d"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.emeraldAccent
                             )
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(GoldPrimary.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
                             Text(
-                                text = L10n.pick(lang, "أيام المحافظة على الورد", "Active Worship Days"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = L10n.pick(lang, "أحب الأعمال إلى الله أدومها وإن قلّ", "The most beloved deeds to Allah are consistent"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = L10n.pick(
+                                    lang,
+                                    "شعلة السنن: ${stats.sunnahStreakDays} يوم",
+                                    "Sunnah flame: ${stats.sunnahStreakDays}d"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = noorColors.goldAccent
                             )
                         }
                     }
-                    Text(
-                        text = "${stats.currentStreakDays}",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = noorColors.goldAccent
-                    )
+
+                    if (currentUser != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(noorColors.emeraldAccent.copy(alpha = 0.12f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag("stats_cloud_streak_badge")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDone,
+                                contentDescription = null,
+                                tint = noorColors.emeraldAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = if (isCloudStreakSynced) {
+                                    L10n.pick(lang, "محفوظة سحابياً بحسابك", "Backed up to your account")
+                                } else {
+                                    L10n.pick(lang, "مرتبطة بحسابك للمزامنة", "Linked to your account")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = noorColors.emeraldAccent
+                            )
+                        }
+                    }
                 }
             }
         }

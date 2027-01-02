@@ -39,6 +39,11 @@ import com.example.data.cloud.GlobalAppConfigDoc
 import com.example.data.cloud.NoorCloudRepository
 import com.example.data.cloud.SupportTicketDoc
 import com.example.data.cloud.UserAccountDoc
+import com.example.data.cloud.ComputedConsecutiveStreak
+import com.example.data.cloud.WorshipStreakCalculator
+import com.example.data.cloud.WorshipStreakCloudDoc
+import com.example.ui.components.SunnahDailySnapshot
+import com.example.ui.components.SunnahDailyTrackerStore
 import com.example.data.repository.EcosystemRepository
 import com.example.data.local.catalog.AdhkarCatalog
 import com.example.data.local.catalog.AudioLibraryCatalog
@@ -165,6 +170,9 @@ sealed class NearbyMosquesUiState {
 
 data class StatsSummary(
     val currentStreakDays: Int = 0,
+    val bestStreakDays: Int = 0,
+    val sunnahStreakDays: Int = 0,
+    val bestSunnahStreakDays: Int = 0,
     val allTimeTasbih: Int = 0,
     val weekTasbih: Int = 0,
     val totalTasbihSessions: Int = 0,
@@ -714,17 +722,47 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     val liveTasbihCount: StateFlow<Int> = _liveTasbihCount.asStateFlow()
     private var tasbihHydrated = false
 
+    private val _cloudPrayerStreakMeta = MutableStateFlow(ComputedConsecutiveStreak(0, 0, ""))
+    private val _streakRestoreNotice = MutableStateFlow<String?>(null)
+    val streakRestoreNotice: StateFlow<String?> = _streakRestoreNotice.asStateFlow()
+    private val _isCloudStreakSynced = MutableStateFlow(false)
+    val isCloudStreakSynced: StateFlow<Boolean> = _isCloudStreakSynced.asStateFlow()
+    private var lastStreakRestoredUid: String? = null
+
+    fun dismissStreakRestoreNotice() {
+        _streakRestoreNotice.value = null
+    }
+
     val statsSummary: StateFlow<StatsSummary> = combine(
         repo.allTimeTasbihTotal,
         repo.tasbihSessionCount,
         repo.totalCompletedAdhkar,
-        repo.recentDailyActivities
-    ) { allTasbih, sessionCount, completedAdhkar, activities ->
+        repo.recentDailyActivities,
+        combine(SunnahDailyTrackerStore.syncRevision, _cloudPrayerStreakMeta) { rev, meta -> rev to meta }
+    ) { allTasbih, sessionCount, completedAdhkar, activities, (_, cloudMeta) ->
         val totalVerses = activities.sumOf { it.quranVersesRead }
         val totalPrayers = activities.sumOf { it.prayersCompletedCount }
-        val activeDays = activities.count {
-            it.prayersCompletedCount > 0 || it.tasbihCount > 0 || it.adhkarCompleted > 0 || it.quranVersesRead > 0
+        val sunnahSnap = runCatching { SunnahDailyTrackerStore.load(getApplication()) }.getOrNull()
+        val todayKey = repo.todayDateKey()
+        val activeDayKeys = activities.mapNotNull { day ->
+            val hasWorship = day.prayersCompletedCount > 0 ||
+                day.tasbihCount > 0 ||
+                day.adhkarCompleted > 0 ||
+                day.quranVersesRead > 0
+            if (hasWorship) day.dateKey else null
+        }.toMutableSet()
+        if (sunnahSnap != null) {
+            if (sunnahSnap.completedCount > 0) activeDayKeys.add(sunnahSnap.dayKey)
+            if (sunnahSnap.lastFullDay.isNotBlank()) activeDayKeys.add(sunnahSnap.lastFullDay)
         }
+        val computedStreak = WorshipStreakCalculator.computeConsecutiveStreaks(
+            activeDayKeys = activeDayKeys,
+            todayKey = todayKey,
+            cloudCurrentStreak = cloudMeta.currentStreak,
+            cloudBestStreak = cloudMeta.bestStreak,
+            cloudLastActiveDay = cloudMeta.lastActiveDay
+        )
+        val streakForAchievements = maxOf(computedStreak.currentStreak, computedStreak.bestStreak)
         val weekTasbih = activities.take(7).sumOf { it.tasbihCount }
         val combinedTasbih = maxOf(allTasbih, activities.sumOf { it.tasbihCount })
 
@@ -735,8 +773,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 titleEn = "Steady Beginning",
                 subtitleAr = "المحافظة على الورد اليومي لمدة ٣ أيام",
                 subtitleEn = "Maintain your daily worship routine for 3 days",
-                unlocked = activeDays >= 3,
-                progress = (activeDays / 3f).coerceIn(0f, 1f)
+                unlocked = streakForAchievements >= 3,
+                progress = (streakForAchievements / 3f).coerceIn(0f, 1f)
             ),
             AchievementItem(
                 id = "tasbih_300",
@@ -777,7 +815,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         StatsSummary(
-            currentStreakDays = activeDays,
+            currentStreakDays = computedStreak.currentStreak,
+            bestStreakDays = computedStreak.bestStreak,
+            sunnahStreakDays = sunnahSnap?.streakDays ?: 0,
+            bestSunnahStreakDays = sunnahSnap?.bestStreakDays ?: 0,
             allTimeTasbih = combinedTasbih,
             weekTasbih = weekTasbih,
             totalTasbihSessions = sessionCount,
@@ -875,6 +916,23 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                             latitude = p.latitude,
                             longitude = p.longitude
                         )
+                    }
+                }
+        }
+
+        // Restore & merge Duolingo-style prayer and Sunnah streak flames once per signed-in UID
+        viewModelScope.launch {
+            currentUser
+                .map { it?.uid }
+                .distinctUntilChanged()
+                .collect { uid ->
+                    if (uid.isNullOrBlank()) {
+                        lastStreakRestoredUid = null
+                        _isCloudStreakSynced.value = false
+                        _cloudPrayerStreakMeta.value = ComputedConsecutiveStreak(0, 0, "")
+                    } else if (uid != lastStreakRestoredUid) {
+                        lastStreakRestoredUid = uid
+                        restoreAndMergeWorshipStreakFromCloud()
                     }
                 }
         }
@@ -1401,6 +1459,147 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     ) = viewModelScope.launch {
         if (!isPrayerTimeEntered(prayer, nowMillis)) return@launch
         repo.togglePrayerLogged(prayer)
+        syncWorshipStreakToCloud()
+    }
+
+    fun onSunnahActToggled(snapshot: SunnahDailySnapshot) = viewModelScope.launch {
+        syncWorshipStreakToCloud(overrideSunnah = snapshot)
+    }
+
+    private suspend fun restoreAndMergeWorshipStreakFromCloud() {
+        val user = currentUser.value ?: return
+        val app = getApplication<Application>()
+        val result = withContext(Dispatchers.IO) { cloudRepo.fetchWorshipStreak() }
+        val cloudDoc = result.getOrNull()
+        if (result.isFailure) {
+            return
+        }
+        if (cloudDoc == null) {
+            _isCloudStreakSynced.value = true
+            val localActivities = withContext(Dispatchers.IO) { repo.getAllDailyActivitiesOnce() }
+            val localSunnah = withContext(Dispatchers.IO) { SunnahDailyTrackerStore.load(app) }
+            val hasLocalHistory = localActivities.any {
+                it.prayersCompletedCount > 0 || it.tasbihCount > 0 || it.adhkarCompleted > 0 || it.quranVersesRead > 0
+            } || localSunnah.streakDays > 0 || localSunnah.lifetimeActsCompleted > 0 || localSunnah.completedMask > 0
+            if (hasLocalHistory) {
+                syncWorshipStreakToCloud(overrideSunnah = localSunnah)
+            }
+            return
+        }
+
+        val (mergedSunnah, mergedComputed, shouldPushBack) = withContext(Dispatchers.IO) {
+            val todayKey = repo.todayDateKey()
+            repo.mergeCloudPrayerDays(cloudDoc.recentPrayerDays)
+            val sunnahMerged = SunnahDailyTrackerStore.mergeFromCloud(
+                context = app,
+                cloudDayKey = cloudDoc.sunnahDayKey,
+                cloudCompletedMask = cloudDoc.sunnahCompletedMask,
+                cloudStreakDays = cloudDoc.sunnahStreakDays,
+                cloudBestStreakDays = cloudDoc.sunnahBestStreakDays,
+                cloudLifetimeActs = cloudDoc.sunnahLifetimeActs,
+                cloudLastFullDay = cloudDoc.sunnahLastFullDay
+            )
+            val mergedActivities = repo.getAllDailyActivitiesOnce()
+            val localPrayerMap = buildMap<String, Int> {
+                mergedActivities.sortedByDescending { it.dateKey }.take(366).forEach { act ->
+                    val mask = WorshipStreakCalculator.encodePrayerMask(
+                        act.fajrPrayed, act.dhuhrPrayed, act.asrPrayed, act.maghribPrayed, act.ishaPrayed
+                    )
+                    if (mask > 0) put(act.dateKey, mask)
+                }
+            }
+            val activeDays = mergedActivities.mapNotNull { d ->
+                if (d.prayersCompletedCount > 0 || d.tasbihCount > 0 || d.adhkarCompleted > 0 || d.quranVersesRead > 0) {
+                    d.dateKey
+                } else null
+            }.toMutableSet()
+            if (sunnahMerged.completedCount > 0) activeDays.add(sunnahMerged.dayKey)
+            if (sunnahMerged.lastFullDay.isNotBlank()) activeDays.add(sunnahMerged.lastFullDay)
+
+            val computed = WorshipStreakCalculator.computeConsecutiveStreaks(
+                activeDayKeys = activeDays,
+                todayKey = todayKey,
+                cloudCurrentStreak = cloudDoc.currentPrayerStreak,
+                cloudBestStreak = cloudDoc.bestPrayerStreak,
+                cloudLastActiveDay = cloudDoc.lastPrayerActiveDay
+            )
+            val localNewerThanCloud =
+                localPrayerMap != cloudDoc.recentPrayerDays ||
+                    computed.currentStreak > cloudDoc.currentPrayerStreak ||
+                    computed.bestStreak > cloudDoc.bestPrayerStreak ||
+                    sunnahMerged.streakDays > cloudDoc.sunnahStreakDays ||
+                    sunnahMerged.bestStreakDays > cloudDoc.sunnahBestStreakDays ||
+                    sunnahMerged.lifetimeActsCompleted > cloudDoc.sunnahLifetimeActs ||
+                    (sunnahMerged.dayKey == cloudDoc.sunnahDayKey && sunnahMerged.completedMask > cloudDoc.sunnahCompletedMask)
+            Triple(sunnahMerged, computed, localNewerThanCloud)
+        }
+
+        _cloudPrayerStreakMeta.value = mergedComputed
+        _isCloudStreakSynced.value = true
+
+        val restoredFlame = maxOf(mergedComputed.currentStreak, mergedSunnah.streakDays)
+        if (restoredFlame > 0 && currentUser.value?.uid == user.uid) {
+            _streakRestoreNotice.value = if (preferences.value.language == AppLanguage.ARABIC) {
+                "تمت استعادة شعلة عبادتك (${restoredFlame} يوم) 🔥"
+            } else {
+                "Your worship streak flame ($restoredFlame days) was restored 🔥"
+            }
+        }
+        if (shouldPushBack) {
+            syncWorshipStreakToCloud(overrideSunnah = mergedSunnah)
+        }
+    }
+
+    private suspend fun syncWorshipStreakToCloud(overrideSunnah: SunnahDailySnapshot? = null) {
+        val user = currentUser.value ?: return
+        val app = getApplication<Application>()
+        val payload = withContext(Dispatchers.IO) {
+            val todayKey = repo.todayDateKey()
+            val activities = repo.getAllDailyActivitiesOnce()
+            val sunnah = overrideSunnah ?: SunnahDailyTrackerStore.load(app)
+            val recentPrayerDays = buildMap<String, Int> {
+                activities.sortedByDescending { it.dateKey }.take(366).forEach { act ->
+                    val mask = WorshipStreakCalculator.encodePrayerMask(
+                        act.fajrPrayed, act.dhuhrPrayed, act.asrPrayed, act.maghribPrayed, act.ishaPrayed
+                    )
+                    if (mask > 0) put(act.dateKey, mask)
+                }
+            }
+            val activeDays = activities.mapNotNull { d ->
+                if (d.prayersCompletedCount > 0 || d.tasbihCount > 0 || d.adhkarCompleted > 0 || d.quranVersesRead > 0) {
+                    d.dateKey
+                } else null
+            }.toMutableSet()
+            if (sunnah.completedCount > 0) activeDays.add(sunnah.dayKey)
+            if (sunnah.lastFullDay.isNotBlank()) activeDays.add(sunnah.lastFullDay)
+
+            val prevMeta = _cloudPrayerStreakMeta.value
+            val computed = WorshipStreakCalculator.computeConsecutiveStreaks(
+                activeDayKeys = activeDays,
+                todayKey = todayKey,
+                cloudCurrentStreak = if (prevMeta.lastActiveDay == todayKey) 0 else prevMeta.currentStreak,
+                cloudBestStreak = prevMeta.bestStreak,
+                cloudLastActiveDay = prevMeta.lastActiveDay
+            )
+            _cloudPrayerStreakMeta.value = computed
+            WorshipStreakCloudDoc(
+                userId = user.uid,
+                currentPrayerStreak = computed.currentStreak,
+                bestPrayerStreak = computed.bestStreak,
+                lastPrayerActiveDay = computed.lastActiveDay,
+                sunnahDayKey = sunnah.dayKey,
+                sunnahCompletedMask = sunnah.completedMask,
+                sunnahStreakDays = sunnah.streakDays,
+                sunnahBestStreakDays = sunnah.bestStreakDays,
+                sunnahLifetimeActs = sunnah.lifetimeActsCompleted,
+                sunnahLastFullDay = sunnah.lastFullDay,
+                recentPrayerDays = recentPrayerDays
+            )
+        }
+        val res = withContext(Dispatchers.IO) { cloudRepo.saveWorshipStreak(payload) }
+        if (res.isSuccess) {
+            _isCloudStreakSynced.value = true
+        }
     }
 
     // --- Nearby Mosques Finder ---

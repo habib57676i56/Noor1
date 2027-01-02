@@ -2306,6 +2306,100 @@ class NoorCloudRepository(private val appContext: Context) {
             Result.failure(e)
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Worship Streak Cloud Sync (Duolingo-style Prayer & Sunnah Flame)
+    // Strictly private per user under /users/{uid}/worship_streak/state
+    // -------------------------------------------------------------------------
+
+    suspend fun saveWorshipStreak(doc: WorshipStreakCloudDoc): Result<Unit> {
+        val user = currentUserOrNull() ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val safeDays = doc.recentPrayerDays.entries
+            .filter { it.key.length in 8..16 && WorshipStreakCalculator.parseDayNoonMillis(it.key) != null }
+            .sortedByDescending { it.key }
+            .take(366)
+            .associate { (k, v) -> k to v.coerceIn(0, 31) }
+
+        val payload = mapOf(
+            "userId" to user.uid,
+            "currentPrayerStreak" to doc.currentPrayerStreak.coerceIn(0, 100_000),
+            "bestPrayerStreak" to doc.bestPrayerStreak.coerceIn(0, 100_000),
+            "lastPrayerActiveDay" to doc.lastPrayerActiveDay.take(16),
+            "sunnahDayKey" to doc.sunnahDayKey.take(16),
+            "sunnahCompletedMask" to doc.sunnahCompletedMask.coerceIn(0, 31),
+            "sunnahStreakDays" to doc.sunnahStreakDays.coerceIn(0, 100_000),
+            "sunnahBestStreakDays" to doc.sunnahBestStreakDays.coerceIn(0, 100_000),
+            "sunnahLifetimeActs" to doc.sunnahLifetimeActs.coerceIn(0, 1_000_000),
+            "sunnahLastFullDay" to doc.sunnahLastFullDay.take(16),
+            "recentPrayerDays" to safeDays,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        val path = "users/${user.uid}/worship_streak/state"
+        return try {
+            db.collection("users")
+                .document(user.uid)
+                .collection("worship_streak")
+                .document("state")
+                .set(payload)
+                .await()
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchWorshipStreak(): Result<WorshipStreakCloudDoc?> {
+        val user = currentUserOrNull() ?: return Result.failure(IllegalStateException("Not authenticated"))
+        val docRef = db.collection("users")
+            .document(user.uid)
+            .collection("worship_streak")
+            .document("state")
+        val path = "users/${user.uid}/worship_streak/state"
+        return try {
+            val snap = try {
+                docRef.get(Source.SERVER).await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                docRef.get(Source.CACHE).await()
+            }
+            if (!snap.exists()) {
+                return Result.success(null)
+            }
+            val rawDays = snap.get("recentPrayerDays") as? Map<*, *>
+            val parsedDays = buildMap<String, Int> {
+                rawDays?.forEach { (k, v) ->
+                    val key = k as? String ?: return@forEach
+                    val mask = (v as? Number)?.toInt()?.coerceIn(0, 31) ?: return@forEach
+                    if (key.length in 8..16 && WorshipStreakCalculator.parseDayNoonMillis(key) != null) {
+                        put(key, mask)
+                    }
+                }
+            }
+            Result.success(
+                WorshipStreakCloudDoc(
+                    userId = snap.getString("userId").orEmpty().ifBlank { user.uid },
+                    currentPrayerStreak = (snap.getLong("currentPrayerStreak") ?: 0L).toInt().coerceIn(0, 100_000),
+                    bestPrayerStreak = (snap.getLong("bestPrayerStreak") ?: 0L).toInt().coerceIn(0, 100_000),
+                    lastPrayerActiveDay = snap.getString("lastPrayerActiveDay").orEmpty().take(16),
+                    sunnahDayKey = snap.getString("sunnahDayKey").orEmpty().take(16),
+                    sunnahCompletedMask = (snap.getLong("sunnahCompletedMask") ?: 0L).toInt().coerceIn(0, 31),
+                    sunnahStreakDays = (snap.getLong("sunnahStreakDays") ?: 0L).toInt().coerceIn(0, 100_000),
+                    sunnahBestStreakDays = (snap.getLong("sunnahBestStreakDays") ?: 0L).toInt().coerceIn(0, 100_000),
+                    sunnahLifetimeActs = (snap.getLong("sunnahLifetimeActs") ?: 0L).toInt().coerceIn(0, 1_000_000),
+                    sunnahLastFullDay = snap.getString("sunnahLastFullDay").orEmpty().take(16),
+                    recentPrayerDays = parsedDays,
+                    updatedAt = snap.getTimestamp("updatedAt")
+                )
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FirestoreErrorHandler.handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
 }
-
-

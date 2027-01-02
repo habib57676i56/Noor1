@@ -72,6 +72,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalLibrary
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
@@ -250,6 +251,7 @@ fun HomeScreen(
     val morningItems by viewModel.morningAdhkarItems.collectAsStateWithLifecycle()
     val eveningItems by viewModel.eveningAdhkarItems.collectAsStateWithLifecycle()
     val adhkarProgress by viewModel.adhkarProgressMap.collectAsStateWithLifecycle()
+    val streakRestoreNotice by viewModel.streakRestoreNotice.collectAsStateWithLifecycle()
     val isAudioPlaying by remember(viewModel) {
         viewModel.audioState.map { it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
@@ -266,6 +268,12 @@ fun HomeScreen(
 
     LaunchedEffect(Unit) {
         viewModel.trackSectionVisit("home")
+    }
+    LaunchedEffect(streakRestoreNotice) {
+        if (streakRestoreNotice != null) {
+            kotlinx.coroutines.delay(5500L)
+            viewModel.dismissStreakRestoreNotice()
+        }
     }
 
     var showCustomizeDialog by remember { mutableStateOf(false) }
@@ -569,6 +577,39 @@ fun HomeScreen(
                     onImpression = { viewModel.recordAdImpression(it) },
                     onClick = { viewModel.recordAdClick(it) }
                 )
+            }
+        }
+
+        // 1C-b. Streak Flame Cloud Restore Confirmation Banner
+        val restoreBanner = streakRestoreNotice
+        if (!restoreBanner.isNullOrBlank()) {
+            item(key = "home_streak_restore_banner") {
+                LiquidGlassCard(
+                    goldBorder = true,
+                    onClick = { viewModel.dismissStreakRestoreNotice() },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.testTag("home_streak_restore_banner")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalFireDepartment,
+                            contentDescription = null,
+                            tint = GoldBright,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = restoreBanner,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = noorColors.goldAccent,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -1412,6 +1453,7 @@ fun HomeScreen(
                     schedule = dashboard.todaySchedule,
                     timezoneId = prefs.timezoneId,
                     nowMillis = dashboard.gregorianCal.timeInMillis,
+                    onUserToggled = { snapshot -> viewModel.onSunnahActToggled(snapshot) },
                     modifier = Modifier.noor3dCardEntrance(delayMillis = 75)
                 )
             }

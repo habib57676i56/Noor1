@@ -788,5 +788,157 @@ object AppVersionGate {
     }
 }
 
+/**
+ * Private per-user cloud persistence model for Duolingo-style prayer & Sunnah flame streaks.
+ * Stored strictly under `/users/{uid}/worship_streak/state`.
+ */
+@Keep
+@IgnoreExtraProperties
+data class WorshipStreakCloudDoc(
+    val userId: String = "",
+    val currentPrayerStreak: Int = 0,
+    val bestPrayerStreak: Int = 0,
+    val lastPrayerActiveDay: String = "",
+    val sunnahDayKey: String = "",
+    val sunnahCompletedMask: Int = 0,
+    val sunnahStreakDays: Int = 0,
+    val sunnahBestStreakDays: Int = 0,
+    val sunnahLifetimeActs: Int = 0,
+    val sunnahLastFullDay: String = "",
+    val recentPrayerDays: Map<String, Int> = emptyMap(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
 
+data class ComputedConsecutiveStreak(
+    val currentStreak: Int,
+    val bestStreak: Int,
+    val lastActiveDay: String
+)
 
+/**
+ * Pure Duolingo-style consecutive day streak calculator using noon-normalized Gregorian dates
+ * so DST shifts never break or double-count a day.
+ */
+object WorshipStreakCalculator {
+    private const val ONE_DAY_MS = 86_400_000L
+
+    private fun dateFormat(): java.text.SimpleDateFormat =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            isLenient = false
+        }
+
+    fun todayKey(nowMillis: Long = System.currentTimeMillis()): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(nowMillis))
+
+    fun parseDayNoonMillis(dayKey: String): Long? {
+        if (dayKey.length != 10) return null
+        return runCatching {
+            val parsed = dateFormat().parse(dayKey) ?: return null
+            val cal = java.util.Calendar.getInstance().apply {
+                time = parsed
+                set(java.util.Calendar.HOUR_OF_DAY, 12)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            cal.timeInMillis
+        }.getOrNull()
+    }
+
+    fun daysBetween(olderDayKey: String, newerDayKey: String): Int? {
+        val older = parseDayNoonMillis(olderDayKey) ?: return null
+        val newer = parseDayNoonMillis(newerDayKey) ?: return null
+        return kotlin.math.round((newer - older).toDouble() / ONE_DAY_MS.toDouble()).toInt()
+    }
+
+    fun previousDayKey(dayKey: String): String {
+        val noon = parseDayNoonMillis(dayKey) ?: return ""
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = noon
+            add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        return dateFormat().format(cal.time)
+    }
+
+    fun encodePrayerMask(
+        fajr: Boolean,
+        dhuhr: Boolean,
+        asr: Boolean,
+        maghrib: Boolean,
+        isha: Boolean
+    ): Int {
+        var mask = 0
+        if (fajr) mask = mask or (1 shl 0)
+        if (dhuhr) mask = mask or (1 shl 1)
+        if (asr) mask = mask or (1 shl 2)
+        if (maghrib) mask = mask or (1 shl 3)
+        if (isha) mask = mask or (1 shl 4)
+        return mask and 31
+    }
+
+    /**
+     * Computes consecutive daily streak using Duolingo semantics:
+     * - Today active -> counts backward from today.
+     * - Only yesterday active -> keeps flame alive until midnight waiting for today.
+     * - Full calendar day missed -> active flame resets to 0 while bestStreak is preserved.
+     */
+    fun computeConsecutiveStreaks(
+        activeDayKeys: Set<String>,
+        todayKey: String = todayKey(),
+        cloudCurrentStreak: Int = 0,
+        cloudBestStreak: Int = 0,
+        cloudLastActiveDay: String = ""
+    ): ComputedConsecutiveStreak {
+        val validSorted = activeDayKeys.filter { parseDayNoonMillis(it) != null }.sorted()
+        val activeSet = validSorted.toHashSet()
+        val yesterdayKey = previousDayKey(todayKey)
+
+        var best = 0
+        var run = 0
+        var prev: String? = null
+        for (day in validSorted) {
+            if (prev != null && daysBetween(prev, day) == 1) {
+                run += 1
+            } else {
+                run = 1
+            }
+            if (run > best) best = run
+            prev = day
+        }
+
+        val anchor = when {
+            activeSet.contains(todayKey) -> todayKey
+            yesterdayKey.isNotEmpty() && activeSet.contains(yesterdayKey) -> yesterdayKey
+            else -> ""
+        }
+
+        var current = 0
+        if (anchor.isNotEmpty()) {
+            var cursor = anchor
+            while (cursor.isNotEmpty() && activeSet.contains(cursor)) {
+                current += 1
+                cursor = previousDayKey(cursor)
+            }
+        }
+
+        val cloudAlive = cloudLastActiveDay.isNotBlank() &&
+            (daysBetween(cloudLastActiveDay, todayKey) ?: Int.MAX_VALUE) in 0..1
+        if (current == 0 && cloudAlive && cloudCurrentStreak > 0) {
+            current = cloudCurrentStreak
+        } else if (cloudAlive && cloudCurrentStreak > current) {
+            current = cloudCurrentStreak
+        }
+
+        val effectiveBest = maxOf(best, current, cloudBestStreak, cloudCurrentStreak)
+        val lastActive = listOfNotNull(
+            validSorted.lastOrNull(),
+            cloudLastActiveDay.takeIf { it.isNotBlank() && parseDayNoonMillis(it) != null }
+        ).maxOrNull().orEmpty()
+
+        return ComputedConsecutiveStreak(
+            currentStreak = current.coerceIn(0, 100_000),
+            bestStreak = effectiveBest.coerceIn(0, 100_000),
+            lastActiveDay = lastActive.take(16)
+        )
+    }
+}

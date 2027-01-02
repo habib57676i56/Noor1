@@ -97,6 +97,11 @@ import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.cloud.WorshipStreakCalculator
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class DailySunnahAct(
     val id: Int,
@@ -165,7 +170,9 @@ data class SunnahDailySnapshot(
     val totalActs: Int,
     val streakDays: Int,
     val lifetimeActsCompleted: Int,
-    val sealVerified: Boolean
+    val sealVerified: Boolean,
+    val bestStreakDays: Int = streakDays,
+    val lastFullDay: String = ""
 ) {
     fun isDone(bitMask: Int): Boolean = (completedMask and bitMask) != 0
 }
@@ -178,10 +185,14 @@ object SunnahDailyTrackerStore {
     private const val KEY_DAY = "sunnah_day_key"
     private const val KEY_MASK = "sunnah_completed_mask"
     private const val KEY_STREAK = "sunnah_streak_days"
+    private const val KEY_BEST_STREAK = "sunnah_best_streak_days"
     private const val KEY_LIFETIME = "sunnah_lifetime_acts"
     private const val KEY_LAST_FULL_DAY = "sunnah_last_full_day"
     private const val KEY_SEAL = "sunnah_hkdf_seal"
     private const val HMAC_DOMAIN = "sunnah_daily_tracker_v1"
+
+    private val _syncRevision = MutableStateFlow(0)
+    val syncRevision: StateFlow<Int> = _syncRevision.asStateFlow()
 
     val acts: List<DailySunnahAct> = listOf(
         DailySunnahAct(
@@ -247,6 +258,7 @@ object SunnahDailyTrackerStore {
         val storedDay = prefs.getString(KEY_DAY, currentDay).orEmpty().ifBlank { currentDay }
         val rawMask = prefs.getInt(KEY_MASK, 0)
         val rawStreak = prefs.getInt(KEY_STREAK, 0).coerceAtLeast(0)
+        val rawBestStreak = prefs.getInt(KEY_BEST_STREAK, rawStreak).coerceAtLeast(rawStreak)
         val rawLifetime = prefs.getInt(KEY_LIFETIME, 0).coerceAtLeast(0)
         val lastFullDay = prefs.getString(KEY_LAST_FULL_DAY, "").orEmpty()
         val storedSeal = prefs.getString(KEY_SEAL, "").orEmpty()
@@ -261,16 +273,26 @@ object SunnahDailyTrackerStore {
             )
         }
 
-        if (storedDay != currentDay) {
-            persist(context, currentDay, 0, rawStreak, rawLifetime, lastFullDay)
+        // Duolingo-style streak rule: keep yesterday's flame alive until midnight;
+        // reset active flame if a full calendar day was missed while preserving bestStreak.
+        val missedFullDay = lastFullDay.isNotBlank() &&
+            (WorshipStreakCalculator.daysBetween(lastFullDay, currentDay) ?: 0) > 1
+        val effectiveStreak = if (missedFullDay) 0 else rawStreak
+        val effectiveBest = maxOf(rawBestStreak, rawStreak)
+
+        if (storedDay != currentDay || effectiveStreak != rawStreak || effectiveBest != rawBestStreak) {
+            val nextMask = if (storedDay != currentDay) 0 else rawMask
+            persist(context, currentDay, nextMask, effectiveStreak, rawLifetime, lastFullDay, effectiveBest)
             return SunnahDailySnapshot(
                 dayKey = currentDay,
-                completedMask = 0,
-                completedCount = 0,
+                completedMask = nextMask,
+                completedCount = acts.count { (nextMask and it.bitMask) != 0 },
                 totalActs = acts.size,
-                streakDays = rawStreak,
+                streakDays = effectiveStreak,
                 lifetimeActsCompleted = rawLifetime,
-                sealVerified = sealOk
+                sealVerified = sealOk,
+                bestStreakDays = effectiveBest,
+                lastFullDay = lastFullDay
             )
         }
 
@@ -280,9 +302,11 @@ object SunnahDailyTrackerStore {
             completedMask = rawMask,
             completedCount = count,
             totalActs = acts.size,
-            streakDays = rawStreak,
+            streakDays = effectiveStreak,
             lifetimeActsCompleted = rawLifetime,
-            sealVerified = sealOk
+            sealVerified = sealOk,
+            bestStreakDays = effectiveBest,
+            lastFullDay = lastFullDay
         )
     }
 
@@ -296,7 +320,6 @@ object SunnahDailyTrackerStore {
         if (schedule != null && !SunnahTimeGate.hasEntered(act, schedule, nowMillis)) {
             return current
         }
-        val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         val wasDone = current.isDone(act.bitMask)
         val nextMask = if (wasDone) {
             current.completedMask and act.bitMask.inv()
@@ -309,13 +332,20 @@ object SunnahDailyTrackerStore {
             current.lifetimeActsCompleted + 1
         }
         val nextCount = acts.count { (nextMask and it.bitMask) != 0 }
-        var lastFullDay = prefs.getString(KEY_LAST_FULL_DAY, "").orEmpty()
+        var lastFullDay = current.lastFullDay
         var nextStreak = current.streakDays
+        val yesterdayKey = WorshipStreakCalculator.previousDayKey(current.dayKey)
         if (nextCount >= acts.size && lastFullDay != current.dayKey) {
-            nextStreak += 1
+            nextStreak = when {
+                lastFullDay.isNotBlank() && lastFullDay == yesterdayKey -> current.streakDays + 1
+                lastFullDay.isBlank() && current.streakDays > 0 -> current.streakDays + 1
+                else -> 1
+            }
             lastFullDay = current.dayKey
         }
-        persist(context, current.dayKey, nextMask, nextStreak, nextLifetime, lastFullDay)
+        val nextBest = maxOf(current.bestStreakDays, nextStreak)
+        persist(context, current.dayKey, nextMask, nextStreak, nextLifetime, lastFullDay, nextBest)
+        _syncRevision.value = _syncRevision.value + 1
         return SunnahDailySnapshot(
             dayKey = current.dayKey,
             completedMask = nextMask,
@@ -323,7 +353,70 @@ object SunnahDailyTrackerStore {
             totalActs = acts.size,
             streakDays = nextStreak,
             lifetimeActsCompleted = nextLifetime,
-            sealVerified = true
+            sealVerified = true,
+            bestStreakDays = nextBest,
+            lastFullDay = lastFullDay
+        )
+    }
+
+    /**
+     * Non-destructively merges a cloud-saved Sunnah streak into local hardware-sealed prefs.
+     * Restores the user's Duolingo flame & today's completed acts right after reinstall + Google Sign-In.
+     */
+    fun mergeFromCloud(
+        context: Context,
+        cloudDayKey: String,
+        cloudCompletedMask: Int,
+        cloudStreakDays: Int,
+        cloudBestStreakDays: Int,
+        cloudLifetimeActs: Int,
+        cloudLastFullDay: String
+    ): SunnahDailySnapshot {
+        val local = load(context)
+        val today = local.dayKey
+        val safeCloudMask = cloudCompletedMask and 31
+        val mergedMask = if (cloudDayKey == today) {
+            local.completedMask or safeCloudMask
+        } else {
+            local.completedMask
+        }
+        val mergedLifetime = maxOf(local.lifetimeActsCompleted, cloudLifetimeActs.coerceAtLeast(0))
+        val mergedBest = maxOf(local.bestStreakDays, cloudBestStreakDays.coerceAtLeast(0), cloudStreakDays.coerceAtLeast(0))
+
+        val localAlive = local.lastFullDay.isNotBlank() &&
+            (WorshipStreakCalculator.daysBetween(local.lastFullDay, today) ?: Int.MAX_VALUE) in 0..1
+        val cloudAlive = cloudLastFullDay.isNotBlank() &&
+            (WorshipStreakCalculator.daysBetween(cloudLastFullDay, today) ?: Int.MAX_VALUE) in 0..1
+
+        val (mergedStreak, mergedLastFullDay) = when {
+            localAlive && cloudAlive -> {
+                val winnerDay = maxOf(local.lastFullDay, cloudLastFullDay)
+                maxOf(local.streakDays, cloudStreakDays.coerceAtLeast(0)) to winnerDay
+            }
+            cloudAlive -> cloudStreakDays.coerceAtLeast(0) to cloudLastFullDay
+            localAlive -> local.streakDays to local.lastFullDay
+            else -> {
+                val latestHistoryDay = listOf(local.lastFullDay, cloudLastFullDay)
+                    .filter { it.isNotBlank() }
+                    .maxOrNull()
+                    .orEmpty()
+                0 to latestHistoryDay
+            }
+        }
+
+        val finalBest = maxOf(mergedBest, mergedStreak)
+        persist(context, today, mergedMask, mergedStreak, mergedLifetime, mergedLastFullDay, finalBest)
+        _syncRevision.value = _syncRevision.value + 1
+        return SunnahDailySnapshot(
+            dayKey = today,
+            completedMask = mergedMask,
+            completedCount = acts.count { (mergedMask and it.bitMask) != 0 },
+            totalActs = acts.size,
+            streakDays = mergedStreak,
+            lifetimeActsCompleted = mergedLifetime,
+            sealVerified = true,
+            bestStreakDays = finalBest,
+            lastFullDay = mergedLastFullDay
         )
     }
 
@@ -333,7 +426,8 @@ object SunnahDailyTrackerStore {
         mask: Int,
         streak: Int,
         lifetime: Int,
-        lastFullDay: String
+        lastFullDay: String,
+        bestStreak: Int = streak
     ) {
         val prefs = NoorEncryptedPrefs.open(context, PREF_FILE)
         val seal = NoorCryptoVault.computeDomainHmac(
@@ -343,6 +437,7 @@ object SunnahDailyTrackerStore {
         prefs.putString(KEY_DAY, day)
         prefs.putInt(KEY_MASK, mask)
         prefs.putInt(KEY_STREAK, streak)
+        prefs.putInt(KEY_BEST_STREAK, bestStreak.coerceAtLeast(streak))
         prefs.putInt(KEY_LIFETIME, lifetime)
         prefs.putString(KEY_LAST_FULL_DAY, lastFullDay)
         prefs.putString(KEY_SEAL, seal)
@@ -359,7 +454,8 @@ fun SunnahDailyTrackerCard(
     schedule: DailyPrayerSchedule? = null,
     timezoneId: String = java.util.TimeZone.getDefault().id,
     nowMillis: Long = System.currentTimeMillis(),
-    onSnapshotChanged: (SunnahDailySnapshot) -> Unit = {}
+    onSnapshotChanged: (SunnahDailySnapshot) -> Unit = {},
+    onUserToggled: (SunnahDailySnapshot) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lang = LocalAppLanguage.current
@@ -368,6 +464,7 @@ fun SunnahDailyTrackerCard(
     val visualSettings = LocalNoorVisualSettings.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val syncRevision by SunnahDailyTrackerStore.syncRevision.collectAsStateWithLifecycle()
 
     var expanded by rememberSaveable { mutableStateOf(false) }
     var lockedNotice by remember { mutableStateOf<String?>(null) }
@@ -387,7 +484,7 @@ fun SunnahDailyTrackerCard(
             )
         )
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(syncRevision) {
         val loaded = withContext(Dispatchers.IO) {
             SunnahDailyTrackerStore.load(context)
         }
@@ -659,6 +756,7 @@ fun SunnahDailyTrackerCard(
                                         )
                                         snapshot = updated
                                         onSnapshotChanged(updated)
+                                        onUserToggled(updated)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (visualSettings.effectsCelebrationsEnabled &&
                                             updated.completedCount >= updated.totalActs &&

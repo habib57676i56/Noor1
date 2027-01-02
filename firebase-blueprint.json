@@ -368,12 +368,40 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["inviteCode", "titleAr", "creatorUid", "creatorName", "juzStatus", "juzHolderUid", "juzHolderName", "createdAt", "updatedAt"]
+    },
+    "WorshipStreakState": {
+      "title": "WorshipStreakState",
+      "description": "Private per-user Duolingo-style obligatory prayer and Prophetic Sunnah daily streak flame and recent prayer mask history persisted across reinstalls.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "currentPrayerStreak": { "type": "number" },
+        "bestPrayerStreak": { "type": "number" },
+        "lastPrayerActiveDay": { "type": "string" },
+        "sunnahDayKey": { "type": "string" },
+        "sunnahCompletedMask": { "type": "number" },
+        "sunnahStreakDays": { "type": "number" },
+        "sunnahBestStreakDays": { "type": "number" },
+        "sunnahLifetimeActs": { "type": "number" },
+        "sunnahLastFullDay": { "type": "string" },
+        "recentPrayerDays": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "currentPrayerStreak", "bestPrayerStreak", "lastPrayerActiveDay",
+        "sunnahDayKey", "sunnahCompletedMask", "sunnahStreakDays", "sunnahBestStreakDays",
+        "sunnahLifetimeActs", "sunnahLastFullDay", "recentPrayerDays", "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "UserAccount",
       "description": "User profiles and worship activity counters"
+    },
+    "/users/{userId}/worship_streak/{docId}": {
+      "schema": "WorshipStreakState",
+      "description": "Private per-user cloud-persisted prayer and Sunnah streak state (docId == 'state')"
     },
     "/admins/{adminUid}": {
       "schema": "AdminRoleRecord",
